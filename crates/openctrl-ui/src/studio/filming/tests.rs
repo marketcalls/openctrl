@@ -3,6 +3,7 @@
 mod beside_task;
 mod over;
 mod sign;
+mod wanted;
 
 use super::standing::LOOK_AGAIN;
 use super::*;

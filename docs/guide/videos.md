@@ -49,6 +49,7 @@ down. Drag it wherever you like. It is never in the video. If openctrl cannot sh
 | "go on", "continue" | It goes on |
 | "remember this place", "mark this" | A marker, so that you find the place later |
 | "stop", "that is all" | It ends, and the video is kept. During the countdown nothing is left of it |
+| "stop recording and save it" | It ends, and then the second half happens. Also "and open it", "and copy it", "and send it to Mara" |
 | "throw it away" | It ends, and the video is deleted. "Undo that" brings it back |
 
 **If your voice is in the video, everything else you say is for the video.** openctrl does nothing of it. Only these words count,
@@ -63,7 +64,7 @@ want it in there, say "bring my commands back" when you cut it.
 
 | While | This counts |
 |---|---|
-| Music or a film plays | "pause", "remember this place" and "stop". "Pause" holds the music as well. For "go on" and "throw it away" say "openctrl" first. Nothing else is done, and the bar says why |
+| Music or a film plays | "pause", "remember this place" and "stop". "Pause" holds the music as well. For "go on", "throw it away" and what comes after "stop recording and" say "openctrl" first. Nothing else is done, and the bar says why |
 | A task asks you something | One of its answers also counts without the name: "Mara Berg", "the second one", "yes". It is cut out of the video. "Ok" and "right" are no answer then, because you say them all the time |
 | You are in a call | Only "stop", also with "openctrl" before it |
 | You hold the key for speaking | Everything is a command, and the time in which you hold it is cut out |
@@ -77,6 +78,8 @@ buttons of the sign. You can also let openctrl work on something while you recor
 - "stop recording", "pause recording" and "go on recording" are only for the recording
 - "never mind", "leave it" and "stop the task" end only the task. So do "रहने दो" and "बस" in Hindi, and "விடு" and "வேண்டாம்" in
   Tamil
+- "stop recording and send it to Mara" ends only the recording, and the video goes to her when the task is done. Without the word
+  "recording", and if your voice is not in the video, the sentence is for the task
 - a password field holds only the task. The recording goes on.
 
 ### When it ends by itself
@@ -97,6 +100,11 @@ and says why it is over, until the bar can say it. The 20 seconds begin only the
 
 The bar says "Video kept, 0:48", with "Copy" and "Open it". Say "copy it", "save it" or "open it", or press a button. Nothing opens
 by itself.
+
+"It" is now the video, and openctrl does with it whatever you would say in the [window for cutting](#cut-it) or in the library:
+"send it to Mara", "insert it", "save it as a gif", "delete it". If that needs the window, such as "cut it" or "cut off the first
+second", openctrl opens it and does it there. "Hide it" and "close it" only take the line away. "Undo" has nothing to take back at
+this moment, and openctrl says so.
 
 If openctrl still works on a task, this line comes after it, and not before you could read what the task found. A question or a fault
 stays until you have done something about it. You need not wait for the line: as soon as the recording is over, "copy it", "save it",
@@ -193,7 +201,7 @@ back or show again what was hidden.
 | "save this moment as a picture" | This picture opens in the [editor for pictures](pictures.md#work-on-it) |
 | "copy it" | The file goes to the clipboard |
 | "insert it" | Into the app that you used before. It is not sent |
-| "send it to Mara" | Your AI sends it, as with every task |
+| "send it to Mara" | Your AI sends it, as with every task. If it works on something else, it does that first, and so does "insert it" |
 | "close it" | Everything was kept already: "Closed. It is in your pictures" |
 
 - **It takes a while, and you need not wait.** The bar says how far it is. Close the window or work on something else. If you quit

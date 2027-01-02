@@ -1,6 +1,7 @@
 //! What can be done with pictures without opening them, and how it is taken back.
 
 use super::videos::ONLY_VIDEOS;
+use crate::studio::sending::Goes;
 use crate::studio::{AsLeft, Back, Card, Finished, Part, Pictures, SaveAs, SaveFilm, Studio, Told};
 use gpui::Context;
 use openctrl_core::Wish;
@@ -294,11 +295,11 @@ impl Studio {
                     _ if way.is_stopped() => {} // the person heard that already
                     // The engine says what came of it.
                     Ok(finished) => {
-                        let show = this.show();
-                        match &act {
-                            Act::Send(wish) => this.engine.send(wish, &finished, show),
-                            _ => this.engine.insert(&finished, show),
-                        }
+                        let to = match act {
+                            Act::Send(wish) => Some(wish),
+                            _ => None,
+                        };
+                        this.goes_out(Goes::Picture(finished), to, way, cx);
                     }
                     Err(why) => this.regrets(act.failed(), why, cx),
                 }

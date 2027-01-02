@@ -11,7 +11,7 @@
 use crate::engine::{AboutVideo, AskedOfFilm};
 use crate::film::FilmWindow;
 use crate::studio::library::{Act, open_one};
-use crate::studio::sending::Sending;
+use crate::studio::sending::{ASKS_LATER, Sending};
 use crate::studio::{Films, InFront, Part, Studio};
 use gpui::{App, Context};
 use openctrl_core::Wish;
@@ -102,7 +102,7 @@ fn meant(wish: &Wish, seen: &Seen) -> Option<Meant> {
     if let Some(act) = texts().find_map(|text| for_the_library(text)) {
         return Some(Meant::InLibrary(act));
     }
-    if let Some(sending) = Sending::read(wish) {
+    if let Some(sending) = Sending::of_video(wish) {
         return Some(Meant::Send(sending));
     }
     asks.then(|| Meant::Ask(wish.clone()))
@@ -155,14 +155,10 @@ impl Studio {
             && self.video_seen(cx).is_some_and(is_pause)
     }
 
-    /// Only the engine asks the AI, and brings the video into another app.
+    /// Only the engine asks the AI. What it brings into another app waits for the task, see `sending.rs`.
     pub(in crate::studio) fn cutting_needs_engine(&self, wish: &Wish, cx: &App) -> bool {
         let meant = self.video_seen(cx).and_then(|seen| meant(wish, &seen));
-        match meant {
-            Some(Meant::Orders(orders)) => orders.contains(&Order::Use(Use::Insert)),
-            Some(Meant::Send(_) | Meant::Ask(_)) => true,
-            Some(Meant::InLibrary(_)) | None => false,
-        }
+        matches!(meant, Some(Meant::Ask(_)))
     }
 
     /// Whether it is something that counts although the video may have said it. All of this can be taken back, or said once more, and
@@ -202,7 +198,7 @@ impl Studio {
                         self.library_does_with(act, id, cx);
                     }
                 }
-                Meant::Ask(wish) => self.asks_about_video(&wish, None, seen, cx),
+                Meant::Ask(wish) => self.asks_about_video(wish, None, seen, cx),
             }
         }
     }
@@ -215,12 +211,31 @@ impl Studio {
                 Some(Meant::Orders(orders)) => {
                     self.cutting_does(orders, Some(sending), By::Person, here, cx);
                 }
-                _ => self.asks_about_video(&before, Some(sending), seen, cx),
+                _ => self.asks_about_video(before, Some(sending), seen, cx),
             },
         }
     }
 
     fn asks_about_video(
+        &mut self,
+        wish: Wish,
+        sends: Option<Sending>,
+        seen: Seen,
+        cx: &mut Context<Self>,
+    ) {
+        let (way, id) = (self.leaving.begins(), self.cutting.id.clone());
+        self.after_the_task(ASKS_LATER, way, cx, move |this, cx| {
+            match this.video_seen(cx).filter(|_| this.cutting.id == id) {
+                Some(now) => {
+                    let here = seen.here;
+                    this.asks_about_it(&wish, sends, Seen { here, ..now }, cx);
+                }
+                None => this.regrets(NOT_DONE, GONE.into(), cx),
+            }
+        });
+    }
+
+    fn asks_about_it(
         &mut self,
         wish: &Wish,
         sends: Option<Sending>,

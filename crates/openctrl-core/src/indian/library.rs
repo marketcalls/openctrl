@@ -7,7 +7,7 @@ use super::{CLOSE, CLOSED, ENGLISH_CLOSE, OBJECT, album, command, does, is, with
 const WHOLE: [(&str, &str); 10] = [
     (
         "undo",
-        "undo|वापस लाओ|वापस ला|वापस ले आओ|वापस|wapas lao|vapas lao|wapas le aao|wapas|திரும்ப கொண்டு வா|திருப்பி கொண்டு வா|\
+        "undo|वापस लो|वापस ले लो|wapas lo|வாபஸ் எடு|வாபஸ் வாங்கு|वापस लाओ|वापस ला|वापस ले आओ|वापस|wapas lao|vapas lao|wapas le aao|wapas|திரும்ப கொண்டு வா|திருப்பி கொண்டு வா|\
          திரும்ப கொண்டுவா|திரும்ப எடு|thirumba kondu va|thirumba konduva",
     ),
     (
@@ -163,6 +163,8 @@ mod tests {
             ("एक फाइल खोलो", "open a file"),
             ("கோப்பை திற", "open a file"),
             ("सब चुनो", "select all"),
+            ("वापस लो", "undo"),
+            ("இதை வாபஸ் எடு", "undo"),
             ("इसे सेव करो", "save it"),
             ("சேமி", "save it"),
             ("दूसरी वाली चुनो", "select the second one"),

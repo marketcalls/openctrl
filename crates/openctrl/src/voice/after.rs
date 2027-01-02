@@ -8,8 +8,7 @@
 //! video, and that begins the listening anew.
 
 use super::filming::{For, Left, Meanwhile, Said, Spoken, whose};
-use openctrl_core::album::{self, Does, Which};
-use openctrl_core::film::{During, Order, Said as Meant, Seen, Use, understand};
+use openctrl_core::film::{During, Use, Wanted, wanted};
 use openctrl_ui::{Aside, AtWork, NotDone, RunningFilm};
 use std::time::{Duration, Instant};
 
@@ -53,15 +52,12 @@ fn is_over() -> Left {
 
 /// "Open it", "copy it" and "save it" are what the bar offers now. None of them does harm if it was for the video after all.
 fn is_about_what_was_kept(said: Said) -> bool {
-    let opens = |text: &str| album::read(text).is_some_and(|it| it.does == Does::Open(Which::It));
-    let makes_a_file = |text: &str| {
-        let Meant::Orders(orders) = understand(text, &Seen::default()) else {
-            return false;
-        };
-        let makes = |used: &Use| matches!(used, Use::Copy | Use::Save(..) | Use::SaveAs(..));
-        matches!(&orders[..], [Order::Use(used)] if makes(used))
+    let is_it = |text: &str| {
+        matches!(
+            wanted(text),
+            Some(Wanted::Open | Wanted::Use(Use::Copy | Use::Save(..) | Use::SaveAs(..)))
+        )
     };
-    let is_it = |text: &str| opens(text) || makes_a_file(text);
     is_it(said.words) || said.english.is_some_and(is_it)
 }
 

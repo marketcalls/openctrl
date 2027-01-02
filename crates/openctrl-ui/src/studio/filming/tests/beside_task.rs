@@ -3,7 +3,7 @@
 use super::*;
 use std::sync::atomic::Ordering;
 
-fn after(seconds: u64, cx: &mut TestAppContext) {
+pub fn after(seconds: u64, cx: &mut TestAppContext) {
     for _ in 0..seconds * 2 {
         cx.executor().advance_clock(Duration::from_millis(500));
         cx.run_until_parked();
@@ -202,7 +202,7 @@ fn whoever_knows_that_it_is_over_is_not_asked_again(cx: &mut TestAppContext) {
     assert!(film.unnoticed().is_none());
 }
 
-fn did(desk: &Desk) -> Vec<String> {
+pub fn did(desk: &Desk) -> Vec<String> {
     desk.films.did.lock().unwrap().clone()
 }
 

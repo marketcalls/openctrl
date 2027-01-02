@@ -12,6 +12,7 @@ mod cut;
 mod during;
 mod hide;
 mod keep;
+mod kept;
 mod look;
 mod reading;
 mod silent;
@@ -23,7 +24,8 @@ mod watch;
 mod when;
 
 pub use ask::{answer, request};
-pub use during::during;
+pub use during::{EndsAnd, during, ends_and, names_the_recording};
+pub use kept::{Wanted, wanted};
 pub use silent::makes_silent;
 pub(crate) use start::named_sources;
 pub use start::read;

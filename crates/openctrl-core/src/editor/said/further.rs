@@ -21,11 +21,62 @@ pub struct Sends<'a> {
 
 /// What points to the whole picture. The first ones can also mean something else, so they stand right behind the verb.
 const IT: &str = "it|this|that|this one|that one";
-const THE_PICTURE: &str = "the picture|this picture|that picture|my picture|the finished picture|the image|this image|that image|\
-    the photo|this photo|that photo|the screenshot|this screenshot|that screenshot|my screenshot";
+const PICTURE: Named = Named {
+    english: "the picture|this picture|that picture|my picture|the finished picture|the image|this image|that image|\
+    the photo|this photo|that photo|the screenshot|this screenshot|that screenshot|my screenshot",
+    indian: &[
+        "photo",
+        "picture",
+        "pic",
+        "image",
+        "screenshot",
+        "tasveer",
+        "फोटो",
+        "फ़ोटो",
+        "तस्वीर",
+        "पिक्चर",
+        "படம்",
+        "படத்தை",
+        "padam",
+        "padatha",
+        "போட்டோ",
+        "ஃபோட்டோ",
+    ],
+};
+const VIDEO: Named = Named {
+    english: "the video|this video|that video|my video|the recording|this recording|that recording|my recording|the clip|this clip|\
+    that clip|my clip",
+    indian: &[
+        "video",
+        "recording",
+        "वीडियो",
+        "विडियो",
+        "रिकॉर्डिंग",
+        "வீடியோ",
+        "வீடியோவை",
+        "ரெக்கார்டிங்",
+        "ரெக்கார்டிங்கை",
+        "பதிவை",
+    ],
+};
+
+/// How people call what they want to send.
+struct Named {
+    english: &'static str,
+    indian: &'static [&'static str],
+}
 
 /// Whether somebody is to get the picture that stands in the editor. Ask [`understand`] first: "send it to the back" is an order.
 pub fn sends(text: &str) -> Option<Sends<'_>> {
+    sends_one(text, &PICTURE)
+}
+
+/// The same for a video.
+pub fn sends_video(text: &str) -> Option<Sends<'_>> {
+    sends_one(text, &VIDEO)
+}
+
+fn sends_one<'a>(text: &'a str, of: &Named) -> Option<Sends<'a>> {
     let seen = Seen::default();
     let sentence = Sentence::new(text, &seen);
     let words = &sentence.words;
@@ -37,7 +88,8 @@ pub fn sends(text: &str) -> Option<Sends<'_>> {
     };
     (0..words.len()).filter(begins).find_map(|at| {
         let clause = without_politeness(sentence.all(sentence.now()).from(at));
-        let to_somebody = goes(clause, at == 0).or_else(|| goes_in_indian(text, &words[at..]))?;
+        let to_somebody = goes(clause, at == 0, of.english)
+            .or_else(|| goes_in_indian(text, &words[at..], of.indian))?;
         let ends = |word: &&Word| !is_and(word);
         let before = words[..at].iter().rev().find(ends);
         let begin = match before {
@@ -56,8 +108,8 @@ fn is_and(word: &Word) -> bool {
     !word.is_quoted() && pictures::is_and(&word.plain)
 }
 
-/// Whether somebody is named, if it is about the picture at all.
-fn goes(mut p: Phrase, is_first: bool) -> Option<bool> {
+/// Whether somebody is named, if it is about the picture at all. `whole` is what people call that.
+fn goes(mut p: Phrase, is_first: bool, whole: &str) -> Option<bool> {
     let sends = p.eat("send");
     if !sends && !p.eat("forward|share|mail|email|e mail|post|text|message") {
         return None;
@@ -66,7 +118,7 @@ fn goes(mut p: Phrase, is_first: bool) -> Option<bool> {
         // "Save, Cancel and Send" are three buttons.
         return (sends && is_first).then_some(false);
     }
-    if p.eat(THE_PICTURE) || p.eat(IT) {
+    if p.eat(whole) || p.eat(IT) {
         return goes_where(p, sends);
     }
     let is_over = |p: Phrase| p.is_empty();
@@ -75,7 +127,7 @@ fn goes(mut p: Phrase, is_first: bool) -> Option<bool> {
         let mut p = p.from(p.at + length);
         p.eat(IT) && is_over(p)
     };
-    let has_it = (p.at..p.end).any(|at| p.from(at).begins(THE_PICTURE));
+    let has_it = (p.at..p.end).any(|at| p.from(at).begins(whole));
     let names = sends && (p.begins("to") || has_it || (1..4).any(is_last));
     (names && !is_a_place(p)).then_some(true)
 }
@@ -101,7 +153,7 @@ fn is_a_place(p: Phrase) -> bool {
 }
 
 /// There the verb stands at the end: "isko Mara ko bhejo".
-fn goes_in_indian(text: &str, words: &[Word]) -> Option<bool> {
+fn goes_in_indian(text: &str, words: &[Word], whole: &[&str]) -> Option<bool> {
     const OTHERS: &[&str] = &[
         "mail",
         "email",
@@ -122,24 +174,6 @@ fn goes_in_indian(text: &str, words: &[Word]) -> Option<bool> {
         "ஃபைல்",
         "பைல்",
     ];
-    const PICTURE: &[&str] = &[
-        "photo",
-        "picture",
-        "pic",
-        "image",
-        "screenshot",
-        "tasveer",
-        "फोटो",
-        "फ़ोटो",
-        "तस्वीर",
-        "पिक्चर",
-        "படம்",
-        "படத்தை",
-        "padam",
-        "padatha",
-        "போட்டோ",
-        "ஃபோட்டோ",
-    ];
     let last = words.last()?;
     let sends = |from: &Word| {
         let said = &text[from.place.start..last.place.end];
@@ -158,7 +192,7 @@ fn goes_in_indian(text: &str, words: &[Word]) -> Option<bool> {
     }
     // All before the words that send.
     let verb = words.iter().rposition(sends)?;
-    let is_named = |word: &Word| !is_it(word) && !is_of(PICTURE, word);
+    let is_named = |word: &Word| !is_it(word) && !is_of(whole, word);
     Some(words[..verb].iter().any(is_named))
 }
 

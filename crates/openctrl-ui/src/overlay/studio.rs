@@ -4,7 +4,7 @@ use super::{Overlay, Slot};
 use crate::bar::Bar;
 use crate::place::{self, Display};
 use crate::studio::{InFront, SaysBeside, Studio};
-use crate::voice::{Asks, AtWork};
+use crate::voice::{Aside, Asks, AtWork, Moment};
 use futures::StreamExt;
 use gpui::{App, Context, Entity, Pixels, Point};
 use openctrl_core::album::{Does, Find, Search};
@@ -51,6 +51,13 @@ impl Overlay {
     pub fn records_or_saves(&self, cx: &App) -> bool {
         let studio = self.studio.as_ref();
         studio.is_some_and(|studio| studio.read(cx).is_at_work())
+    }
+
+    /// A recording can end while the bar is closed, and what they want with the video needs no bar.
+    pub(super) fn studio_hears_aside(&self, moment: &Moment, cx: &mut Context<Self>) {
+        if let (Moment::Aside(Aside::EndsAnd(wish)), Some(studio)) = (moment, &self.studio) {
+            studio.update(cx, |it, cx| it.ends_recording_and(wish.clone(), cx));
+        }
     }
 
     /// For the ears. The question which app to open comes before any task.

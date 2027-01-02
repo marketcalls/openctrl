@@ -548,7 +548,8 @@ impl Wanted {
             Undo => "Pressed undo",
             Redo => "Pressed redo",
             SelectAll => "Selected all",
-            Save => "Saved",
+            // While openctrl records, "save it" could be about that.
+            Save => "Saved in the app in front",
             Find => "Say \u{201c}type\u{201d} and the word to find",
             Print => "Ready to print. Say \u{201c}print\u{201d} once more to print it",
             ZoomIn => "Zoomed in",

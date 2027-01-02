@@ -1,6 +1,7 @@
 //! The few sentences that count while it records. Everything else was said in the video, so a sentence has to be all that somebody
 //! said between two breaths, and there are no more words for it than a person can remember.
 
+use super::wanted;
 use crate::command::bare;
 use crate::film::During;
 use crate::indian;
@@ -106,6 +107,52 @@ const PHRASES: &[(During, &[&str])] = &[
         ],
     ),
 ];
+
+/// "Stop recording and save it": it ends, and then something happens with the video.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EndsAnd<'a> {
+    /// What they want with it, see [`wanted`].
+    pub then: &'a str,
+    /// They said "recording". "Stop and send it to Mara" can also be about a task that runs beside it.
+    pub is_named: bool,
+}
+
+/// Nothing if the rest has nothing to do with the video. Then the sentence may be something that they explain.
+pub fn ends_and(text: &str) -> Option<EndsAnd<'_>> {
+    const JOINTS: &[&str] = &[
+        ", and then ",
+        " and then ",
+        ", then ",
+        " then ",
+        ", and ",
+        " and ",
+        ", ",
+        ". ",
+        " और फिर ",
+        " और ",
+        " फिर ",
+        " அப்புறம் ",
+        " பிறகு ",
+    ];
+    let at_a_joint = |joint: &&str| {
+        let at = text.find(joint)?;
+        Some((text[..at].to_owned(), &text[at + joint.len()..]))
+    };
+    let parts = JOINTS.iter().filter_map(at_a_joint);
+    let mut parts = parts.chain(indian::film::having_ended(text));
+    parts.find_map(|(before, then)| {
+        let ends = during(&before) == Some(During::Stop) && wanted(then).is_some();
+        ends.then(|| EndsAnd {
+            then: then.trim(),
+            is_named: names_the_recording(&before),
+        })
+    })
+}
+
+/// "Stop recording", and not only "stop".
+pub fn names_the_recording(text: &str) -> bool {
+    indian::film::names_the_recording(&plain_words(text))
+}
 
 /// What is meant while it records. Whatever is understood here belongs to openctrl and is cut out when the video is opened.
 pub fn during(text: &str) -> Option<During> {

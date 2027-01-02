@@ -41,6 +41,37 @@ pub(super) const BEGIN: &[&str] = &[
     "arambi",
     "thodangu",
 ];
+/// To look at a video, or to cut it.
+pub(super) const OPENS: &[&str] = &[
+    "open",
+    "edit",
+    "trim",
+    "cut",
+    "खोलो",
+    "खोल",
+    "दिखाओ",
+    "दिखा",
+    "एडिट",
+    "ट्रिम",
+    "कट",
+    "काट",
+    "काटो",
+    "kholo",
+    "dikhao",
+    "kaat",
+    "kaato",
+    "kato",
+    "திற",
+    "காட்டு",
+    "எடிட்",
+    "ட்ரிம்",
+    "கட்",
+    "வெட்டு",
+    "வெட்டிடு",
+    "thira",
+    "kaattu",
+    "vettu",
+];
 pub(super) const VERBS: Words = &[
     (
         "cut",
@@ -258,6 +289,22 @@ pub(super) const AGAIN: &[&str] = &[
     "thirumba",
     "marupadiyum",
     "thiruppi",
+];
+
+/// "Having stopped", with the order that this is.
+pub(super) const HAVING_ENDED: &[(&[&str], &str)] = &[
+    (
+        &[
+            "நிறுத்தி",
+            "நிறுத்திட்டு",
+            "நிறுத்திவிட்டு",
+            "niruthi",
+            "niruthittu",
+        ],
+        "நிறுத்து",
+    ),
+    (&["करके", "karke"], "करो"),
+    (&["रोककर", "रोकके", "rokkar", "rokke"], "रोको"),
 ];
 
 pub(super) const WHILE_RECORDING: &[(During, &[&str])] = &[

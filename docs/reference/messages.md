@@ -475,6 +475,8 @@ If a long page is not complete, you get what there is, with one of these:
 |---|---|
 | `Video kept, {length}` | With `Copy` and `Open it`. Also by voice. After a task it waits until what the task said could be read |
 | `It is over already, and the video was kept` | You said "stop recording", and it had ended by itself. While a task runs, this stands below it |
+| `There is nothing to take back. The video was kept, and “throw it away” deletes it` | You said "undo" right after the recording |
+| `I send it when this is done`, `I insert it when this is done`, `I do that when this is done` | While a task runs. "Stop" takes it back. Also for pictures |
 | `I copy the video as soon as this is done` | While a task runs, because that may need the clipboard for an app. The file is made meanwhile |
 | `It ended after an hour, because no recording is longer.`, `It ended because it was paused for an hour.`, `It ended because the disk is almost full.`, `It ended because what it recorded was closed.`, `It ended because the system did not go on.` | Everything until then is kept |
 | `The computer was locked, so the recording ended. Everything up to then is kept.`, `The computer went to sleep, so the recording ended. Everything up to then is kept.` | |

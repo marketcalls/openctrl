@@ -1,6 +1,7 @@
 //! What the person says to the video, and what is done only after something else.
 
 use super::*;
+use openctrl_core::Progress;
 use openctrl_core::editor::Area;
 use openctrl_core::film::Part;
 use openctrl_picture::{Thing, ThingKind};
@@ -225,9 +226,36 @@ fn a_task_goes_on_meanwhile(cx: &mut TestAppContext) {
     desk.hears("cut from 12 to 18 seconds", cx);
     assert_eq!(did(&desk), ["keep 1 cuts"]);
     assert_eq!(desk.shown(cx), Some(working));
-    desk.hears("send it to Mara", cx);
-    assert!(sent(&desk).is_empty());
-    assert_eq!(desk.engine.added.take(), ["send it to Mara"]);
+    for words in ["send it to Mara", "insert it"] {
+        desk.hears(words, cx);
+        assert!(sent(&desk).is_empty(), "{words}");
+        assert!(desk.engine.added.take().is_empty(), "{words}");
+    }
+    // The task may be a letter, and only the AI can know.
+    desk.hears("make the boring part shorter somehow", cx);
+    assert_eq!(
+        desk.engine.added.take(),
+        ["make the boring part shorter somehow"]
+    );
+    desk.engine.works.set(false);
+    desk.engine_shows(
+        Scene::Done {
+            progress: Progress::default(),
+            text: "Done".into(),
+            undo: None,
+        },
+        cx,
+    );
+    for _ in 0..40 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(500));
+        cx.run_until_parked();
+    }
+    let all = sent(&desk);
+    assert!(
+        matches!(&all[..], [AboutVideo::Send(..), AboutVideo::Insert(_)]),
+        "{all:?}"
+    );
 }
 
 /// "Pause" is for the video that they hear, and nothing else has to wait for that.

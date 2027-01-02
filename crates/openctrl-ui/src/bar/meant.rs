@@ -64,11 +64,26 @@ pub(super) fn without_fillers(text: &str) -> Vec<String> {
     words.map(String::from).collect()
 }
 
+/// "Hide it" and "close it" are about the line that offers something, and not about the app behind it.
+fn closes_an_offer(wish: &Wish) -> bool {
+    let is_it = |words: &[String]| {
+        let words: Vec<_> = words.iter().map(String::as_str).collect();
+        matches!(
+            words[..],
+            ["close" | "hide", "it" | "this" | "that"] | ["close"]
+        )
+    };
+    says(wish, is_it) || library::in_english(&wish.words).as_deref() == Some("close it")
+}
+
 /// What was offered is the one thing that "open this" and "इसे खोलो" can be about, and nobody has to say exactly what stands there.
 fn meant_for_an_offer(wish: &Wish, scene: &Scene) -> Option<Pressed> {
     let Scene::Offer { buttons, .. } = scene else {
         return None;
     };
+    if closes_an_offer(wish) {
+        return Some(Pressed::Close);
+    }
     let does_to_it = |text: &str| {
         let does = album::read(text)
             .or_else(|| album::read(&format!("{text} it")))?
@@ -136,6 +151,7 @@ impl Bar {
             _ => None,
         };
         let is_answer = it.is_some();
+        let is_offer = matches!(scene, Scene::Offer { .. });
         let is_read = is_answer || matches!(scene, Scene::Done { .. } | Scene::Offer { .. });
         // Whoever thanks has read it.
         let goes_on_reading =
@@ -158,6 +174,8 @@ impl Bar {
             is_it.then_some(Pressed::Action(Action::Undo))
         });
         let pressed = match (said, meant_for_an_answer(wish), it) {
+            // It has gone already, and the bar goes on listening.
+            (Some(Pressed::Close), _, None) if is_offer && self.is_open() => return true,
             (Some(pressed), ..) => pressed,
             // It has gone already. Only the word on the button closes everything, because no word brings the bar back.
             (_, Some(Pressed::Close), Some(It::Answer | It::Hint)) if self.is_open() => {

@@ -8,7 +8,7 @@ mod words;
 use super::{AT_THE_END, DO, does, without_endings, without_marks};
 use crate::film::During;
 pub(crate) use choosing::while_choosing;
-use verbs::{AGAIN, BEGIN, RECORD, RECORDING, VERBS, WHILE_RECORDING};
+use verbs::{AGAIN, BEGIN, HAVING_ENDED, OPENS, RECORD, RECORDING, VERBS, WHILE_RECORDING};
 use words::{NUMBERS, WORDS, Words};
 
 /// People and services write the dot under a letter in several ways, or leave it out.
@@ -57,6 +57,27 @@ pub(crate) fn during(words: &[String]) -> Option<During> {
         .iter()
         .find(|(_, known)| known.iter().any(is_it));
     found.map(|(what, _)| *what)
+}
+
+/// "ரெக்கார்டிங்கை நிறுத்தி சேமி", "रिकॉर्डिंग बंद करके सेव करो": one word says that the first thing is done before the second. What comes
+/// before it is given back as an order.
+pub(crate) fn having_ended(text: &str) -> Option<(String, &str)> {
+    let mut words = text.split_whitespace();
+    let word = words.find(|word| HAVING_ENDED.iter().any(|(all, _)| is(all, &plain(word))))?;
+    let at = text.find(word)?;
+    let (_, order) = HAVING_ENDED.iter().find(|(all, _)| is(all, &plain(word)))?;
+    let then = text[at + word.len()..].trim_start();
+    Some((format!("{}{order}", &text[..at]), then))
+}
+
+/// Also with an ending: "ரெக்கார்டிங்கை".
+pub(crate) fn names_the_recording(words: &[String]) -> bool {
+    let is_it = |word: &String| {
+        let word = plain(word);
+        let mut known = RECORD.iter().chain(RECORDING);
+        known.any(|it| word.starts_with(&plain(it)))
+    };
+    words.iter().any(is_it)
 }
 
 /// The words of a sentence, each in one spelling.
@@ -230,6 +251,28 @@ pub(crate) fn in_english(text: &str) -> Option<String> {
         Some("undo") => is_it(&names).then(|| "undo".into()),
         _ => None,
     }
+}
+
+/// Whether the video that openctrl has just spoken of is to be opened or cut: "इसे एडिट करो", "வீடியோவை வெட்டு".
+pub(crate) fn is_to_open(text: &str) -> bool {
+    let all = words(text);
+    let is_verb = |it: &String| !does(it) && !is(AT_THE_END, it);
+    let Some((verb, before)) = all
+        .iter()
+        .rposition(is_verb)
+        .and_then(|end| all[..=end].split_last())
+    else {
+        return false;
+    };
+    let is_it =
+        |it: &String| is(RECORDING, it) || matches!(known(WORDS, it), Some("this" | "video" | ""));
+    is(OPENS, verb) && !before.is_empty() && before.iter().all(is_it)
+}
+
+/// "इसे", "இதை" or "वीडियो" is one of the words.
+pub(crate) fn names_it(text: &str) -> bool {
+    let is_it = |it: &String| matches!(known(WORDS, it), Some("this" | "video"));
+    words(text).iter().any(is_it)
 }
 
 fn as_words(names: &[String]) -> Vec<&str> {

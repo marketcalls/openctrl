@@ -7,6 +7,7 @@ use super::known::Own;
 use crate::on_its_way::{Leaving, OnItsWay};
 use crate::photo::{Another, Answer, Brought, Host, KeptStyle, LastPicture, OwnPicture};
 use crate::studio::last::Row;
+use crate::studio::sending::Goes;
 use crate::studio::{AsLeft, Finished, Pictures, SaveAs, Told};
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
@@ -164,14 +165,19 @@ impl Studio {
             Asks::Use(Use::Print, sheet, picture, way, _) => {
                 self.prints(Finished::of(&sheet, picture), way, cx);
             }
+            Asks::Use(Use::Insert, sheet, picture, way, _) => {
+                (self.editor.inserted, self.inserted) =
+                    (Rc::downgrade(desk), desk.id().map(|id| (id, Kind::Picture)));
+                let finished = Finished::of(&sheet, picture);
+                self.goes_out(Goes::Picture(finished), None, way, cx);
+            }
             Asks::Use(what, sheet, picture, _, answer) => {
                 let finished = Finished::of(&sheet, picture);
                 self.uses(desk, what, sheet, finished, answer, cx);
             }
-            Asks::Send(wish, sheet, picture, _) => {
+            Asks::Send(wish, sheet, picture, way) => {
                 let finished = Finished::of(&sheet, picture);
-                let show = self.show();
-                self.engine.send(&wish, &finished, show);
+                self.goes_out(Goes::Picture(finished), Some(wish), way, cx);
             }
             Asks::CopyWords(words) => {
                 let told = self.ask(move |pictures| pictures.copy_words(&words), cx);
@@ -228,14 +234,8 @@ impl Studio {
                 };
                 self.saves(desk, sheet, finished, how, answer, cx);
             }
-            Use::Insert => {
-                (self.editor.inserted, self.inserted) =
-                    (Rc::downgrade(desk), desk.id().map(|id| (id, Kind::Picture)));
-                let show = self.show();
-                self.engine.insert(&finished, show);
-            }
-            // The printer has its own way, and the others need no picture, so the window does not send them here.
-            Use::Print | Use::CopyWords | Use::Close => {}
+            // The printer and another app have a way of their own, and the others need no picture, so the window does not send them here.
+            Use::Print | Use::Insert | Use::CopyWords | Use::Close => {}
         }
     }
 

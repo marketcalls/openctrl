@@ -13,7 +13,7 @@ use crate::engine::AskedOfEditor;
 use crate::photo::{Author, PhotoWindow};
 use crate::studio::InFront;
 use crate::studio::library::{Act, open_one};
-use crate::studio::sending::Sending;
+use crate::studio::sending::{ASKS_LATER, Sending};
 use gpui::{App, Context};
 use openctrl_core::Wish;
 use openctrl_core::album::{self, Does, Which};
@@ -185,15 +185,14 @@ impl Studio {
         is_meant
     }
 
-    /// Only the engine asks the AI, and brings the picture into another app.
+    /// Only the engine asks the AI. What it brings into another app waits for the task, see `sending.rs`.
     pub(in crate::studio) fn editor_needs_engine(
         &mut self,
         wish: &Wish,
         cx: &mut Context<Self>,
     ) -> bool {
         match self.meant(wish, cx) {
-            Some(Meant::Orders(orders)) => orders.contains(&Order::Use(Use::Insert)),
-            Some(Meant::Send(_) | Meant::Ask(_) | Meant::Half(_)) => true,
+            Some(Meant::Ask(_) | Meant::Half(_)) => true,
             // Without a number before it, they mean what the task just did.
             Some(Meant::TheOther) => {
                 let knows = self.in_window(cx, |photo, _, _| photo.knows_the_other());
@@ -362,7 +361,12 @@ impl Studio {
             Some(Meant::Orders(orders)) => {
                 self.gives(orders, Some(sending), Author::Person, cx);
             }
-            _ => self.asks_the_ai(before.words, Rest::Sends(sending), cx),
+            _ => {
+                let way = self.leaving.begins();
+                self.after_the_task(ASKS_LATER, way, cx, |this, cx| {
+                    this.asks_the_ai(before.words, Rest::Sends(sending), cx);
+                });
+            }
         }
     }
 

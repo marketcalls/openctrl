@@ -516,6 +516,7 @@ If your voice is in it, these sentences count, alone and between two short pause
 | "pause", "pause the recording", "pause for a moment", "wait", "hold on" | Nothing is recorded |
 | "go on", "continue", "continue recording", "resume recording", "start again" | It goes on |
 | "stop", "stop recording", "end the recording", "finish the video", "that is all", "I am done recording" | The end. "Stop" and Esc twice also end a task that runs |
+| "stop recording and save it", "end the recording and open it", "stop recording and send it to Mara" | The end, and then that with the video: save, copy, open, insert, send or cut it. "Stop and save it" counts as well, but beside a task and without your voice in the video it is for the task |
 | "throw it away", "discard the recording", "delete this recording", "stop and delete it" | The end, and it goes to the trash. Not "delete the video" |
 | "remember this place", "mark this", "set a marker", "bookmark this", "marker" | A place to find again |
 
@@ -530,6 +531,10 @@ Beside other sound, and in a call, less counts: [While it records](../guide/vide
 
 If a task runs as well, "stop", "pause", "wait", "hold on", "go on" and "continue" are for both, with your voice in the video and
 without. So is "pause" for the music that plays. Whoever names the recording means only that.
+
+Right after the end, "it", "this", "the video" and "the recording" are the one that was just kept: "cut it", "copy the video",
+"delete it", "send it to Mara", "play it", "cut off the first second". Everything from the next part counts, and what the
+[library](#pictures) does with a video. Not "play" or "louder" alone.
 
 ### To cut a video
 
@@ -770,7 +775,7 @@ With "click" or "tap", while the caret is in a text, and in a sheet it is taken 
 | `undo` | Command + Z | Ctrl + Z | "Pressed undo" |
 | `redo THIS` | Command + Shift + Z | Ctrl + Y | "Pressed redo" |
 | `select all \| everything` | Command + A | Ctrl + A | "Selected all" |
-| `save [it \| this \| file \| document]` | Command + S | Ctrl + S | "Saved" |
+| `save [it \| this \| file \| document]` | Command + S | Ctrl + S | "Saved in the app in front" |
 | `find on \| in [this] page` | Command + F | Ctrl + F | "Say “type” and the word to find" |
 | `print [it \| this \| page \| document]` | Command + P | Ctrl + P | "Ready to print. Say “print” once more to print it" |
 | `print` again, while the print window is open | Its button | Its button | "Printing" |

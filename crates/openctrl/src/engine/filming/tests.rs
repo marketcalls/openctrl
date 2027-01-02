@@ -231,6 +231,30 @@ fn again_begins_no_recording() {
     assert_eq!(desk.asked_the_ai(), 0);
 }
 
+/// It is told what came before, so that "send it to her" can mean something. "Not finished" would make it record once more, with the app of
+/// the system.
+#[test]
+fn an_ai_does_not_finish_what_openctrl_does_itself() {
+    for (words, tells) in [
+        ("record the screen", "keeps the video in its library"),
+        ("record an area", "keeps the video in its library"),
+        ("take a picture", "shows it in a window of its own"),
+        ("show my videos", "in a window of its own"),
+    ] {
+        let tools = FakeTools::saying([vec![Step::Say("It is 5".into())]]);
+        let mut desk = Desk::with(tools);
+        desk.says(words);
+        desk.says("what is 18 - 13");
+        let told = desk.tools.0.told.lock().unwrap().concat();
+        assert!(
+            told.contains(&format!("\"{words}\": your answer was")),
+            "{told}"
+        );
+        assert!(told.contains(tells), "{told}");
+        assert!(!told.contains("not finished"), "{told}");
+    }
+}
+
 /// Whatever an AI does is done in the apps on the screen, and openctrl is none of them.
 #[test]
 fn no_step_of_an_ai_begins_one() {

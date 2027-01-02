@@ -1,0 +1,273 @@
+//! What is said right after the end of a recording, when "it" can only be the video.
+
+use super::*;
+use crate::album::{self, Does, Which};
+use crate::editor;
+use crate::film::{Format, Size, Use};
+
+fn each(all: &[&str], expected: &Wanted) {
+    let other = |text: &&str| {
+        let it = wanted(text);
+        (it.as_ref() != Some(expected)).then(|| format!("{text}: {it:?}"))
+    };
+    let others: Vec<String> = all.iter().filter_map(other).collect();
+    assert!(others.is_empty(), "not {expected:?}: {others:#?}");
+}
+
+#[test]
+fn it_is_opened_to_be_cut() {
+    each(
+        &[
+            "open it",
+            "open the video",
+            "open the recording",
+            "cut it",
+            "cut this",
+            "cut",
+            "trim it",
+            "trim the video",
+            "cut the recording",
+            "edit it",
+            "edit the video",
+            "Could you edit it, please?",
+            "show it to me",
+            "show me the video",
+            "show the recording",
+            "इसे खोलो",
+            "इसे काटो",
+            "इसे काट दो",
+            "वीडियो काटो",
+            "इसे ट्रिम करो",
+            "इसे एडिट करो",
+            "वीडियो एडिट करो",
+            "वीडियो दिखाओ",
+            "ise edit karo",
+            "இதை திற",
+            "இதை வெட்டு",
+            "வீடியோவை வெட்டு",
+            "இதை கட் பண்ணு",
+            "கட் பண்ணு",
+            "இதை எடிட் பண்ணு",
+            "வீடியோவை காட்டு",
+        ],
+        &Wanted::Open,
+    );
+}
+
+#[test]
+fn it_is_deleted_as_a_whole() {
+    each(
+        &[
+            "delete it",
+            "delete this",
+            "delete",
+            "delete the video",
+            "delete the recording",
+            "throw it away",
+            "हटाओ",
+            "हटा दो",
+            "इसे हटाओ",
+            "वीडियो हटाओ",
+            "इसे डिलीट करो",
+            "இதை அழி",
+            "அழி",
+            "இதை நீக்கு",
+            "வீடியோவை அழி",
+        ],
+        &Wanted::ThrowAway,
+    );
+}
+
+#[test]
+fn it_is_used_without_being_opened() {
+    each(
+        &[
+            "copy it",
+            "copy the video",
+            "copy",
+            "कॉपी करो",
+            "इसे कॉपी करो",
+            "நகலெடு",
+            "இதை காப்பி பண்ணு",
+        ],
+        &Wanted::Use(Use::Copy),
+    );
+    each(
+        &["save it", "save the video", "सेव करो", "इसे सेव करो", "சேமி"],
+        &Wanted::Use(Use::Save(Format::Mp4, Size::Usual)),
+    );
+    each(
+        &["save it as a gif", "इसे gif बनाओ"],
+        &Wanted::Use(Use::Save(Format::Gif, Size::Usual)),
+    );
+    each(
+        &[
+            "insert it",
+            "insert the video",
+            "paste it",
+            "paste the video",
+        ],
+        &Wanted::Use(Use::Insert),
+    );
+    each(
+        &[
+            "send it to Mara",
+            "send the video to Mara",
+            "send the recording to Mara",
+            "save it and send it to Mara",
+            "मारा को भेजो",
+            "இதை மாராவுக்கு அனுப்பு",
+            "மாராவுக்கு அனுப்பு",
+        ],
+        &Wanted::Send,
+    );
+    let shows = Wanted::InLibrary(Does::ShowFile(Which::It));
+    each(&["show it in the folder"], &shows);
+    let prints = Does::Use(editor::Use::Print, Which::It);
+    each(&["print it", "print"], &Wanted::InLibrary(prints));
+}
+
+#[test]
+fn what_only_its_window_can_do_is_done_there() {
+    each(
+        &[
+            "cut off the first second",
+            "cut off the last ten seconds",
+            "cut out from 0:12 to 0:18",
+            "play it",
+            "play the video",
+            "make the video shorter",
+            "cut out the pauses in the recording",
+            "इसे चलाओ",
+            "இதை ப்ளே பண்ணு",
+            "पहले 5 सेकंड काटो",
+        ],
+        &Wanted::InItsWindow,
+    );
+    each(
+        &[
+            "undo",
+            "undo it",
+            "undo that",
+            "redo",
+            "वापस लो",
+            "वापस लाओ",
+            "வாபஸ் எடு",
+        ],
+        &Wanted::Undo,
+    );
+}
+
+/// The video is the last thing that openctrl spoke of, and still most sentences are about something else.
+#[test]
+fn everything_else_has_nothing_to_do_with_it() {
+    let all = [
+        "",
+        "stop",
+        "pause",
+        "go on",
+        "never mind",
+        "yes",
+        "open the calculator",
+        "open notes",
+        "open my pictures",
+        "take a screenshot",
+        "take a picture",
+        "record the screen",
+        "record this window again",
+        "go back",
+        "go forward",
+        "back",
+        "next page",
+        "scroll down",
+        "zoom in",
+        "louder",
+        "mute",
+        "play some music",
+        "play",
+        "what is in it",
+        "how long is it",
+        "delete the second line",
+        "delete the picture",
+        "the second one",
+        "make it shorter",
+        "make it louder",
+        "hide the mail address",
+        "close it",
+        "hide it",
+        "write a letter to Mara",
+        "send a mail to Mara",
+        "copy the first line",
+        "copy the text",
+        "save the document",
+        "कैलकुलेटर खोलो",
+        "நோட்ஸ் திற",
+    ];
+    let found = all.iter().filter_map(|text| Some((text, wanted(text)?)));
+    let found: Vec<_> = found.collect();
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+#[test]
+fn another_one_of_the_library_is_not_this_one() {
+    for text in ["delete number 2", "open number 3", "copy the second one"] {
+        assert_eq!(wanted(text), None, "{text}");
+        assert!(album::read(text).is_some(), "{text}");
+    }
+}
+
+/// Nobody makes a pause between the two, so both have to be understood in one sentence.
+#[test]
+fn a_recording_ends_and_something_happens_with_it() {
+    for (text, then, is_named) in [
+        ("stop recording and save it", "save it", true),
+        ("Stop recording and save it.", "save it.", true),
+        ("stop the recording and save", "save", true),
+        ("stop recording, and then open it", "open it", true),
+        ("stop recording then copy it", "copy it", true),
+        ("stop and send it to Mara", "send it to Mara", false),
+        ("Stop. Save it as a gif.", "Save it as a gif.", false),
+        ("stop recording and delete it", "delete it", true),
+        (
+            "stop recording and save it and send it to Mara",
+            "save it and send it to Mara",
+            true,
+        ),
+        (
+            "stop recording and cut off the first second",
+            "cut off the first second",
+            true,
+        ),
+        ("रिकॉर्डिंग बंद करो और सेव करो", "सेव करो", true),
+        ("रिकॉर्डिंग बंद करके इसे खोलो", "इसे खोलो", true),
+        ("recording band karo और save करो", "save करो", true),
+        ("ரெக்கார்டிங்கை நிறுத்தி சேமி", "சேமி", true),
+        (
+            "பதிவை நிறுத்திட்டு இதை மாராவுக்கு அனுப்பு",
+            "இதை மாராவுக்கு அனுப்பு",
+            true,
+        ),
+    ] {
+        assert_eq!(ends_and(text), Some(EndsAnd { then, is_named }), "{text}");
+    }
+}
+
+/// They explain something, or it is for the task beside it.
+#[test]
+fn a_recording_goes_on_if_the_rest_is_about_something_else() {
+    for text in [
+        "stop recording",
+        "stop",
+        "stop and think about it",
+        "stop here and open the calculator",
+        "and now you stop it and then you press save",
+        "save it",
+        "never mind and save it",
+        "the music stops and the lights go out",
+        "pause and save it",
+        "रिकॉर्डिंग बंद करो",
+        "கதவை நிறுத்தி வை",
+    ] {
+        assert_eq!(ends_and(text), None, "{text}");
+    }
+}

@@ -904,13 +904,24 @@ fn a_task_goes_on_beside_what_the_library_can_do(cx: &mut TestAppContext) {
     library.hears("copy it");
     assert!(library.did().iter().any(|it| it.starts_with("copy")));
     assert!(library.desk.engine.added.borrow().is_empty());
-    for words in ["send it to Mara", "insert it", "use the other one"] {
+    library.hears("use the other one");
+    assert_eq!(library.desk.engine.added.take(), ["use the other one"]);
+    // What goes into another app waits for the task, and is no order for it.
+    for words in ["send it to Mara", "insert it"] {
         library.hears(words);
-        assert_eq!(library.desk.engine.added.take(), [words]);
+        assert!(library.desk.engine.added.take().is_empty(), "{words}");
     }
-    library.cx.run_until_parked();
     assert!(library.desk.engine.sent.borrow().is_empty());
     assert!(library.desk.engine.inserted.borrow().is_empty());
+    library.desk.engine.works.set(false);
+    library.hears("close it");
+    for _ in 0..40 {
+        let clock = library.cx.executor();
+        clock.advance_clock(std::time::Duration::from_millis(500));
+        library.cx.run_until_parked();
+    }
+    assert_eq!(library.desk.engine.sent.borrow().len(), 1);
+    assert_eq!(library.desk.engine.inserted.borrow().len(), 1);
 }
 
 /// What goes to the printer can be stopped like everything else.

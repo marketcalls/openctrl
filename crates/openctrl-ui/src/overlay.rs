@@ -325,6 +325,7 @@ impl Overlay {
             self.hushes_player(since, cx);
             return self.is_called(cx);
         }
+        self.studio_hears_aside(&moment, cx);
         if matches!(moment, Moment::Starting) {
             // The keys that they hold have closed the bar if it was open.
             self.come(cx);

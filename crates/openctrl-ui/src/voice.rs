@@ -122,6 +122,8 @@ pub enum Aside {
     Sound(&'static str),
     /// For the recording that runs, in words that name it.
     Recording(During),
+    /// That it ends, and what they want with the video: "stop recording and save it". Here is the second half.
+    EndsAnd(Wish),
     /// Somebody began to speak then, and openctrl's own player plays. It becomes silent at once, or nobody would understand the rest.
     Speaks(Instant),
     /// What they said. This comes once after each of those, as long as the microphone is on.
@@ -212,6 +214,7 @@ impl fmt::Debug for Aside {
             Aside::Pause => "pause",
             Aside::Sound(words) => words,
             Aside::Recording(_) => "recording",
+            Aside::EndsAnd(_) => "ends and",
             Aside::Speaks(_) => "speaks",
             Aside::Spoke(_) => "spoke",
             Aside::Yes(_) => "yes",

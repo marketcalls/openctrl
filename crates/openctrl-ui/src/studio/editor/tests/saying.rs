@@ -403,8 +403,6 @@ fn a_task_goes_on_beside_what_the_window_can_do(cx: &mut TestAppContext) {
     assert!(story.engine().added.borrow().is_empty());
     let for_the_task = [
         "make it look nicer",
-        "send it to Mara",
-        "hide the price and insert it",
         "use the other calculator",
         "no, the other one",
         "stop",
@@ -412,10 +410,40 @@ fn a_task_goes_on_beside_what_the_window_can_do(cx: &mut TestAppContext) {
     for words in for_the_task {
         story.desk.hears(words, cx);
     }
-    assert_eq!(*story.engine().added.borrow(), for_the_task);
+    assert_eq!(story.engine().added.take(), for_the_task);
     assert_eq!(story.marks(cx).len(), 2);
+}
+
+/// The engine brings it there as soon as the task is done. The picture is the one that they saw when they said it.
+#[gpui::test]
+fn what_goes_into_another_app_waits_for_the_task(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
     let engine = story.engine();
-    assert!(engine.sent.borrow().is_empty() && engine.inserted.borrow().is_empty());
+    let goes_on = |cx: &mut TestAppContext| {
+        for _ in 0..40 {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(500));
+            cx.run_until_parked();
+        }
+    };
+    let count = || (engine.sent.borrow().len(), engine.inserted.borrow().len());
+    for stops in [true, false] {
+        story.desk.works(cx);
+        for words in ["hide the price and insert it", "send it to Mara"] {
+            story.desk.hears(words, cx);
+            assert!(engine.added.take().is_empty(), "{words}");
+        }
+        if stops {
+            story.desk.hears("stop", cx);
+            assert_eq!(engine.added.take(), ["stop"]);
+        }
+        goes_on(cx);
+        assert_eq!(count(), (0, 0));
+        engine.works.set(false);
+        goes_on(cx);
+        assert_eq!(count(), if stops { (0, 0) } else { (1, 1) });
+    }
+    assert!(!story.marks(cx).is_empty(), "that needs no engine");
 }
 
 /// The marks decide whether the answer still fits, and nobody hears that an open picture is not open.

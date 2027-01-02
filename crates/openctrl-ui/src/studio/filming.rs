@@ -38,6 +38,7 @@ pub mod tests;
 pub use sign::Sign;
 
 use super::{Became, Part, RunningFilm, Studio, Unfinished};
+use crate::on_its_way::OnItsWay;
 use futures::StreamExt;
 use gpui::Context;
 use openctrl_core::Wish;
@@ -56,6 +57,8 @@ pub(super) struct Filming {
     film: Option<Arc<dyn RunningFilm>>,
     /// What came of the last one, for the buttons and for whoever says "save it".
     pub(super) last: kept::Last,
+    /// What they want with the one that is ending, said together with that.
+    then: Option<(Wish, OnItsWay)>,
     system: standing::System,
 }
 
@@ -131,7 +134,7 @@ impl Studio {
 
     /// The sign comes, and stays until it is over.
     fn filming_begins(&mut self, film: Arc<dyn RunningFilm>, cx: &mut Context<Self>) {
-        self.filming.film = Some(film.clone());
+        (self.filming.film, self.filming.then) = (Some(film.clone()), None);
         cx.spawn(async move |this, cx| {
             let end = standing::stands(&this, &film, cx).await;
             let _ = this.update(cx, |this, cx| {
@@ -153,10 +156,16 @@ impl Studio {
                 // a word.
                 let why = why.or((end != End::Stopped).then(|| end.in_words()));
                 let mut reason = why.map(|why| format!("{kept}. {why}"));
-                if then != Then::Keep && self.engine.is_working() {
+                let said = self.filming.then.take();
+                let said = said.filter(|(_, way)| !way.is_stopped()).map(|it| it.0);
+                if said.is_some() || then != Then::Keep && self.engine.is_working() {
                     self.filming_goes_on(&id, reason.take(), cx); // what they wanted can take minutes
                 }
+                if let Some(said) = &said {
+                    self.does_what_they_said(said, &id, cx);
+                }
                 match then {
+                    Then::Keep if said.is_some() => {}
                     Then::Keep => self.filming_offers(id, reason.unwrap_or(kept), cx),
                     Then::Edit => {
                         if let Some(reason) = reason {
@@ -180,6 +189,9 @@ impl Studio {
 
     /// Whether it was one of the few words for the recording that runs.
     pub(super) fn filming_hears(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
+        if self.filming_ends_and(wish, cx) {
+            return true;
+        }
         // "Stop" alone is not about one that is over.
         let can_be_meant = self.is_recording() || wish.short().is_none();
         let what = is_for_recording(wish).filter(|_| can_be_meant);

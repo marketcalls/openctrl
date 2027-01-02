@@ -206,7 +206,7 @@ impl Studio {
         }
     }
 
-    fn uses_video(&mut self, id: &Id, what: Use, cx: &mut Context<Self>) {
+    pub(in crate::studio) fn uses_video(&mut self, id: &Id, what: Use, cx: &mut Context<Self>) {
         let id = id.clone();
         let how = |name, format, size| SaveFilm { name, format, size };
         match what {

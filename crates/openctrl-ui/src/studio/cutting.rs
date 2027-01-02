@@ -40,6 +40,7 @@ use futures::future::{Shared, join_all};
 use futures::lock::Mutex;
 use gpui::{AnyWindowHandle, App, AppContext, Context, Task, Window, WindowHandle};
 use keep::NotKept;
+use openctrl_core::Wish;
 use openctrl_core::album::Id;
 use said::Hearing;
 use std::rc::Rc;
@@ -78,6 +79,8 @@ pub(super) struct Cutting {
 
 struct Opening {
     id: Id,
+    /// What they want done there, said before it was open.
+    then: Vec<Wish>,
     /// Nobody opens its files any more, whatever came of it.
     over: Shared<oneshot::Receiver<()>>,
 }
@@ -113,6 +116,7 @@ impl Studio {
         let (is_over, over) = oneshot::channel();
         self.cutting.opening = Some(Opening {
             id: id.clone(),
+            then: Vec::new(),
             over: over.shared(),
         });
         let kept = self.keeps_video(&id, cx);
@@ -141,6 +145,17 @@ impl Studio {
             drop(is_over);
         })
         .detach();
+    }
+
+    /// The same, and then what they have said is done there.
+    pub(super) fn cuts_and(&mut self, id: Id, wish: &Wish, cx: &mut Context<Self>) {
+        self.cuts(id, cx);
+        match &mut self.cutting.opening {
+            Some(opening) => opening.then.push(wish.clone()),
+            None => {
+                self.cutting_hears(wish, cx);
+            }
+        }
     }
 
     /// What comes back is the window, if there was none yet.
@@ -224,7 +239,7 @@ impl Studio {
     }
 
     fn cutting_is_on_screen(&mut self, id: Id, cx: &mut Context<Self>) {
-        self.cutting.opening = None;
+        let opening = self.cutting.opening.take();
         self.cutting.id = Some(id);
         self.cutting.shown = self.cutting.times;
         self.cutting.hearing.forgets();
@@ -232,6 +247,9 @@ impl Studio {
         self.another_video_may_play(cx);
         (self.cutting.closes_by_word, self.cutting.closed) = (false, None);
         self.cutting_comes_to_front(cx);
+        for wish in opening.into_iter().flat_map(|it| it.then) {
+            self.cutting_hears(&wish, cx);
+        }
     }
 
     fn cutting_comes_to_front(&self, cx: &mut Context<Self>) {

@@ -548,7 +548,10 @@ fn wants(text: &str) -> Touched {
 fn nothing_is_called_saved_while_the_app_still_asks() {
     let asks = wants(ASKS);
     let page = || Desk::browser(controls(&[(Role::Button, "Reload")]));
-    for (said, done_text) in [("save", "Saved"), ("close tab", "Closed the tab")] {
+    for (said, done_text) in [
+        ("save", "Saved in the app in front"),
+        ("close tab", "Closed the tab"),
+    ] {
         // It comes up a moment later.
         for looks in [1, 3] {
             let mut desk = page();

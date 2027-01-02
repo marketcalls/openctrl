@@ -185,8 +185,9 @@ pub(super) fn is_over(ended: &Ended) -> bool {
 pub(super) fn finds(task: &Mutex<Task>, number: u64, find: Find) {
     let mut task = lock(task);
     if task.number == number {
-        task.over(End::nothing());
-        goes_on_or_shows(task, Scene::Studio(ForStudio::Find(find)));
+        let there = ForStudio::Find(find);
+        task.over(end_in_a_window(&there));
+        goes_on_or_shows(task, Scene::Studio(there));
     }
 }
 
@@ -422,7 +423,24 @@ impl Done {
 
 /// It goes on in one of the windows. Nothing has changed on the computer.
 pub(super) fn goes_on(there: ForStudio) -> Ended {
-    ended(Scene::Studio(there))
+    Ended {
+        end: end_in_a_window(&there),
+        ..ended(Scene::Studio(there))
+    }
+}
+
+/// For the AI that gets a later command: "not finished" would make it do once more what openctrl does by itself.
+fn end_in_a_window(there: &ForStudio) -> End {
+    let text = match there {
+        ForStudio::Records | ForStudio::ChooseAreaOfVideo(_) => {
+            "openctrl records that itself, and keeps the video in its library"
+        }
+        ForStudio::Picture { .. } | ForStudio::ChooseArea { .. } => {
+            "openctrl takes that picture itself, and shows it in a window of its own"
+        }
+        _ => "openctrl does that itself, in a window of its own",
+    };
+    End::Answered(text.into())
 }
 
 pub(super) fn ends(outcome: Outcome) -> Ended {

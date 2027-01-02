@@ -32,7 +32,6 @@ use acts::Step;
 pub(super) use acts::{Act, came_of};
 use gpui::{AnyWindowHandle, App, AppContext, Context, Entity, Subscription, Window, WindowHandle};
 use openctrl_core::album::{Does, Find, Search, Which};
-use openctrl_core::editor::Use;
 use openctrl_core::taking::{Take, What};
 use openctrl_core::{Action, Wish};
 use said::Said;
@@ -161,15 +160,10 @@ impl Studio {
         }
     }
 
-    /// Only the engine brings a picture into another app.
+    /// "No, the other one" is about what the task has just done, if nothing was asked here. All that the library does can wait for the
+    /// task, or needs nobody else.
     pub(super) fn library_needs_engine(&self, wish: &Wish) -> bool {
-        let goes_out = match said::read(wish) {
-            Some(Said::Send(..)) => true,
-            Some(Said::TheOther) => self.library.asked.is_none(), // of what the task just did
-            Some(Said::Does(Does::Use(used, _))) => used == Use::Insert,
-            _ => false,
-        };
-        goes_out || matches!(self.library.asked, Some(Act::Insert | Act::Send(_)))
+        self.library.asked.is_none() && said::read(wish) == Some(Said::TheOther)
     }
 
     /// The button below the last line of this part.

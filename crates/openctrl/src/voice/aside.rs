@@ -1,7 +1,7 @@
 //! What else the microphone hears, and the few words that still count then. In a film people say many things, so each word here
 //! does no harm if nobody meant it. A yes does, and so it needs a number that no loudspeaker knows.
 
-use super::filming::about_the_recording;
+use super::filming::{about_the_recording, ends_the_recording};
 use super::{Body, LOOK_AGAIN};
 use openctrl_core::action::Dial;
 use openctrl_core::answer::{ByVoice, Said, answer_about_going_on};
@@ -40,6 +40,9 @@ impl Besides {
 
     /// What of it counts. Some of it only if they said the name of openctrl before it.
     pub fn counts(self, wish: &Wish, is_called: bool) -> Option<Aside> {
+        if let Some(ends) = ends_the_recording(wish.in_english(), is_called, self) {
+            return Some(ends);
+        }
         match self {
             Besides::Own | Besides::Plays => read(wish, is_called),
             Besides::Call => read(wish, is_called).filter(|aside| {
@@ -249,6 +252,12 @@ mod tests {
         let in_a_call = |words| Besides::Call.counts(&Wish::spoken(words, None), false);
         assert!(in_a_call("stop recording") == stop);
         assert!(in_a_call("pause the recording").is_none());
+        // What they want with the video needs the name.
+        let wish = Wish::spoken("stop recording and save it", None);
+        let save = Some(Aside::EndsAnd(Wish::spoken("save it", None)));
+        assert!(Besides::Plays.counts(&wish, false) == stop);
+        assert!(Besides::Plays.counts(&wish, true) == save);
+        assert!(Besides::Call.counts(&wish, true) == stop);
     }
 
     /// The phone rings, and the person wants silence.

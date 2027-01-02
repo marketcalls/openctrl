@@ -151,6 +151,8 @@ why.
 | "send it to Mara" | Your AI finds Mara in your chat or mail and sends it, as with every [task](everything-you-can-say.md) |
 | "close it" | Closes the editor. Nothing is lost: "Closed. It is in your pictures" |
 
+- **If openctrl works on a task, that comes first.** "Send it to Mara" and "insert it" wait until it is done, and "stop" takes them
+  back. The picture is the one that you saw when you said it.
 - **The button "Send" is the same as "insert it".** It puts the picture into the app and sends nothing. Only a name sends it.
 - **"Insert it" looks first.** If another chat or document is open there by now, openctrl pastes nothing and says so. What you had
   copied before comes back to the clipboard afterwards.

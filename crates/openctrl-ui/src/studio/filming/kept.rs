@@ -5,17 +5,20 @@
 
 use super::{COPY, OPEN, names_what_to_do};
 use crate::bar::{is_still_meant, says_undo};
+use crate::studio::library::{Act, open_one};
+use crate::studio::sending::Sending;
 use crate::studio::waiting::Turn;
-use crate::studio::{Deletion, Part, SaveFilm, Studio};
+use crate::studio::{Deletion, Part, Studio};
 use gpui::Context;
 use openctrl_core::Wish;
-use openctrl_core::album::{self, Does, Id, Which};
-use openctrl_core::editor::Use;
-use openctrl_core::film::During;
+use openctrl_core::album::{Does, Id};
+use openctrl_core::film::{During, Wanted, ends_and, wanted};
 use openctrl_core::touch::takes_back;
 use std::time::{Instant, SystemTime};
 
 const IS_OVER: &str = "It is over already, and the video was kept";
+const NOTHING_TO_UNDO: &str =
+    "There is nothing to take back. The video was kept, and “throw it away” deletes it";
 
 /// What came of the last recording.
 #[derive(Default)]
@@ -25,14 +28,15 @@ pub(in crate::studio) struct Last {
     thrown_away: Option<u64>,
     /// The line about it, while it waits.
     line: Option<Turn>,
-    /// When it ended, if the bar could not say so at once. Until it does, or they say something else, "it" is this video.
-    beside_task: Option<SystemTime>,
+    /// Since when "it" is this video although the bar does not offer it, because something else stands there. Until it does, or until they
+    /// say something else.
+    is_it: Option<SystemTime>,
 }
 
 impl Last {
     /// From now on "it" is something else, or only what the bar offers.
     pub fn is_alone(&mut self) {
-        self.beside_task = None;
+        self.is_it = None;
     }
 }
 
@@ -52,12 +56,12 @@ impl Studio {
     pub(super) fn filming_goes_on(&mut self, id: &Id, why: Option<String>, cx: &mut Context<Self>) {
         self.filming.last.kept = Some(id.clone());
         self.filming.last.line = why.and_then(|why| self.says_surely(why, cx));
-        self.filming.last.beside_task = Some(SystemTime::now());
+        self.filming.last.is_it = Some(SystemTime::now());
     }
 
     fn last_one_ended(&mut self, line: Option<Turn>) {
         self.filming.last.line = line;
-        self.filming.last.beside_task = line.map(|_| SystemTime::now());
+        self.filming.last.is_it = line.map(|_| SystemTime::now());
     }
 
     /// Whether nobody was told yet that it is over, apart from what its sign says.
@@ -77,7 +81,7 @@ impl Studio {
 
     /// It ended while a task had the bar, a while ago at most. So the same words are about it as below the line that still waits.
     fn is_just_over(&self) -> bool {
-        let since = self.filming.last.beside_task.as_ref();
+        let since = self.filming.last.is_it.as_ref();
         since.is_some_and(is_still_meant)
     }
 
@@ -137,29 +141,93 @@ impl Studio {
         self.last_one_ended(line);
     }
 
-    /// What can be done with the video that the bar offers at this moment, although no button says so: "save it", "throw it away".
+    /// What can be done with the video that the bar offers at this moment, although no button says so: "save it", "send it to Mara", "cut off
+    /// the first second".
     pub fn offer_hears(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
-        let what = names_what_to_do(wish).filter(|_| wish.short().is_none());
-        if what.is_some_and(|what| self.hears_about_the_last(what, cx)) {
-            return true;
+        if wish.short().is_none() && names_what_to_do(wish) == Some(During::Stop) {
+            return self.hears_about_the_last(During::Stop, cx);
         }
-        let mut texts = std::iter::once(&wish.words).chain(&wish.english);
-        if let Some(does) = texts.clone().find_map(|text| does_to_it(text)) {
-            let Some(id) = self.takes_offered(cx) else {
-                return false;
-            };
-            match does {
-                Does::Open(_) => self.cuts(id, cx),
-                _ => self.copies_video(id, cx),
-            }
-            return true;
-        }
-        let how = texts.find_map(|text| SaveFilm::read(text));
-        let Some((id, how)) = how.and_then(|how| Some((self.takes_offered(cx)?, how))) else {
+        let Some(wanted) = wants(wish) else {
             return false;
         };
-        self.saves_video(id, how, cx);
+        if wanted == Wanted::Undo {
+            // Beside a task, it is about what that has done.
+            let is_shown = self.chooses == Some(Part::Filming) && self.in_use(cx).is_none();
+            if is_shown {
+                self.offers_one_of(NOTHING_TO_UNDO, &[COPY, OPEN], Part::Filming);
+            }
+            return is_shown;
+        }
+        let Some(id) = self.takes_offered(cx) else {
+            return false;
+        };
+        self.does_with_video(wanted, wish, id, cx);
         true
+    }
+
+    /// Before anybody has opened it. What only its window can do is done there.
+    fn does_with_video(&mut self, wanted: Wanted, wish: &Wish, id: Id, cx: &mut Context<Self>) {
+        match wanted {
+            Wanted::ThrowAway => self.throws_away(id, cx),
+            Wanted::Open => self.cuts(id, cx),
+            Wanted::Use(used) => self.uses_video(&id, used, cx),
+            Wanted::InItsWindow => self.cuts_and(id, wish, cx),
+            Wanted::InLibrary(does) => {
+                let act = match does {
+                    Does::Use(used, _) => Act::of(used),
+                    does => open_one::can_do(does),
+                };
+                if let Some(act) = act {
+                    self.library_does_with(act, id, cx);
+                }
+            }
+            Wanted::Send => {
+                let Some(Sending { before, to }) = Sending::of_video(wish) else {
+                    return;
+                };
+                match before.as_ref().map(wants) {
+                    None => self.hands_over_video(to, id, cx),
+                    Some(Some(Wanted::Use(used))) => {
+                        self.uses_video(&id, used, cx);
+                        self.hands_over_video(to, id, cx);
+                    }
+                    Some(_) => self.cuts_and(id, wish, cx),
+                }
+            }
+            Wanted::Undo => {} // nothing was done to it
+        }
+    }
+
+    /// "Stop recording and save it", in one sentence. "Stop and send it to Mara" does not say what has to stop, so beside a task it is for
+    /// that.
+    pub(super) fn filming_ends_and(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
+        let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+        let Some(ends) = texts.find_map(|text| ends_and(text)) else {
+            return false;
+        };
+        let is_meant = self.is_recording() && !self.engine.is_working() || ends.is_named;
+        if !is_meant || !self.is_recording() && !self.is_offered() {
+            return false;
+        }
+        self.ends_recording_and(Wish::spoken(ends.then, None), cx);
+        true
+    }
+
+    /// What they want with it waits until it is there.
+    pub fn ends_recording_and(&mut self, then: Wish, cx: &mut Context<Self>) {
+        if let Some(film) = &self.filming.film {
+            film.stop();
+            self.filming.then = Some((then, self.leaving.begins()));
+            cx.notify();
+        } else {
+            self.offer_hears(&then, cx);
+        }
+    }
+
+    pub(super) fn does_what_they_said(&mut self, wish: &Wish, id: &Id, cx: &mut Context<Self>) {
+        if let Some(wanted) = wants(wish) {
+            self.does_with_video(wanted, wish, id.clone(), cx);
+        }
     }
 
     /// Nothing if it is not offered any more, or if they work in a window of openctrl, because then they mean what is open there.
@@ -175,10 +243,16 @@ impl Studio {
         self.filming.last.kept.take()
     }
 
-    pub(super) fn throws_kept_away(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(id) = self.takes_offered(cx) else {
-            return false;
-        };
+    fn throws_kept_away(&mut self, cx: &mut Context<Self>) -> bool {
+        let offered = self.takes_offered(cx);
+        let is_there = offered.is_some();
+        if let Some(id) = offered {
+            self.throws_away(id, cx);
+        }
+        is_there
+    }
+
+    fn throws_away(&mut self, id: Id, cx: &mut Context<Self>) {
         let deletion = self.ask(move |pictures| pictures.delete(&[id]), cx);
         cx.spawn(async move |this, cx| {
             let deletion = deletion.await;
@@ -188,7 +262,6 @@ impl Studio {
             });
         })
         .detach();
-        true
     }
 
     /// They pressed something about the video that was kept, so what they say now is not for it any more.
@@ -232,12 +305,8 @@ impl Studio {
     }
 }
 
-/// "Open it" and "copy it", in all the words for that.
-fn does_to_it(text: &str) -> Option<Does> {
-    let does = album::read(text)?.does;
-    matches!(
-        does,
-        Does::Open(Which::It) | Does::Use(Use::Copy, Which::It)
-    )
-    .then_some(does)
+/// In the words of the person, or in their translation.
+fn wants(wish: &Wish) -> Option<Wanted> {
+    let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+    texts.find_map(|text| wanted(text))
 }

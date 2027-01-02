@@ -160,6 +160,7 @@ it is saved.
   a mirror: that is meant.
 - [ ] Lock the computer while it records, let it sleep, and unplug the recorded display. Each time the video opens and goes up to
       that moment.
+- [ ] "Stop recording and save it", in one sentence. And after another one: "cut it", "cut off the first second".
 - [ ] "Cut out from 0:05 to 0:10", "bring it back", "hide the top right corner", "undo".
 - [ ] "Save it", "save it as a GIF". Play both in another app and send the MP4 to a phone.
 - [ ] One hour with voice. Clap at the beginning and at the end: picture and sound still go together.
