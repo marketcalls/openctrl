@@ -515,12 +515,24 @@ impl Run<'_, '_> {
     ///
     /// Also gives back whether the step is risky.
     fn verdict(&self, action: &Action, target: &Target) -> (Verdict, Option<Risky>) {
-        let verdict = (self.worker.judge)(action, target, &self.memory.told);
+        let asked = self.expected.as_ref().is_some_and(|e| e.asked);
+        let asks = !self.worker.person.wants_no_questions();
+        let answers = &self.memory.answers;
+        // What only safe mode asks about is a step like any other in YOLO mode. But a no to it still holds.
+        let is_usual = |question: &Question| {
+            !asks && !asked && question.is_only_for_safe_mode() && !answers.leave_out(question)
+        };
+        let judge = |told: &Told| match (self.worker.judge)(action, target, told) {
+            Verdict::Ask(question) if is_usual(&question) => {
+                Verdict::Go(question.person_said_yes())
+            }
+            verdict => verdict,
+        };
+        let verdict = judge(&self.memory.told);
         if !matches!(verdict, Verdict::Go(_)) {
             let risky = Risky::of(&verdict);
             return (verdict, Some(risky));
         }
-        let asked = self.expected.as_ref().is_some_and(|e| e.asked);
         if !can_commit(action) && !asked {
             return (verdict, None);
         }
@@ -532,11 +544,9 @@ impl Run<'_, '_> {
             },
             false => told.without_the_order(),
         };
-        let stricter = (self.worker.judge)(action, target, &nobody_said);
+        let stricter = judge(&nobody_said);
         let risky = Some(Risky::of(&stricter));
         // In safe mode an order is what the question is about, and not the answer to it.
-        let asks = !self.worker.person.wants_no_questions();
-        let answers = &self.memory.answers;
         let is_asked = |question: &Question| {
             question.settled(asks, told).is_none() || answers.leave_out(question)
         };

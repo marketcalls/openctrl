@@ -370,6 +370,8 @@ way around them.
 | `openctrl does not type or press anything where commands are run.` | Terminals, consoles, the window Run of Windows. Opening them, looking, scrolling and reading is allowed |
 | `The app that your coding agent runs in is off limits, so that it cannot approve itself.` | |
 | `openctrl does not touch its own windows.` | |
+| `openctrl does not change its own settings. Only you do that, in its window or by voice.` | Its folder and its files, in an editor, a file window or a dialog, in both modes. Reading them is allowed |
+| `openctrl does not end itself. Only you do that, in its menu.` | |
 | `openctrl never works in password managers.` | Also `… in apps for sign-in codes.`, `… in wallets.` and `… in banks, brokers and payment services.` |
 | `Only you can answer the system’s questions about permissions and passwords.` | |
 | `Private messages are closed to coding agents until you allow this app in Settings.` | The person can allow it there, for each app: page "MCP", "Encrypted mail and messaging apps" |

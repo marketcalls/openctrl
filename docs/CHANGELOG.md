@@ -149,6 +149,15 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   question says what will happen, to whom and how much, and its button has the verb, also if the button on the screen is in Hindi,
   Tamil or another language that openctrl knows. "Go to checkout" and a "Share" that only opens a dialog are not the last step, so
   nobody is asked there. [More](guide/safety.md#yolo-mode-and-safe-mode)
+- **Safe mode knows many more commands and addresses.** In a terminal it also asks before a mail goes out that you said word for
+  word, and before a command that deletes on a server or in a container, empties a file, deploys, pays, opens a file or the
+  firewall to others, signs in, or runs something straight from the internet. It asks before openctrl opens an address that signs
+  you out, deletes, cancels or orders something. Commands of every day are not asked about. YOLO mode stays as it was. Not tried
+  on Windows yet. [More](guide/safety.md#what-safe-mode-asks)
+- **No AI can switch the questions off behind your back.** openctrl's own settings are closed for every AI and every agent, in both
+  modes: in a terminal, in an editor, in a file window and in a dialog that saves. Before, one line in a terminal was enough if it
+  wrote the path in an unusual way. The same counts for ending or uninstalling openctrl from there. Reading the settings is allowed
+  now. A script that somebody wrote elsewhere can still do it. Not tried on Windows yet. [More](guide/safety.md#terminals)
 - **"Show it" at the end of an order.** Nothing waits for you in YOLO mode, so you can work elsewhere meanwhile. At the end, the bar
   says what was done and in how many steps. "Show it", said or clicked, brings back the window in which the order ended, also after
   a coding agent. "Show steps" opens the list. Both are understood in Hindi and Tamil, too.
