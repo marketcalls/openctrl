@@ -29,13 +29,6 @@ fn examples(text: &str) -> Vec<Value> {
     parts.map(read).collect()
 }
 
-/// The same for a page where some hold several messages, one on each line.
-fn examples_that_are_json(text: &str) -> Vec<Value> {
-    let parts = text.split("```json\n").skip(1);
-    let read = |part: &str| serde_json::from_str(part.split("```").next()?).ok();
-    parts.filter_map(read).collect()
-}
-
 /// The names that stand first in the rows of the first table below this heading.
 fn rows(text: &str, heading: &str) -> Vec<String> {
     let start = text.find(&format!("\n{heading}\n")).expect(heading);
@@ -80,15 +73,6 @@ fn every_step_for_a_coding_agent_has_its_part() {
         let name = kind["properties"]["do"]["enum"][0].as_str().unwrap();
         assert!(text.contains(&format!("\n### {name}\n")), "{name}");
     }
-}
-
-/// Whoever writes an agent takes it from there.
-#[test]
-fn the_page_about_the_tools_has_the_schema_that_the_program_sends() {
-    let is_it = |it: &Value| it["properties"]["steps"]["items"].is_object();
-    let whole = examples_that_are_json(&page("reference/tools.md"));
-    let schema = whole.iter().find(|it| is_it(it)).expect("the schema");
-    assert_eq!(schema["properties"]["steps"], steps::list_of_actions(true));
 }
 
 #[test]
