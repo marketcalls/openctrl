@@ -20,6 +20,9 @@ const PARTS: u32 = 90_000;
 pub(super) const PACKET: u64 = 1_024;
 /// After this time a piece is complete.
 const PIECE: u64 = PARTS as u64;
+/// Windows reads a file in blocks of this length. If the head of a piece lies in two of them, it takes that for the end of an unfinished
+/// file, and all pieces from there on are lost for the person.
+const BLOCK: u64 = 512 * 1_024;
 /// An atom that says "nothing is here", and has room for a large one that says "all of this is data".
 const ROOM: usize = 16;
 
@@ -212,7 +215,7 @@ impl<W: Write + Seek> Mp4<W> {
         }
         self.pieces += 1;
         let place = self.length;
-        let (bytes, runs) = piece(&self.tracks, self.pieces, end);
+        let (bytes, runs) = piece(&self.tracks, self.pieces, end, place);
         for (track, run) in self.tracks.iter_mut().zip(runs) {
             let count = track.waiting.len() as u32;
             if count > 0 {
