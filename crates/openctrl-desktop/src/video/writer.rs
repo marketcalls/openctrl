@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::channel;
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// An MP4 that is being written. All of it can be used from any thread. Without [`finish`](Writer::finish) the file is completed
 /// when this is dropped, and that waits as well. Nobody has the file open any more after that, because Windows neither reads nor moves
@@ -20,6 +20,8 @@ pub struct Writer {
 
 /// The first video after the start of the computer can take some seconds.
 const LIMIT: Duration = Duration::from_secs(20);
+/// So long the file may take to be closed after an encoder was too slow. On a busy computer it was open for 0.4 seconds longer.
+const CLOSES: Duration = Duration::from_secs(5);
 
 impl Writer {
     /// Nothing may have this name yet. Waits until the system is ready.
@@ -116,6 +118,15 @@ impl Writer {
         let _ = fs::remove_file(&self.file); // it may be gone already, and it was not there before
     }
 
+    fn closes_in_time(&self) -> bool {
+        let is_open = || self.thread.as_ref().is_some_and(|it| !it.is_finished());
+        let since = Instant::now();
+        while is_open() && since.elapsed() < CLOSES {
+            thread::sleep(Duration::from_millis(3));
+        }
+        !is_open()
+    }
+
     fn wait(&mut self) {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join(); // it has nothing to say any more
@@ -126,8 +137,8 @@ impl Writer {
 impl Drop for Writer {
     fn drop(&mut self) {
         let result = self.end(Duration::ZERO); // whoever wants to know has asked before
-        // The thread still has to close the file. If the system hangs, nobody waits for it again.
-        if result != Err(Trouble::TooSlow) {
+        // The thread still has to close the file. If the system hangs, nobody waits for it for ever.
+        if result != Err(Trouble::TooSlow) || self.closes_in_time() {
             self.wait();
         }
     }
@@ -155,19 +166,22 @@ pub(crate) mod tests {
     fn nobody_has_the_file_open_any_more_afterwards() {
         let format = format(SIZE, &[], Pace::Live);
         let folder = Folder::new();
-        for round in 0..10 {
+        for round in 0..12 {
             let file = folder.file(&format!("{round}.mp4"));
             let Some(writer) = writer(&file, &format) else {
                 return;
             };
-            let fails = round % 2 == 1;
-            if fails {
-                fail_at_the_end(&file, Trouble::NoSpace);
+            let wanted = match round % 3 {
+                0 => Ok(()),
+                1 => Err(Trouble::NoSpace),
+                _ => Err(Trouble::TooSlow),
+            };
+            if let Err(trouble) = &wanted {
+                fail_at_the_end(&file, trouble.clone());
             }
             writer.picture(numbered(0, SIZE)).unwrap();
             let line = writer.line.clone();
-            let result = writer.finish(Duration::from_secs(1));
-            assert_eq!(result.is_err(), fails, "{result:?}");
+            assert_eq!(writer.finish(Duration::from_secs(1)), wanted);
             assert_eq!(Arc::strong_count(&line), 1, "round {round}");
         }
     }
