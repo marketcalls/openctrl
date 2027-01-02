@@ -15,7 +15,7 @@ use crate::overlay::{Options, Overlay};
 use crate::photo::PhotoWindow;
 use crate::quit;
 use crate::studio::{Films, Finished, LibraryWindow, Pictures, Studio};
-use crate::voice::Moment;
+use crate::voice::{Moment, NoService};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gpui::{
     AnyWindowHandle, AppContext, Context, Entity, MouseDownEvent, MouseUpEvent, Render,
@@ -87,6 +87,12 @@ impl Stage {
 
     /// Said aloud. If one of its windows is in front, that one hears it first.
     pub fn hears(&mut self, words: &str) {
+        self.hears_words(words);
+        self.goes_on();
+    }
+
+    /// Nothing that the engine shows has arrived yet.
+    fn hears_words(&mut self, words: &str) {
         let front = self.cx.update(|cx| cx.active_window());
         self.hear(Moment::Starting);
         // The bar only floats above the others, but here every new window is the active one.
@@ -95,7 +101,6 @@ impl Stage {
             self.cx.run_until_parked();
         }
         self.hear(Moment::Over(words.into()));
-        self.goes_on();
     }
 
     fn hear(&mut self, moment: Moment) {
@@ -103,6 +108,25 @@ impl Stage {
             assert!(overlay.hear(moment, cx), "nobody listens");
         });
         self.cx.run_until_parked();
+    }
+
+    /// Said with the keys held. The speech service does not take its key any more, and this computer has understood the words.
+    pub fn hears_without_the_service(&mut self, words: &str) {
+        self.hears_words(words);
+        self.hear(Moment::Instead(NoService::KeyRefused));
+        self.goes_on();
+    }
+
+    /// Whether the person can read that the speech service does not work.
+    pub fn tells_of_the_service(&mut self) -> bool {
+        self.goes_on();
+        let Some(bar) = self.bar() else {
+            return false;
+        };
+        let mut view = VisualTestContext::from_window(bar.into(), &self.cx);
+        let mut stands = |name| view.debug_bounds(name).is_some();
+        // While a task runs, it is the line below that.
+        stands("about the words") || stands("why it does not listen")
     }
 
     /// Presses what has this name in the window in front, such as "Copy".

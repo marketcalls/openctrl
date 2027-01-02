@@ -4,8 +4,8 @@ mod reading;
 mod studio;
 mod visits;
 
-use reading::DONE_STAYS;
 pub use reading::stays;
+use reading::{DONE_STAYS, reads};
 
 use crate::bar::{Bar, BarEvent};
 use crate::engine::Engine;
@@ -270,7 +270,7 @@ impl Overlay {
     }
 
     /// If the bar asked for them, it leaves only now. Otherwise the app from before would come back in front of them. Whoever
-    /// speaks without a key is still heard, or they would need a hand from now on.
+    /// speaks without a key is still heard, or they would need a hand from now on. And what is said only once can be read first.
     pub fn settings_are_in_front(&mut self, cx: &mut Context<Self>) {
         if self.scene(cx, |scene| matches!(scene, Scene::Numbers(_))) {
             self.numbers.update(cx, |numbers, cx| numbers.leave(cx));
@@ -283,13 +283,15 @@ impl Overlay {
         let Slot::Open { window, .. } = self.slot else {
             return;
         };
-        if !window.read(cx).is_ok_and(Bar::is_open_soon) {
+        let tells = window.read(cx).ok().and_then(Bar::tells_who_recognizes);
+        if tells.is_none() && !window.read(cx).is_ok_and(Bar::is_open_soon) {
             return self.want(State::Hidden, cx);
         }
         let _ = window.update(cx, |bar, _, cx| bar.answered_elsewhere(cx));
         self.want(State::Watching, cx);
         let keep = self.preferences.read(cx).settings().keep_visible;
-        self.leaving = (!keep).then(|| self.leave_after(DONE_STAYS, cx));
+        let stays = tells.map_or(DONE_STAYS, reads);
+        self.leaving = (!keep).then(|| self.leave_after(stays, cx));
         // They open in the middle.
         let below = |this: &mut Overlay, displays: &[Display], _: &mut Context<Overlay>| {
             this.corner = place::sent(displays, this.corner, &[Edge::Bottom]).0;

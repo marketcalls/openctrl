@@ -902,7 +902,7 @@ Three sentences: what is wrong, what happens meanwhile, and what you can do. ope
 
 | What happens meanwhile | When |
 |---|---|
-| `Until it works again, this computer understands you by itself.` | It knows your language. This is said once, until you speak again |
+| `Until it works again, this computer understands you by itself.` | It knows your language. This is said once, until you speak again. If the editor or the library opens meanwhile, the bar stays until you can have read it |
 | `Until it works again, I only hear words like “stop”, “wait” and “go on”, and short orders in English.` | It does not know your language, so say those words in English, too. This stays for as long as it lasts |
 | Nothing stands there, and about the key: `Please enter one in the settings.` | No speech model is on this computer, so nothing that you say is understood |
 

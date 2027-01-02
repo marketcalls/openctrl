@@ -572,3 +572,32 @@ fn what_only_a_video_or_a_picture_can_mean_finds_its_window() {
     }
     assert_eq!(story.stage.marks().len(), 1);
 }
+
+/// It is told once, right after the words in which it happened, because this computer has understood them. They are done all the same,
+/// also by a window of openctrl, and nobody has to read it faster because of that.
+#[test]
+fn a_refused_key_is_told_in_the_middle_of_everything() {
+    if !has_videos() {
+        return;
+    }
+    let mut story = Both::new("refused");
+    story.records("record the screen", Millis(2_500));
+    story.will_make(&["Water", "Rivers"]);
+    story.stage.hears_without_the_service(WATER);
+    assert!(story.stage.tells_of_the_service(), "slides are made");
+    story.is_line("It is open");
+    story.is(Phase::Records);
+    story.stage.hears_without_the_service("stop the recording");
+    assert!(story.stage.tells_of_the_service(), "a video was made");
+    story.is_kept();
+    story.opens();
+    story
+        .stage
+        .hears_without_the_service("cut the first second");
+    assert!(story.stage.tells_of_the_service(), "a video is cut");
+    assert_eq!(story.stage.changes().start, Millis(1_000));
+    let picture = "take a picture of this window";
+    story.stage.hears_without_the_service(picture);
+    story.stage.until("the editor opens", Stage::has_editor);
+    assert!(story.stage.tells_of_the_service(), "a picture is open");
+}
