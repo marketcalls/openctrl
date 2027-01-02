@@ -197,6 +197,7 @@ More about it: [Safety](safety.md).
 | Choose or change the AI | [Choosing your AI](choosing-your-ai.md) |
 | Speak instead of typing | [Speaking](speaking.md) |
 | See everything you can say | [Everything you can say](everything-you-can-say.md) |
+| Have a presentation made | [Presentations](presentations.md) |
 | Give it a longer job | [Whole jobs](whole-jobs.md) |
 | Know what every switch does | [Settings](settings.md) |
 | Let your coding agent use openctrl | [MCP](mcp.md) |

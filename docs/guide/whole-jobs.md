@@ -20,6 +20,7 @@ measured is in [the benchmark](../benchmarks/README.md).
 | An agreement | "Chat with Sam until we have a time for Sunday" | [Conversations](#conversations) |
 | To wait for something | "Tell me when the download is finished" | [Waiting](#waiting) |
 | Something from a long text | "Did their profit grow? It is in this report" | [Long texts](#long-texts) |
+| A presentation | "Make a presentation with eight slides about water" | [Presentations](presentations.md) |
 | A story or a report in a document | "Write a very long story about a lighthouse in the document" | [Writing a long text](#writing-a-long-text) |
 | What is said in a clip | "Explain what they say in this video" | [Clips and voice messages](#clips-and-voice-messages) |
 | A chart | "Draw the support lines into this chart" | [Charts](#charts) |
@@ -115,6 +116,7 @@ pictures beside it.
   project files of some editors: "A file of this kind can start something by itself, so openctrl does not write it. If the program
   needs one, tell the person what to type."
 - **Files of a presentation app, and of apps for documents and tables** are not written as text, because no app would open them.
+  For slides, openctrl has steps of its own: [Presentations](presentations.md).
 - **A file that you or another program changed** is not written over. The AI has to read it again first and keep what you changed.
 - **A project with the same name** is not taken for a new one. It goes on with the old one or takes another name.
 - **After reading a page, a mail or a file of others,** openctrl writes software only if your own words asked for something like
@@ -411,6 +413,7 @@ More is in [When something does not work](troubleshooting.md).
 
 ## For coding agents
 
-These jobs belong to the AI inside openctrl. Through MCP, a coding agent has no steps for files, long waits, pictures, listening
-and drawing on the screen, because it has its own ways or gets no pictures. `draw`, `read_text`, `read_on` and `wait_for` are
-there. All of them are in [Steps](../reference/steps.md).
+These jobs belong to the AI inside openctrl. Through MCP, a coding agent has no steps for files of software, long waits, pictures,
+listening and drawing on the screen, because it has its own ways or gets no pictures. `draw`, `read_text`, `read_on` and `wait_for`
+are there, and so are the steps for [presentations](presentations.md#for-coding-agents). All of them are in
+[Steps](../reference/steps.md).

@@ -1,0 +1,113 @@
+# Presentations
+
+Say what the presentation is about. openctrl writes the slides, saves them as a real file, and opens it in your presentation app. You
+are asked nothing on the way, and you can change every word afterwards, by voice or in the app.
+
+**Please read this first.** This is new after 0.3.0. It was tested with made-up apps and recorded answers of an AI, and what stands in
+the files was read and compared. **In a real presentation app, nobody has tried it yet.** So look at the first ones with care, and
+[tell us](https://github.com/marketcalls/openctrl/issues) what went wrong.
+
+You need an AI for it: your own agent or a key, see [Choosing your AI](choosing-your-ai.md). Any presentation app will do that opens
+files with the ending `.pptx`.
+
+## Make one
+
+| You say | What happens |
+|---|---|
+| "Make a presentation with eight slides about water pollution" | Eight slides with titles, points, a table or a big number, and notes for you as the speaker |
+| "Make a PPT about our garden" | The same. Without a number, the AI decides how many slides fit |
+| "पानी के प्रदूषण पर आठ स्लाइड की एक प्रेजेंटेशन बनाओ" | The slides come in the language that you speak |
+| "தண்ணீர் மாசு பத்தி ஒரு ppt பண்ணு" | The same in Tamil |
+| "Make a presentation in Hindi about the rivers of India" | Any language that you name |
+| "Make a dark presentation about the stars" | There are three looks: white with blue, black with yellow, and cream with green |
+| "Make a presentation with sixty slides about the history of the city" | The slides come ten at a time. The bar says how far it is, and the app opens once, at the end |
+| "Make a presentation from this page" | The AI reads the window in front first |
+
+- **You can say the name of your presentation app** instead of the word "presentation", also in Hindi and Tamil. openctrl knows the
+  names of the apps that are on this computer and open such files.
+- **Say everything that matters in one go:** for whom it is, how long the talk is, what must be on it. openctrl does not ask you about
+  any of it.
+- **The only questions that are left** are for what nobody else can know, for example what it is about if you have not said that.
+- **"Stop"** ends it at any moment. What is written by then stays, and openctrl tells you where it is.
+
+## Change it
+
+The presentation that you made last is meant, if you name no other one. This also works hours or days later.
+
+| You say | What happens |
+|---|---|
+| "Add a slide about wells" | One slide more at a fitting place. All others stay as they were |
+| "Take out slide 4" | It is gone |
+| "Move slide 2 to the end" | It stands at the end |
+| "Make the title on slide 3 shorter" | Only this title changes |
+| "Make the text on slide 5 larger" | There are three sizes: smaller, normal and larger |
+| "Put this picture on slide 2" | The picture that you made or opened last in openctrl. It is cut to fit and never stretched |
+| "Take a picture of this window and put it on slide 2" | Both in one go |
+| "Translate the presentation into Tamil" | The AI writes every slide anew |
+| "Shorten the presentation, and don't save over the old one" | You have two files then |
+
+openctrl closes the window of the presentation, changes the file and opens it again.
+
+**If you have worked on it yourself in the meantime,** your file stays as it is, and the new one comes beside it under another name.
+openctrl tells you that. What you changed by hand is only in your own file then.
+
+## Take it back
+
+| You say | What happens |
+|---|---|
+| "Undo that" | A new presentation goes into the trash. A changed one is as it was before |
+| "Do it again", "bring it back" | Right after that, it is there again |
+
+Both need no AI, and count for the last thing that openctrl did, up to 5 minutes ago. What a coding agent made can be taken back in
+the same way.
+
+## Where the file is
+
+In **Documents**, under the name of the presentation. If there is a file with this name already, the new one gets a number behind it.
+
+- **A Mac asks once** whether openctrl may use the Documents folder. Only you can answer that, so make a small first presentation
+  while you are there. If you do not allow it, the file goes into Downloads or your home folder.
+- **Without a presentation app** the folder opens with the file selected, and openctrl tells you where it is. You can send the file to
+  a computer that has one.
+- **For a PDF,** say "save it as a PDF". The AI uses the window of your app for that.
+- **openctrl keeps the content of the last 20** in its own folder on this computer, so that it can change them later. If you delete
+  the file, this goes as well. More: [Privacy](privacy.md).
+
+## What it does not do
+
+- **No questions, in no mode.** Nothing is sent, paid or deleted here. So openctrl does not ask, also if you have switched on "Ask
+  before paying, deleting and sending".
+- **No charts that can be edited, no animations, no sound, no video and no templates of your own.** Numbers come as a table or as one
+  big number. You can add the rest in your app.
+- **No pictures from the internet.** Only those that you have made or opened in openctrl.
+- **Presentations that openctrl did not make** can only be changed in their app, click by click. That is slower and works less surely.
+- **It does not check what the AI writes.** Look at numbers and names before you show them to somebody.
+
+| Limit | |
+|---|---|
+| Slides in one presentation | 200 |
+| Points on a slide | 8 |
+| Columns | 3 |
+| Table | 8 rows and 6 columns |
+| Notes for a slide | 3,000 letters |
+
+Text that is too long for a slide first becomes a little smaller. If that is not enough, it goes on on a second slide with the same
+title, and nothing is lost.
+
+## When something goes wrong
+
+| What you see or hear | What helps |
+|---|---|
+| "No app on this computer shows presentations" | Install one, or open the file somewhere else |
+| "The presentation could not be opened in …" | Open the file yourself. Perhaps you told openctrl to stay out of this app |
+| "The system does not let me write into your documents" | Mac: allow it under Privacy & Security, "Files and Folders". Windows: "Controlled folder access" in Windows Security |
+| A window for signing in or about news of the app lies on it | Say "close this window". openctrl signs in nowhere |
+| The AI did something else in the app | Say "stop", and then "make a presentation about …" with the word "presentation" in it |
+| "Add a slide" changed another presentation | Say its name: "add a slide about wells to Clean water" |
+
+All sentences of openctrl stand in [Messages](../reference/messages.md).
+
+## For coding agents
+
+A coding agent can do the same through [MCP](mcp.md): `make_slides`, `change_slides` and `read_slides` are steps of the tool
+`do_steps`. What it has to send stands in [Steps](../reference/steps.md#make_slides).

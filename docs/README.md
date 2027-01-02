@@ -13,6 +13,7 @@ Written from the code of version 0.3.0. New here? Begin with [Start here](guide/
 | [Everything you can say](guide/everything-you-can-say.md) | All sentences that work without AI, and how to ask for the rest |
 | [Choosing your AI](guide/choosing-your-ai.md) | Your own agent, a key, a model on your computer, and what each costs |
 | [MCP](guide/mcp.md) | Letting your coding agent work your apps |
+| [Presentations](guide/presentations.md) | Making, changing and taking back slides, by voice |
 | [Whole jobs](guide/whole-jobs.md) | Software, drawings, long tasks, chats, waiting |
 | [Saved tasks](guide/saved-tasks.md) | What it remembers, when, and how to forget it |
 | [Safety](guide/safety.md) | What it asks, refuses and never touches, and the limits of that |

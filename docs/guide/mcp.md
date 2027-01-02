@@ -327,7 +327,7 @@ You speak to your agent as always. It helps to say that it should use openctrl, 
 | "Open the page that you just built in my browser, fill in the form, and tell me what is wrong." | It opens the page, types, presses, and reads what comes |
 | "Put the totals from this file into the sheet that I have open." | It types into the cells, one after the other |
 | "Make a note in Notes with the three open points." | It opens Notes and types |
-| "Make a presentation with six slides about this project." | It writes what stands on the slides. openctrl makes the file in Documents and opens it in your presentation app, without a question |
+| "Make a presentation with six slides about this project." | It writes what stands on the slides. openctrl makes the file in Documents and opens it in your presentation app, without a question. More: [Presentations](presentations.md) |
 
 You see in the bar what it is doing, step by step, and at the end for example "claude-code did 4 steps" or "claude-code looked at
 your screen".

@@ -918,7 +918,8 @@ These are all the places with these words: 1.
 ### make_slides
 
 Makes a presentation as a real file of the kind `.pptx` in Documents, and opens it in the presentation app of the person. You write
-only the content. openctrl chooses the layout, so there is no clicking through the app, and the person can change everything.
+only the content. openctrl chooses the layout, so there is no clicking through the app, and the person can change everything. What
+people can say for it stands in [Presentations](../guide/presentations.md).
 
 | Part | Type | |
 |---|---|---|

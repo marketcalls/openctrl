@@ -282,6 +282,7 @@ Everything where somebody has to look at the screen, choose, think or write. Som
 | To understand a clip | "What do they say in this video?" |
 | To wait for something | "Tell me when the download is done" |
 | To hold a conversation | "Ask Kim in the chat which day suits, and agree on one" |
+| To have slides made | "Make a presentation with eight slides about water pollution", then "add a slide about wells". More: [Presentations](presentations.md) |
 | To get a small program | "Write a game in which a ball jumps over boxes" |
 
 Good to know:
