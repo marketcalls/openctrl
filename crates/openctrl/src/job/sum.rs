@@ -15,19 +15,16 @@ impl Job {
         Job::at_once_or(wish, AtOnce::Sum(answer))
     }
 
-    /// Writes it, or says what comes out. Nothing if it is no sum, or if the AI has to do it.
+    /// Writes it, or says what comes out. Nothing if the AI has to do it.
     pub(super) fn sum_or_text(
         &mut self,
+        comes_out: Outcome,
         tools: &dyn Tools,
         face: &mut Face,
         signal: &Signal,
         begins: &dyn Fn(bool),
         typed: &mut Option<Typed>,
     ) -> Result<Option<Ended>, Problem> {
-        let Some((AtOnce::Sum(answer), _)) = &self.local else {
-            return Ok(None);
-        };
-        let outcome = Outcome::Said(answer.clone());
         let (before, wish) = (typed.clone(), self.fresh.clone());
         if let Some(last) = typed.take()
             && let Some(ended) = self.perhaps_text(last, tools, face, signal, begins, typed)?
@@ -40,6 +37,6 @@ impl Job {
         }
         // Nothing came behind the text, so they can still go on with it.
         *typed = before;
-        Ok(Some(self.over(outcome, tools)))
+        Ok(Some(self.over(comes_out, tools)))
     }
 }

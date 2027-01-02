@@ -435,9 +435,6 @@ impl Job {
         {
             self.local = Some((AtOnce::Touch(touch), told(wish)));
         }
-        if let Some(ended) = self.sum_or_text(tools, face, signal, begins, typed)? {
-            return Ok(ended);
-        }
         if let Some(ended) = self.at_once(tools, face, signal, begins, typed)? {
             return Ok(ended);
         }
@@ -602,6 +599,10 @@ impl Job {
                 AboutAi::Think(effort) => Outcome::Done(tools.think(*effort)?),
             };
             return Ok(Some(self.over(outcome, tools)));
+        }
+        if let AtOnce::Sum(answer) = local {
+            let outcome = Outcome::Said(answer.clone());
+            return self.sum_or_text(outcome, tools, face, signal, begins, typed);
         }
         if self.is_about_a_photo(local) && matches!(tools.ai(), Ok(Some(_))) {
             return Ok(None);

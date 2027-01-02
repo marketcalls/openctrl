@@ -168,14 +168,14 @@ to the AI.
 1. Something waits for an answer or a choice (`what_waits`).
 2. The words go on with a text that was typed a moment ago (`text_or_more`).
 3. "Unmute me" during a call (`own_microphone`).
-4. A sum, after the question whether it is the next piece of a text (`sum_or_text`).
-5. A local command, a touch command or a question about the AI (`at_once`).
-6. Words that may belong to the text before (`perhaps_text`).
-7. "Thank you" gets `You are welcome`.
-8. A saved task for exactly these words. Never for words that are only a translation.
-9. The AI.
+4. A local command, a touch command, a sum or a question about the AI (`at_once`). A sum may be the next piece of a text, so for that
+   the next point comes first (`sum_or_text`).
+5. Words that may belong to the text before (`perhaps_text`).
+6. "Thank you" gets `You are welcome`.
+7. A saved task for exactly these words. Never for words that are only a translation.
+8. The AI.
 
-Points 8 and 9 need the stop watch, a `Desktop` and the `Rules`. If one of them is missing, the job does not begin, and the card
+Points 7 and 8 need the stop watch, a `Desktop` and the `Rules`. If one of them is missing, the job does not begin, and the card
 says what is missing. As soon as it is there, the task goes on from where it was.
 
 ## The task loop
