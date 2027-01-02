@@ -91,8 +91,9 @@ fn sends(text: &str) -> bool {
     editor::sends(text).is_some()
 }
 
+/// Or the library asks which one, if the sentence does not say that.
 fn finds(text: &str) -> bool {
-    album::read(text).is_some()
+    album::read(text).is_some() || album::deletes_something(text).is_some()
 }
 
 fn is_understood(heading: &str, text: &str) -> bool {
