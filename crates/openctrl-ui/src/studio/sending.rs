@@ -86,6 +86,15 @@ impl Studio {
     }
 }
 
+/// "Put it on slide 2": nobody gets it.
+fn is_for_slides(wish: &Wish) -> bool {
+    let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+    texts.any(|text| {
+        let sent = sends(text).or_else(|| sends_video(text));
+        sent.is_some_and(|it| it.for_slides)
+    })
+}
+
 /// What goes into another app.
 pub(super) enum Goes {
     Picture(Finished),
@@ -101,7 +110,8 @@ impl Studio {
         way: OnItsWay,
         cx: &mut Context<Self>,
     ) {
-        let says = match to {
+        let says = match &to {
+            Some(wish) if is_for_slides(wish) => ASKS_LATER,
             Some(_) => "I send it when this is done",
             None => "I insert it when this is done",
         };

@@ -172,6 +172,18 @@ fn a_video_is_sent_when_the_task_is_done(cx: &mut TestAppContext) {
     assert!(did(&desk).is_empty());
 }
 
+/// "I send it" would sound as if it went out to somebody.
+#[gpui::test]
+fn what_goes_onto_a_slide_is_not_called_sent(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    desk.works(cx);
+    is_over(&film, kept(), cx);
+    desk.hears("put it on slide 2", cx);
+    let told = desk.bar(cx).read_with(cx, |bar, _| bar.was_told()).unwrap();
+    assert_eq!(told.as_deref(), Some("I do that when this is done"));
+}
+
 /// The ears hear it also while the bar is closed.
 #[gpui::test]
 fn the_ears_say_what_follows_the_end(cx: &mut TestAppContext) {
