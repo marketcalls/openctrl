@@ -20,6 +20,7 @@ struct Marks {
     ordered: Option<Instant>,
     looks: Option<Instant>,
     asks: Option<Instant>,
+    takes_over: Option<Instant>,
     hears: Option<Instant>,
     acts: Option<Instant>,
 }
@@ -31,6 +32,8 @@ pub enum Mark {
     Looks,
     /// The AI
     Asks,
+    /// The AI was asked before the order, and its reply is carried out now.
+    TakesOver,
     /// The first step of a reply
     Hears,
     /// Something happens on the screen.
@@ -52,6 +55,8 @@ pub struct FirstStep {
     pub thinks: Option<Duration>,
     /// Until something happens on the screen
     pub acts: Option<Duration>,
+    /// It came from the AI. If that had begun to think before the order, no stretch says so.
+    pub with_ai: bool,
 }
 
 impl Stopwatch {
@@ -78,6 +83,7 @@ impl Stopwatch {
         let moment = match mark {
             Mark::Looks => &mut marks.looks,
             Mark::Asks => &mut marks.asks,
+            Mark::TakesOver => &mut marks.takes_over,
             Mark::Hears => &mut marks.hears,
             Mark::Acts => &mut marks.acts,
         };
@@ -101,6 +107,7 @@ impl Stopwatch {
             looks: until(marks.asks),
             thinks: until(marks.hears),
             acts: until(Some(acts)),
+            with_ai: marks.asks.or(marks.takes_over).is_some(),
         })
     }
 
@@ -118,6 +125,7 @@ impl FirstStep {
             "looks_ms": ms(self.looks),
             "thinks_ms": ms(self.thinks),
             "acts_ms": ms(self.acts),
+            "with_ai": self.with_ai,
         })
     }
 }
@@ -203,6 +211,7 @@ mod tests {
             looks: Some(ms(95)),
             thinks: Some(ms(1_200)),
             acts: Some(ms(300)),
+            with_ai: true,
         };
         assert_eq!(marked(true, &ALL).first_step(), Some(expected));
         // Typed, and the words are from before.

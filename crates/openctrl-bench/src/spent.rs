@@ -36,12 +36,8 @@ pub struct FirstStep {
     pub thinks_ms: Option<u64>,
     /// Until something happens on the screen
     pub acts_ms: Option<u64>,
-}
-
-impl FirstStep {
-    fn needed_an_ai(&self) -> bool {
-        self.looks_ms.is_some() || self.thinks_ms.is_some()
-    }
+    /// The step came from the AI, also if that had begun to think while somebody still spoke. Then there is no time for it here.
+    pub with_ai: bool,
 }
 
 impl Spent {
@@ -123,7 +119,7 @@ fn stretches(title: &str, runs: &[&Run]) -> String {
     let correct = (runs.iter()).filter(|run| run.verdict == Verdict::Correct);
     let (with_ai, without): (Vec<_>, Vec<_>) = correct
         .map(|run| run.spent.first)
-        .partition(FirstStep::needed_an_ai);
+        .partition(|first: &FirstStep| first.with_ai);
     let half = |runs: &[FirstStep], stretch: fn(&FirstStep) -> Option<u64>| {
         let times = runs.iter().filter_map(stretch);
         let times: Vec<_> = times.map(Duration::from_millis).collect();
@@ -176,7 +172,7 @@ mod tests {
                 r#"{"event":"waited","ms":700,"in_vain":false}"#,
                 r#"{"event":"waited","ms":10000,"in_vain":true}"#,
                 r#"{"event":"ai_call","model":"m-1","sent_tokens":1,"known_tokens":0,"received_tokens":1,"waited_ms":700,"only_done":true}"#,
-                r#"{"event":"finished","outcome":"done","first":{"begins_ms":4,"looks_ms":120,"thinks_ms":1500,"acts_ms":30}}"#,
+                r#"{"event":"finished","outcome":"done","first":{"begins_ms":4,"looks_ms":120,"thinks_ms":1500,"acts_ms":30,"with_ai":true}}"#,
             ],
         )
     }
@@ -195,6 +191,7 @@ mod tests {
                 looks_ms: Some(120),
                 thinks_ms: Some(1_500),
                 acts_ms: Some(30),
+                with_ai: true,
             },
         };
         assert_eq!(told().spent, expected);
@@ -207,7 +204,7 @@ mod tests {
             ..told()
         };
         // Quick, and wrong: that is no first step to be proud of.
-        let quick = r#"{"event":"finished","outcome":"done","first":{"begins_ms":0,"looks_ms":10,"thinks_ms":20,"acts_ms":0}}"#;
+        let quick = r#"{"event":"finished","outcome":"done","first":{"begins_ms":0,"looks_ms":10,"thinks_ms":20,"acts_ms":0,"with_ai":true}}"#;
         let (one, wrong) = (told(), run(Verdict::Failed, &[quick]));
         let text = section(&[
             ("First time", vec![&one, &wrong, &disturbed]),
@@ -243,6 +240,15 @@ mod tests {
         ] {
             assert!(text.contains(row), "{row} is missing:\n{text}");
         }
+    }
+
+    /// It thought while somebody still spoke. So nobody waited for it, and it was used all the same.
+    #[test]
+    fn an_order_for_which_the_ai_thought_early_is_none_without_an_ai() {
+        let early = r#"{"event":"finished","outcome":"done","first":{"hears_ms":900,"begins_ms":5,"acts_ms":80,"with_ai":true}}"#;
+        let text = section(&[("First time", vec![&run(Verdict::Correct, &[early])])]);
+        let row = "| First time | 0.01 s | – | – | 0.08 s | – |";
+        assert!(text.contains(row), "{row} is missing:\n{text}");
     }
 
     /// The app of today is measured against versions that do not know these events.

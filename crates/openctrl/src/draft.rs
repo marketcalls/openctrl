@@ -206,7 +206,10 @@ impl Ai for Ahead {
         if let Some(draft) = draft
             && let Some((ai, moved)) = draft.fits(request, &self.wish)
         {
-            let takes = || drop(self.thinks.set(ai.clone()));
+            let takes = || {
+                ai.is_taken_over();
+                let _ = self.thinks.set(ai.clone());
+            };
             if let Some(end) = draft.follow(&moved, signal, takes, each) {
                 return end;
             }
@@ -465,6 +468,7 @@ mod tests {
         }
         assert_eq!(steps, [press(), Step::Done("Made it".into())]);
         assert_eq!(*other.0.asked.lock().unwrap(), 0);
+        assert_eq!(*early.0.taken_over.lock().unwrap(), 1, "only once");
         assert!(ai.sees());
         assert_eq!(ai.used().dollars, Some(0.02));
         drop(ai);
@@ -522,6 +526,7 @@ mod tests {
         assert!(end.is_ok());
         assert_eq!(steps, [press()]);
         assert_eq!(*other.0.asked.lock().unwrap(), 1);
+        assert_eq!(*early.0.taken_over.lock().unwrap(), 0);
         assert_eq!(ends(&early), [0.01]);
     }
 

@@ -117,6 +117,10 @@ impl Ai for Counted {
     fn used(&self) -> Usage {
         self.ai.used()
     }
+
+    fn is_taken_over(&self) {
+        self.watch.mark(Mark::TakesOver, Instant::now());
+    }
 }
 
 impl Drop for Counted {
@@ -309,6 +313,26 @@ mod tests {
         desk.next(Next::costs(usage(100, 10, Some(0.25))));
         ask(&desk.counted(), ON);
         assert_eq!(desk.told(), [usage(100, 10, Some(0.25))]);
+    }
+
+    /// The request went out before there was an order, so nothing else shows that the step is from the AI.
+    #[test]
+    fn a_reply_from_before_the_order_counts_as_one_of_the_ai() {
+        let watch = Arc::new(Stopwatch::default());
+        let service = Arc::new(Provider::default());
+        let counted = Counted::new(service, "m-1".into(), Arc::new(|_| ()), watch.clone());
+        for is_used in [true, false] {
+            let (request, signal) = (Request::default(), Signal::default());
+            let _ = counted.ask(&request, &signal, &mut |_| {
+                watch.order(true, Instant::now());
+                if is_used {
+                    counted.is_taken_over();
+                }
+                watch.mark(Mark::Acts, Instant::now());
+                ControlFlow::Continue(())
+            });
+            assert_eq!(watch.first_step().unwrap().with_ai, is_used);
+        }
     }
 
     /// Only a service without prices leaves the costs open.

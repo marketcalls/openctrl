@@ -223,6 +223,9 @@ pub trait Ai {
     /// Whether it understands pictures. It can turn out later that it does not. Without a default, because whatever stands around an
     /// AI and forgets to pass this on makes it blind, and nobody notices.
     fn sees(&self) -> bool;
+
+    /// It was asked while somebody still spoke, and from now on a task carries out what it replied. Only whoever measures has to know.
+    fn is_taken_over(&self) {}
 }
 
 #[cfg(test)]

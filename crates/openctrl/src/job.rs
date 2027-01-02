@@ -1108,6 +1108,8 @@ pub mod tests {
         /// What all replies have cost.
         pub paid: Mutex<Option<f64>>,
         pub asked: Mutex<usize>,
+        /// How often a task went on with a reply from before it.
+        pub taken_over: Mutex<usize>,
         pub pressed: Mutex<usize>,
         /// The apps that a task has opened.
         pub opened: Mutex<Vec<String>>,
@@ -1506,6 +1508,10 @@ pub mod tests {
 
         fn sees(&self) -> bool {
             *self.0.sees.lock().unwrap()
+        }
+
+        fn is_taken_over(&self) {
+            *self.0.taken_over.lock().unwrap() += 1;
         }
 
         fn used(&self) -> Usage {
