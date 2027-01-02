@@ -117,6 +117,13 @@ impl Line {
         self.lock().left_out
     }
 
+    /// Something still waits for the encoder, and it has not given up.
+    #[cfg(test)]
+    pub fn has_work(&self) -> bool {
+        let waiting = self.lock();
+        waiting.result.is_none() && !waiting.is_empty()
+    }
+
     /// Waits until the file is complete.
     pub fn finish(&self, until: Duration) -> Result<(), Trouble> {
         self.lock().end.get_or_insert(until.min(LONGEST));

@@ -5,6 +5,7 @@
 //! [`not_tried`].
 
 pub(crate) use super::tone::tone;
+use super::writer::tests::has_to_write;
 use super::*;
 use std::f64::consts::TAU;
 use std::path::{Path, PathBuf};
@@ -565,6 +566,10 @@ fn writes_until_it_is_killed() {
         writer.sound(1, &tone(440.0, 2, from, to - from)).unwrap();
         thread::sleep(Duration::from_millis(4));
     }
+    // This came much faster than in a recording, so on a busy computer much of it still waits for the encoder.
+    while has_to_write(&writer) {
+        thread::sleep(Duration::from_millis(5));
+    }
     // Renamed when it is complete, so that nobody reads half of a number.
     let [half, done] = ["half", "done"].map(|it| Path::new(&file).with_extension(it));
     fs::write(&half, writer.left_out().to_string()).unwrap();
@@ -595,7 +600,7 @@ fn a_crash_leaves_what_was_recorded() {
     while !done.exists() && std::time::Instant::now() < end {
         thread::sleep(Duration::from_millis(50));
     }
-    // What is on its way into the file gets a moment, as it would in a recording that takes longer.
+    // What the system itself still has on its way into the file gets a moment.
     thread::sleep(Duration::from_secs(1));
     child.kill().unwrap();
     child.wait().unwrap();
