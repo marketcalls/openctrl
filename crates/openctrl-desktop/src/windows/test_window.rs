@@ -626,6 +626,7 @@ unsafe extern "system" fn on_message(
                 }
             }
             WM_LBUTTONUP => say("up", "window"),
+            WM_MBUTTONUP => say("up", "middle"),
             WM_CONTEXTMENU => {
                 let at = POINT {
                     x: i32::from(second.0 as i16),

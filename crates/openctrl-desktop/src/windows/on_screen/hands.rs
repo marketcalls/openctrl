@@ -135,10 +135,7 @@ fn a_hand_that_moves_the_mouse_changes_no_click_and_pauses_nothing() {
 fn every_press_lands_at_its_place_while_the_mouse_moves() {
     let mut bench = Bench::new();
     let _watch = StopWatch::for_task(Signal::default()).unwrap();
-    let look = bench.windows.look(true).unwrap();
-    let free = control(&look, Role::Text, "Waiting").place;
-    let scale = system::scale(bench.handle);
-    let place = scale.pixel(free.x + free.width / 2.0, free.y + free.height / 2.0);
+    let place = bench.point_at_nothing();
     let around = [(30, 0), (-20, 10), (0, 15), (25, -5)].map(|(x, y)| (place.0 + x, place.1 + y));
     let _hands = (Hand::moves(), Hand::jumps(around.to_vec()));
     let there = format!("at {} {}", place.0, place.1);
@@ -221,7 +218,7 @@ fn nothing_is_clicked_while_the_person_holds_a_button_of_the_mouse() {
         y,
         how: Click::Once,
     };
-    // The middle button does nothing in this window.
+    bench.point_at_nothing();
     mouse_as_a_person((0, 0), MOUSEEVENTF_MIDDLEDOWN);
     let held = bench.run(&look, click.clone());
     mouse_as_a_person((0, 0), MOUSEEVENTF_MIDDLEUP);
@@ -239,18 +236,12 @@ fn nothing_is_clicked_while_the_person_holds_a_button_of_the_mouse() {
 #[test]
 #[ignore = "needs a screen"]
 fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
-    let first = system::foreground().map(said);
-    println!("TRY first {first:?} pointer {:?}", pointer());
     let mut bench = Bench::new();
     let window = system::number(bench.handle);
     let area = system::seen(bench.handle).unwrap();
-    let inside = (
-        i32::midpoint(area.left, area.right),
-        i32::midpoint(area.top, area.bottom),
-    );
+    let inside = bench.point_at_nothing();
     // Whatever lies beside it, it is another window.
     let outside = (area.left - 40, inside.1);
-    place_of(bench.handle, inside, &first);
     assert!(reached(inside).windows.contains(&window));
     assert!(!reached(outside).windows.contains(&window));
     let now = Instant::now();
@@ -258,7 +249,7 @@ fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
         let _click = crate::person::tests::pretend_click(now, clicked);
         assert_eq!(bench.windows.person_clicked_here(), expected);
     }
-    // The watcher notes the same at the moment of the click. The middle button does nothing in this window.
+    // The watcher notes the same at the moment of the click.
     let _watch = StopWatch::for_task(Signal::default()).unwrap();
     let (x, y) = inside;
     // Windows leaves out a watcher that was too slow to answer, and on a busy computer that happens.
@@ -273,99 +264,5 @@ fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
         last_click_into(|it| it == window).is_some()
     });
     assert!(is_noticed);
-}
-
-fn said(window: HWND) -> String {
-    use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW};
-    let extra = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) };
-    let (thread, process) = system::thread_and_process(window);
-    format!(
-        "{} {:?} {:?} extra {extra:#x} thread {thread} process {process} {:?} visible {} cloaked {} enabled {} hung {} minimized {} at {:?}",
-        system::number(window),
-        system::class(window),
-        system::title(window),
-        system::program(process),
-        system::is_visible(window),
-        system::is_cloaked(window),
-        system::is_enabled(window),
-        system::is_hung(window),
-        system::is_minimized(window),
-        system::outer(window),
-    )
-}
-
-fn place_of(window: HWND, inside: (i32, i32), first: &Option<String>) {
-    use windows::Win32::UI::WindowsAndMessaging::{
-        BringWindowToTop, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
-        SetWindowPos,
-    };
-    let began = Instant::now();
-    let mut last = (None, None);
-    let mut is_there = false;
-    let order = |when: &str| {
-        println!(
-            "TRY order {when}, {:?}, at the place: {:?}",
-            began.elapsed(),
-            system::at(inside).map(said)
-        );
-        println!(
-            "TRY    in front {:?}, pointer {:?}",
-            system::foreground().map(system::number),
-            pointer()
-        );
-        let visible = system::windows()
-            .into_iter()
-            .filter(|it| system::is_visible(*it));
-        for it in visible.take(14) {
-            println!("TRY    {}", said(it));
-            if it == window {
-                break;
-            }
-        }
-    };
-    while began.elapsed() < LONG {
-        let now = (system::at(inside), system::foreground());
-        if now != last {
-            println!(
-                "TRY {:?}: at {:?}; front {:?}",
-                began.elapsed(),
-                now.0.map(system::number),
-                now.1.map(system::number)
-            );
-            if last == (None, None) && now.0 != Some(window) {
-                println!("TRY COVERED, before it in front: {first:?}");
-                order("at once");
-            }
-            last = now;
-        }
-        is_there = now.0 == Some(window);
-        thread::sleep(Duration::from_millis(2));
-    }
-    if is_there {
-        return;
-    }
-    order("after 2 seconds");
-    println!("TRY foreground again: {:?}", unsafe {
-        SetForegroundWindow(window)
-    });
-    thread::sleep(Duration::from_millis(300));
-    order("after foreground");
-    println!("TRY to the top: {:?}", unsafe { BringWindowToTop(window) });
-    thread::sleep(Duration::from_millis(300));
-    order("after to the top");
-    println!("TRY position: {:?}", unsafe {
-        SetWindowPos(
-            window,
-            Some(HWND_TOP),
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-        )
-    });
-    thread::sleep(Duration::from_millis(300));
-    order("after position");
-    thread::sleep(Duration::from_secs(5));
-    order("5 seconds later");
+    bench.expect("up middle");
 }

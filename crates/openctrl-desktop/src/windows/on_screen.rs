@@ -13,9 +13,10 @@
 
 use super::act::bring;
 use super::clipboard::tests::{copied, copy, wide};
+use super::input::Event;
 use super::picture;
 use super::pixels::Pixels;
-use super::post::pointer;
+use super::post::{pointer, post};
 use super::stop::tests::move_as_a_person;
 use super::taking::WindowsCamera;
 pub(crate) use super::test_window::TITLE;
@@ -140,8 +141,20 @@ impl Bench {
         self.run(&look, Action::ClickAt { x, y, how })
     }
 
+    /// Puts the pointer where neither the left nor the middle button does anything, and gives back the place. Outside of this window
+    /// the middle one can do something: on Windows 10 it lets a console scroll, and that console takes the front from whatever opens
+    /// next. So a test also waits for "up middle" before it ends, or else the press reaches what lies below.
+    pub(crate) fn point_at_nothing(&mut self) -> (i32, i32) {
+        let look = self.windows.look(true).unwrap();
+        let free = control(&look, Role::Text, "Waiting").place;
+        let scale = system::scale(self.handle);
+        let (x, y) = scale.pixel(free.x + free.width / 2.0, free.y + free.height / 2.0);
+        post(&vec![Event::Move { x, y }]).unwrap();
+        (x, y)
+    }
+
     /// Waits for this event and gives back all others that came before it.
-    fn expect(&self, event: &str) -> Vec<String> {
+    pub(crate) fn expect(&self, event: &str) -> Vec<String> {
         let mut others = Vec::new();
         while let Ok(line) = self.events.recv_timeout(PATIENCE) {
             if line == event {
