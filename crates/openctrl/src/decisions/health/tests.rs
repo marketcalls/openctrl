@@ -29,7 +29,7 @@ fn what_is_wrong_with_a_key_counts_for_each_model_behind_it() {
             AiTrouble::WrongChoice("Nobody has it.".into()),
             &ROUTER[2..],
         ),
-        (slow(), &[]),
+        (slow(), &ROUTER),
         (AiTrouble::NoInternet, &[]),
         (AiTrouble::Stopped, &[]),
     ] {
@@ -59,18 +59,56 @@ fn a_service_that_wants_to_wait_is_left_alone_so_long() {
     assert!(health.at_rest_at(now + SHORT_REST).is_empty());
 }
 
+/// Each order would wait a second for it. So the next ones do not, and after a minute one of them finds out.
 #[test]
-fn only_what_goes_wrong_again_and_again_is_left_alone() {
+fn a_service_that_stays_silent_rests_at_once_and_longer_each_time() {
+    let (health, now) = (Health::default(), Instant::now());
+    for rest in [FIRST_REST, SHORT_REST, SHORT_REST] {
+        health.failed_at(ROUTER[0], &slow(), now);
+        // The same company answers for all of them.
+        let mut rests = health.at_rest_at(now + rest - Duration::from_secs(1));
+        rests.sort_by_key(|it| ROUTER.iter().position(|other| it == other));
+        assert_eq!(rests, ROUTER);
+        assert!(health.at_rest_at(now + rest).is_empty());
+    }
+    health.answered_at(ROUTER[0], Duration::ZERO, now);
+    health.failed_at(ROUTER[0], &slow(), now);
+    assert!(
+        health.at_rest_at(now + FIRST_REST).is_empty(),
+        "it worked in between"
+    );
+}
+
+/// In time, and still so late that the AI would have been as quick.
+#[test]
+fn a_service_that_is_always_slow_rests_and_the_person_hears_it_once() {
+    let (health, now) = (Health::default(), Instant::now());
+    let quick = Duration::from_millis(400);
+    for took in [SLOW, SLOW, quick, SLOW, SLOW] {
+        health.answered_at(GEMINI, took, now);
+    }
+    assert!(health.at_rest_at(now).is_empty() && !is_told(&health));
+    health.answered_at(GEMINI, SLOW, now);
+    assert_eq!(health.at_rest_at(now), [GEMINI]);
+    assert!(is_told(&health));
+    for _ in 0..MOST_IN_A_ROW {
+        health.answered_at(GEMINI, SLOW, now);
+    }
+    assert!(!is_told(&health));
+}
+
+#[test]
+fn only_odd_answers_again_and_again_are_a_reason_to_rest() {
     let (health, now) = (Health::default(), Instant::now());
     for _ in 0..2 {
         for _ in 1..MOST_IN_A_ROW {
-            health.failed_at(GEMINI, &slow(), now);
+            health.failed_at(GEMINI, &AiTrouble::BrokenReply, now);
         }
         assert!(health.at_rest_at(now).is_empty());
-        health.worked(GEMINI);
+        health.answered_at(GEMINI, Duration::ZERO, now);
     }
     for _ in 0..MOST_IN_A_ROW {
-        health.failed_at(GEMINI, &slow(), now);
+        health.failed_at(GEMINI, &AiTrouble::BrokenReply, now);
     }
     assert_eq!(health.at_rest_at(now), [GEMINI]);
     assert!(health.at_rest_at(now + SHORT_REST).is_empty());
@@ -86,13 +124,13 @@ fn each_trouble_is_told_once_until_it_worked_again() {
     assert!(is_told(&health));
     health.failed_at(ROUTER[2], &AiTrouble::KeyRefused, now);
     assert!(!is_told(&health), "it is the same key");
-    health.worked(ROUTER[0]);
+    health.answered_at(ROUTER[0], Duration::ZERO, now);
     health.failed_at(ROUTER[0], &AiTrouble::KeyRefused, now);
     assert!(is_told(&health));
     // It comes and goes all day.
     health.failed_at(GEMINI, &slow(), now);
     assert!(is_told(&health));
-    health.worked(GEMINI);
+    health.answered_at(GEMINI, Duration::ZERO, now);
     health.failed_at(GEMINI, &slow(), now);
     assert!(!is_told(&health));
 }
@@ -119,7 +157,7 @@ fn what_comes_and_goes_is_not_told_when_it_is_over() {
         assert_eq!(health.news(false), None, "no room for it");
         assert_eq!(health.news(true), None, "{trouble:?}");
         health.failed_at(GEMINI, &trouble, now);
-        health.worked(GEMINI);
+        health.answered_at(GEMINI, Duration::ZERO, now);
         assert!(!is_told(&health), "{trouble:?}");
         health.failed_at(GEMINI, &trouble, now);
         assert!(is_told(&health), "they have not heard it yet: {trouble:?}");

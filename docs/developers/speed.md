@@ -107,8 +107,8 @@ asked, stand in [how-it-works.md](how-it-works.md#with-a-decision-model).
 
 It can also cost time. A question that is of no use makes the order longer by as much as the answer takes, and a service that hangs by
 1.1 seconds. So "Decisions first" stops asking after two answers in a row that were of no use, and earlier if they and one more would
-take longer than a second together. Every way stops after the first trouble. After three troubles in a row, or if the key is refused,
-the service is left alone for a while.
+take longer than a second together. Every way stops after the first trouble. After an answer that did not come, after three slow
+or odd ones in a row, or if the key is refused, the service is left alone for a while.
 
 Nobody is asked where no press could be made: in a window that is not in English, because the rules cannot read its names, and where
 nothing in the list may be pressed. To know the language, openctrl looks up one control of each new page as a press would
@@ -161,7 +161,7 @@ at most 2 for each sentence (`MOST_DRAFTS`), and both count towards the daily li
 tries. If it is sure, its press waits until the sentence is over. If it is not, the AI begins at once, still early. With "AI and
 decisions together", both begin early. At the end, `Known` gives the task the early answer if the words, the list and what was done are
 the same, and waits for an answer that is on its way. Otherwise it asks again. The press itself is found and judged only then. The
-early question is paid once: by the task that has its answer, or by the early look.
+early question is paid once: by the task that has its answer, or by the early look, also if it came to nothing.
 
 **When it does not happen:** while a task runs, while a dictated text may go on, after "no" when the last wish is being corrected,
 if the words are a command that needs no AI, and if the request needs a picture. In a language that puts no spaces between words,

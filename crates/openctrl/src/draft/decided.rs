@@ -70,7 +70,7 @@ enum Asked {
     Answered(Put, DecisionRequest, Result<Answer, AiTrouble>),
     /// The task has the answer, and pays for it.
     Taken,
-    /// Nobody wants it any more.
+    /// Nobody wants it any more, or the task knows that there was no answer. The early look pays for it.
     Over,
 }
 
@@ -130,7 +130,11 @@ impl Early {
                         && is_same(sent, request) =>
                 {
                     let answer = answer.clone().map(|it| it.now_in(sent, request));
-                    *asked = Asked::Taken;
+                    // What a question costs comes with its answer, so the task knows nothing of it behind a trouble.
+                    *asked = match answer {
+                        Ok(_) => Asked::Taken,
+                        Err(_) => Asked::Over,
+                    };
                     return Some(answer);
                 }
                 _ => return None,

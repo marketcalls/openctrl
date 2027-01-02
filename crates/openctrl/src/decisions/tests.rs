@@ -282,8 +282,9 @@ fn what_the_person_chose_is_not_replaced_when_it_fails() {
     );
 }
 
+/// Or each order waits a second for it.
 #[test]
-fn one_slow_answer_changes_nothing_for_the_next_order() {
+fn after_an_answer_that_did_not_come_the_next_order_asks_somebody_else() {
     let store = with(&[GOOGLE, OPENAI]);
     let first = set(Deciding::DecisionsFirst, None);
     let health = Health::default();
@@ -291,13 +292,12 @@ fn one_slow_answer_changes_nothing_for_the_next_order() {
     health.failed(DecisionsFrom::Gemini, &slow);
     assert_eq!(
         news(&first, &store, &health, true).unwrap(),
-        "The decisions come from Gemini. Google Gemini did not answer in time. So my AI went on alone."
+        "The decisions come from Gemini. Google Gemini did not answer in time. My AI went on alone. From the next order on, the \
+         decisions come from OpenAI."
     );
     let from = || source_now(&first, &store, &health).unwrap();
-    assert_eq!(from(), Some(DecisionsFrom::Gemini));
+    assert_eq!(from(), Some(DecisionsFrom::OpenAi));
     health.failed(DecisionsFrom::Gemini, &slow);
-    health.failed(DecisionsFrom::Gemini, &slow);
-    assert_eq!(from(), Some(DecisionsFrom::OpenAi), "after three of them");
     assert_eq!(
         news(&first, &store, &health, true),
         None,

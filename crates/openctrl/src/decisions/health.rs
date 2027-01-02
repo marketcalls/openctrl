@@ -12,10 +12,15 @@ use std::time::{Duration, Instant};
 const LONG_REST: Duration = Duration::from_secs(60 * 60);
 /// For a service that is slow or has a problem.
 const SHORT_REST: Duration = Duration::from_secs(5 * 60);
+/// The first time that it stays silent. Each order that asks it again waits a second for nothing.
+const FIRST_REST: Duration = Duration::from_secs(60);
+/// An answer that takes so long is there in time, and no help any more.
+const SLOW: Duration = Duration::from_millis(800);
 /// Of a shorter one, the person would hear that something else decides now, and by then it is over.
 const WORTH_TELLING: Duration = Duration::from_secs(60);
-/// So often in a row. Until then each order asks it again, because one slow answer says little.
+/// So often in a row. Until then each order asks it again, because one odd or slow answer says little.
 const MOST_IN_A_ROW: u32 = 3;
+const TOO_SLOW: &str = "It answers so slowly that it saves no time.";
 
 /// Each window and each task has the same one, because a key that works again can come from any of them.
 static SHARED: LazyLock<Arc<Health>> = LazyLock::new(Arc::default);
@@ -35,6 +40,7 @@ struct State {
 struct OfOne {
     rests_until: Option<Instant>,
     failed_in_a_row: u32,
+    slow_in_a_row: u32,
     told: Vec<Kind>,
 }
 
@@ -79,9 +85,9 @@ impl Kind {
         })
     }
 
-    /// Then it is the same for each model that is asked with this key.
-    fn is_about_the_key(self) -> bool {
-        matches!(self, Kind::Key | Kind::Credit)
+    /// Then it is the same for each model that is asked with this key. They are all at the same company.
+    fn is_about_the_company(self) -> bool {
+        matches!(self, Kind::Key | Kind::Credit | Kind::Slow)
     }
 
     /// So once for each start of openctrl is enough, and nobody hears of it when it is over.
@@ -138,7 +144,16 @@ impl Health {
         all.map(|(from, _)| *from).collect()
     }
 
-    fn worked(&self, from: DecisionsFrom) {
+    /// It answered, and this took so long.
+    fn answered_at(&self, from: DecisionsFrom, took: Duration, now: Instant) {
+        let slow = self.worked(from, took);
+        if slow >= MOST_IN_A_ROW {
+            self.failed_at(from, &AiTrouble::Unreachable(TOO_SLOW.into()), now);
+        }
+    }
+
+    /// How often it was slow by now, one time after the other.
+    fn worked(&self, from: DecisionsFrom, took: Duration) -> u32 {
         let mut state = self.state();
         if matches!(&state.news, Some(News::Trouble { from: it, .. }) if *it == from) {
             state.drops_what_comes_and_goes();
@@ -146,7 +161,12 @@ impl Health {
         let it = state.of(from);
         it.rests_until = None;
         it.failed_in_a_row = 0;
+        it.slow_in_a_row = match took >= SLOW {
+            true => it.slow_in_a_row + 1,
+            false => 0,
+        };
         it.told.retain(|kind| kind.comes_and_goes());
+        it.slow_in_a_row
     }
 
     pub fn failed(&self, from: DecisionsFrom, trouble: &AiTrouble) {
@@ -165,12 +185,15 @@ impl Health {
             (Kind::Key | Kind::Credit | Kind::NotOffered, _) => Some(LONG_REST),
             (_, AiTrouble::Wait(time, _)) => Some((*time).min(SHORT_REST)),
             (Kind::NoInternet, _) => None,
+            (Kind::Slow, _) if it.failed_in_a_row == 1 && it.slow_in_a_row == 0 => Some(FIRST_REST),
+            (Kind::Slow, _) => Some(SHORT_REST),
             _ if it.failed_in_a_row >= MOST_IN_A_ROW => Some(SHORT_REST),
             _ => None,
         };
         let is_known = it.told.contains(&kind);
-        let same =
-            |it: &DecisionsFrom| *it == from || (kind.is_about_the_key() && it.key() == from.key());
+        let same = |it: &DecisionsFrom| {
+            *it == from || (kind.is_about_the_company() && it.key() == from.key())
+        };
         for other in DecisionsFrom::ALL.into_iter().filter(same) {
             let it = state.of(other);
             it.rests_until = rest.map(|rest| now + rest).or(it.rests_until);
@@ -234,9 +257,10 @@ impl Health {
             let why = format!("{} is not asked for a while.", from.name());
             return Err(AiTrouble::Other(why));
         }
+        let begin = Instant::now();
         let answer = ask();
         match &answer {
-            Ok(_) => self.worked(from),
+            Ok(_) => self.answered_at(from, begin.elapsed(), Instant::now()),
             Err(trouble) => self.failed(from, trouble),
         }
         answer

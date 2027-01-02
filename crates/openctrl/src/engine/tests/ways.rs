@@ -81,10 +81,14 @@ impl Person {
 
     /// What openctrl answers, in one piece.
     fn hears_back(&mut self) -> String {
-        match self.desk.next() {
-            Scene::Answer { title, text, .. } => format!("{title}. {text}"),
-            Scene::Done { text, .. } => text,
-            other => panic!("{other:?}"),
+        loop {
+            match self.desk.next() {
+                Scene::Answer { title, text, .. } => return format!("{title}. {text}"),
+                Scene::Done { text, .. } => return text,
+                // Whoever speaks in between makes the task wait, and a slow computer has the time to show it.
+                Scene::Paused(_) => {}
+                other => panic!("{other:?}"),
+            }
         }
     }
 
@@ -150,6 +154,7 @@ impl Desk {
             assert!(Instant::now() < end, "it never came");
             match self.scenes.try_recv() {
                 Ok(Scene::Working(progress)) => said = progress.said,
+                Ok(Scene::Paused(_)) => {} // on a slow computer
                 Ok(other) => panic!("{other:?}"),
                 Err(_) => std::thread::sleep(Duration::from_millis(2)),
             }
@@ -378,7 +383,14 @@ fn a_way_that_is_chosen_while_a_task_runs_counts_from_the_next_order_on() {
         } else {
             person.chooses(|set| set.decides = Deciding::AiOnly);
         }
-        assert_eq!(person.did(), expected);
+        let Did {
+            end,
+            asked_ai,
+            asked_for_decisions,
+        } = person.did();
+        assert_eq!((end, asked_ai), (expected.end, 0), "as it began");
+        // If the pause ended the question, it was put again.
+        assert!(asked_for_decisions.starts_with(&expected.asked_for_decisions));
         assert_eq!(person.makes_a_note(), by_the_ai());
     }
 }

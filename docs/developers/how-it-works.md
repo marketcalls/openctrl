@@ -262,8 +262,8 @@ is asked.
 - **While the person still speaks,** it is asked early, like the AI. See [speed.md](speed.md#thinking-early).
 - **A pause** ends a question, and that counts as if it had never been put.
 - **Trouble** with the service ends the questions for this task. `Health` in `openctrl/src/decisions/health.rs` tells the person once, and
-  leaves the service alone: for an hour if its key is refused, has no credit or does not reach the model, and for 5 minutes after
-  three troubles in a row. From the next order on, the next source with a key is asked. The trouble also stands in `Report::decided`,
+  leaves the service alone: for an hour if its key is refused, has no credit or does not reach the model, for a minute if it stays
+  silent, and for 5 minutes if it does so again, makes no sense or is slow three times in a row. From the next order on, the next source with a key is asked. The trouble also stands in `Report::decided`,
   with the numbers: questions, time, sure, pressed, held back and wrong. What it cost is in `Report::usage`.
 
 ### One step, from the reply to the input

@@ -262,6 +262,7 @@ own, you hear only that, and the other one with the next answer of your AI, unle
 |---|---|
 | What it was | `The decisions come from {source}. {company} did not answer in time.` |
 | | `The decisions come from {source}. The credit at {company} is used up, or a limit is reached.` |
+| | `The decisions come from {source}. It answers so slowly that it saves no time.` |
 | | `The decisions come from {source}. {company} takes no more requests right now.`, `… has a problem right now.`, `… did not take this question.` |
 | | `The decisions come from {source}. {company} has nobody for {source} who keeps nothing of what is sent.`, `… does not offer the model that decides to this key.` |
 | | `{company} does not take your key for the decisions.` |
@@ -281,8 +282,9 @@ What openctrl does, and how long it lasts:
 | The key is refused, or the credit is used up | An hour. It counts for each source with this key | Once, until it worked again in between |
 | The company does not offer the model | An hour | The same |
 | It wants a pause | As long as it says, 5 minutes at most | Once for each start of openctrl |
-| No answer within a second | Nothing at first. 5 minutes after three in a row | Once for each start of openctrl |
-| An answer that makes no sense | The same | After three in a row |
+| No answer within a second | A minute. 5 minutes if the next try ends like that, too. It counts for each source with this key | Once for each start of openctrl |
+| An answer within the second that takes more than 0.8 | 5 minutes after three in a row, for each source with this key | Once for each start of openctrl |
+| An answer that makes no sense | Nothing at first. 5 minutes after three in a row | After three in a row |
 | There is no internet connection | Nothing | Once for each start of openctrl. If your AI needs the internet, too, it says it each time |
 
 If you choose a way or a source again, by voice or in the settings, or enter another key, each source is tried again at once.

@@ -149,16 +149,22 @@ fn what_one_source_picked_early_is_not_pressed_for_another() {
 /// Once early, and not once more at the end of the sentence.
 #[test]
 fn a_service_in_trouble_is_asked_once_and_the_ai_has_begun() {
-    for way in WITH_DECISIONS {
-        let trouble = Says::Fails(AiTrouble::KeyRefused);
-        let (tools, decisions) = tools(way, &[trouble]);
-        let mut desk = begins(tools.clone());
-        desk.engine.hears(NEW_NOTE, true);
-        eventually(|| asked(&tools) == 1);
-        desk.hears(NEW_NOTE);
-        desk.answer();
-        assert_eq!((asked(&tools), pressed(&tools)), (2, 1), "{way:?}");
-        assert_eq!(decisions.questions(), 1, "{way:?}");
+    // After the first one it rests, and after the other one it is asked again in the next order.
+    for trouble in [AiTrouble::KeyRefused, AiTrouble::BrokenReply] {
+        for way in WITH_DECISIONS {
+            let (tools, decisions) = tools(way, &[Says::Fails(trouble.clone())]);
+            let mut desk = begins(tools.clone());
+            desk.engine.hears(NEW_NOTE, true);
+            eventually(|| asked(&tools) == 1);
+            desk.hears(NEW_NOTE);
+            desk.answer();
+            assert_eq!((asked(&tools), pressed(&tools)), (2, 1), "{way:?}");
+            assert_eq!(decisions.questions(), 1, "{way:?}");
+            // The service wants its cent for a question that came to nothing, too.
+            eventually(|| cents(&tools) >= 3.0);
+            a_while();
+            assert_eq!(cents(&tools), 3.0, "{way:?} {trouble:?}");
+        }
     }
 }
 
@@ -230,10 +236,11 @@ fn the_person_hears_once_that_the_service_does_not_work() {
         for (trouble, words, questions) in [
             (AiTrouble::KeyRefused, "Google does not take your key", 1),
             (AiTrouble::Limit("No credit.".into()), "No credit.", 1),
-            (AiTrouble::Unreachable("Too slow.".into()), "Too slow.", 3),
+            (AiTrouble::Unreachable("Too slow.".into()), "Too slow.", 1),
+            (AiTrouble::NoInternet, "no internet", 4),
         ] {
             let fails = || Says::Fails(trouble.clone());
-            let (tools, decisions) = tools(way, &[fails(), fails(), fails()]);
+            let (tools, decisions) = tools(way, &[fails(), fails(), fails(), fails()]);
             let mut desk = Desk::with(tools.clone(), NEW_NOTE);
             let Scene::Answer { title, text, .. } = desk.next() else {
                 panic!("{way:?} {trouble:?}");

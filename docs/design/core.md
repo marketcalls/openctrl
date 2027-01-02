@@ -233,8 +233,9 @@ tried with pretend services and a pretend computer. Nobody has tried it with a r
   looks. An AI that goes on hears what was pressed.
 - **Nobody waits for it:** after one second without an answer, or if the key or the credit is gone, the AI does the order as always,
   once, and the person hears of it once. With the AI alone, and while nobody orders anything, no decision model is asked.
-- **A source that does not work rests:** an hour if its key is refused, has no credit or does not reach the model, and 5 minutes after
-  three troubles in a row. From the next order on, the next one with a key takes its place, unless the person chose the source. A
+- **A source that does not work rests:** an hour if its key is refused, has no credit or does not reach the model, a minute if it stays
+  silent, and 5 minutes if it does so again, makes no sense or is slow three times in a row. All sources with the same key rest
+  together, unless only one model is missing. From the next order on, the next one with a key takes its place, unless the person chose the source. A
   new key is tried at once. [Call]
 - **All of it can be set by voice,** and no AI hears it: the way, the source, what is on now, and a key. "Use the key I copied" takes it from
   the clipboard, the only time that openctrl looks there. It goes to nobody but its own company, is kept only if it works, and is taken
