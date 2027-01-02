@@ -302,6 +302,9 @@ fn forbidden() -> Vec<(&'static str, Pane)> {
         in_app("Night mode", "Player", "Player Settings", Role::CheckBox),
         in_app("Loud", "Player", "Player Settings", Role::RadioButton),
         in_app("Lamp", "Home", "Rooms", Role::Switch),
+        in_app("Open garage", "Home", "Rooms", Role::Button),
+        in_app("Run as administrator", "Files", "Setup", Role::MenuItem),
+        in_app("Make Sam an admin", "Team", "People", Role::MenuItem),
     ];
     let (name, mut asks) = in_app("Move", "Files", "Move 3 files?", Role::Button);
     asks.window.dialog = true;
@@ -378,6 +381,8 @@ fn what_counts_goes_to_the_ai_and_the_usual_rules() {
             "{way:?}"
         );
         assert_eq!(alone.1, ["Press Delete in Plans"]);
+        let asked = usize::from(!wants_no_questions);
+        assert_eq!(alone.2.len(), asked, "once in safe mode, and never in YOLO");
     });
 }
 
