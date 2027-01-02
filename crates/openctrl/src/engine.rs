@@ -1525,6 +1525,7 @@ pub mod tests {
     use openctrl_core::sketch::{Board, OnScreen, Sketch};
     use std::path::PathBuf;
 
+    mod deciding;
     mod early;
     mod playing;
     mod sums;

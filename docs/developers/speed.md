@@ -98,6 +98,16 @@ Two things follow from it:
 - A step that breaks off in the middle is never carried out. Every step carries its own number `n` as its last part.
 - If the line breaks after a step has run, the request is not sent again. The loop looks at the screen and asks anew.
 
+## A decision model for presses
+
+With a key for one, a decision model picks a press from the list, in a fraction of the time that the AI takes for a request. It writes
+nothing and plans nothing, so it is asked only for what looks like presses. The three ways in which it takes part, and when it is not
+asked, stand in [how-it-works.md](how-it-works.md#with-a-decision-model). No service for it is connected yet.
+
+It can also cost time. A question that is of no use makes the order longer by as much as the answer takes, and a service that hangs by
+1.1 seconds. So "Decisions first" stops asking after two answers in a row that were of no use, and in every way after the first
+trouble. "AI and decisions together" loses no time, but both are paid.
+
 ## Beginning while the person still speaks
 
 Nothing of this presses, types or sends anything.
@@ -138,6 +148,12 @@ counts. Three things keep that safe:
 
 **What it costs.** An early request that turns out to be wrong is thrown away, but the service still wants its money. So there are
 at most 2 for each sentence (`MOST_DRAFTS`), and both count towards the daily limit.
+
+**With a decision model** (`draft/decided.rs`), the same early look asks that one, at the same rest and with the same limit of two
+tries. If it is sure, its press waits until the sentence is over. If it is not, the AI begins at once, still early. With "AI and
+decisions together", both begin early. At the end, `Known` gives the task the early answer if the words, the list and what was done are
+the same, and waits for an answer that is on its way. Otherwise it asks again. The press itself is found and judged only then. The
+early question is paid once: by the task that has its answer, or by the early look.
 
 **When it does not happen:** while a task runs, while a dictated text may go on, after "no" when the last wish is being corrected,
 if the words are a command that needs no AI, and if the request needs a picture. In a language that puts no spaces between words,
@@ -308,6 +324,8 @@ openctrl does the work later or slower, and does not fail.
 | `BREATH`, `THINKS`, `CAREFUL`, `LONG`, `WHOLE` | 2 s, 1.5 s, 900 ms, 600 ms, 450 ms | `openctrl-core/src/early.rs` |
 | `MOST_DRAFTS` | 2 for each sentence | `openctrl/src/engine/early.rs` |
 | `MOST`, `LOOK`, `LONGEST` | 150 ms, 20 ms, 20 s | `openctrl/src/draft.rs` |
+| `LONGEST_DECISION` for one answer of a decision model, and `GRACE` after it | 1 s, 100 ms | `openctrl-core/src/ai/decision.rs`, `task/deciding.rs` |
+| `MOST_QUESTIONS`, `USELESS_QUESTIONS` to a decision model in one task | 30, 2 in a row | `openctrl-core/src/task/run/picking.rs` |
 | `STAYS_OPEN`, `FOUND_IS_OLD` | 100 s, 30 s | `openctrl/src/engine.rs` |
 | `KEEP_OPEN`, `STILL_THERE`, `A_NAP`, `TO_CONNECT` | 120 s, 30 s, 10 s, 10 s | `openctrl-drivers/src/network.rs` |
 | `SILENCE`, `SILENCE_HERE`, `READ_ON`, `READ_ON_SILENCE` | 60 s, 300 s, 2 s, 500 ms | `openctrl-drivers/src/connection.rs` |
@@ -320,7 +338,7 @@ openctrl does the work later or slower, and does not fail.
 | `PAINTS`, at most three times | 30 ms | `openctrl-desktop/src/windows/act/click.rs` |
 | `WAKING`, `PATIENCE`, `MOMENT` | 1.5 s, 500 ms, 150 ms | `openctrl-desktop/src/windows/desk.rs` |
 
-`MOST` in `draft.rs` needs a word: if the early request was sent later than this after the real task was ready, it is no gain, and
+`MOST` in `draft.rs`, and in `draft/decided.rs`, needs a word: if the early request was sent later than this after the real task was ready, it is no gain, and
 the task asks by itself.
 
 ## Before you change something for speed
@@ -336,7 +354,7 @@ the task asks by itself.
       time goes" says which stretch became shorter. The app tells these numbers in `openctrl/src/benchmark/stopwatch.rs`, and the
       runner adds them up in `openctrl-bench/src/spent.rs`.
 
-Tests that hold these things: `openctrl-core/src/early.rs`, `openctrl/src/engine/tests/early.rs`,
+Tests that hold these things: `openctrl-core/src/early.rs`, `openctrl/src/engine/tests/early.rs`, `openctrl/src/engine/tests/deciding.rs`,
 `openctrl-drivers/src/tests/warming.rs`, `openctrl-drivers/src/tests/stopping.rs` and `openctrl-core/src/learned/tests.rs`. How to
 run them stands in [building-and-testing.md](building-and-testing.md).
 

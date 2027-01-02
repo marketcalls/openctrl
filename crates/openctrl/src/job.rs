@@ -104,7 +104,8 @@ pub trait Tools: Send + Sync + 'static {
     fn thinks(&self) -> Option<Thought>;
     /// Who decides what comes next, as the person chose it.
     fn decides(&self) -> Deciding;
-    /// Picks what to press, if the person wants that besides their AI and has a key for it.
+    /// Picks what to press, if the person wants that besides their AI and has a key for it. Each time a new one, because what it has
+    /// used is counted from its beginning.
     fn decisions(&self) -> Option<Arc<dyn DecisionModel>>;
     /// So long from now on. Says how that went.
     fn think(&self, effort: Option<Thought>) -> Result<String, Problem>;
@@ -482,10 +483,15 @@ impl Job {
         if let Some(draft) = &draft {
             self.rest.hides_like(draft.mark.clone());
         }
+        let wish = self.fresh.clone().unwrap_or_default();
+        let decisions = tools.decisions().map(|it| match &draft {
+            Some(draft) => draft.decides(it, &wish),
+            None => it,
+        });
         let known = draft.as_ref().and_then(Draft::computer);
         let computer = known.unwrap_or_else(|| computer(&*tools));
-        let ai = Ahead::new(ai, draft, self.fresh.clone().unwrap_or_default());
-        let meter = Meter::new(&ai, tools, self.counted);
+        let ai = Ahead::new(ai, draft, wish);
+        let meter = Meter::new(&ai, decisions.clone(), tools, self.counted);
         let (workshop, hears) = (tools.workshop(), tools.hears());
         let mut worker = Worker {
             desktop: &mut *desktop,
@@ -502,7 +508,7 @@ impl Job {
             workshop: workshop.as_deref(),
             hears: hears.as_deref(),
             presenter: None,
-            decisions: tools.decisions(),
+            decisions,
         };
         let mut rest = std::mem::replace(&mut self.rest, Rest::new(Told::default()));
         rest.comes_before(std::mem::take(&mut self.next));
@@ -1041,6 +1047,7 @@ pub fn no_ai() -> Problem {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::draft::fake::{Decisions, FakeModel};
     use crate::engine::taking::tests::fake::{Board, Library};
     use crate::face::{PATIENCE, face};
     use crate::films::tests::Recorder;
@@ -1101,6 +1108,8 @@ pub mod tests {
         pub thinks: Mutex<Option<Thought>>,
         /// Who decides what comes next.
         pub decides: Mutex<Deciding>,
+        /// What the decision model says. Without it, there is none.
+        pub decisions: Mutex<Option<Arc<Decisions>>>,
         /// How long it could think for each request.
         pub thought: Mutex<Vec<Thought>>,
         /// The apps that use a microphone.
@@ -1311,7 +1320,8 @@ pub mod tests {
         }
 
         fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
-            None
+            let decisions = self.0.decisions.lock().unwrap().clone()?;
+            Some(Arc::new(FakeModel::new(decisions)))
         }
 
         fn think(&self, effort: Option<Thought>) -> Result<String, Problem> {
@@ -1803,7 +1813,7 @@ pub mod tests {
         let tools = FakeTools::default();
         let bill = |dollars| *tools.0.paid.lock().unwrap() = Some(dollars);
         bill(4.0); // of other tasks
-        let meter = Meter::new(&tools, &tools, 0.25);
+        let meter = Meter::new(&tools, None, &tools, 0.25);
         for (paid, day) in [(4.0, 0.0), (4.5, 0.5), (4.5, 0.5), (4.375, 0.375)] {
             bill(paid);
             meter.count();

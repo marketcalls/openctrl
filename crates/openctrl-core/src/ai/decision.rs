@@ -68,6 +68,14 @@ impl<T> Sure<T> {
         Sure { answer, certainty }
     }
 
+    /// The same answer in other words. It is as sure as before.
+    pub fn map<U>(self, other: impl FnOnce(T) -> U) -> Sure<U> {
+        Sure {
+            answer: other(self.answer),
+            certainty: self.certainty,
+        }
+    }
+
     /// Nothing if it is not sure enough. Each model has its own limit. A number that cannot be is not sure either.
     pub fn if_sure(self, from: DecisionsFrom) -> Option<T> {
         let is_sure = (from.sure_from()..=1.0).contains(&self.certainty);

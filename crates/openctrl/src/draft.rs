@@ -1,8 +1,13 @@
 //! The AI begins to think while the person still speaks. As long as it is not certain that the sentence is over, nobody carries out
 //! its steps: they wait here. If the words or the screen have become others, its reply is thrown away, and what it cost is paid.
 
+mod decided;
+
+#[cfg(test)]
+pub use self::decided::fake;
+use self::decided::{Early, Known};
 use crate::job::{Job, Service, Tools, computer};
-use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
+use openctrl_core::ai::{Ai, AiTrouble, DecisionModel, Reply, Request, Step, Usage};
 use openctrl_core::early::{Moved, are_the_same_words, is_as_good};
 use openctrl_core::hands::PersonDid;
 use openctrl_core::privacy::Mark;
@@ -35,6 +40,8 @@ pub struct Draft {
     /// What came of the newest step.
     goes_on: Sender<ControlFlow<()>>,
     signal: Signal,
+    /// The decision model was asked as well, if the person wants one.
+    decided: Arc<Early>,
     /// What is hidden from the AI has to be called the same in the request of the task.
     pub mark: Mark,
     /// Somebody pays for it: the task that goes on with it, or its own thread.
@@ -59,32 +66,52 @@ impl Draft {
             news,
             goes_on,
             signal: Signal::default(),
+            decided: Arc::default(),
             mark: job.mark(),
             is_paid: Arc::default(),
             has_task: Cell::default(),
         };
         let (signal, is_paid) = (draft.signal.clone(), draft.is_paid.clone());
-        let known = draft.computer.clone();
+        let (known, decided) = (draft.computer.clone(), draft.decided.clone());
         // Without a thread, the AI is asked after the sentence.
         let _ = std::thread::Builder::new().spawn(move || {
             let Ok(Some(ai)) = tools.ai() else { return };
-            let paid = |ai: &Service| ai.used().dollars.unwrap_or_default();
-            let before = paid(&ai);
+            let model = tools.decisions();
+            let paid = |used: Usage| used.dollars.unwrap_or_default();
+            let (before, asked_before) = (paid(ai.used()), model.as_ref().map(|it| it.used()));
             let aside = Aside {
                 ai: ai.clone(),
                 asked: OnceCell::new(),
                 tell,
                 next,
+                signal: signal.clone(),
             };
+            let decides = model.clone().map(|model| {
+                let (early, signal) = (decided.clone(), signal.clone());
+                Arc::new(decided::Aside {
+                    model,
+                    early,
+                    signal,
+                }) as Arc<dyn DecisionModel>
+            });
             let computer = known.get_or_init(|| computer(&*tools));
-            job.think_ahead(&*tools, &aside, &signal, computer.clone());
-            if aside.asked.get().is_none() {
-                return;
-            }
+            job.think_ahead(&*tools, &aside, decides, &signal, computer.clone());
+            let Aside {
+                asked, tell, next, ..
+            } = aside;
+            drop(tell); // whoever waits for a request learns that none comes any more
             // Until somebody takes the end of it or drops all of it.
-            let _ = aside.next.recv_timeout(LONGEST);
-            let cost = paid(&ai) - before;
-            if !is_paid.swap(true, Ordering::SeqCst) && cost > 0.0 {
+            let _ = next.recv_timeout(LONGEST);
+            let mut cost = 0.0;
+            if asked.get().is_some() && !is_paid.swap(true, Ordering::SeqCst) {
+                cost += paid(ai.used()) - before;
+            }
+            if let Some(model) = model
+                && !decided.is_over()
+            {
+                cost += paid(model.used()) - asked_before.map_or(0.0, paid);
+            }
+            if cost > 0.0 {
                 tools.spent(cost);
             }
         });
@@ -93,6 +120,14 @@ impl Draft {
 
     pub fn is_about(&self, words: &str) -> bool {
         are_the_same_words(&self.words, words)
+    }
+
+    /// The decision model of the task. It may have answered the first question already.
+    pub fn decides(&self, model: Arc<dyn DecisionModel>, wish: &Wish) -> Arc<dyn DecisionModel> {
+        match self.is_about(&wish.words) {
+            true => Arc::new(Known::new(model, self.decided.clone())),
+            false => model,
+        }
     }
 
     pub fn computer(&self) -> Option<Computer> {
@@ -230,6 +265,8 @@ struct Aside {
     asked: OnceCell<()>,
     tell: Sender<News>,
     next: Receiver<ControlFlow<()>>,
+    /// Of the early look, which ends after the request.
+    signal: Signal,
 }
 
 impl Ai for Aside {
@@ -242,6 +279,7 @@ impl Ai for Aside {
         // A picture is never the same twice.
         let has_picture = request.picture.is_some() || request.kept.is_some();
         if has_picture || self.asked.set(()).is_err() {
+            self.signal.stop();
             return Err(AiTrouble::Stopped);
         }
         let asked = News::Asked(Box::new(request.clone()), self.ai.clone());
@@ -252,7 +290,7 @@ impl Ai for Aside {
             next.unwrap_or(ControlFlow::Break(()))
         });
         let _ = self.tell.send(News::Over(end));
-        signal.stop(); // that was all of it
+        self.signal.stop(); // that was all of it
         Err(AiTrouble::Stopped)
     }
 

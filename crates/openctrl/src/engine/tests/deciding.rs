@@ -1,0 +1,198 @@
+//! The ways with a decision model, from the sentence to the end, and what it is asked while they still speak.
+
+use super::early::{a_while, asked, begins, cents, pressed};
+use super::*;
+use crate::draft::fake::{Decisions, Says};
+use openctrl_core::ai::AiTrouble;
+use openctrl_core::decisions::Deciding;
+
+const WITH_DECISIONS: [Deciding; 3] = [
+    Deciding::DecisionsFirst,
+    Deciding::Together,
+    Deciding::SortFirst,
+];
+const NEW_NOTE: &str = "make a new note";
+
+/// The AI presses the button and says so, for a cent a request.
+fn tools(way: Deciding, says: &[Says]) -> (FakeTools, Arc<Decisions>) {
+    let tools = FakeTools::saying([vec![press()], vec![AiStep::Done("Made it".into())]]);
+    *tools.0.price.lock().unwrap() = 0.01;
+    let decisions = with(&tools, way, says);
+    (tools, decisions)
+}
+
+fn with(tools: &FakeTools, way: Deciding, says: &[Says]) -> Arc<Decisions> {
+    let decisions = Decisions::saying(says.to_vec());
+    *tools.0.decides.lock().unwrap() = way;
+    *tools.0.decisions.lock().unwrap() = Some(decisions.clone());
+    decisions
+}
+
+#[test]
+fn a_decision_is_ready_when_the_sentence_is_over_and_nothing_is_pressed_before() {
+    for way in WITH_DECISIONS {
+        for (words, english) in [
+            (NEW_NOTE, None),
+            ("नया नोट बनाओ अभी", Some("Make a new note now")),
+            ("ஒரு புது குறிப்பை உருவாக்கு", Some("Create a new note.")),
+        ] {
+            let (tools, decisions) = tools(way, &[Says::Press("New note"), Says::Done]);
+            let thinking = tools.0.thinking.lock().unwrap();
+            let mut desk = begins(tools.clone());
+            desk.so_far(words);
+            a_while();
+            assert_eq!(decisions.questions(), 0, "they are still speaking");
+            desk.engine.hears(words, true);
+            eventually(|| decisions.questions() == 1);
+            a_while();
+            assert_eq!(pressed(&tools), 0, "{way:?}");
+            assert!(!desk.engine.is_working());
+            assert!(desk.shown().is_empty());
+            let with_a_sign = format!("{words}.");
+            match english {
+                Some(english) => desk.hears_with(&with_a_sign, english),
+                None => desk.hears(&with_a_sign),
+            }
+            assert_eq!(desk.answer(), "Done", "{way:?} {words}");
+            assert_eq!(pressed(&tools), 1);
+            // The first question is not put again. After the press, "Decisions first" asks what comes next.
+            let questions = 1 + usize::from(way == Deciding::DecisionsFirst);
+            assert_eq!(decisions.questions(), questions, "{way:?} {words}");
+            drop(thinking);
+            a_while();
+            // The AI was stopped before its reply, or never asked.
+            assert_eq!(cents(&tools), questions as f64, "nothing is paid twice");
+            assert!(asked(&tools) <= usize::from(way == Deciding::Together));
+        }
+    }
+}
+
+/// Then the AI has begun early, too, and loses nothing.
+#[test]
+fn if_it_is_not_sure_the_ai_begins_while_they_speak() {
+    for way in WITH_DECISIONS {
+        for says in [Says::NotSure, Says::Press("Light"), Says::Press("Delete")] {
+            let (tools, decisions) = tools(way, &[says, Says::NotSure, Says::NotSure]);
+            let mut desk = begins(tools.clone());
+            desk.engine.hears(NEW_NOTE, true);
+            eventually(|| asked(&tools) == 1);
+            a_while();
+            assert_eq!(pressed(&tools), 0);
+            desk.hears("Make a new note.");
+            assert_eq!(desk.answer(), "Made it", "{way:?}");
+            assert_eq!((asked(&tools), pressed(&tools)), (2, 1), "not asked twice");
+            let questions = decisions.questions();
+            a_while();
+            assert_eq!(cents(&tools), 2.0 + questions as f64, "{way:?}");
+        }
+    }
+}
+
+/// It is quicker to ask once more than to press something for other words.
+#[test]
+fn a_decision_for_other_words_or_another_list_is_dropped() {
+    for way in WITH_DECISIONS {
+        for (words, has_a_bill) in [("make a new note called plan", false), (NEW_NOTE, true)] {
+            let (tools, decisions) = tools(way, &[Says::Press("New note"), Says::NotSure]);
+            *tools.0.price.lock().unwrap() = 0.0; // all pretend AIs have one bill together
+            let mut desk = begins(tools.clone());
+            desk.engine.hears(NEW_NOTE, true);
+            eventually(|| decisions.questions() == 1);
+            a_while();
+            *tools.0.has_a_bill.lock().unwrap() = has_a_bill;
+            if has_a_bill {
+                // So what the AI thought early is of no use either.
+                *tools.0.title.lock().unwrap() = " of today".into();
+            }
+            tools.0.replies.lock().unwrap().clear();
+            let replies = [vec![press()], vec![AiStep::Done("Made it".into())]];
+            tools.0.replies.lock().unwrap().extend(replies.map(Ok));
+            desk.hears(words);
+            assert_eq!(desk.answer(), "Made it", "{way:?} {words}");
+            assert_eq!(pressed(&tools), 1);
+            assert!(decisions.questions() >= 2, "{way:?} {words}");
+            // Also the one that came to nothing is paid, and once.
+            let questions = decisions.questions();
+            eventually(|| cents(&tools) >= questions as f64);
+            a_while();
+            assert_eq!(cents(&tools), questions as f64, "{way:?} {words}");
+        }
+    }
+}
+
+/// Once early, and not once more at the end of the sentence.
+#[test]
+fn a_service_in_trouble_is_asked_once_and_the_ai_has_begun() {
+    for way in WITH_DECISIONS {
+        let trouble = Says::Fails(AiTrouble::KeyRefused);
+        let (tools, decisions) = tools(way, &[trouble]);
+        let mut desk = begins(tools.clone());
+        desk.engine.hears(NEW_NOTE, true);
+        eventually(|| asked(&tools) == 1);
+        desk.hears(NEW_NOTE);
+        desk.answer();
+        assert_eq!((asked(&tools), pressed(&tools)), (2, 1), "{way:?}");
+        assert_eq!(decisions.questions(), 1, "{way:?}");
+    }
+}
+
+/// An answer that is still on its way when the sentence ends is not asked for again.
+#[test]
+fn a_decision_that_is_on_its_way_is_waited_for() {
+    for way in WITH_DECISIONS {
+        let (tools, decisions) = tools(way, &[Says::Press("New note"), Says::Done]);
+        *decisions.takes.lock().unwrap() = Duration::from_millis(300);
+        let thinking = tools.0.thinking.lock().unwrap();
+        let mut desk = begins(tools.clone());
+        desk.engine.hears(NEW_NOTE, true);
+        eventually(|| decisions.questions() == 1);
+        desk.hears(NEW_NOTE);
+        assert_eq!(desk.answer(), "Done", "{way:?}");
+        drop(thinking);
+        let questions = 1 + usize::from(way == Deciding::DecisionsFirst);
+        assert_eq!((pressed(&tools), decisions.questions()), (1, questions));
+    }
+}
+
+/// Also not for what needs no AI, and not for more than two tries in a sentence.
+#[test]
+fn nobody_is_asked_while_nobody_orders_anything() {
+    for way in WITH_DECISIONS {
+        let (tools, decisions) = tools(way, &[]);
+        let desk = begins(tools.clone());
+        for words in [
+            "",
+            "open calculator",
+            "scroll down",
+            "what is 18 percent of 2450",
+        ] {
+            desk.engine.hears(words, true);
+            a_while();
+        }
+        assert_eq!((decisions.questions(), asked(&tools)), (0, 0), "{way:?}");
+        for words in [
+            NEW_NOTE,
+            "make a new note now",
+            "make a new note now called plan",
+        ] {
+            desk.engine.hears(words, true);
+            a_while();
+        }
+        assert!(decisions.questions() <= 2, "{way:?}");
+        assert_eq!(pressed(&tools), 0);
+    }
+}
+
+#[test]
+fn with_the_ai_alone_no_decision_model_is_asked() {
+    for way in [Deciding::AiOnly, Deciding::AiOnlyAsBefore] {
+        let (tools, decisions) = tools(way, &[Says::Press("New note")]);
+        let mut desk = begins(tools.clone());
+        desk.engine.hears(NEW_NOTE, true);
+        eventually(|| asked(&tools) == 1);
+        desk.hears(NEW_NOTE);
+        assert_eq!(desk.answer(), "Made it");
+        assert_eq!((asked(&tools), pressed(&tools)), (2, 1));
+        assert_eq!((decisions.questions(), cents(&tools)), (0, 2.0), "{way:?}");
+    }
+}

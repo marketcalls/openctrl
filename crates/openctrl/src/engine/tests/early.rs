@@ -7,7 +7,7 @@ use openctrl_core::screen::ControlId;
 const MAKE_A_NOTE: &str = "open calculator and make a note";
 
 /// They begin to speak. Nothing runs, and nothing is on the screen from before.
-fn begins(tools: FakeTools) -> Desk {
+pub(super) fn begins(tools: FakeTools) -> Desk {
     *tools.0.no_questions.lock().unwrap() = true;
     let engine = LocalEngine::new(FakeSystem::default(), tools);
     engine.apps.wait();
@@ -19,7 +19,7 @@ fn begins(tools: FakeTools) -> Desk {
 
 impl Desk {
     /// Word by word, as it comes from the recognizer.
-    fn so_far(&self, words: &str) {
+    pub(super) fn so_far(&self, words: &str) {
         for (end, _) in words.match_indices(' ').chain([(words.len(), "")]) {
             self.engine.hears(&words[..end], false);
         }
@@ -173,20 +173,20 @@ fn notes() -> FakeTools {
     tools
 }
 
-fn asked(tools: &FakeTools) -> usize {
+pub(super) fn asked(tools: &FakeTools) -> usize {
     *tools.0.asked.lock().unwrap()
 }
 
-fn pressed(tools: &FakeTools) -> usize {
+pub(super) fn pressed(tools: &FakeTools) -> usize {
     *tools.0.pressed.lock().unwrap()
 }
 
-fn cents(tools: &FakeTools) -> f64 {
+pub(super) fn cents(tools: &FakeTools) -> f64 {
     (tools.0.spent.lock().unwrap().iter().sum::<f64>() * 100.0).round()
 }
 
 /// Long enough for everything that would happen by mistake.
-fn a_while() {
+pub(super) fn a_while() {
     std::thread::sleep(Duration::from_millis(100));
 }
 
@@ -358,7 +358,7 @@ fn the_ai_is_not_asked_early_for_what_needs_none() {
 
 impl Desk {
     /// The translation comes with the end of the sentence, and never before.
-    fn hears_with(&mut self, words: &str, english: &str) {
+    pub(super) fn hears_with(&mut self, words: &str, english: &str) {
         let (show, scenes) = Show::new();
         let wish = Wish::spoken(words, Some(english));
         self.engine.submit(&wish, show);

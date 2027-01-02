@@ -3,17 +3,20 @@
 use super::{Job, Tools};
 use crate::clip::NotYet;
 use crate::draft::{OnlyLooks, StillSpeaks};
-use openctrl_core::ai::Ai;
+use openctrl_core::ai::{Ai, DecisionModel};
 use openctrl_core::hearing::Hears;
 use openctrl_core::screen::Signal;
 use openctrl_core::task::{Computer, Worker};
+use std::sync::Arc;
 
 impl Job {
-    /// Asks the AI what it would ask it first, as long as nothing else could come before that. Changes nothing.
+    /// Asks the AI what it would ask it first, as long as nothing else could come before that, and the decision model if the person
+    /// wants one. Changes nothing.
     pub fn think_ahead(
         mut self,
         tools: &dyn Tools,
         ai: &dyn Ai,
+        decisions: Option<Arc<dyn DecisionModel>>,
         signal: &Signal,
         computer: Computer,
     ) {
@@ -38,7 +41,7 @@ impl Job {
             workshop: None, // what the AI writes waits until they have finished speaking
             hears,
             presenter: None,
-            decisions: None, // only the AI begins before they have finished speaking
+            decisions,
         };
         worker.go_on(self.rest);
     }
