@@ -17,7 +17,7 @@ use self::kinds::{
     opens_something,
 };
 use self::ran::Begun;
-pub(super) use self::unseen::{Page, Pressed};
+pub(super) use self::unseen::{Page, Pressed, is_to_fill_in, says_it_went_wrong};
 pub use self::wording::NOT_FILLED;
 use self::wording::*;
 pub(super) use self::wording::{ADDED, LATE, NOTHING_AFTER, NOTHING_COPIED, RAN_BEFORE};

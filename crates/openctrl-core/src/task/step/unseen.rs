@@ -15,6 +15,7 @@ use wants::{
     asks_for_a_password, has_new_choice, is_only_renamed, is_over, is_sent, new_dialogs, usable,
     wants_more,
 };
+pub(in crate::task) use wants::{is_to_fill_in, says_it_went_wrong};
 
 /// What a step pressed, by name. A wait behind it belongs to it, because a page can come late.
 #[derive(Clone, Default)]

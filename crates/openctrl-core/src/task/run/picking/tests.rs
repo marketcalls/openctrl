@@ -1,5 +1,8 @@
 //! The three ways with a decision model, with a pretend one, the real safety rules and the real masker.
 
+mod doubts;
+mod waits;
+
 use super::*;
 use crate::ai::AiTrouble;
 use crate::decisions::DecisionsFrom;
@@ -326,7 +329,8 @@ fn what_counts_is_never_pressed_for_it() {
                 !scenes.iter().any(|it| it.contains(QUICK)),
                 "{name}: {scenes:?}"
             );
-            if way != Deciding::Together {
+            // Where nothing may be pressed at all, it is not even asked.
+            if way != Deciding::Together && !asked(&stage).is_empty() {
                 assert!(report.decided.held_back > 0, "{way:?} {name}");
             }
         }
@@ -750,6 +754,11 @@ fn it_goes_on_after_a_reply_that_only_had_steps() {
     ];
     with(&mut stage, Deciding::DecisionsFirst, says);
     let report = play(&mut stage, ("play the song about rain", None));
+    assert_eq!(
+        asked(&stage).len(),
+        2,
+        "what it says to the end would not count"
+    );
     let inputs = stage.inputs();
     assert_eq!(
         inputs.last().unwrap(),

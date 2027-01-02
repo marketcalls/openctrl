@@ -211,7 +211,8 @@ ways. A click on one counts from the next task on.
 | | "AI and decisions together" | "Both begin at once. The first sure answer counts." |
 | | "Sort first" | "Each order is sorted, then goes to one of the two." |
 
-"In our test" means [our own speed test](../plans/instant-orders.md) on a pretend computer, not yet in real apps.
+"In our test" means [our own speed test](../plans/instant-orders.md) on a pretend computer, not yet in real apps. Decisions help only
+in windows whose buttons have English names. In others your AI decides alone.
 
 What each of them means, and how to choose one by voice: [Choosing your AI](choosing-your-ai.md#who-decides).
 

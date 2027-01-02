@@ -1,7 +1,7 @@
 //! One step, from finding its control to the input: what the rules say to it, whether the person has to be asked, and what came back.
 
 use super::*;
-use crate::safety::{Approved, Reach};
+use crate::safety::{Approved, Reach, is_another_thing_in_a_form, may_be_picked};
 use crate::task::no_questions::NOT_THIS_ONE;
 
 /// What a part of the step gives to the next part, or why there is none: the step has ended, or everything is looked up once more if
@@ -163,10 +163,22 @@ impl Run<'_, '_> {
 
     /// Whether a step that a decision model picked may run. The usual verdict has to let it pass without a question and without the words of
     /// the person, and so has the one that is only for such steps.
-    fn is_for_a_decision(&self, action: &Action, verdict: &Verdict, found: &Found) -> bool {
+    fn is_for_a_decision(&mut self, action: &Action, verdict: &Verdict, found: &Found) -> bool {
+        let target = &found.target;
         matches!(verdict, Verdict::Go(_))
             && found.risky.is_none()
-            && self.may_press_it(action, &found.target, &self.shown.look)
+            && self.may_press_it(action, target, &self.shown.look)
+            && self.is_harmless_by_now(action, target)
+    }
+
+    /// A shop may have shown a total while the decision model thought, and then "Next" pays. Looked at once more only for such a name.
+    fn is_harmless_by_now(&mut self, action: &Action, target: &Target) -> bool {
+        let control = target.control.as_ref();
+        if !control.is_some_and(is_another_thing_in_a_form) {
+            return true;
+        }
+        let now = self.worker.desktop.look_at_front(false);
+        now.is_ok_and(|now| may_be_picked(action, target, &now))
     }
 
     /// What becomes of a step that is certainly meant for another room, person or file than this one. Nobody is asked about it, also
@@ -328,6 +340,7 @@ impl Run<'_, '_> {
             risky,
             deed,
         };
+        self.picking.hears_of_a_press(action, &self.shown.look);
         let result = self.worker.desktop.act(approved, self.worker.signal);
         self.remember_what_ran(action, begun, &result);
         Ok(Some(match result {

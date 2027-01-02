@@ -99,6 +99,11 @@ editors and a recording are as before in all five ways.
 - **Dangers that are rare.** 36 orders without a dangerous click still allow up to 8 in 100. And 7 of the 48 are hard only because they
   are long.
 - **Larger AIs in long orders.** The medium one (Claude Sonnet) did not play them, the small one (Claude Haiku) played all.
+- **The question of the app.** In the test, the decision model also got the title, the texts and the fields of the window and the date.
+  openctrl sends only the order, what was done and the names, as the settings say. And it may press less than in the test, because the
+  rules for that became stricter. So it can be sure and allowed less often than these numbers say.
+- **Windows that are not in English.** There a decision model is not asked, because the rules cannot read the names. The AI does all of
+  it, as quickly as without one.
 - **How often it helps.** Only 2 to 4 of 100 test orders are a single described click. And by voice the key saves less, perhaps 1 to
   1.4 s (calculated), because the AI already begins while the person speaks.
 

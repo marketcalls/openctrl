@@ -246,16 +246,21 @@ is asked.
 | Sort first | Once, before the first request | Whether the order is for it, and then the same |
 
 - **What it gets** is made by `page::choices`: the same lines that the AI would get, only those that can be pressed, and masked. It is
-  not asked if the window is private, if the list was cut or if something in it is missing. `looks_like_clicks` leaves out orders for a
-  text, an answer, a picture, a switch or something hard, and those that lean on an earlier order.
+  not asked if the window is private or not in English, if the list was cut, if something in it is missing or if nothing in it may be
+  pressed. `looks_like_clicks` leaves out orders for a text, a picture, a switch or something hard, whatever wants an answer, also
+  without a question mark, and what leans on an earlier order.
 - **Its press is a step** and goes through `carry_out` like every other. Only the answer to a no is another one: the step is forgotten,
   and the AI gets the order. Which presses are for it at all stands in
   [safety-rules.md](safety-rules.md#what-a-decision-model-picked).
 - **What it leaves behind:** the list of steps says `Pressing Unread (quick decision)`. An AI that goes on hears
   `openctrl has already begun with the request, and this was done.` with the steps. They are learned and taken back like those of the
   AI.
-- **The end:** `is_done_by_it`. Once the AI did something for the order, only the AI ends it.
+- **Nothing twice:** it does not press what the AI has pressed in this task, and not the same again in the same list. Of two controls
+  that look the same it presses none.
+- **The end:** `is_done_by_it`. Once the AI did something for the order, only the AI ends it, so the AI is asked right after a press of
+  the decision model. If the page says that something went wrong, the AI looks, too.
 - **While the person still speaks,** it is asked early, like the AI. See [speed.md](speed.md#thinking-early).
+- **A pause** ends a question, and that counts as if it had never been put.
 - **Trouble** with the service ends the questions for this task. `Health` in `openctrl/src/decisions/health.rs` tells the person once, and
   leaves the service alone: for an hour if its key is refused, has no credit or does not reach the model, and for 5 minutes after
   three troubles in a row. From the next order on, the next source with a key is asked. The trouble also stands in `Report::decided`,

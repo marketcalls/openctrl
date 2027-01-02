@@ -61,7 +61,7 @@ pub(crate) use hiding::holds_a_secret;
 use judge::Judge;
 pub use judge::is_postal_code;
 pub(crate) use money::currency;
-pub(crate) use picked::may_be_picked;
+pub(crate) use picked::{can_read_the_names, is_another_thing_in_a_form, may_be_picked};
 pub(crate) use places::asks_for_the_system;
 pub use places::{is_calculator, is_messenger, is_terminal, messenger_site, messenger_sites};
 pub use shell::is_at_the_same;

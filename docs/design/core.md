@@ -224,11 +224,13 @@ tried with pretend services and a pretend computer. Nobody has tried it with a r
   name that openctrl cannot read, no button beside a price, nothing in a dialog that asks something or in a window that shows a total,
   nothing in another room or file than the one that was named, and nothing if the list was cut. All that goes to the AI, without a question to the person. Whatever the rules would only let
   pass because the person ordered it goes there, too.
-- **When it is asked:** only for an order that looks like presses. A text, a question, something to switch on or off, and what takes
-  thought are for the AI at once. "Decisions first" asks before each request to the AI, until the decision model is not sure twice in a
-  row. The other two ways ask once for each order, because there one press has to be all of it.
+- **When it is asked:** only for an order that looks like presses, and only in a window in English, because the rules cannot read the
+  names in another one. A text, a question, something to switch on or off, and what takes thought are for the AI at once. "Decisions
+  first" asks before each request to the AI, until the decision model is not sure twice in a row or its answers have cost a second.
+  The other two ways ask once for each order, because there one press has to be all of it.
 - **"Done" from it counts** only if the AI took no part in the order, its last press changed something, and nothing speaks against the
-  end, such as a page that nobody has seen. Otherwise the AI looks. An AI that goes on hears what was pressed.
+  end, such as a page that nobody has seen or a text that says that something went wrong. Otherwise the AI
+  looks. An AI that goes on hears what was pressed.
 - **Nobody waits for it:** after one second without an answer, or if the key or the credit is gone, the AI does the order as always,
   once, and the person hears of it once. With the AI alone, and while nobody orders anything, no decision model is asked.
 - **A source that does not work rests:** an hour if its key is refused, has no credit or does not reach the model, and 5 minutes after

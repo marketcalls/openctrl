@@ -356,8 +356,11 @@ that are only described began much sooner with it. It needs a key, and each of i
 | | AI and decisions together | Both begin at the same moment. The first sure answer counts. You pay for both |
 | | Sort first | The quick model says who gets the order, and then that one does it |
 
-It works with every AI, also with your own agent. The quick model never presses what sends, pays, deletes, buys, accepts or signs in.
-Your AI does that, as always.
+It works with every AI, also with your own agent. The quick model never presses what sends, pays, deletes, buys, accepts or signs in,
+and no button whose name openctrl does not know. Your AI does that, as always.
+
+**It helps only in windows that are in English.** You can speak any language. But openctrl knows what the buttons of an app do only if
+they have English names, so elsewhere your AI decides alone, as quickly as without a key.
 
 **Where the decisions come from:**
 

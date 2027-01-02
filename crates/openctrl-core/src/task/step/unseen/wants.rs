@@ -35,19 +35,30 @@ fn choices(look: &Look) -> Vec<(Role, &str)> {
         let words = words_of(&it.name);
         let says = |all: &[&str]| words.iter().any(|word| all.contains(&word.as_str()));
         match it.role {
-            Role::PasswordField => true,
             Role::CheckBox | Role::RadioButton => words.first().is_none_or(|it| it != "select"),
             Role::PopUpButton => !says(&["sort", "filter"]),
-            Role::TextField | Role::TextArea => !says(&[
-                "search", "find", "filter", "message", "reply", "chat", "comment",
-            ]),
-            _ => false,
+            _ => is_to_fill_in(it),
         }
     };
     let all = look.controls.iter().filter(|it| it.enabled);
     all.filter(is_choice)
         .map(|it| (it.role, it.name.as_str()))
         .collect()
+}
+
+/// A field that a form can have. Not the one to search in and the one for a message: nearly every app has those.
+pub(in crate::task) fn is_to_fill_in(control: &Control) -> bool {
+    const EVERYWHERE: [&str; 7] = [
+        "search", "find", "filter", "message", "reply", "chat", "comment",
+    ];
+    let words = || words_of(&control.name);
+    match control.role {
+        Role::PasswordField => true,
+        Role::TextField | Role::TextArea => {
+            !words().iter().any(|it| EVERYWHERE.contains(&it.as_str()))
+        }
+        _ => false,
+    }
 }
 
 pub(super) fn has_new_choice(before: &Look, now: &Look) -> bool {
@@ -142,9 +153,25 @@ fn leads_out(name: &str) -> bool {
         .any(|it| name.starts_with(&format!("{it} ")))
 }
 
+/// Whether the page says now that something did not work, and did not say it before.
+pub(in crate::task) fn says_it_went_wrong(before: &Look, now: &Look) -> bool {
+    const ALSO: &str = "sorry, oops, went wrong, ended, expired, unavailable, no longer, denied, offline, try again, problem";
+    /// What is longer is an article or a mail, and such words stand in every one.
+    const LONGEST: usize = 15;
+    let is_short = |text: &&str| text.split_whitespace().count() <= LONGEST;
+    let known: Vec<_> = texts(before).collect();
+    let mut new = texts(now).filter(is_short).filter(|it| !known.contains(it));
+    new.any(|text| {
+        let words = format!(" {} ", words_of(text).join(" "));
+        holds(&words, WRONG) || holds(&words, ALSO)
+    })
+}
+
+const WRONG: &str =
+    "not, cannot, cant, couldnt, error, failed, wrong, missing, invalid, required, again, unable";
+
 /// Behind "Send" and "Post": what was written is gone, and the page neither wants anything nor says that something went wrong.
 pub(super) fn is_sent(pressed: &str, before: &Look, now: &Look) -> bool {
-    const WRONG: &str = "not, cannot, cant, couldnt, error, failed, wrong, missing, invalid, required, again, unable";
     let sends = words_of(pressed)
         .first()
         .is_some_and(|it| ["send", "post", "publish", "reply"].contains(&it.as_str()));

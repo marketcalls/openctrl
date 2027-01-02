@@ -13,8 +13,9 @@ use super::*;
 use crate::action::Action;
 use crate::ai::{DecisionModel, DecisionRequest, Goal, LONGEST_DECISION, Pick};
 use crate::decisions::{Deciding, DecidingWith};
-use crate::safety::{Reach, may_be_picked};
+use crate::safety::{Reach, can_read_the_names, is_another_thing_in_a_form, may_be_picked};
 use crate::task::deciding::{Asked, Decided, First, Question, Racer};
+use crate::task::step::{is_to_fill_in, says_it_went_wrong};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -40,7 +41,16 @@ pub(in crate::task) struct Picking {
     ai_goes_on: bool,
     /// What it pressed, and in which list. The same once more is a circle.
     pressed: HashSet<(String, Vec<String>)>,
+    /// What the AI pressed. Once more could end what it has begun.
+    pressed_by_the_ai: HashSet<String>,
     useless: u32,
+    /// So long the answers took that were of no use, and the last answer alone.
+    lost: Duration,
+    took: Duration,
+    /// Two of the ways ask only once. A question that a pause ended does not count.
+    had_its_say: bool,
+    /// The last page that it was to choose from, and whether the rules can read the names there.
+    page: Option<(Option<Window>, bool)>,
     /// The question that is put at the same moment as the next request to the AI.
     with_the_ai: Option<List>,
     decided: Decided,
@@ -52,6 +62,8 @@ struct List {
     request: DecisionRequest,
     /// Those that it may press, as far as the list shows that. The press itself is judged once more.
     free: HashSet<ControlId>,
+    /// Those of them that nothing else can speak against. Only for these the AI is stopped, or it would be asked twice.
+    certain: HashSet<ControlId>,
 }
 
 /// What came first.
@@ -76,7 +88,12 @@ impl Picking {
             ai_took_part: has_begun,
             ai_goes_on: false,
             pressed: HashSet::new(),
+            pressed_by_the_ai: HashSet::new(),
             useless: 0,
+            lost: Duration::ZERO,
+            took: Duration::ZERO,
+            had_its_say: false,
+            page: None,
             with_the_ai: None,
             decided: Decided::default(),
             used_before: used(worker),
@@ -116,12 +133,40 @@ impl Picking {
             && heard.listens.is_none();
     }
 
+    /// For a press of the AI that ran.
+    pub(in crate::task) fn hears_of_a_press(&mut self, action: &Action, look: &Look) {
+        let (false, Action::Press(id) | Action::DoubleClick(id)) = (self.is_at_work, action) else {
+            return;
+        };
+        let control = look.controls.iter().find(|it| it.id == *id);
+        self.pressed_by_the_ai.extend(control.map(called));
+    }
+
     fn helps_nothing(&mut self) {
         self.useless += 1;
+        self.lost += self.took;
         if self.useless >= USELESS_QUESTIONS {
             self.model = None;
         }
     }
+
+    /// A service can be slow and still in time. Each answer that is of no use makes the order longer, and all of them together may not
+    /// take longer than the one that openctrl would not wait for.
+    fn has_time_for_another(&self) -> bool {
+        self.lost + self.took <= LONGEST_DECISION
+    }
+}
+
+/// What a person sees of it. Two of them that are called the same look the same.
+fn called(control: &Control) -> String {
+    let Control {
+        role,
+        name,
+        row,
+        under,
+        ..
+    } = control;
+    format!("{role:?} {name:?} {row:?} {under:?}")
 }
 
 impl Run<'_, '_> {
@@ -147,12 +192,16 @@ impl Run<'_, '_> {
         let asked = Asked::new(model, list.request.clone(), question, signal, |_| {});
         let since = asked.since();
         let answer = asked.answer(signal);
-        self.picking.decided.questions += 1;
-        self.picking.decided.took += since.elapsed();
+        let picking = &mut self.picking;
+        picking.took = since.elapsed();
+        picking.decided.questions += 1;
+        picking.decided.took += picking.took;
+        picking.had_its_say |= answer != Err(AiTrouble::Stopped);
         let pick = match answer {
             Ok(pick) => pick,
             Err(AiTrouble::Stopped) => {
                 self.hold()?;
+                self.memory.learned = true; // nobody had time to change anything
                 return Ok(true); // whoever said "wait" may have changed something
             }
             Err(trouble) => {
@@ -165,7 +214,7 @@ impl Run<'_, '_> {
             Some(Pick::Press(control)) => self.follows(control, &list, seen),
             Some(Pick::Done) => {
                 self.picking.model = None;
-                match self.is_done_by_it() {
+                match self.is_done_by_it(&seen.look) {
                     true => self.ends_by_it(),
                     false => Ok(false),
                 }
@@ -182,7 +231,7 @@ impl Run<'_, '_> {
         let picking = &self.picking;
         let memory = &self.memory;
         picking.model.as_ref()?;
-        let is_first = picking.decided.questions == 0 && !picking.ai_took_part;
+        let is_first = !picking.had_its_say && !picking.ai_took_part;
         // What the AI has just done went well, and it is not about to end. Otherwise it has to see that itself.
         let goes_on = !picking.ai_took_part
             || picking.ai_goes_on
@@ -195,12 +244,12 @@ impl Run<'_, '_> {
             Deciding::SortFirst if is_first => Question::Who,
             _ => return None,
         };
-        let may = picking.decided.questions < MOST_QUESTIONS && self.looks_like_clicks();
-        may.then_some(question)
+        let may = picking.decided.questions < MOST_QUESTIONS && picking.has_time_for_another();
+        (may && self.looks_like_clicks()).then_some(question)
     }
 
-    /// Everything masked, as the AI would get it. Nothing if something is missing in the list or the window is private, and if the money
-    /// for this task is used up.
+    /// Everything masked, as the AI would get it. Nothing if something is missing in the list, if the window is private or in another
+    /// language, and if the money for this task is used up.
     fn choices(&mut self, seen: &Seen) -> Option<List> {
         self.count();
         if !self.has_money_left() {
@@ -212,7 +261,12 @@ impl Run<'_, '_> {
         }
         let free = controls.iter().map(|entry| entry.control);
         let free = free.filter(|id| self.seems_free(*id, &seen.look));
-        let free = free.collect();
+        let free: HashSet<_> = free.collect();
+        // Behind a press of its own, it can still say that this was all.
+        if free.is_empty() && self.picking.decided.pressed == 0 {
+            return None;
+        }
+        let certain = self.looks_one_up(&free, &seen.look)?;
         let told = &self.memory.told;
         let mut order = told.words.clone().unwrap_or_default();
         if let Some(english) = &told.english {
@@ -231,7 +285,49 @@ impl Run<'_, '_> {
                 controls,
             },
             free,
+            certain,
         })
+    }
+
+    /// Looks for one of them as the press itself does it, before anybody is asked. Nothing if the rules cannot read the names in this
+    /// window: then every press would be held back, and the question would only take time.
+    ///
+    /// Otherwise those that are certain. Only the desktop can tell what belongs to a form, and here nobody has the time to ask it about each
+    /// one. So they are certain if the window has nothing to fill in, or if it is the one that was looked up.
+    fn looks_one_up(
+        &mut self,
+        free: &HashSet<ControlId>,
+        look: &Look,
+    ) -> Option<HashSet<ControlId>> {
+        let stops_the_ai = self.picking.way == Deciding::Together;
+        let known = self.picking.page.as_ref();
+        let known = known.filter(|(window, _)| *window == look.window);
+        match known.map(|(_, is_readable)| *is_readable) {
+            Some(false) => return None,
+            Some(true) if !stops_the_ai => return Some(HashSet::new()),
+            _ => {}
+        }
+        let all = look.controls.iter().filter(|it| free.contains(&it.id));
+        let Some(one) = all.min_by_key(|it| !is_another_thing_in_a_form(it)) else {
+            return Some(HashSet::new());
+        };
+        let action = Action::Press(one.id);
+        let target = self.worker.desktop.find(&action, look).ok()?;
+        let is_readable = can_read_the_names(&action, &target);
+        self.picking.page = Some((look.window.clone(), is_readable));
+        if !is_readable {
+            return None;
+        }
+        if !stops_the_ai || !self.may_press_it(&action, &target, look) {
+            return Some(HashSet::new());
+        }
+        let may_be_a_form = look.controls.iter().any(is_to_fill_in);
+        let is_certain = |it: &&Control| {
+            it.id == one.id
+                || free.contains(&it.id) && !may_be_a_form && !is_another_thing_in_a_form(it)
+        };
+        let certain = look.controls.iter().filter(is_certain);
+        Some(certain.map(|it| it.id).collect())
     }
 
     /// Whether it may press this, as far as the list shows it. So nobody sees a step begin that the rules would only stop, and the AI goes
@@ -242,11 +338,11 @@ impl Run<'_, '_> {
         let Some(control) = controls.find(|it| it.id == control) else {
             return false;
         };
-        let looks = |it: &Control| (it.role, it.name.clone(), it.row.clone(), it.under.clone());
-        let alike = look
-            .controls
-            .iter()
-            .filter(|it| looks(it) == looks(control));
+        let name = called(control);
+        if self.picking.pressed_by_the_ai.contains(&name) {
+            return false;
+        }
+        let alike = look.controls.iter().filter(|it| called(it) == name);
         let target = Target {
             app: look.front.clone(),
             window: look.window.clone(),
@@ -342,7 +438,8 @@ impl Run<'_, '_> {
             self.memory.notes.insert(notes, HAS_BEGUN.into());
         }
         self.picking.decided.pressed += 1;
-        self.picking.useless = 0;
+        (self.picking.useless, self.picking.lost) = (0, Duration::ZERO);
+        self.picking.ai_goes_on = false; // only the AI can end what it has begun
         if self.memory.last != Last::Changed {
             self.picking.decided.wrong += 1;
             self.picking.model = None;
@@ -351,7 +448,8 @@ impl Run<'_, '_> {
         // There one press was to be all of it.
         if self.picking.way != Deciding::DecisionsFirst {
             self.picking.model = None;
-            if self.is_done_by_it() {
+            let now = self.memory.newest.look.clone();
+            if self.is_done_by_it(&now) {
                 return self.ends_by_it();
             }
         }
@@ -366,13 +464,14 @@ impl Run<'_, '_> {
     }
 
     /// Whether nothing speaks against the end. Once the AI did something, only the AI knows what is still missing.
-    fn is_done_by_it(&mut self) -> bool {
+    fn is_done_by_it(&mut self, now: &Look) -> bool {
         !self.picking.ai_took_part
             && self.memory.last == Last::Changed
             && self.memory.unfinished.is_none()
             && self.memory.left_out.is_none()
             && self.memory.next.is_empty()
             && self.doubt(true).is_none()
+            && !says_it_went_wrong(&self.shown.look, now)
             && !self.hear_added()
     }
 
@@ -392,7 +491,8 @@ impl Run<'_, '_> {
         let (first, for_the_ai) = (First::default(), signal.for_a_part());
         let question = Question::Press(Goal::Whole);
         let asked = {
-            let (first, for_the_ai, free) = (first.clone(), for_the_ai.clone(), list.free.clone());
+            let (first, for_the_ai) = (first.clone(), for_the_ai.clone());
+            let (certain, signal_now) = (list.certain.clone(), signal.clone());
             Asked::new(
                 &model,
                 list.request.clone(),
@@ -400,7 +500,8 @@ impl Run<'_, '_> {
                 signal,
                 move |answer| {
                     if let Ok(Some(Pick::Press(control))) = answer
-                        && free.contains(control)
+                        && certain.contains(control)
+                        && signal_now.check().is_ok()
                         && first.is(Racer::Decisions)
                     {
                         for_the_ai.stop();
@@ -427,6 +528,8 @@ impl Run<'_, '_> {
             true => asked.end(),
             false => Some(asked.answer(signal)),
         };
+        let was_stopped = matches!(answer, Some(Err(AiTrouble::Stopped)));
+        self.picking.had_its_say = !was_stopped;
         self.picking.decided.took += since.elapsed().min(LONGEST_DECISION);
         self.tallies(answer, &list, is_late)
             .map_or(FirstOf::Ai(result), FirstOf::Decisions)
@@ -454,12 +557,13 @@ impl Run<'_, '_> {
         };
         decided.sure += 1;
         let is_known = |id: &ControlId| list.request.controls.iter().any(|it| it.control == *id);
+        let is_free = list.free.contains(&control);
         if !is_known(&control) {
             decided.wrong += 1;
-        } else if !list.free.contains(&control) {
+        } else if !is_free {
             decided.held_back += 1;
         }
-        (!is_late).then_some(control)
+        (is_free && !is_late).then_some(control)
     }
 }
 

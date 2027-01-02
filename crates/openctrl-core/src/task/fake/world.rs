@@ -202,6 +202,10 @@ pub struct World {
     decided: usize,
     /// The list holds less than the window.
     pub cut: bool,
+    /// What the window says that it is written in.
+    pub language: &'static str,
+    /// No text around a control belongs to it, as in most windows. Otherwise all of them do, as in a form.
+    pub has_no_forms: bool,
     /// No AI plans anything, so every step is meant for the window of the newest look.
     pub without_ai: bool,
     /// What was really reached by every input that is about a control, with its row and how it was set, and the yes to it.
@@ -300,6 +304,8 @@ impl World {
             without_ai: false,
             decisions: None,
             cut: false,
+            language: "en",
+            has_no_forms: false,
             decided: 0,
             in_front: None,
             clicks: Vec::new(),
@@ -602,7 +608,7 @@ impl World {
     /// What stands around this control. A page with things in it belongs to no form.
     fn around(&self, control: Option<&Control>) -> Vec<String> {
         let is_page = |thing: &Thing| Some(thing.control.place) == control.map(|it| it.place);
-        if self.front().things.iter().any(is_page) {
+        if self.has_no_forms || self.front().things.iter().any(is_page) {
             return Vec::new();
         }
         let texts = |c: &Control| [Some(c.name.clone()), c.value.clone()];
@@ -617,7 +623,7 @@ impl World {
             complete: true,
             app: front.window.app.clone(),
             window: Some(front.window.clone()),
-            language: Some("en".into()),
+            language: Some(self.language.into()),
             ..Target::default()
         };
         match action {

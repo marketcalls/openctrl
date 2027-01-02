@@ -94,6 +94,30 @@ pub(crate) fn may_be_picked(action: &Action, target: &Target, look: &Look) -> bo
         && judge.only_leads_on(control, look)
 }
 
+/// Whether the rules can read the names in this window. Otherwise a decision model could press nothing in it.
+pub(crate) fn can_read_the_names(action: &Action, target: &Target) -> bool {
+    let judge = Judge {
+        rules: &Rules::default(),
+        action,
+        target,
+        told: &Told::default(),
+    };
+    judge.in_english()
+}
+
+/// Whether one press on it does something else where it belongs to a form: "Next" hands it in, and a box is no filter there.
+pub(crate) fn is_another_thing_in_a_form(control: &Control) -> bool {
+    let sets = matches!(
+        control.role,
+        Role::CheckBox | Role::RadioButton | Role::PopUpButton | Role::MenuItem
+    );
+    sets || hands_in(&names::read(&control.name))
+}
+
+fn hands_in(name: &Name) -> bool {
+    matches!(meaning::of(name), Meaning::Goes | Meaning::Works)
+}
+
 /// All that somebody reads in this window.
 fn texts<'a>(target: &'a Target, look: &'a Look) -> impl Iterator<Item = &'a str> + Clone {
     let around = target.around.iter().map(String::as_str);
@@ -157,11 +181,10 @@ impl Judge<'_> {
         let is_switch = matches!(control.value.as_deref(), Some("on" | "off"));
         match sort {
             Sort::Command | Sort::Box => {
-                let hands_in = matches!(meaning::of(&name), Meaning::Goes | Meaning::Works);
                 !(is_switch && sort == Sort::Command)
                     && leads::only_leads_on(&name, &control.name)
                     && !does_more(&name)
-                    && !(hands_in && self.in_context())
+                    && !(hands_in(&name) && self.in_context())
                     && !texts(self.target, look).any(names_a_price)
             }
             Sort::Entry => !is_switch && self.opens_as_an_entry(&name),
