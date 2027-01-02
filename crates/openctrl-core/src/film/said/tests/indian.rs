@@ -88,6 +88,11 @@ fn a_video_is_cut() {
         ("शुरुआत काट दो", "cut off the start"),
         ("आखिरी 10 सेकंड काट दो", "cut off the last ten seconds"),
         ("पहले 5 सेकंड काट दो", "cut off the first five seconds"),
+        ("शुरू का एक सेकंड काट दो", "cut off the first second"),
+        ("शुरू के 1 सेकंड काट दो", "cut off the first second"),
+        ("शुरू के दस सेकंड हटा दो", "cut off the first ten seconds"),
+        ("शुरुआत से 5 सेकंड काटो", "cut off the first five seconds"),
+        ("अंत के 5 सेकंड काट दो", "cut off the last five seconds"),
         ("1:20 के बाद सब काट दो", "cut off everything after 1:20"),
         ("0:12 से पहले सब हटाओ", "cut off everything before 0:12"),
         ("इसे वापस लाओ", "bring it back"),
@@ -128,6 +133,9 @@ fn a_video_is_cut() {
         ("ஆரம்பத்தை வெட்டு", "cut off the start"),
         ("கடைசி 10 நொடியை வெட்டு", "cut off the last ten seconds"),
         ("முதல் 5 நொடியை நீக்கு", "cut off the first five seconds"),
+        ("முதல் 1 செகண்ட கட் பண்ணு", "cut off the first second"),
+        ("ஆரம்பத்துல 5 செகண்ட் கட் பண்ணு", "cut off the first five seconds"),
+        ("கடைசி பத்து செகண்டை நீக்கு", "cut off the last ten seconds"),
         (
             "1:20 க்கு பிறகு எல்லாத்தையும் வெட்டு",
             "cut off everything after 1:20",
@@ -159,6 +167,27 @@ fn a_video_is_cut() {
     ] {
         let said = understand(text, &seen());
         assert!(!matches!(said, Said::Orders(_)), "{text}: {said:?}");
+    }
+}
+
+/// It is done with the video in front, so the AI that knows only that one is asked, and not the one for all apps.
+#[test]
+fn whoever_names_a_length_of_time_speaks_of_the_video() {
+    for text in [
+        "बीच के कुछ सेकंड हटा दो",
+        "10 से 20 सेकंड के बीच वाला हिस्सा काट दो",
+        "इसे 30 सेकंड का बनाओ",
+        "நடுவுல இருக்கிற அஞ்சு செகண்ட வெட்டு",
+        "வீடியோவை ஒரு நிமிஷமா மாத்து",
+    ] {
+        assert_eq!(understand(text, &seen()), Said::ForTheAi, "{text}");
+    }
+    for text in [
+        "10 मिनट बाद मुझे याद दिलाओ",
+        "அஞ்சு நிமிஷம் கழிச்சு ராஜுவை கூப்பிடு",
+        "मीरा को एक मैसेज भेजो",
+    ] {
+        assert_eq!(understand(text, &seen()), Said::NotForTheVideo, "{text}");
     }
 }
 

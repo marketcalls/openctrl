@@ -1211,7 +1211,7 @@ the end.
 | `NAME [of \| only] screenshot TAKE` | take a screenshot of NAME | "Mail ka screenshot lo", "Mail mattum screenshot edu" |
 | `screenshot OPEN` | open the screenshot | "screenshot kholo" |
 | `FOLDER OPEN` or `FOLDER open DO` | open one of [your folders](#your-folders) | "downloads kholo", "downloads folder ah thora" |
-| From 0.4.0, Hindi and Tamil: [pictures](#pictures) and [videos](#videos) | The common orders for taking, marking, hiding, finding, recording, cutting and saving | "इस विंडो को मेरी आवाज़ के साथ रिकॉर्ड करो", "முதல் 1 நொடியை வெட்டு" |
+| From 0.4.0, Hindi and Tamil: [pictures](#pictures) and [videos](#videos) | The common orders for taking, marking, hiding, finding, recording, cutting and saving | "इस विंडो को मेरी आवाज़ के साथ रिकॉर्ड करो", "शुरू के 5 सेकंड काट दो", "ஒரு படம் எடுத்து சேவ் பண்ணு", "முதல் 1 செகண்ட கட் பண்ணு" |
 | Any command for sound, windows or scrolling in English, and `DO` | That command | "scroll down करो", "volume up pannu" |
 | `type DO [that] TEXT` | type TEXT | "type karo hello", "type kar do ki hello" |
 | `MUSIC [CLOSED DO \| STOP]`, only while the computer plays sound | Presses the media key | "गाना बंद करो", "music stop pannu" |

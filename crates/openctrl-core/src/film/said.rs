@@ -34,7 +34,7 @@ use super::{Cut, Millis, Order};
 use crate::editor;
 use crate::editor::said::heard::{Heard, with_others};
 use crate::editor::said::phrase::Sentence;
-use crate::indian::film::in_english;
+use crate::indian::film::{in_english, names_a_length};
 use crate::local;
 use crate::safety::wants_slides;
 use crate::slides::{comes_back, surely_goes_back};
@@ -140,7 +140,9 @@ pub fn understand(text: &str, seen: &Seen) -> Said {
         None if wants_slides(begin_of(text, reading::MOST_WORDS)) => Said::NotForTheVideo,
         // "Mute" and "louder" alone are for the loudspeaker, as everywhere else.
         None if local::read(text).is_some() => Said::NotForTheVideo,
-        None if about::is_about_the_video(said.all(said.now())) => Said::ForTheAi,
+        None if about::is_about_the_video(said.all(said.now())) || names_a_length(text) => {
+            Said::ForTheAi
+        }
         None => Said::NotForTheVideo,
     }
 }

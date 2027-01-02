@@ -54,7 +54,7 @@ const WHOLE: [(&str, &str); 10] = [
     ),
 ];
 
-const SAVE: &[&str] = &[
+pub(super) const SAVE: &[&str] = &[
     "save",
     "सेव",
     "सहेजो",

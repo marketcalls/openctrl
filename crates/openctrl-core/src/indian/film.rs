@@ -259,6 +259,14 @@ pub(crate) fn names_it(text: &str) -> bool {
     words(text).iter().any(is_it)
 }
 
+/// Whether something is done with a length of time. That is about the video in front, also if only an AI understands what it is.
+pub(crate) fn names_a_length(text: &str) -> bool {
+    let words = words(text);
+    let is_length = |it: &String| matches!(known(WORDS, it), Some("seconds" | "minutes"));
+    let is_indian = text.chars().any(|c| ('\u{900}'..='\u{bff}').contains(&c));
+    is_indian && words.iter().any(is_length) && words.iter().any(|it| known(VERBS, it).is_some())
+}
+
 fn as_words(names: &[String]) -> Vec<&str> {
     names.iter().map(String::as_str).collect()
 }
@@ -309,9 +317,11 @@ fn part(names: &[&str]) -> Option<String> {
         [before @ .., "from", "after"] | [before @ .., "after"] => {
             Some(format!("everything after {}", time(before)?))
         }
-        ["last", length @ ..] => Some(format!("the last {}", time(length)?)),
-        // The same word says "before" and "the first" in Hindi.
-        ["first" | "before", length @ ..] => Some(format!("the first {}", time(length)?)),
+        ["last" | "end", length @ ..] => Some(format!("the last {}", time(length)?)),
+        // The same word says "before" and "the first" in Hindi. "शुरू के 5 सेकंड" are the first ones as well.
+        ["start", "from", length @ ..] | ["first" | "before" | "start", length @ ..] => {
+            Some(format!("the first {}", time(length)?))
+        }
         ["this"] | ["this", "area"] | [] => Some("this part".into()),
         _ => None,
     }
