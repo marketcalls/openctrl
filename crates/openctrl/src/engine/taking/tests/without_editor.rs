@@ -76,15 +76,22 @@ fn word(text: &str) -> Word {
 
 #[test]
 fn undo_takes_a_saved_picture_back_once() {
-    for by_button in [false, true] {
+    // Nothing stands for the button.
+    for words in [
+        None,
+        Some("undo that"),
+        Some("take that back"),
+        Some("इसे वापस लो"),
+        Some("அதை திரும்ப எடு"),
+    ] {
         let mut desk = Desk::new();
         desk.says("take a picture of this window and save it");
         desk.did();
-        let scene = match by_button {
-            true => desk.presses(Action::Undo),
-            false => desk.says("undo that"),
+        let scene = match words {
+            None => desk.presses(Action::Undo),
+            Some(words) => desk.says(words),
         };
-        assert_eq!(done(scene).0, "Deleted", "by button: {by_button}");
+        assert_eq!(done(scene).0, "Deleted", "{words:?}");
         assert_eq!(desk.did(), [deletes(&id())]);
         // It is gone, and nobody means the picture before that.
         let scene = desk.says("undo that");

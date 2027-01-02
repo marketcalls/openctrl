@@ -518,8 +518,8 @@ people who speak them can correct them:
 
 | List | Meaning |
 |---|---|
-| `STOP`, `ENOUGH`, `AROUND_STOP` in `indian/answers.rs`, `CLOSED`, `DO` | Ending what runs |
-| `WAIT`, `ONE`, `MOMENT`, `AGAIN` in `indian/answers.rs` | "One moment", "again" |
+| `STOP`, `ENOUGH`, `CLOSED`, `AROUND_STOP`, `WHAT_STOPS` in `indian/ending.rs`, `DO` | Ending what runs |
+| `WAIT` in `indian/ending.rs`, `ONE`, `MOMENT`, `AGAIN` in `indian/answers.rs` | "One moment", "again" |
 | `SHORT` in `indian/answers.rs` | Whole short answers |
 | `POLITE` in `indian/answers.rs`, `LEADS`, `NO` | Words that change nothing, and a no |
 | `indian/everyday/words.rs` | Sound, light, music, pages, tabs and windows. One row for each meaning, one line for each script |
@@ -529,6 +529,8 @@ people who speak them can correct them:
 | `indian/orders.rs` | What a request orders, for the safety rules when questions are off |
 | `indian/asks.rs`, `indian/hearing.rs` | Not to ask, and listening to what plays |
 | `indian/slides.rs` | Ordering a presentation or a change of its slides |
+| `indian/own.rs`, `indian/spots.rs` | What is said about openctrl itself, such as "बार को ऊपर ले जाओ", and places on a picture |
+| `indian/film/steering.rs` | Steering a recording: what is named, and what is done with it |
 | `indian/unfinished.rs` | The speaker goes on after this word: "and", "to", "after that" |
 | `indian/sounds.rs` | No words, but how the letters sound: so the name of an installed app is known in every script |
 

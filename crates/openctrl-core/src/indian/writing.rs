@@ -58,6 +58,57 @@ pub fn orders_a_text(text: &str) -> bool {
     (writes(&words) || makes_longer(&words)) && !is_to_hear && !refuses(&words)
 }
 
+/// A letter, a mail, a message or a diary. In Tamil the words grow at their end.
+pub(crate) fn names_a_letter(words: &[&str]) -> bool {
+    const LETTERS: &[&str] = &[
+        "चिट्ठी",
+        "चिठ्ठी",
+        "पत्र",
+        "खत",
+        "ख़त",
+        "लेटर",
+        "मेल",
+        "ईमेल",
+        "मैसेज",
+        "मेसेज",
+        "संदेश",
+        "डायरी",
+        "chitthi",
+        "chitti",
+        "letter",
+        "mail",
+        "email",
+        "message",
+        "diary",
+    ];
+    const TAMIL: &[&str] = &[
+        "லெட்டர",
+        "கடித",
+        "மெயில",
+        "ஈமெயில",
+        "இமெயில",
+        "மெசேஜ",
+        "செய்தி",
+        "டைரி",
+        "டயரி",
+    ];
+    /// "Mail address लिखो" writes these two words.
+    const ADDRESS: &[&str] = &[
+        "address",
+        "एड्रेस",
+        "id",
+        "आईडी",
+        "अड्रेस",
+        "அட்ரஸ்",
+        "முகவரி",
+        "ஐடி",
+    ];
+    words.iter().enumerate().any(|(at, word)| {
+        let is_letter = is(LETTERS, word) || TAMIL.iter().any(|begin| word.starts_with(begin));
+        is_letter && !words.get(at + 1).is_some_and(|next| is(ADDRESS, next))
+    })
+}
+
 /// "इसे लंबा करो": whether they are about a text that is there already, and do not say where.
 pub fn changes_a_text(text: &str) -> bool {
     let words = plain_words(text);

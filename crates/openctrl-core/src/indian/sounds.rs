@@ -44,6 +44,37 @@ pub(crate) fn says(word: &str, name: &str) -> bool {
     }
 }
 
+/// The same for a word on the screen, where there are only a few to choose from: "सेव" is "Save", and "OK" is "ओके". One of the two
+/// stands in Latin letters.
+pub fn sounds_like(said: &str, written: &str) -> bool {
+    let latin = |word: &str| of_latin(word).filter(|it| !it.is_empty());
+    let (name, word) = match (latin(written), latin(said)) {
+        (Some(name), None) => (name, of_indian(said)),
+        (None, Some(name)) => (name, of_indian(written)),
+        _ => return false,
+    };
+    let Some(word) = word.filter(|word| word.len() == name.len()) else {
+        return false;
+    };
+    // The vowel that a word begins with is always written.
+    let begins_with_one = name[0].0 != Vowel::None;
+    let begin_alike = begins_with_one == (word[0].0 != Vowel::None);
+    // Of a single consonant there are too many, unless a vowel stands before it.
+    let says_enough = name.len() > 1 || begins_with_one;
+    let mut both = name.iter().zip(&word);
+    begin_alike
+        && says_enough
+        && both.all(|(name, word)| name.1 == word.1 && may_be_one(name.0, word.0))
+}
+
+/// "Price" is written with an "a" in Hindi, and short vowels are not written at all. Only "see" and "so" differ for sure.
+fn may_be_one(name: Vowel, word: Vowel) -> bool {
+    !matches!(
+        (name, word),
+        (Vowel::None | Vowel::A | Vowel::Front, Vowel::Back) | (Vowel::Back, Vowel::Front)
+    )
+}
+
 /// English writes an "a" for many vowels, and a short one is often left out on the other side.
 fn fits(name: Vowel, word: Vowel) -> bool {
     match name {
@@ -98,6 +129,8 @@ fn of_latin(name: &str) -> Option<Vec<Sound>> {
             'd' | 't' => sounds.consonant('t'),
             'j' | 's' | 'z' => sounds.consonant('s'),
             'm' | 'n' => sounds.consonant('n'),
+            // In "download" and "new" it is the end of a vowel.
+            'w' if !"aeiouyh".contains(next) => sounds.vowel(Vowel::Back),
             'v' | 'w' => sounds.consonant('v'),
             'l' | 'r' => sounds.consonant(*letter),
             _ => return None,
@@ -138,6 +171,8 @@ fn of_indian(word: &str) -> Option<Vec<Sound>> {
             0x30 | 0x31 | 0x7c => sounds.consonant('r'),
             0x32..=0x34 | 0x7d | 0x7e => sounds.consonant('l'),
             // "प्वाइंट" is "point".
+            // And "டவுன்லோட்" is "download".
+            0x35 if at > 0 && places.get(at + 1) == Some(&0x41) => {}
             0x35 if !is_joined => sounds.consonant('v'),
             // Bengali has no "v" and writes "oya" for it.
             0x2f | 0x5f if before(at, 1) == Some(0x13) => {
@@ -172,6 +207,34 @@ mod tests {
         ] {
             for word in all.split_whitespace() {
                 assert!(says(word, name), "{word}: {:?}", of_indian(word));
+            }
+        }
+    }
+
+    #[test]
+    fn a_short_word_on_the_screen_is_known_in_other_letters() {
+        for (written, all) in [
+            ("Save", "सेव சேவ்"),
+            ("OK", "ओके ஓகே"),
+            ("Open", "ओपन ஓபன்"),
+            ("Price", "प्राइस பிரைஸ்"),
+            ("Send", "सेंड செண்ட்"),
+            ("Submit", "सबमिट சப்மிட்"),
+            ("Search", "सर्च"),
+            ("Download", "डाउनलोड டவுன்லோட்"),
+        ] {
+            for said in all.split_whitespace() {
+                assert!(
+                    sounds_like(said, written),
+                    "{said}: {:?}, {:?}",
+                    of_indian(said),
+                    of_latin(written)
+                );
+                assert!(sounds_like(written, said), "{said}");
+            }
+            for said in ["एक", "पानी", "एरो", "बटन", "मारा", "வட்டம்", "", "Save"]
+            {
+                assert!(!sounds_like(said, written), "{said}, {written}");
             }
         }
     }

@@ -486,6 +486,10 @@ names free, so it may do no harm beside each of the others: "up" is missing ther
   the one in front, and `give_way` in `act.rs` brings it there before the first input. If the person types, clicks or holds something
   in openctrl's window at that moment, it waits for a gap of half a second (`until_they_pause` in `hands.rs`). Without one it is
   `Trouble::LostFocus`, and the two places above wait for their hands.
+- **A finished file opens in front of everything else:** a presentation, the folder of a project or its page. No key goes there, and
+  still the rest of their word would. So `hands_over` in `task/offscreen.rs` waits for the same gap as a step that brings a window to
+  the front (`task/back.rs`), and so does the way back of a presentation (`may_come_up`). Without one the file stays closed. Whatever
+  opens something without a step has to ask one of these two.
 - **The person works in the same window.** If they clicked or typed there since the AI last saw it, no text is written or pasted and
   nothing is sent, paid or deleted before the AI has looked again (`task/beside.rs`). Otherwise an order that they have just placed
   themselves would be placed twice.
@@ -543,13 +547,15 @@ What is hidden from an AI and what is not stands in [../guide/privacy.md](../gui
 
 ## Pictures and videos of the person
 
-From 0.4.0. They are for the person alone, so nothing in them is masked. Only what an AI hears about one is, as everywhere. Two
+From 0.4.0. They are for the person alone, so nothing in them is masked. Only what an AI hears about one is, as everywhere. Three
 rules hold:
 
 - **What may be in one.** `Rules::hides` (`safety/hiding.rs`) says why a window may be in no picture: openctrl's own windows,
   password managers, banks, brokers, browser pages about passwords, and what the person hid. It asks the same checks `app` and
   `page` as every step, so a new place on a list counts here by itself. `hides_in_background` is for a window behind others, and
   `film::must_be_silent` for the sound of an app. Pictures ask in `taking/seen.rs`, recordings in `film/guard.rs`.
+- **Who may use one.** Only the person. No step takes, opens or changes one, and `make_slides` and `change_slides` put the newest one on a
+  slide only for the AI that works for their own words (`prepares` in `task/slides.rs`). A coding agent hears why not.
 - **Who may begin a recording.** Only the person's own word or click. There is no step for it, and `Films::begin` asks for a
   `film::Asker`. The tests `no_step_of_an_ai_begins_one`, `no_saved_task_begins_one` and `no_agent_begins_a_recording` in
   `openctrl/src/engine` hold that, and `nothing_records_without_a_sign` in `openctrl/src/films/tests.rs` that nobody is recorded

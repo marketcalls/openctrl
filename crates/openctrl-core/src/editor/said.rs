@@ -40,7 +40,8 @@ pub use further::{Sends, answered_number, place, sends, sends_video, shows_numbe
 pub use half::{misses, wants_the_other};
 
 use super::{Order, Said, Tool};
-use crate::slides::comes_back;
+use crate::slides::{comes_back, surely_goes_back};
+use crate::taking;
 use phrase::Sentence;
 
 /// What the editor knows at the moment when somebody says something.
@@ -73,6 +74,9 @@ pub fn understand(text: &str, seen: &Seen) -> Said {
     if let Some(orders) = (!is_indian).then(|| orders(&sentence)).flatten() {
         return Said::Orders(orders);
     }
+    if about::is_written_elsewhere_in_indian(text, &sentence) {
+        return Said::NotForTheEditor;
+    }
     let translated = indian::in_english(text);
     let orders = translated
         .and_then(|text| orders(&Sentence::new(&text, seen)))
@@ -80,10 +84,17 @@ pub fn understand(text: &str, seen: &Seen) -> Said {
     match orders {
         Some(orders) => Said::Orders(orders),
         None if seen.can_redo && comes_back(&text.into()) => Said::Orders(vec![Order::Redo(1)]),
+        None if surely_goes_back(&text.into()) => Said::Orders(vec![Order::Undo(1)]),
         None if about::is_a_story(&sentence) => Said::NotForTheEditor,
+        None if takes_another(text) => Said::NotForTheEditor,
         None if about::is_about_the_picture(&sentence) => Said::ForTheAi,
         None => Said::NotForTheEditor,
     }
+}
+
+/// "Take a picture of the screen and save it": what is said about a picture there is about one that does not exist yet.
+fn takes_another(text: &str) -> bool {
+    taking::read(text).is_some() || taking::read_with_more(text).is_some()
 }
 
 fn orders(sentence: &Sentence) -> Option<Vec<Order>> {

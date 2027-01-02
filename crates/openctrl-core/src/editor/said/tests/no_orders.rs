@@ -38,7 +38,8 @@ fn what_is_not_about_the_picture() {
     let texts = "open the browser|play music|what is the weather|call Sam|write a mail to Sam|write Sam a message|send it to Sam|\
         what time is it|set a timer for five minutes|remind me to buy milk|stop|yes|no|thank you|never mind|cancel|\
         scroll down|click Save|press enter|go back|how are you|who is that|turn on the light|turn the volume down|louder|\
-        take a picture of this window|take another picture|open the last picture|find the picture with the invoice|\
+        take a picture of this window|take another picture|take a picture of the screen and save it|\
+        take a picture of this window and copy it|पूरी स्क्रीन की फोटो लो और सेव करो|முழு screen-ஐயும் படம் எடுத்து சேமி|open the last picture|find the picture with the invoice|\
         show me my last pictures|delete the file|move the file to the trash|close the tab|save the document|next song|\
         make a call|search for a hotel|add milk to my shopping list|open the calculator and play music|mute|\
         what does it say|is the shop open|good morning|make me a coffee|hello|translate this mail|\

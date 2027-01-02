@@ -212,6 +212,27 @@ fn hindi_and_tamil() {
         ("save button-ஐ படம் எடு", "control save button"),
         ("இந்த பகுதியில் உள்ள text-ஐ copy பண்ணு", "by hand, words"),
         ("pointer-உடன் படம் எடு", "front, pointer"),
+        ("एक फोटो लो", "front"),
+        ("एक फोटो ले लो", "front"),
+        ("இந்த விண்டோவை ஒரு படம் எடு", "front"),
+        ("ஒரு படம் எடு", "front"),
+        ("ஒரு போட்டோ எடு", "front"),
+        ("ஒரு படம் எடுத்துக்கோ", "front"),
+        ("oru photo edu", "front"),
+        ("முழு ஸ்கிரீனையும் படம் எடு", "screen"),
+        ("முழு திரையையும் போட்டோ எடு", "screen"),
+    ]);
+}
+
+#[test]
+fn hindi_and_tamil_say_what_happens_with_it() {
+    all(&[
+        ("இந்த விண்டோவை படம் எடுத்து சேவ் பண்ணு", "front, save"),
+        ("ஒரு படம் எடுத்து சேமி", "front, save"),
+        ("முழு ஸ்கிரீனை படம் எடுத்து காப்பி பண்ணு", "screen, copy"),
+        ("इस विंडो की फोटो लेकर सेव करो", "front, save"),
+        ("इस विंडो की फोटो लो और सेव करो", "front, save"),
+        ("पूरी स्क्रीन की फोटो ले कर कॉपी कर दो", "screen, copy"),
     ]);
 }
 

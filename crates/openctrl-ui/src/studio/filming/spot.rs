@@ -1,7 +1,7 @@
 //! Where the sign stands: on the display that is recorded, and there where it is in nobody's way. Only computes. Places are in units of
 //! the system, sizes in points.
 
-use crate::place::{self, Display};
+use crate::place::{self, Display, Edge};
 use gpui::{Bounds, Pixels, Point, Size, point, px, size};
 use openctrl_core::film::What;
 use openctrl_core::screen::Place;
@@ -92,6 +92,24 @@ impl Recorded {
         );
         Bounds::new(corner, room)
     }
+}
+
+/// At these edges of its display. What they do not say stays as it is.
+pub fn sent(displays: &[Display], at: Bounds<Pixels>, edges: &[Edge]) -> Bounds<Pixels> {
+    let Some(display) = display_with(displays, at.center()) else {
+        return at;
+    };
+    let (area, gap) = (display.area, GAP * display.scale);
+    let mut to = at;
+    for edge in edges {
+        match edge {
+            Edge::Top => to.origin.y = area.top() + gap,
+            Edge::Bottom => to.origin.y = area.bottom() - gap - at.size.height,
+            Edge::Left => to.origin.x = area.left() + gap,
+            Edge::Right => to.origin.x = area.right() - gap - at.size.width,
+        }
+    }
+    to
 }
 
 /// Whether a window there grows to the top, because it would leave the screen otherwise. Its buttons stay where they are then.
@@ -214,6 +232,24 @@ mod tests {
         ] {
             assert_eq!(spot(&what), expected, "{what:?}");
         }
+    }
+
+    #[test]
+    fn it_goes_to_the_edge_that_they_say() {
+        let displays = displays();
+        let at = bounds([520.0, 932.0, 560.0, 54.0]);
+        for (edges, expected) in [
+            (&[Edge::Top][..], [520.0, 44.0, 560.0, 54.0]),
+            (&[Edge::Left], [14.0, 932.0, 560.0, 54.0]),
+            (&[Edge::Top, Edge::Right], [1026.0, 44.0, 560.0, 54.0]),
+            (&[Edge::Bottom], [520.0, 932.0, 560.0, 54.0]),
+        ] {
+            assert_eq!(sent(&displays, at, edges), bounds(expected), "{edges:?}");
+        }
+        // On the other display, in its units
+        let other = bounds([-2060.0, 1864.0, 1120.0, 108.0]);
+        let left = sent(&displays, other, &[Edge::Left]);
+        assert_eq!(left, bounds([-2972.0, 1864.0, 1120.0, 108.0]));
     }
 
     #[test]

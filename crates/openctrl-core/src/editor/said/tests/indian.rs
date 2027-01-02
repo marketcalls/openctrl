@@ -28,6 +28,11 @@ fn what_is_written_in_an_app() {
         "document में लिखो",
         "chat me likho",
         "notes la ezhuthu",
+        // "At the bottom" says where in the notes.
+        "notes me neeche likho",
+        "neeche notes me likho",
+        "document में ऊपर लिखो",
+        "notes la keezhe ezhuthu",
     ] {
         let said = understand(text, &fresh());
         assert!(!matches!(said, Said::Orders(_)), "{text}: {said:?}");
@@ -225,4 +230,66 @@ fn what_is_no_order_there_either() {
         "Ravi ko mail likho|Mail खोलो और Sam को लिखो|browser खोलो|gaana bajao|mausam kaisa hai|Sam ko mail bhejo|வானிலை என்ன|\
             பாட்டு போடு|time enna|नमस्ते",
     );
+}
+
+/// The word for the place and the quotes are no part of the text.
+#[test]
+fn a_text_goes_where_they_say_without_a_name() {
+    for (text, english) in [
+        ("ऊपर 'नमस्ते' लिखो", "write “नमस्ते” at the top"),
+        ("ऊपर नमस्ते लिखो", "write “नमस्ते” at the top"),
+        ("सबसे ऊपर “नमस्ते” लिखो", "write “नमस्ते” at the top"),
+        ("नमस्ते नीचे लिखो", "write “नमस्ते” at the bottom"),
+        (
+            "नीचे बाएँ कोने में नमस्ते लिखो",
+            "write “नमस्ते” in the bottom left corner",
+        ),
+        ("बीच में नमस्ते लिखो", "write “नमस्ते” in the middle"),
+        ("दाईं तरफ नमस्ते लिखो", "write “नमस्ते” on the right"),
+        ("upar namaste likho", "write “namaste” at the top"),
+        ("click me neeche likho", "write “click me” at the bottom"),
+        (
+            "नमस्ते नीचे बाएँ कोने में लिखो",
+            "write “नमस्ते” in the bottom left corner",
+        ),
+        ("மேலே 'வணக்கம்' எழுது", "write “வணக்கம்” at the top"),
+        ("கீழே வணக்கம்னு எழுது", "write “வணக்கம்” at the bottom"),
+        ("நடுவுல வணக்கம் எழுது", "write “வணக்கம்” in the middle"),
+        ("'வணக்கம்' எழுது", "write “வணக்கம்”"),
+        ("'नमस्ते' लिखो", "write “नमस्ते”"),
+        ("ऊपर एक arrow लगाओ", "put an arrow at the top"),
+    ] {
+        let meant = understand(english, &chosen());
+        assert!(matches!(meant, Said::Orders(_)), "{english}");
+        assert_eq!(understand(text, &chosen()), meant, "{text}");
+    }
+}
+
+/// It belongs into a document, a mail or a chat. On the picture it would only cover something.
+#[test]
+fn what_is_written_elsewhere_is_nothing_for_the_picture() {
+    for text in [
+        "एक नाव के बारे में लंबी कहानी लिखो",
+        "मेरे दस्तावेज़ में एक नाव की कहानी लिखो",
+        "मेरी डायरी में एक कविता लिखो",
+        "एक स्टोरी लिखो",
+        "एक चिट्ठी लिखो",
+        "मीरा को एक मेल लिखो",
+        "मीरा को लिखो कि मैं देर से आऊँगा",
+        "मीरा को मैसेज लिखो",
+        "ek chitthi likho",
+        "ஒரு படகு பத்தி நீளமான கதை எழுது",
+        "ஒரு கவிதை எழுது",
+        "ஒரு லெட்டர் எழுது",
+        "மீராவுக்கு ஒரு மெயில் எழுது",
+        "மீராவுக்கு நான் லேட்டா வருவேன்னு எழுது",
+        "என் டைரில இன்னைக்கு நடந்ததை எழுது",
+    ] {
+        assert_eq!(understand(text, &chosen()), Said::NotForTheEditor, "{text}");
+    }
+    // Whoever says the words exactly wants them on it.
+    for text in ["'मेरी कहानी' लिखो", "“லெட்டர்” எழுது"]
+    {
+        assert_ne!(understand(text, &chosen()), Said::NotForTheEditor, "{text}");
+    }
 }

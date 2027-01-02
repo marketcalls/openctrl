@@ -8,9 +8,24 @@ const BEFORE: [&str; 10] = [
     "a", "an", "the", "this", "that", "my", "your", "our", "called", "named",
 ];
 /// What it is, which the picture does not say either.
-const WHAT: [&str; 13] = [
-    "of", "button", "field", "link", "word", "words", "text", "label", "icon", "tab", "menu",
-    "box", "style",
+const WHAT: [&str; 17] = [
+    "of",
+    "button",
+    "field",
+    "link",
+    "word",
+    "words",
+    "text",
+    "label",
+    "icon",
+    "tab",
+    "menu",
+    "box",
+    "style",
+    "बटन",
+    "பட்டன்",
+    "பட்டனை",
+    "फील्ड",
 ];
 
 /// Without signs and capital letters. What an apostrophe joins stays one word.

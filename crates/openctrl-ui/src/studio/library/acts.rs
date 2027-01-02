@@ -120,7 +120,7 @@ impl Studio {
             Act::Open => self.opens_kept(first, cx),
             Act::Insert | Act::Send(_) => self.hands_over(act, first, cx),
             Act::ForgetOriginal => self.forgets_original(first, cx),
-            Act::SaveFilm(_) => self.says(ONLY_VIDEOS),
+            Act::SaveFilm(_) => self.says(ONLY_VIDEOS, cx),
             Act::CopyWords => self.library_tells(
                 act,
                 move |library| match library.words(&first)?.as_str() {
@@ -205,8 +205,8 @@ impl Studio {
             let told = told.await;
             let _ = this.update(cx, |this, cx| {
                 match told {
-                    Ok(told) if told.is_empty() => this.says(HERE),
-                    Ok(told) => this.says(told),
+                    Ok(told) if told.is_empty() => this.says(HERE, cx),
+                    Ok(told) => this.says(told, cx),
                     Err(why) => this.regrets(act.failed(), why, cx),
                 }
                 this.library_looks_again(cx);
@@ -228,13 +228,13 @@ impl Studio {
             let done = done.await;
             let _ = this.update(cx, |this, cx| {
                 match done {
-                    Ok((told, None)) => this.says(told),
+                    Ok((told, None)) => this.says(told, cx),
                     Ok((told, Some(step))) => {
                         if let Step::Deleted(ids, _) = &step {
                             this.editor_lets_go_of(ids, cx);
                         }
                         this.library.steps.push(step);
-                        this.offers(told, UNDO, Part::Library);
+                        this.offers(told, UNDO, Part::Library, cx);
                     }
                     Err(why) => this.regrets(act.failed(), why, cx),
                 }
@@ -263,8 +263,8 @@ impl Studio {
                     this.library.steps.push(again);
                 }
                 match back.told {
-                    Ok(told) if back.is_left => this.offers(told, UNDO, Part::Library),
-                    Ok(told) => this.says(told),
+                    Ok(told) if back.is_left => this.offers(told, UNDO, Part::Library, cx),
+                    Ok(told) => this.says(told, cx),
                     Err(why) => this.regrets("I could not take it back", why, cx),
                 }
                 this.pictures_have_changed(None, cx);

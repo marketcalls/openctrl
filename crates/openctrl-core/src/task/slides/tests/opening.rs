@@ -1,6 +1,8 @@
 //! When a presentation counts as open, which one the person sees in the end, and that nobody claims more than openctrl has seen.
 
 use super::*;
+use crate::hands::{LONGEST, PersonDid};
+use std::time::Duration;
 
 /// A window of the app that shows presentations.
 fn of_the_app(number: u64, title: &str) -> Pane {
@@ -13,6 +15,44 @@ fn sign_in() -> Pane {
     let mut pane = of_the_app(91, "Sign in to your account");
     pane.window.dialog = true;
     pane
+}
+
+/// They write on and on, for so long.
+fn types_for(stage: &mut Stage, long: Duration) {
+    let until = Instant::now() + long;
+    stage.world.borrow_mut().hands = Some(Box::new(move || PersonDid {
+        typed: Some(Instant::now().min(until)),
+        ..PersonDid::default()
+    }));
+}
+
+/// The app would take the rest of their sentence, and that could write over a slide.
+#[test]
+fn a_finished_presentation_does_not_come_up_under_their_keys() {
+    let (mut stage, presents) = desk([
+        says([makes("Water", 8), done("Your presentation is open.")]),
+        says([done("It is ready.")]),
+    ]);
+    types_for(&mut stage, Duration::from_secs(3_600));
+    let report = stage.play(ORDERED);
+    assert_eq!(presents.calls(), ["write 8 into Water"]);
+    assert_eq!(front(&stage), "Shopping");
+    contains(&stage.told_ai(1), "It is saved in Documents as \"Water\"");
+    contains(
+        says_done(&report),
+        "You were typing, so I left the presentation closed.",
+    );
+    contains(says_done(&report), "in Documents as \u{201c}Water\u{201d}.");
+
+    // After a pause it opens all the same.
+    let (mut stage, presents) = desk([says([makes("Water", 8), done("It is open.")])]);
+    types_for(&mut stage, LONGEST / 2);
+    let report = stage.play(ORDERED);
+    assert_eq!(
+        presents.calls(),
+        ["write 8 into Water", "open Water in Slides"]
+    );
+    assert_eq!(says_done(&report), "It is open.");
 }
 
 /// "No, make it about rivers instead": what was given up must not lie on top of what was ordered.

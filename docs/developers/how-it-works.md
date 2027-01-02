@@ -363,8 +363,9 @@ with a new look at the screen.
 ### Presentations
 
 `task/slides.rs` carries out `make_slides`, `change_slides` and `read_slides`, in a task and for a coding agent. It decides what is
-written and when, and a `Presenter` does it. What is true of every step beside the screen, such as the bar, the answer for the AI
-and waiting until an app is in front, stands in `task/offscreen.rs` and is shared with the files of software.
+written and when, and a `Presenter` does it. What is true of every step beside the screen, such as the bar, the answer for the AI,
+waiting for a gap between the keys of the person before something opens, and waiting until an app is in front, stands in
+`task/offscreen.rs` and is shared with the files of software.
 
 - **The name has to stand there.** `slides/shows.rs` looks at the window in front. Only the name of the file in it counts as open. What
   is in front otherwise, the AI hears, and it has to look.
@@ -733,7 +734,7 @@ before it. How far a click can still be off is for a test on a real screen to sa
 
 | What | Where | How long |
 |---|---|---|
-| The last commands, for "again" and "no, the other one" | `Before` in `engine.rs` | 1 hour, 12 commands. Never on the disk |
+| The last commands, for "again" and "no, the other one" | `Before` in `engine/before.rs` | 1 hour, 12 commands. Never on the disk |
 | Saved tasks | `learned.json` | Until they are deleted. See [../guide/saved-tasks.md](../guide/saved-tasks.md) |
 | What was spent today | `spent-today.json` | Until the next day |
 | Settings | `settings.json` | See [../reference/settings-file.md](../reference/settings-file.md) |
@@ -840,9 +841,11 @@ the folder           screen.mp4, camera.mp4, pointer.trail, recording.json
 - **The voice** of the video has a microphone of its own (`openctrl-desktop/src/film/voice.rs`), beside the one that listens for
   commands. `openctrl/src/voice/filming.rs` decides for whom a sentence is, and a command is cut out of the video by its time.
   `voice/alone.rs` listens for the few words while the bar is closed, `voice/after.rs` for a while after the end, and
-  `voice/aside.rs` counts less if something plays. `voice/recognizing.rs` gives each sentence to the speech service or to this computer, and goes on here if the service
-  gives up. `voice/reach.rs` knows when it may be asked again. `voice/unheard.rs` tries a few words if nothing here knows the language.
-- **The sign** is `openctrl-ui/src/studio/filming.rs`. What it says comes from `film::State`.
+  `voice/aside.rs` counts less if something plays. `voice/recognizing.rs` gives each sentence to the speech service or to this
+  computer, and goes on here if the service gives up. `voice/reach.rs` knows when it may be asked again. `voice/unheard.rs` tries
+  a few words if nothing here knows the language.
+- **The sign** is `openctrl-ui/src/studio/filming.rs`. What it says comes from `film::State`. Where the bar goes, by voice and with
+  the mouse, is in `openctrl-ui/src/overlay/moving.rs`, and the words for both are in `openctrl-ui/src/own.rs`.
 - **A crash loses only the last seconds,** because the files only grow. `films/starting.rs` finds the recording at the next start.
 
 ### Cutting and saving a video

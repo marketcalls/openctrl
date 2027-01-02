@@ -2,7 +2,8 @@
 //! is one place only that understands such a sentence.
 
 use super::{
-    DOES, ENGLISH_OPEN, GO, LEADS, OBJECT, ONLY, OPEN, SCREENSHOT, TAKE, is, without_marks,
+    DOES, ENGLISH_OPEN, GO, LEADS, OBJECT, ONLY, OPEN, SCREENSHOT, TAKE, THAT_ONE, is,
+    without_marks,
 };
 
 const SHOW: &[&str] = &[
@@ -222,6 +223,33 @@ const THIS: &[&str] = &[
     "idhai",
     "itha",
     "idha",
+];
+/// "All", alone and before what they are.
+const ALL: &[&str] = &[
+    "सब",
+    "सबको",
+    "सभी",
+    "सारा",
+    "सारे",
+    "सारी",
+    "सबकुछ",
+    "sab",
+    "sabko",
+    "sabhi",
+    "saare",
+    "saari",
+    "எல்லா",
+    "எல்லாம்",
+    "எல்லாமே",
+    "எல்லாத்தையும்",
+    "எல்லாவற்றையும்",
+    "அனைத்து",
+    "அனைத்தும்",
+    "அனைத்தையும்",
+    "ella",
+    "ellam",
+    "ellathaiyum",
+    "anaithum",
 ];
 /// "In it" and "to it".
 const IN_IT: &[&str] = &[
@@ -614,6 +642,7 @@ enum Says {
     Only,
     Last,
     This,
+    All,
     InIt,
     With,
     Of,
@@ -622,7 +651,7 @@ enum Says {
     Other,
 }
 
-const MEANINGS: [(Says, &[&str]); 27] = [
+const MEANINGS: [(Says, &[&str]); 29] = [
     (Says::Verb("show"), SHOW),
     (Says::Verb("find"), FIND),
     (Says::Verb("delete"), DELETE),
@@ -644,11 +673,14 @@ const MEANINGS: [(Says, &[&str]); 27] = [
     (Says::Only, ONLY),
     (Says::Last, LAST),
     (Says::This, THIS),
+    (Says::All, ALL),
     (Says::InIt, IN_IT),
     (Says::With, WITH),
     (Says::Of, OF),
     (Says::Word, WORD),
     (Says::Nothing, NOTHING),
+    // Behind those, because in "वो फोटो जो मैंने ली" it says nothing.
+    (Says::This, THAT_ONE),
     (Says::Nothing, OBJECT),
 ];
 
@@ -665,6 +697,8 @@ fn says(word: &str) -> Says {
         .or_else(|| named(&SPANS, Says::Span))
         .or_else(|| named(&PLACES, Says::Place))
         .or_else(|| (is(DOES, word) || is(LEADS, word)).then_some(Says::Nothing))
+        // Behind "all", every word gets one more ending: "எல்லா படத்தையும்".
+        .or_else(|| word.strip_suffix("யும்").map(says))
         .unwrap_or(Says::Other)
 }
 
@@ -723,6 +757,7 @@ struct Parts<'a> {
     only: bool,
     last: bool,
     this: bool,
+    all: bool,
     /// In the picture.
     content: Vec<&'a str>,
     app: Vec<&'a str>,
@@ -752,6 +787,10 @@ impl<'a> Parts<'a> {
                 Says::Only => parts.only = true,
                 Says::Last => parts.last = true,
                 Says::This | Says::InIt => parts.this = true,
+                Says::All => parts.all = true,
+                // "सब कुछ" is everything, and "कुछ" alone is something.
+                Says::Other if before == Some(Says::All) && is(&["कुछ", "kuch"], words[at]) =>
+                    {}
                 // "The second one" has the same word behind it.
                 Says::With => parts.content.append(&mut parts.others),
                 Says::Of => parts.app.append(&mut parts.others),
@@ -798,6 +837,7 @@ impl<'a> Parts<'a> {
                 _ if says_more => None,
                 Some(place) => Some(format!("{verb} the {place} one")),
                 None if self.last => Some(format!("{verb} the last one")),
+                None if self.all => Some(format!("{verb} all of them")),
                 None => self.this.then(|| format!("{verb} it")),
             };
         };
@@ -811,9 +851,10 @@ impl<'a> Parts<'a> {
             }
         };
         say(self.only, "only");
+        say(self.all, "all");
         say(self.this, "this");
         say(self.my, "my");
-        say(!self.my && !self.only && !self.this, "the");
+        say(!self.my && !self.only && !self.this && !self.all, "the");
         say(self.last, "last");
         say(true, noun);
         if !self.content.is_empty() {
@@ -862,6 +903,9 @@ mod tests {
             ("Mail के screenshots दिखाओ", "show the screenshots from Mail"),
             ("original हटा दो", "delete the original"),
             ("ओरिजिनल को डिलीट करो", "delete the original"),
+            ("उसे हटाओ", "delete it"),
+            ("सब कुछ हटाओ", "delete all of them"),
+            ("सारी तस्वीरें दिखाओ", "show all pictures"),
             (
                 "original वाली तस्वीर हटाओ",
                 "delete the picture with original",
@@ -892,6 +936,9 @@ mod tests {
             ("கடைசி ஸ்கிரீன்ஷாட்டை காட்டு", "show the last screenshot"),
             ("இதில் tax என்ற வார்த்தையை சேர்", "add the word tax to it"),
             ("ஒரிஜினலை நீக்கு", "delete the original"),
+            ("அதை நீக்கு", "delete it"),
+            ("எல்லாத்தையும் நீக்கு", "delete all of them"),
+            ("எல்லா படங்களையும் காட்டு", "show all pictures"),
         ] {
             assert_eq!(in_english(said).as_deref(), Some(english), "{said}");
         }

@@ -231,7 +231,7 @@ impl Studio {
         match chooser.read(cx).wanted() {
             Ok(Wanted::Video(_)) => self.area_starts(time, cx),
             Ok(picture) => self.area_closes(Some(picture), cx),
-            Err(why) => self.says(why),
+            Err(why) => self.says(why, cx),
         }
     }
 
@@ -354,7 +354,7 @@ impl Studio {
                 Wants::Take => this.area_takes(cx),
                 Wants::Look => this.area_looks(time, cx),
                 Wants::Leave => this.area_leaves(cx),
-                Wants::Word(why) => this.says(why.clone()),
+                Wants::Word(why) => this.says(why.clone(), cx),
             }
         })
         .detach();
@@ -398,7 +398,7 @@ impl Studio {
                 let _ = this.update(cx, |this, cx| {
                     this.area_leaves(cx);
                     if !why.is_empty() {
-                        this.says(why);
+                        this.says(why, cx);
                     }
                 });
                 return;
@@ -409,7 +409,8 @@ impl Studio {
                 false if tries < TRIES => {
                     takes_keyboard(this, &windows, cx);
                     if tries + 1 == TRIES && !has_keyboard(&windows, cx) {
-                        let _ = this.update(cx, |this, _| this.says(words(NO_KEYS, now.is_video)));
+                        let _ =
+                            this.update(cx, |this, cx| this.says(words(NO_KEYS, now.is_video), cx));
                     }
                     tries + 1
                 }

@@ -85,6 +85,8 @@ pub enum BarEvent {
     Move(Vec<Edge>),
     /// To another display.
     Over(Over),
+    /// To where it does not cover what they want to see.
+    MoveAway,
     /// To where it was before that.
     MoveBack,
     /// What is shown got higher or lower.
@@ -697,6 +699,7 @@ impl Bar {
         self.leaves = false;
         let wish = self.after_recording(wish, cx);
         if self.says_what_is_shown(&wish, cx)
+            || self.arranges_openctrl(&wish, cx)
             || self.is_for_studio(&wish, cx)
             || self.is_about_openctrl(&wish, cx)
         {
@@ -2416,6 +2419,19 @@ pub mod tests {
         assert!(submitted(&desk).is_empty());
         hear(&desk, [Moment::Aside(Aside::Stop)], cx);
         assert_eq!(submitted(&desk), ["stop"]);
+        // Its last step ends while they speak.
+        let desk = at_work(cx);
+        let begins = Open {
+            plays: true,
+            level: 0.5,
+            ..Open::default()
+        };
+        hear(&desk, [Moment::Open(begins)], cx);
+        desk.engine.works.set(false);
+        desk.engine.has_agent.set(true);
+        desk.show(done(), cx);
+        hear(&desk, [Moment::Aside(Aside::Stop)], cx);
+        assert_eq!(submitted(&desk), ["plan it", "stop"]);
         // Something works that the bar does not show. A new command would end it.
         let desk = Desk::new(cx);
         desk.engine.works.set(true);

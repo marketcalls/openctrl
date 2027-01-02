@@ -168,3 +168,17 @@ fn no_mixture_of_words_is_a_problem() {
     let long = "cut out from 0:12 to 0:18 and ".repeat(400);
     assert!(!matches!(understand(&long, &seen()), Said::Orders(_)));
 }
+
+/// What is said about the picture there is about one that does not exist yet, and not about the video.
+#[test]
+fn a_picture_of_the_screen_is_not_for_the_video_in_front() {
+    for text in [
+        "take a picture of the screen",
+        "take a picture of the screen and save it",
+        "take a picture of this window and copy it",
+        "पूरी स्क्रीन की फोटो लो और सेव करो",
+        "முழு screen-ஐயும் படம் எடுத்து சேமி",
+    ] {
+        assert_eq!(understand(text, &seen()), Said::NotForTheVideo, "{text}");
+    }
+}

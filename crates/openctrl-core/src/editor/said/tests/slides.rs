@@ -116,6 +116,23 @@ fn a_video_goes_onto_a_slide_with_the_same_words() {
         "இந்த வீடியோவை இரண்டாவது ஸ்லைடில் போடு",
         "இந்த வீடியோவை ப்ரெசென்டேஷன்ல போடு",
         "இதை ரெண்டாவது ஸ்லைடுல போடு",
+        // People call it by what they have just done.
+        "put the recording on slide 2",
+        "put my recording on slide 2",
+        "put the recording into the presentation",
+        "insert the recording into the presentation",
+        "add the recording to the presentation",
+        "put the film on slide 2",
+        "add this film to the presentation",
+        // There is only one in front of them, so nobody says which.
+        "वीडियो को स्लाइड 2 पर लगाओ",
+        "वीडियो स्लाइड 2 पर डालो",
+        "रिकॉर्डिंग को स्लाइड 2 पर लगाओ",
+        "रिकॉर्डिंग प्रेजेंटेशन में डालो",
+        "video ko slide 2 par lagao",
+        "வீடியோவை ஸ்லைடு 2 ல போடு",
+        "ரெக்கார்டிங்கை ஸ்லைடு 2 ல போடு",
+        "வீடியோவை ப்ரெசென்டேஷன்ல போடு",
     ] {
         let sent = sends_video(text).unwrap_or_else(|| panic!("{text}"));
         assert_eq!((sent.before, sent.words), ("", text));
@@ -124,6 +141,13 @@ fn a_video_goes_onto_a_slide_with_the_same_words() {
     let cut = sends_video("cut off the first second and put it on slide 2").unwrap();
     assert_eq!(cut.before, "cut off the first second");
     for text in FOR_SLIDES_ALONE {
+        assert_eq!(sends_video(text), None, "{text}");
+    }
+    for text in [
+        "make a recording of the slides",
+        "record the presentation",
+        "स्लाइड 2 पर एक वीडियो लगाओ",
+    ] {
         assert_eq!(sends_video(text), None, "{text}");
     }
     // Each word means only its own kind.

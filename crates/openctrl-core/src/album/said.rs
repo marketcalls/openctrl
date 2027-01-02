@@ -519,7 +519,7 @@ pub(super) fn number(word: &str) -> Option<u32> {
 }
 
 /// What it is, and whether there is one of it. "Picture" means all kinds of still ones.
-fn kind(word: &str) -> Option<(Kind, bool)> {
+pub(super) fn kind(word: &str) -> Option<(Kind, bool)> {
     Some(match word {
         "picture" | "screenshot" | "image" => (Kind::Picture, true),
         "pictures" | "screenshots" | "images" => (Kind::Picture, false),

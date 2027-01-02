@@ -4,6 +4,7 @@
 use super::further::IT;
 use super::phrase::{Phrase, Sentence};
 use super::reading::{Joint, joint, without_politeness};
+use super::words::Word;
 use super::{Seen, sends, slides};
 use crate::indian::{asks, pictures, writing};
 use crate::spoken::plain_words;
@@ -102,6 +103,21 @@ pub(super) fn is_for_something_else(text: &str) -> bool {
     slides::are_ordered(text)
         || any_part(&Sentence::new(text, &seen), is_it)
         || is_a_story_in_indian(text)
+}
+
+/// "एक चिट्ठी लिखो", "மீராவுக்கு ... எழுது", "मेरी डायरी में एक कविता लिखो": it belongs into a document, a mail or a chat. "कहानी पर arrow लगाओ"
+/// writes nothing, and whoever sets the words in quotes wants just these on the picture.
+pub(super) fn is_written_elsewhere_in_indian(text: &str, sentence: &Sentence) -> bool {
+    let words = plain_words(text);
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    let is_elsewhere = || {
+        is_a_story_in_indian(text)
+            || writing::names_a_letter(&words)
+            || asks::names_a_document(&words)
+            || pictures::is_for_somebody(&words)
+    };
+    let is_quoted = sentence.words.iter().any(Word::is_quoted);
+    !is_quoted && writing::orders_a_text(text) && is_elsewhere()
 }
 
 fn is_a_story_in_indian(text: &str) -> bool {

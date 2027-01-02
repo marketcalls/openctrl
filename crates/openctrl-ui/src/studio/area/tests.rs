@@ -279,9 +279,17 @@ fn everything_can_be_said(cx: &mut TestAppContext) {
 fn every_way_to_leave_takes_no_picture_and_says_nothing(cx: &mut TestAppContext) {
     let desk = desk(cx);
     type Way = fn(&Desk, &mut TestAppContext);
-    let ways: [(&str, Way); 7] = [
+    let ways: [(&str, Way); 11] = [
         ("cancel", |desk, cx| desk.hears("cancel", cx)),
         ("stop", |desk, cx| desk.hears("stop", cx)),
+        ("everything", |desk, cx| desk.hears("stop everything", cx)),
+        ("everything, in Hindi", |desk, cx| {
+            desk.hears("सब कुछ रोको", cx);
+        }),
+        ("closed, in Hindi", |desk, cx| desk.hears("बंद करो", cx)),
+        ("everything, in Tamil", |desk, cx| {
+            desk.hears("எல்லாத்தையும் நிறுத்து", cx);
+        }),
         ("the word on the button", |desk, cx| {
             desk.hears("window one", cx);
             desk.hears("stop", cx);

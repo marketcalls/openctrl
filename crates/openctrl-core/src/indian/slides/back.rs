@@ -320,18 +320,23 @@ fn has(words: &[String], lists: &[&[&str]]) -> bool {
     words.iter().any(is_in)
 }
 
-/// "इसे वापस लो", "undo பண்ணு" and "पहले जैसा कर दो". "वापस कर दो" says it, too, as long as nothing was taken back.
+/// "इसे वापस लो" and "undo பண்ணு". "वापस कर दो" can also mean to put something back.
+pub(crate) fn surely_goes_back(text: &str) -> bool {
+    let words = words_of(text);
+    let undoes = has(&words, &[UNDO]) && has(&words, &[DOES, DO]) && only(&words, &[UNDO]);
+    let is_taken = has(&words, &[BACK]) && has(&words, &[TAKE]) && !has(&words, &[BRING]);
+    undoes || is_taken && only(&words, &[BACK, TAKE])
+}
+
+/// The same, and "पहले जैसा कर दो". "वापस कर दो" says it, too, as long as nothing was taken back.
 pub(crate) fn goes_back(text: &str) -> bool {
     let words = words_of(text);
     let does = has(&words, &[DOES, DO]);
-    let undoes = has(&words, &[UNDO]) && does && only(&words, &[UNDO]);
-    let is_taken = has(&words, &[BACK]) && !has(&words, &[BRING]) && {
-        (does || has(&words, &[TAKE])) && only(&words, &[BACK, TAKE])
-    };
+    let is_put = does && has(&words, &[BACK]) && only(&words, &[BACK, TAKE]);
     let is_old = has(&words, &[OLD])
         && (does || has(&words, &[TURN, BRING]))
         && only(&words, &[OLD, TURN, BRING, BACK, TAKE]);
-    undoes || is_taken || is_old
+    surely_goes_back(text) || is_put || is_old
 }
 
 /// "इसे वापस लाओ", "दोबारा करो", "திரும்ப கொண்டு வா", "redo பண்ணு"

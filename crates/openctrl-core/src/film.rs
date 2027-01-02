@@ -64,6 +64,7 @@ pub(crate) use said::named_sources;
 pub use said::{
     EndsAnd, EndsBefore, Said, Seen, Wanted, answer, during, ends_and, ends_before,
     is_only_for_a_video, makes_silent, names_the_recording, read, request, understand, wanted,
+    wanted_with_its_end,
 };
 pub use sample::{RATE, frames, time};
 pub use state::{End, Note, Over, Phase, State, Warning};

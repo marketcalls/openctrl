@@ -21,13 +21,14 @@ const NEWEST: &str = "newest";
 const NO_PICTURE: &str = "none";
 const KINDS: [&str; 4] = ["change", "add_after", "remove", "move_after"];
 
-/// What a part of one of these steps looks like. Nothing for a part of another step, and for a plain text.
-pub(super) fn kind(step: &str, part: &str) -> Option<Value> {
+/// What a part of one of these steps looks like. Nothing for a part of another step, and for a plain text. `has_pictures` if the one who
+/// reads this may put a picture of the person on a slide.
+pub(super) fn kind(step: &str, part: &str, has_pictures: bool) -> Option<Value> {
     if !STEPS.contains(&step) {
         return None;
     }
     Some(match part {
-        "slides" => json!({"type": "array", "items": slide(true)}),
+        "slides" => json!({"type": "array", "items": slide(true, has_pictures)}),
         "look" => {
             json!({"type": "string", "enum": Look::ALL.map(Look::word), "description": Look::ABOUT})
         }
@@ -35,7 +36,7 @@ pub(super) fn kind(step: &str, part: &str) -> Option<Value> {
         "more" => {
             json!({"type": "boolean", "description": "True if the next slides come in another step."})
         }
-        "changes" => changes(),
+        "changes" => changes(has_pictures),
         "save_as" => json!({
             "type": "string",
             "description": "Only if the old file is to stay as it is: the name of a new one with these changes. Without it, the \
@@ -48,7 +49,7 @@ pub(super) fn kind(step: &str, part: &str) -> Option<Value> {
     })
 }
 
-fn changes() -> Value {
+fn changes(has_pictures: bool) -> Value {
     json!({
         "type": "array",
         "description": format!(
@@ -64,7 +65,7 @@ fn changes() -> Value {
                     "type": "integer",
                     "description": "For move_after, the slide that it goes behind. Here and in add_after, 0 is the very beginning.",
                 },
-                "with": slide(false),
+                "with": slide(false, has_pictures),
             },
             "required": ["slide", "what"],
             "additionalProperties": false,
@@ -73,7 +74,7 @@ fn changes() -> Value {
 }
 
 /// It goes along with every request, and twice. So only the first one `explains` its parts.
-fn slide(explains: bool) -> Value {
+fn slide(explains: bool, has_pictures: bool) -> Value {
     let about = |mut kind: Value, about: String| {
         if explains {
             kind["description"] = about.into();
@@ -94,7 +95,17 @@ fn slide(explains: bool) -> Value {
     let columns = json!({"type": "array", "items": both(("title", text()), ("points", texts()))});
     let number = both(("value", text()), ("about", text()));
     let table = json!({"type": "array", "items": texts()});
-    let picture = json!({"type": "string", "enum": [NEWEST, NO_PICTURE]});
+    let (pictures, about_picture) = match has_pictures {
+        true => (
+            vec![NEWEST, NO_PICTURE],
+            "The one last made or opened in openctrl. Only beside a title and points.",
+        ),
+        false => (
+            vec![NO_PICTURE],
+            "Takes the picture away that the person has put there.",
+        ),
+    };
+    let picture = json!({"type": "string", "enum": pictures});
     let one = json!({
         "type": "object",
         "properties": {
@@ -107,10 +118,7 @@ fn slide(explains: bool) -> Value {
                 table,
                 format!("At most {MOST_ROWS} rows of {MOST_CELLS} cells. The first row is the head."),
             ),
-            "picture": about(
-                picture,
-                "The one last made or opened in openctrl. Only beside a title and points.".into(),
-            ),
+            "picture": about(picture, about_picture.into()),
             "notes": about(text(), format!("For the speaker, at most {LONGEST_NOTES} letters.")),
             "title_size": size(),
             "text_size": size(),

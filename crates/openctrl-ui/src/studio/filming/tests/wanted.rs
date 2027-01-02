@@ -39,6 +39,14 @@ fn right_after_a_recording_it_is_what_they_speak_of(cx: &mut TestAppContext) {
         ("insert it", "insert 20270101-104200"),
         ("send it to Mara", "send it to Mara: 20270101-104200"),
         ("put it on slide 2", "put it on slide 2: 20270101-104200"),
+        (
+            "put the recording on slide 2",
+            "put the recording on slide 2: 20270101-104200",
+        ),
+        (
+            "वीडियो को स्लाइड 2 पर लगाओ",
+            "वीडियो को स्लाइड 2 पर लगाओ: 20270101-104200",
+        ),
         ("मारा को भेजो", "मारा को भेजो: 20270101-104200"),
         ("மாராவுக்கு அனுப்பு", "மாராவுக்கு அனுப்பு: 20270101-104200"),
     ] {
@@ -72,6 +80,41 @@ fn what_needs_the_window_is_done_there(cx: &mut TestAppContext) {
     assert_eq!(done(&desk), ["open 20270101-104200", "keep 0 cuts"]);
     let start = desk.films.played.lock().changes.as_ref().unwrap().start;
     assert_eq!(start, Millis(1_000));
+}
+
+/// The line about the video stands there. In the app behind it, there is nobody to hide the address from.
+#[gpui::test]
+fn what_has_to_be_hidden_is_hidden_in_the_video(cx: &mut TestAppContext) {
+    for words in [
+        "hide the address",
+        "stop recording and hide the address",
+        "stop recording and hide the sidebar",
+    ] {
+        let desk = Desk::new(cx);
+        let film = records(&desk, usual(), cx);
+        if words.starts_with("hide") {
+            is_over(&film, kept(), cx);
+            desk.hears(words, cx);
+        } else {
+            desk.hears(words, cx);
+            is_over(&film, kept(), cx);
+        }
+        assert!(desk.engine.submitted.take().is_empty(), "{words}");
+        assert_eq!(
+            done(&desk).first().map(String::as_str),
+            Some("open 20270101-104200"),
+            "{words}"
+        );
+    }
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    is_over(&film, kept(), cx);
+    desk.hears("hide the sidebar", cx);
+    assert_eq!(
+        desk.engine.submitted.take(),
+        ["hide the sidebar"],
+        "the app in front has one"
+    );
 }
 
 /// The key for it would take something back in the app behind.
@@ -170,6 +213,60 @@ fn a_video_is_sent_when_the_task_is_done(cx: &mut TestAppContext) {
         desk.engine.works.set(true);
     }
     assert!(did(&desk).is_empty());
+}
+
+fn fault() -> Scene {
+    Scene::Problem {
+        title: "I could not save the form".into(),
+        text: "The page did not answer.".into(),
+        fix: None,
+    }
+}
+
+/// openctrl has promised it, and whoever works hands-free does not come back to close the line about the fault.
+#[gpui::test]
+fn a_video_is_sent_also_after_a_task_that_ended_with_a_fault(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    desk.works(cx);
+    is_over(&film, kept(), cx);
+    desk.hears("send it to Mara", cx);
+    desk.engine_shows(fault(), cx);
+    desk.engine.works.set(false);
+    after(5, cx);
+    assert!(done(&desk).is_empty(), "nobody has read the fault yet");
+    after(5, cx);
+    assert_eq!(done(&desk), ["send it to Mara: 20270101-104200"]);
+    // The fault has still to be seen, after what came of the sending.
+    desk.engine.works.set(true);
+    after(3, cx);
+    let came = Scene::Done {
+        progress: Progress::default(),
+        text: "Mara has the video".into(),
+        undo: None,
+    };
+    desk.engine_shows(came.clone(), cx);
+    desk.engine.works.set(false);
+    after(2, cx);
+    assert_eq!(desk.shown(cx), Some(came));
+    after(8, cx);
+    assert_eq!(desk.shown(cx), Some(fault()));
+}
+
+/// Then the fault stays, and so does a question.
+#[gpui::test]
+fn what_was_stopped_covers_no_fault(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    desk.works(cx);
+    is_over(&film, kept(), cx);
+    desk.hears("send it to Mara", cx);
+    desk.hears("stop", cx);
+    desk.engine_shows(fault(), cx);
+    desk.engine.works.set(false);
+    after(60, cx);
+    assert!(done(&desk).is_empty());
+    assert_eq!(desk.shown(cx), Some(fault()));
 }
 
 /// "I send it" would sound as if it went out to somebody.

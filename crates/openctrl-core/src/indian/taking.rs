@@ -1,6 +1,7 @@
 //! What people say in Hindi and Tamil for a picture of the screen. The word for the picture and "take" stand at the end.
 
-use super::{OF, command, does, is, without_endings, without_marks};
+use super::library::SAVE;
+use super::{OF, command, does, is, pictures, without_endings, without_marks};
 
 const PICTURE: &[&str] = &[
     "picture",
@@ -52,6 +53,13 @@ const TAKES: &[&str] = &[
     "edunga",
     "eduthu",
     "எடுத்து",
+    "எடுத்துட்டு",
+    "எடுத்துக்கோ",
+    "எடுத்துக்கோங்க",
+    "எடுத்துடு",
+    "எடுத்திடு",
+    "लेकर",
+    "lekar",
     "கொடு",
     "குடு",
     "kodu",
@@ -309,10 +317,11 @@ pub fn in_english(text: &str) -> Option<String> {
     let text = without_endings(&text.replace('-', " "));
     let words = command(&text);
     let (seconds, words) = without_seconds(&words);
+    let (words, then) = without_then(words);
     let (thing, verb) = asked_for(words)?;
     let mut said: Vec<&str> = Vec::new();
     for word in thing {
-        match WORDS.iter().find(|(_, of)| is(of, word)) {
+        match named(word).or_else(|| named(word.strip_suffix("யும்")?)) {
             Some(("", _)) => {}
             Some((english, _)) => said.push(english),
             // "Of" is an ending here, and in English the words in between say it.
@@ -320,6 +329,8 @@ pub fn in_english(text: &str) -> Option<String> {
             None => said.push(word),
         }
     }
+    // "ஒரு படம்" and "एक फोटो": it stands before the word for the picture.
+    said.pop_if(|last| *last == "a");
     let with_pointer = take_out(&mut said, &["pointer", "with"])
         | take_out(&mut said, &["mouse", "with"])
         | take_out(&mut said, &["mouse", "pointer", "with"]);
@@ -343,7 +354,29 @@ pub fn in_english(text: &str) -> Option<String> {
     }
     let pointer = if with_pointer { " with pointer" } else { "" };
     let wait = seconds.map_or(String::new(), |it| format!(" in {it} seconds"));
-    Some(format!("{}{thing}{pointer}{wait}", verb.english))
+    Some(format!("{}{thing}{pointer}{wait}{then}", verb.english))
+}
+
+fn named(word: &str) -> Option<&'static (&'static str, &'static [&'static str])> {
+    WORDS.iter().find(|(_, of)| is(of, word))
+}
+
+/// "படம் எடுத்து சேவ் பண்ணு" and "फोटो लेकर कॉपी करो": the words before that, and what happens with the picture.
+fn without_then<'a, 'b>(words: &'b [&'a str]) -> (&'b [&'a str], &'static str) {
+    let end = words.iter().rposition(|word| !does(word));
+    let Some((verb, before)) = end.and_then(|end| words[..=end].split_last()) else {
+        return (words, "");
+    };
+    let before = match before {
+        [before @ .., and] if pictures::is_and(and) => before,
+        before => before,
+    };
+    let is_taken = before.iter().rfind(|word| !does(word));
+    match is_taken.is_some_and(|word| is(TAKES, word)) {
+        true if is(SAVE, verb) => (before, " and save it"),
+        true if is(COPY, verb) => (before, " and copy it"),
+        _ => (words, ""),
+    }
 }
 
 struct Verb {

@@ -16,8 +16,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   so what you have just hidden in it is not on the slide. "Make a presentation about boats and send it to Mara" sends her the
   presentation, and never the picture or the video that happens to be open. If the presentation stands in front of your video or
   picture, "cut the first ten seconds" and "blur my name" bring that window back. If you have worked on the file yourself, it stays
-  as it is, and the new one comes beside it. Coding agents can do the same over MCP. Tried with made-up apps and recorded answers,
-  not yet with a real presentation app. [More](guide/presentations.md)
+  as it is, and the new one comes beside it. Coding agents can do the same over MCP, without your pictures. Tried with made-up apps
+  and recorded answers, not yet with a real presentation app. [More](guide/presentations.md)
 - **Moving the mouse pauses nothing any more.** openctrl goes on working, also if you click or turn the wheel. Esc twice and "stop"
   still stop at once, and "wait" holds it until you say "go on". Before, a movement of 24 points stopped the work and waited for
   "Resume". On Windows that came again and again.
@@ -45,6 +45,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   whether it may continue hears each time that it has to. The same if you say "now also write a poem below it" while it works. If
   it types nothing even then, you get the text in the bar, and nothing is lost. Whoever only asks for a story or an explanation
   still gets it in the bar, also with "write a poem and read it to me", and "make it longer" after that changes it there.
+- **"Stop" counts in more words.** "Stop the agent", "stop making slides", "quit", "सब कुछ रोको" and "அதை நிறுத்து" ended nothing before,
+  and an AI got them as more work. "Stop" also reaches a coding agent if its last step ends just while you say it. Before, the agent
+  went on with its next call.
 - **"Don't save over the old one" loses nothing.** openctrl took it for "don't save". If an app then asked about the changes, it could
   press "Don't Save", and the new work was gone. Now it keeps both.
 - **openctrl starts no program inside a document on its own.** A button such as "Enable Content" or "Enable Macros" counted as
@@ -62,10 +65,11 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   apps, not yet with a word processor on Windows or a Mac.
 - **Take a picture and work on it.** Say "take a picture of this window", "take a picture of an area" or "take a long picture of
   this page". An editor opens, and there you say "put a red arrow on Save", "write click here next to it", "hide the price" or "copy
-  it", or do it with the mouse. It has 20 tools and 12 effects, every mark stays changeable, and what you hide is in no copy and no
-  file any more. Password managers, the banks that openctrl knows, and what you hid from it are in no picture. **What is
-  different:** "take a picture of the screen" opens the editor now. Before, it saved a file at once, as "take a screenshot" still
-  does. Tried with made-up pictures only, not yet on a real screen, and not on Windows. [Pictures](guide/pictures.md)
+  it", or do it with the mouse. In Hindi and Tamil, a name on the picture is also found by its sound: "सेव पर तीर लगाओ" finds
+  "Save". It has 20 tools and 12 effects, every mark stays changeable, and what you hide is in no copy and no file any more.
+  Password managers, the banks that openctrl knows, and what you hid from it are in no picture. **What is different:** "take a
+  picture of the screen" opens the editor now. Before, it saved a file at once, as "take a screenshot" still does. Tried with
+  made-up pictures only, not yet on a real screen, and not on Windows. [Pictures](guide/pictures.md)
 - **Find your pictures again.** "Show my pictures" opens a library with a number on each one. "Find the picture with the invoice
   from last week" also looks for the words in the pictures. You can open, copy, print, insert and delete them there, and "undo"
   brings back what you deleted. Screenshots and videos are in it as well.
@@ -96,9 +100,10 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **Begin a recording or take a picture while openctrl works on something.** "Record the screen", "take a picture of this", "show my
   pictures" and "open my last video" are no order for the task any more. openctrl does them beside it.
 - **Say in one sentence how a recording ends and what comes then.** "Stop recording and save it", "stop recording and send it to
-  Mara". Right after it, "it" is always the video: "cut it", "delete it" and "cut off the first second" need no window before.
-  "Send it" and "insert it" wait until a task that runs is done, and do not change it. Something else can follow as well: "stop
-  recording and make a presentation about water". Before, the recording went on, and the AI got the whole sentence.
+  Mara", "stop recording and hide the address". Right after it, "it" is always the video: "cut it", "delete it" and "cut off the
+  first second" need no window before. "Send it" and "insert it" wait until a task that runs is done, and do not change it. Something
+  else can follow as well: "stop recording and make a presentation about water". Before, the recording went on, and the AI got the
+  whole sentence.
 - **A video goes where you wanted it, also if its file takes minutes.** Say "insert it" and go on somewhere else. openctrl then
   brings the window back that you meant, waits until your hands rest, and looks whether the same thing is still open there. If it is
   not, nothing is pasted, and the video is kept.
@@ -106,9 +111,15 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   goes along in the same way, both are always whole on the display with the mouse, and neither takes the keyboard from the app in
   front. The bar also no longer leaves while the pointer is over its right or lower part, on a display where Windows shows everything
   larger. Not tried on Windows yet.
+- **"You are in the way" moves the bar,** and while it records, the sign as well. "Move the sign to the left" sends only that one. All
+  of this, and "open your settings", works in Hindi and Tamil and with a picture or a video open, where the AI of the picture got it
+  before.
+- **"I send it when this is done" is kept also if the task fails.** Before, the picture or the video waited for a click on the line about
+  the fault. And beside a task you hear what a window could not do, such as hiding a name that is not in the picture.
 - **openctrl does not take its own windows away while you work in them.** If you write on a picture or cut a video while it works in
   an app, it waits for half a second without a key or a click before it brings that app to the front. If you go on without such a
-  pause, it waits longer and tries again, three times at most.
+  pause, it waits longer and tries again, three times at most. A presentation or a page that is finished does not open in the
+  middle of a word either. Without a pause it stays closed, and you hear where it is.
 - **A gap in the internet does not end a long job.** openctrl tries again for 10 minutes instead of one and goes on by itself when the
   connection is back. The bar says what it waits for.
 - **A password field no longer stops the work for good.** On a Mac, openctrl waits while you type a password, because nobody could

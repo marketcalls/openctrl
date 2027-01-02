@@ -230,11 +230,21 @@ fn a_task_goes_on_meanwhile(cx: &mut TestAppContext) {
     });
     desk.hears("cut from 12 to 18 seconds", cx);
     assert_eq!(did(&desk), ["keep 1 cuts"]);
-    assert_eq!(desk.shown(cx), Some(working));
+    assert_eq!(desk.shown(cx), Some(working.clone()));
     for words in ["send it to Mara", "insert it"] {
         desk.hears(words, cx);
         assert!(sent(&desk).is_empty(), "{words}");
         assert!(desk.engine.added.take().is_empty(), "{words}");
+    }
+    for words in [
+        "hide the roadmap",
+        "cut from 2 hours to 3 hours",
+        "undo the last nine things",
+    ] {
+        desk.hears(words, cx);
+        let told = desk.was_told(cx).unwrap_or_default();
+        assert!(!told.is_empty(), "{words}");
+        assert_eq!(desk.shown(cx), Some(working.clone()), "{words}");
     }
     // The task may be a letter, and only the AI can know.
     desk.hears("make the boring part shorter somehow", cx);

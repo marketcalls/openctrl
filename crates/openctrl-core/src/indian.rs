@@ -15,17 +15,23 @@ pub(crate) mod itself;
 pub mod language;
 pub mod library;
 pub mod orders;
+pub mod own;
 pub(crate) mod pictures;
 pub(crate) mod slides;
 pub(crate) mod sounds;
+pub(crate) mod spots;
 pub(crate) mod sums;
 pub(crate) mod taking;
 mod unfinished;
 pub(crate) mod writing;
 
 pub use answers::{AGAIN, MOMENT, ONE, POLITE, SHORT};
-pub use ending::{AROUND_STOP, CLOSED, ENOUGH, NEVER_MIND, STOP, TASK, WAIT};
+pub use ending::{
+    AROUND_STOP, CLOSED, ENOUGH, NEVER_MIND, STOP, TASK, WAIT, WHAT_STOPS, ends_the_work,
+    is_a_while,
+};
 pub use fillers::SAID_ALL_THE_TIME;
+pub use sounds::sounds_like;
 pub use unfinished::goes_on;
 
 /// "Do", as in "browser open பண்ணு", and "give" and "go", which some add to it.
@@ -123,6 +129,22 @@ const THIS: &[&str] = &[
     "આ",
     "ਇਹ",
     "یہ",
+];
+
+/// "That", for what was spoken of just now. "This" has more lists, because it says another thing in front of a name.
+pub(crate) const THAT_ONE: &[&str] = &[
+    "उसे",
+    "उसको",
+    "वह",
+    "वो",
+    "usko",
+    "woh",
+    "wo",
+    "அதை",
+    "அத",
+    "adhai",
+    "adha",
+    "athai",
 ];
 
 /// "Open" in one word. It comes last, as in "browser खोलो".

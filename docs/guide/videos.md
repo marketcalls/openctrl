@@ -44,7 +44,8 @@ camera, and nothing of it on Windows. Begin with a short video and look at it be
 ## While it records
 
 A sign stands on the screen as long as it records: the length, how loud it is, what is recorded, and Pause and Stop. First it counts
-down. Drag it wherever you like. It is never in the video. If openctrl cannot show it, it does not record.
+down. Say "move the sign to the left" or "the sign is in the way", or drag it wherever you like. It is never in the video. If openctrl
+cannot show it, it does not record.
 
 | You say | What happens |
 |---|---|
@@ -55,6 +56,9 @@ down. Drag it wherever you like. It is never in the video. If openctrl cannot sh
 | "stop recording and save it" | It ends, and then the second half happens. Also "and open it", "and copy it", "and send it to Mara" |
 | "stop recording and make a presentation about water" | It ends, and your AI begins with the presentation. The same with "open the calculator", "take a picture" and another recording |
 | "throw it away" | It ends, and the video is deleted. "Undo that" brings it back |
+
+In Hindi and Tamil it is the same: "रिकॉर्डिंग बंद करो", "ரெக்கார்டிங்கை நிறுத்து". The others are in
+[While a recording runs](../reference/commands.md#while-a-recording-runs).
 
 **If your voice is in the video, everything else you say is for the video.** openctrl does nothing of it. Only these words count,
 and only if you are silent for a moment before and after them: "Wait, this one is wrong" pauses nothing.
@@ -111,13 +115,15 @@ by itself.
 
 "It" is now the video, and openctrl does with it whatever you would say in the [window for cutting](#cut-it) or in the library:
 "send it to Mara", "insert it", "save it as a gif", "delete it". If that needs the window, such as "cut it" or "cut off the first
-second", openctrl opens it and does it there. "Hide it" and "close it" only take the line away. "Undo" has nothing to take back at
-this moment, and openctrl says so.
+second", openctrl opens it and does it there. So it is with what strangers may not read: "hide the address" and "blur my name" are
+about the video. "Hide it" and "close it" only take the line away. "Undo" has nothing to take back at this moment, and openctrl says
+so.
 
 If openctrl still works on a task, this line comes after it, and not before you could read what the task found. A question or a fault
 stays until you have done something about it. You need not wait for the line: as soon as the recording is over, "copy it", "save it",
 "open it" and "throw it away" count beside the task, too, and "undo that" brings back what you threw away. Only the clipboard belongs
-to the task until it is done, so a copy gets there after it.
+to the task until it is done, so a copy gets there after it. "Send it to Mara" begins when the task is done, also if that ended with
+a fault.
 
 Later you find it like your pictures: "show my videos", "open my last video", "find the video called Summer Holiday", "cut my last
 video". All sentences of the [library](pictures.md#find-it-again) work with videos, too. Only the words that can be read in a video

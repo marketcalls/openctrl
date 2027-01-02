@@ -1,6 +1,8 @@
 //! The words for everything but what is done, see `verbs.rs`. Each is written as people write it, and [`plain`](super::plain) makes one
 //! of its many spellings.
 
+use crate::indian::THAT_ONE;
+
 /// What an English word is called.
 pub(super) type Words = &'static [(&'static str, &'static [&'static str])];
 
@@ -29,6 +31,7 @@ pub(super) const WORDS: Words = &[
             "itha",
         ],
     ),
+    ("this", THAT_ONE),
     (
         "window",
         &[
@@ -262,6 +265,7 @@ pub(super) const WORDS: Words = &[
             "ஆரம்பத்தை",
             "ஆரம்பத்துல",
             "ஆரம்பத்தில்",
+            "ஆரம்பத்திலிருந்து",
             "தொடக்கத்தை",
             "தொடக்கம்",
             "aarambam",
@@ -414,6 +418,10 @@ pub(super) const WORDS: Words = &[
             "நொடிகள்",
             "நொடிகளை",
             "செகண்ட்",
+            "செகண்ட",
+            "செகண்டை",
+            "செகண்டு",
+            "செகண்டா",
             "விநாடி",
             "விநாடியை",
             "nodi",
@@ -430,6 +438,8 @@ pub(super) const WORDS: Words = &[
             "मिनिट",
             "நிமிடம்",
             "நிமிஷம்",
+            "நிமிஷத்தை",
+            "நிமிஷமா",
             "நிமிடத்தை",
             "nimidam",
             "nimisham",

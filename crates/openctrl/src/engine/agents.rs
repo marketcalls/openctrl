@@ -1314,6 +1314,63 @@ mod tests {
         assert!(desk.engine.has_agent());
     }
 
+    /// The bar showed that the agent works when they began to speak, or while their hand went to the button. Its last step ended meanwhile,
+    /// and then "stop" is still for the agent, which goes on thinking.
+    #[test]
+    fn a_stop_right_after_the_last_step_reaches_the_agent() {
+        let mut desk = Desk::allowed();
+        // Nothing stands for the button.
+        let ways = [None, Some("stop"), Some("रुको"), Some("நிறுத்து")];
+        for (times, word) in ways.into_iter().enumerate() {
+            desk.presses_once();
+            match word {
+                Some(word) => assert!(desk.engine.add(&Wish::spoken(word, None))),
+                None => desk.engine.press(Action::Stop),
+            }
+            assert!(!desk.engine.has_agent(), "the agent goes on");
+            let Scene::Done { text, .. } = desk.next() else {
+                panic!("nobody hears that it has stopped")
+            };
+            let stopped = "Stopped. A coding agent does nothing more until you allow it";
+            assert_eq!(text, stopped);
+            let call = desk.call(steps([press()]));
+            assert_eq!(desk.asks(), GO_ON);
+            assert_eq!(desk.pressed(), 2 * times + 1);
+            desk.engine.press(Action::Choose(0));
+            assert!(!call.join().unwrap().failed);
+            assert!(matches!(desk.next(), Scene::Done { .. }));
+        }
+    }
+
+    /// As people speak of it, and with its name. The general AI would begin to look for an agent on the screen.
+    #[test]
+    fn stop_the_agent_stops_the_agent() {
+        for words in [
+            "stop the agent",
+            "stop the coding agent",
+            "Stop Gamma Two, please.",
+            "please stop gamma",
+            "एजेंट को रोको",
+            "Gamma को रोको",
+            "सब कुछ रोको",
+            "ஏஜென்ட்டை நிறுத்து",
+            "எல்லாத்தையும் நிறுத்து",
+        ] {
+            let mut desk = Desk::without_questions();
+            assert!(!desk.call_as("gamma-two", see()).join().unwrap().failed);
+            desk.next();
+            let stopped = "Stopped. gamma-two does nothing more until you allow it";
+            assert_eq!(desk.says(Wish::spoken(words, None)), stopped, "{words}");
+        }
+        // It has nothing to do with the agent.
+        let mut desk = Desk::without_questions();
+        assert!(!desk.call_as("gamma-two", see()).join().unwrap().failed);
+        desk.next();
+        let (show, _scenes) = Show::new();
+        desk.engine.submit(&"stop the music in Gamma".into(), show);
+        assert!(desk.engine.has_agent());
+    }
+
     /// Whoever says no to that has said the last word.
     #[test]
     fn after_stop_and_a_no_the_agent_does_not_ask_again() {

@@ -290,3 +290,36 @@ fn an_agent_hears_that_there_is_no_app() {
         "\"Showing Water in its folder\": done.",
     );
 }
+
+/// The pages promise that. It would stand on the slide, and the agent looks at the slide.
+#[test]
+fn an_agent_gets_no_picture_of_the_person_onto_a_slide() {
+    let newest = || Some(Picture::Newest);
+    let (mut agent, presents) = Agent::new();
+    *presents.picture.borrow_mut() = Some("river".into());
+    agent.sends([portion("Water", 1..=8, false)]);
+    let before = presents.calls();
+    let with_it = Slide {
+        picture: newest(),
+        ..Slide::default()
+    };
+    let makes = Order::Make(Portion {
+        name: "Boats".into(),
+        slides: vec![with_it],
+        ..Portion::default()
+    });
+    let puts = Change::Edit {
+        slide: 2,
+        with: vec![Field::Picture(newest())],
+    };
+    let changes = change(None, vec![puts]);
+    for order in [makes, changes] {
+        let heard = agent.sends([order]);
+        contains(
+            heard.text.as_str(),
+            "The pictures of the person are for them alone",
+        );
+        assert!(heard.failed, "{heard:?}");
+    }
+    assert_eq!(presents.calls(), before);
+}

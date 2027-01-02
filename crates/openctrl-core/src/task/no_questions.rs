@@ -135,7 +135,7 @@ impl Run<'_, '_> {
     }
 
     /// Nobody knows then what the person asked for.
-    fn is_for_an_agent(&self) -> bool {
+    pub(super) fn is_for_an_agent(&self) -> bool {
         self.memory.told.words.is_none()
     }
 

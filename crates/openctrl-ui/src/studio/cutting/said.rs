@@ -375,8 +375,8 @@ impl Studio {
         let app_tells = |done: &Done| matches!(done, Done::Picture(_) | Done::ForTheApp(_));
         match said {
             _ if done.iter().any(app_tells) => {} // what comes of that says more than what was changed before
-            Some((words, true)) if !takes_back => self.offers(words, "Undo", Part::Cutting),
-            Some((words, _)) => self.says(words),
+            Some((words, true)) if !takes_back => self.offers(words, "Undo", Part::Cutting, cx),
+            Some((words, _)) => self.says(words, cx),
             None => cx.emit(InFront), // the bar leaves, or it would wait for a line
         }
     }
@@ -384,7 +384,7 @@ impl Studio {
     fn cutting_says_no(&mut self, why: &NotDone, cx: &mut Context<Self>) {
         let why = why.to_string();
         if self.cutting.hearing.waits.is_empty() {
-            return self.says(why);
+            return self.says(why, cx);
         }
         self.cutting_regrets(why, cx);
     }

@@ -1,5 +1,7 @@
 //! What people call out so that openctrl ends something, or waits.
 
+use super::{AT_THE_END, DO, POLITE, slides};
+
 /// Ends a task when nothing else is said, or only [`DO`](super::DO) with it. The words for "closed" are among them, because "closed, do"
 /// is how many people say it.
 pub const STOP: &[&str] = &[
@@ -15,12 +17,20 @@ pub const STOP: &[&str] = &[
     "थांब",
     "थांबवा",
     "रुकें",
+    "रुकना",
+    "रोकें",
+    "रोकना",
     "बस",
     "कैंसिल",
     "कैंसल",
+    "रद्द",
     "ruko",
     "ruk",
+    "rukiye",
     "roko",
+    "rok",
+    "rokiye",
+    "radd",
     "bas",
     "thamba",
     // Tamil
@@ -30,12 +40,26 @@ pub const STOP: &[&str] = &[
     "ஸ்டாப்",
     "நிறுத்துடா",
     "நிறுத்திடு",
+    "நிறுத்திடுங்க",
+    "நிறுத்திடுங்கள்",
+    "நிறுத்தவும்",
+    "நிறுத்தணும்",
+    "நில்",
+    "நில்லு",
+    "நில்லுங்க",
+    "நில்லுங்கள்",
+    "ரத்து",
     "போதும்",
     "வேண்டாம்",
     "வேணாம்",
     "கேன்சல்",
     "niruthu",
     "niruththu",
+    "niruthunga",
+    "niruthidu",
+    "niruthidunga",
+    "nillu",
+    "nillunga",
     "podhum",
     "pothum",
     "vendam",
@@ -96,7 +120,7 @@ pub const ENOUGH: &[&str] = &[
     "മതി",
 ];
 
-/// "Leave it" and "never mind": they end a task and never a recording.
+/// "Leave it", "never mind" and "don't do that": they end a task and never a recording.
 pub const NEVER_MIND: &[&str] = &[
     "रहने दो",
     "रहने दीजिए",
@@ -113,6 +137,16 @@ pub const NEVER_MIND: &[&str] = &[
     "chod do",
     "jaane do",
     "jane do",
+    "मत करो",
+    "मत कर",
+    "मत कीजिए",
+    "ऐसा मत करो",
+    "यह मत करो",
+    "ये मत करो",
+    "नहीं मत करो",
+    "mat karo",
+    "aisa mat karo",
+    "yeh mat karo",
     "விடு",
     "விடுங்க",
     "விட்டுடு",
@@ -120,10 +154,141 @@ pub const NEVER_MIND: &[&str] = &[
     "vidu",
     "vidunga",
     "vittudu",
+    "பண்ணாதே",
+    "பண்ணாத",
+    "பண்ணாதீங்க",
+    "அதை பண்ணாதே",
+    "இதை பண்ணாதே",
+    "அப்படி பண்ணாதே",
+    "செய்யாதே",
+    "செய்யாதீங்க",
+    "pannadhe",
+    "pannadheenga",
 ];
 
-/// "The task" and "the work", as in "stop the task".
-pub const TASK: &[&str] = &["टास्क", "काम", "kaam", "டாஸ்க்", "வேலை", "வேலையை", "velaiyai"];
+/// "The task", "the work" and "the agent", as in "stop the task".
+pub const TASK: &[&str] = &[
+    "टास्क",
+    "काम",
+    "एजेंट",
+    "एजेंट्स",
+    "एजेन्ट",
+    "kaam",
+    "டாஸ்க்",
+    "டாஸ்க்கை",
+    "வேலை",
+    "வேலையை",
+    "ஏஜென்ட்",
+    "ஏஜென்ட்டை",
+    "ஏஜென்ட்ட",
+    "ஏஜெண்ட்",
+    "ஏஜெண்ட்டை",
+    "velaiyai",
+];
+
+/// "It", "this" and "everything", as what has to stop. With "closed, do" they are for a window: "इसे बंद करो".
+pub const WHAT_STOPS: &[&str] = &[
+    "इसे",
+    "इसको",
+    "उसे",
+    "उसको",
+    "यह",
+    "ये",
+    "वो",
+    "सब",
+    "सबको",
+    "सबकुछ",
+    "सभी",
+    "सारा",
+    "सारे",
+    "कुछ",
+    "को",
+    "ise",
+    "isko",
+    "usko",
+    "yeh",
+    "sab",
+    "sabko",
+    "kuch",
+    "ko",
+    "இதை",
+    "இத",
+    "அதை",
+    "அத",
+    "எல்லாம்",
+    "எல்லாமே",
+    "எல்லாத்தையும்",
+    "எல்லாவற்றையும்",
+    "idhai",
+    "idha",
+    "adhai",
+    "adha",
+    "ellam",
+    "ellathaiyum",
+];
+
+/// What openctrl makes for somebody, and "writing" and "making" as what has to stop: "लिखना बंद करो", "கதையை நிறுத்து". Slides are
+/// known by [`slides::is_slides`].
+const WORK: &[&str] = &[
+    "लिखना",
+    "बनाना",
+    "करना",
+    "बोलना",
+    "टाइप",
+    "कहानी",
+    "कविता",
+    "चिट्ठी",
+    "निबंध",
+    "मेल",
+    "ईमेल",
+    "likhna",
+    "banana",
+    "karna",
+    "kahani",
+    "kavita",
+    "chitthi",
+    "எழுதுறதை",
+    "எழுதுவதை",
+    "எழுதறதை",
+    "பண்றதை",
+    "பண்ணுறதை",
+    "செய்வதை",
+    "செய்யறதை",
+    "கதை",
+    "கதையை",
+    "கவிதை",
+    "கவிதையை",
+    "கட்டுரை",
+    "கட்டுரையை",
+    "கடிதம்",
+    "கடிதத்தை",
+    "மெயிலை",
+    "ezhudhuradhai",
+    "panradhai",
+    "kadhaiyai",
+    "kavidhaiyai",
+];
+
+/// "इसे बंद करो", "सब कुछ बंद करो" and "स्लाइड्स बनाना बंद करो", while something works that they can mean.
+pub fn ends_the_work(words: &[&str]) -> bool {
+    let is_in = |lists: &[&[&str]], word: &&str| lists.iter().any(|list| list.contains(word));
+    let has = |list: &[&str]| words.iter().any(|word| list.contains(word));
+    let known: [&[&str]; 9] = [
+        STOP,
+        CLOSED,
+        DO,
+        POLITE,
+        AROUND_STOP,
+        WHAT_STOPS,
+        TASK,
+        WORK,
+        AT_THE_END,
+    ];
+    (has(STOP) || has(CLOSED) && has(DO))
+        && words
+            .iter()
+            .all(|word| is_in(&known, word) || slides::is_slides(word))
+}
 
 /// "Closed", as in "browser बंद करो".
 pub const CLOSED: &[&str] = &["बंद", "বন্ধ", "બંધ", "ਬੰਦ", "ବନ୍ଦ", "بند", "bandh", "band"];
@@ -178,4 +343,29 @@ pub const WAIT: &[&str] = &[
     "irunga",
     "poru",
     "porunga",
+    "इंतज़ार",
+    "इंतजार",
+    "intezaar",
+    "intezar",
+    "காத்திரு",
+    "காத்திருங்க",
+    "kaathiru",
+    "kaathirunga",
 ];
+
+/// "For a while", as in "थोड़ी देर रुको" and "கொஞ்ச நேரம் நிறுத்து". With a word for "stop", it is still no end.
+pub fn is_a_while(a_little: &str, time: &str) -> bool {
+    const A_LITTLE: &[&str] = &[
+        "थोड़ी",
+        "थोडी",
+        "कुछ",
+        "ज़रा",
+        "thodi",
+        "kuch",
+        "கொஞ்ச",
+        "சிறிது",
+        "konja",
+    ];
+    const TIME: &[&str] = &["देर", "समय", "der", "நேரம்", "neram"];
+    A_LITTLE.contains(&a_little) && TIME.contains(&time)
+}

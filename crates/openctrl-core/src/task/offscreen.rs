@@ -24,6 +24,26 @@ pub(super) struct Did {
     pub(super) must_look: bool,
 }
 
+/// Why the system did not get it.
+pub(super) enum StaysShut {
+    /// The person made no pause, and the rest of their word would have landed in it.
+    TheyType,
+    /// For the AI.
+    Because(String),
+}
+
+impl StaysShut {
+    pub(super) fn for_ai(self) -> String {
+        match self {
+            StaysShut::TheyType => THEY_TYPE.into(),
+            StaysShut::Because(why) => why,
+        }
+    }
+}
+
+const THEY_TYPE: &str = "The person is typing without a stop or holds something down, and that would land in what comes to the front. So \
+    openctrl did not open it.";
+
 /// An error is the reason for the AI.
 pub(super) type Tried = Result<Did, String>;
 
@@ -107,16 +127,21 @@ impl Run<'_, '_> {
         matches!(verdict, Verdict::Go(_))
     }
 
-    /// Lets the system open something, and after a "wait" once more: it may still open, and a second window harms nobody. An error is
-    /// the reason for the AI.
+    /// Lets the system open something in front of everything else, as soon as the person is not in the middle of a word. After a "wait"
+    /// it does that once more: it may still open, and a second window harms nobody.
     pub(super) fn hands_over(
         &mut self,
         open: impl Fn(&Signal) -> Result<(), Trouble>,
-    ) -> Result<Result<(), String>, Outcome> {
+    ) -> Result<Result<(), StaysShut>, Outcome> {
         loop {
             self.hold()?;
+            match self.has_a_gap_for_a_file() {
+                Ok(true) => {}
+                Ok(false) => return Ok(Err(StaysShut::TheyType)),
+                Err(_) => continue, // Stop or a pause, and both are held above
+            }
             self.marks_leave();
-            return Ok(Err(match open(self.worker.signal) {
+            return Ok(Err(StaysShut::Because(match open(self.worker.signal) {
                 Ok(()) => return Ok(Ok(())),
                 Err(Trouble::Stopped) => return Err(Outcome::Stopped),
                 Err(Trouble::Paused) => continue,
@@ -125,7 +150,7 @@ impl Run<'_, '_> {
                     format!("The system says: {why}.")
                 }
                 Err(_) => "The system did not open it.".into(),
-            }));
+            })));
         }
     }
 

@@ -163,3 +163,37 @@ fn a_long_text_has_its_lines() {
     let short = [thing("Total", ThingKind::Text, area(0.0, 0.0, 400.0, 20.0))];
     assert_eq!(named("total", &short, &PICTURE)[0].lines.len(), 1);
 }
+
+/// Speech to text writes what was said in the letters of that language, and the window shows it in others.
+#[test]
+fn a_name_is_found_by_its_sound_in_other_letters() {
+    let things = [
+        button("Save", 10.0, 10.0),
+        button("Cancel", 200.0, 10.0),
+        button("Download report", 10.0, 50.0),
+        button("सेटिंग", 200.0, 50.0),
+    ];
+    for (said, name) in [
+        ("सेव", "Save"),
+        ("सेव बटन", "Save"),
+        ("சேவ்", "Save"),
+        ("சேவ் பட்டன்", "Save"),
+        ("कैंसिल", "Cancel"),
+        ("கேன்சல்", "Cancel"),
+        ("डाउनलोड", "Download report"),
+        ("डाउनलोड रिपोर्ट", "Download report"),
+        ("setting", "सेटिंग"),
+    ] {
+        assert_eq!(found(said, &things), [name], "{said}");
+    }
+    for said in ["प्रिंट", "पानी", "एक", "அச்சிடு", "sofa", "seven"]
+    {
+        assert_eq!(found(said, &things), [""; 0], "{said}");
+    }
+    // In what is written on the picture, and the person says which one is meant.
+    let words = line("Price list and price tag", 10.0, 90.0);
+    assert_eq!(found("प्राइस", &words).len(), 2);
+    // What stands there in the same letters counts first.
+    let both = [button("Save", 10.0, 10.0), button("सेव", 200.0, 10.0)];
+    assert_eq!(found("सेव", &both), ["सेव"]);
+}

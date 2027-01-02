@@ -1,6 +1,10 @@
 //! What is said, what the picture looks like then, and what the person hears.
 
 use super::*;
+use crate::bar::BarEvent;
+use crate::place::Edge;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 /// The story that the whole version is for.
 #[gpui::test]
@@ -324,6 +328,27 @@ fn what_is_not_about_the_picture_goes_its_way(cx: &mut TestAppContext) {
     assert!(story.marks(cx).is_empty());
 }
 
+/// Each is one order with a picture that is not there yet. An AI would have to be asked about it, and "save it" is not about the one that is
+/// open.
+#[gpui::test]
+fn a_new_picture_needs_no_ai_also_if_something_is_to_happen_with_it(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    for words in [
+        "take a picture of the screen",
+        "take a picture of the screen and save it",
+        "take a picture of this window and copy it",
+        "take a picture of this window in five seconds and save it",
+        "take a picture of this window and put a red arrow on Save",
+    ] {
+        story.engine().submitted.take();
+        story.hears(words, cx);
+        assert_eq!(story.engine().submitted.take(), [words]);
+        assert!(story.engine().orders.borrow().is_empty(), "{words}");
+    }
+    let did = story.did();
+    assert!(!did.iter().any(|it| it.starts_with("save")), "{did:?}");
+}
+
 /// The person has gone on in another app, and types there.
 #[gpui::test]
 fn the_answer_of_the_ai_pulls_no_window_to_the_front(cx: &mut TestAppContext) {
@@ -412,6 +437,24 @@ fn a_task_goes_on_beside_what_the_window_can_do(cx: &mut TestAppContext) {
     }
     assert_eq!(story.engine().added.take(), for_the_task);
     assert_eq!(story.marks(cx).len(), 2);
+}
+
+/// Whoever hides something and hears nothing believes that it is hidden.
+#[gpui::test]
+fn beside_a_task_they_hear_what_was_not_done(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    let working = story.desk.works(cx);
+    for (words, told) in [
+        (
+            "hide the roadmap",
+            "I see no roadmap in this picture. Say where it should go, or show the numbers.",
+        ),
+        ("hide Book", "Which one? Say its number."),
+    ] {
+        story.desk.hears(words, cx);
+        assert_eq!(story.desk.was_told(cx).as_deref(), Some(told), "{words}");
+        assert_eq!(story.desk.shown(cx), Some(working.clone()), "{words}");
+    }
 }
 
 /// The engine brings it there as soon as the task is done. The picture is the one that they saw when they said it.
@@ -519,4 +562,33 @@ fn everyday_words_are_about_the_picture_and_a_sum_is_a_sum(cx: &mut TestAppConte
     story.hears("add 3 to 1", cx);
     assert!(story.engine().submitted.take().is_empty());
     assert_eq!(story.marks(cx).len(), 2);
+}
+
+/// The AI of the picture would look for a bar in it.
+#[gpui::test]
+fn the_bar_moves_while_a_picture_is_open(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.engine().submitted.take();
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let bar = story.desk.bar(cx).entity(cx).unwrap();
+    let _heard = cx.update(|cx| {
+        let told = told.clone();
+        cx.subscribe(&bar, move |_, event, _| {
+            told.borrow_mut().push(event.clone());
+        })
+    });
+    for (words, event) in [
+        ("move the bar to the top", BarEvent::Move(vec![Edge::Top])),
+        ("put the bar in the middle", BarEvent::Move(vec![])),
+        ("बार को नीचे ले जाओ", BarEvent::Move(vec![Edge::Bottom])),
+        ("பாரை மேலே நகர்த்து", BarEvent::Move(vec![Edge::Top])),
+        ("you are in the way", BarEvent::MoveAway),
+        ("open your settings", BarEvent::WantsSettings(None)),
+    ] {
+        story.desk.hears(words, cx);
+        assert!(told.take().contains(&event), "{words}");
+    }
+    assert!(story.engine().orders.borrow().is_empty());
+    assert!(story.engine().submitted.borrow().is_empty());
+    assert!(story.marks(cx).is_empty());
 }

@@ -62,7 +62,8 @@ impl Bar {
             (Aside::NeverMind(wish), _) if asks || self.engine.is_working() => {
                 self.engine.add(&wish);
             }
-            (Aside::Stop, To::Bar) if self.engine.has_agent() => {
+            // It thinks between two calls, also if the last one ended while they spoke.
+            (Aside::Stop, _) if self.engine.has_agent() => {
                 self.submit(Wish::spoken("stop", None), window, cx);
             }
             (Aside::Yes(wish), To::Question) => self.answered_beside(&wish),

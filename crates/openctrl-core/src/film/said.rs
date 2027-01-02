@@ -25,7 +25,7 @@ mod when;
 
 pub use ask::{answer, request};
 pub use during::{EndsAnd, EndsBefore, during, ends_and, ends_before, names_the_recording};
-pub use kept::{Wanted, wanted};
+pub use kept::{Wanted, wanted, wanted_with_its_end};
 pub use silent::makes_silent;
 pub(crate) use start::named_sources;
 pub use start::read;
@@ -34,10 +34,10 @@ use super::{Cut, Millis, Order};
 use crate::editor;
 use crate::editor::said::heard::{Heard, with_others};
 use crate::editor::said::phrase::Sentence;
-use crate::indian::film::in_english;
+use crate::indian::film::{in_english, names_a_length};
 use crate::local;
 use crate::safety::wants_slides;
-use crate::slides::comes_back;
+use crate::slides::{comes_back, surely_goes_back};
 use crate::spoken::{begin_of, plain_words};
 use reading::{Before, Now};
 
@@ -135,11 +135,14 @@ pub fn understand(text: &str, seen: &Seen) -> Said {
     match found {
         Some(orders) => Said::Orders(orders),
         None if seen.can_redo && comes_back(&text.into()) => Said::Orders(vec![Order::Redo(1)]),
+        None if surely_goes_back(&text.into()) => Said::Orders(vec![Order::Undo(1)]),
         // A presentation has nothing to do with it, and is ordered the same way wherever the person is.
         None if wants_slides(begin_of(text, reading::MOST_WORDS)) => Said::NotForTheVideo,
         // "Mute" and "louder" alone are for the loudspeaker, as everywhere else.
         None if local::read(text).is_some() => Said::NotForTheVideo,
-        None if about::is_about_the_video(said.all(said.now())) => Said::ForTheAi,
+        None if about::is_about_the_video(said.all(said.now())) || names_a_length(text) => {
+            Said::ForTheAi
+        }
         None => Said::NotForTheVideo,
     }
 }

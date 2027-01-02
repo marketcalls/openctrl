@@ -101,5 +101,5 @@ fn speaks_of(one: &Named, said: &str, words: &[Word], may_be_it: bool) -> bool {
         is_named && p.begins(to)
     });
     let words: Vec<_> = words.iter().map(|word| word.plain.as_str()).collect();
-    in_english || gets_this(&words, one.begins, may_be_it)
+    in_english || gets_this(&words, one.begins, one.is_only_one, may_be_it)
 }

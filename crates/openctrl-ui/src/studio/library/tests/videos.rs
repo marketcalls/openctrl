@@ -174,7 +174,7 @@ fn a_video_is_used_as_it_was_left(cx: &mut TestAppContext) {
         library
             .desk
             .studio
-            .update(&mut library.cx, |it, _| it.says(""));
+            .update(&mut library.cx, |it, cx| it.says("", cx));
     }
     library.desk.films.is_full.store(false, Ordering::Relaxed);
     films(&library);

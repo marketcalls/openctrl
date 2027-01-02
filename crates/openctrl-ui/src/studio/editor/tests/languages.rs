@@ -102,3 +102,36 @@ fn with_what_it_means_in_english(cx: &mut TestAppContext) {
         assert_eq!(story.marks(cx).len(), marks, "{words}");
     }
 }
+
+/// Speech to text writes the names on the screen in these letters as well.
+#[gpui::test]
+fn in_hindi_with_all_names_in_its_letters(cx: &mut TestAppContext) {
+    goes_well(
+        [
+            "सेव पर एक लाल तीर लगाओ",
+            "ईमेल एड्रेस छुपाओ",
+            "इसे वापस लो",
+            "बुक छुपाओ",
+            "दूसरा",
+            "कॉपी करो",
+            "बंद करो",
+        ],
+        cx,
+    );
+}
+
+#[gpui::test]
+fn in_tamil_with_all_names_in_its_letters(cx: &mut TestAppContext) {
+    goes_well(
+        [
+            "சேவ் மேல ஒரு சிவப்பு அம்பு போடு",
+            "ஈமெயில் அட்ரஸ் மறை",
+            "அதை திரும்ப எடு",
+            "புக் மறை",
+            "இரண்டாவது",
+            "காப்பி பண்ணு",
+            "மூடு",
+        ],
+        cx,
+    );
+}

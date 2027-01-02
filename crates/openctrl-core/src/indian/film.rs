@@ -2,15 +2,14 @@
 //! in Latin ones, as the same sentences in English. The verb stands at the end there, and "from" and "to" behind the time.
 
 mod choosing;
+mod steering;
 mod verbs;
 mod words;
 
-use super::{AT_THE_END, DO, does, is_turned_by_na, without_endings, without_marks};
-use crate::film::During;
+use super::{AT_THE_END, does, is_turned_by_na, without_endings, without_marks};
 pub(crate) use choosing::while_choosing;
-use verbs::{
-    AGAIN, BEGIN, HAVING_ENDED, OPENS, RECORD, RECORDING, VERBS, WAYS, WHILE_RECORDING, ZOOM,
-};
+pub(crate) use steering::during;
+use verbs::{AGAIN, BEGIN, HAVING_ENDED, OPENS, RECORD, RECORDING, VERBS, WAYS, ZOOM};
 use words::{NUMBERS, WORDS, Words};
 
 /// People and services write the dot under a letter in several ways, or leave it out.
@@ -37,31 +36,6 @@ fn known(of: Words, word: &str) -> Option<&'static str> {
     of.iter()
         .find(|(_, words)| is(words, word))
         .map(|(english, _)| *english)
-}
-
-/// What is meant while it records, in words without signs.
-pub(crate) fn during(words: &[String]) -> Option<During> {
-    let mut words: Vec<String> = words.iter().map(|it| plain(it)).collect();
-    if is_turned_by_na(&words) {
-        return None;
-    }
-    while words.len() > 1
-        && words
-            .last()
-            .is_some_and(|it| does(it) || is(DO, it) || is(AT_THE_END, it))
-    {
-        words.pop();
-    }
-    words.retain(|it| it != "को" && it != "ko");
-    let all = words.join(" ");
-    let is_it = |known: &&str| {
-        let known: Vec<String> = known.split(' ').map(plain).collect();
-        known.join(" ") == all
-    };
-    let found = WHILE_RECORDING
-        .iter()
-        .find(|(_, known)| known.iter().any(is_it));
-    found.map(|(what, _)| *what)
 }
 
 /// "ரெக்கார்டிங்கை நிறுத்தி சேமி", "रिकॉर्डिंग बंद करके सेव करो": one word says that the first thing is done before the second. What comes
@@ -287,6 +261,14 @@ pub(crate) fn names_it(text: &str) -> bool {
     words(text).iter().any(is_it)
 }
 
+/// Whether something is done with a length of time. That is about the video in front, also if only an AI understands what it is.
+pub(crate) fn names_a_length(text: &str) -> bool {
+    let words = words(text);
+    let is_length = |it: &String| matches!(known(WORDS, it), Some("seconds" | "minutes"));
+    let is_indian = text.chars().any(|c| ('\u{900}'..='\u{bff}').contains(&c));
+    is_indian && words.iter().any(is_length) && words.iter().any(|it| known(VERBS, it).is_some())
+}
+
 fn as_words(names: &[String]) -> Vec<&str> {
     names.iter().map(String::as_str).collect()
 }
@@ -337,9 +319,11 @@ fn part(names: &[&str]) -> Option<String> {
         [before @ .., "from", "after"] | [before @ .., "after"] => {
             Some(format!("everything after {}", time(before)?))
         }
-        ["last", length @ ..] => Some(format!("the last {}", time(length)?)),
-        // The same word says "before" and "the first" in Hindi.
-        ["first" | "before", length @ ..] => Some(format!("the first {}", time(length)?)),
+        ["last" | "end", length @ ..] => Some(format!("the last {}", time(length)?)),
+        // The same word says "before" and "the first" in Hindi. "शुरू के 5 सेकंड" are the first ones as well.
+        ["start", "from", length @ ..] | ["first" | "before" | "start", length @ ..] => {
+            Some(format!("the first {}", time(length)?))
+        }
         ["this"] | ["this", "area"] | [] => Some("this part".into()),
         _ => None,
     }

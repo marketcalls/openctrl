@@ -12,19 +12,16 @@ use std::thread;
 impl<S: System> LocalEngine<S> {
     /// Returns whether it was for the task. Otherwise it is a command of its own.
     pub(super) fn hears_between(&self, wish: &Wish) -> bool {
-        match wish.short() {
-            Some(Short::Stop) => {
-                self.press(Action::Stop); // if it has just ended by itself, that is what they wanted, too
-                return true;
-            }
-            Some(Short::Afresh) if self.is_working() => {
-                self.press(Action::Stop);
-                let mut task = lock(&self.task);
-                task.wish = None;
-                task.forget();
-                return true;
-            }
-            _ => {}
+        if wish.ends_the_work() || lock(&self.task).names_an_agent_to_stop(wish) {
+            self.press(Action::Stop); // also if it has just ended by itself: then that is what they wanted, too
+            return true;
+        }
+        if wish.short() == Some(Short::Afresh) && self.is_working() {
+            self.press(Action::Stop);
+            let mut task = lock(&self.task);
+            task.wish = None;
+            task.forget();
+            return true;
         }
         let mut task = lock(&self.task);
         let taken_back = takes_back(wish).then(|| task.all_that_waits()).flatten();

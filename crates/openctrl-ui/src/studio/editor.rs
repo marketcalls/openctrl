@@ -276,7 +276,7 @@ impl Studio {
         self.editor_comes_to_front(cx);
         self.last_look_again(None, cx); // another one of them is open now
         if let Some(missing) = self.editor.missing.take() {
-            self.says(missing);
+            self.says(missing, cx);
         }
         self.hears_what_waits(cx);
     }
@@ -310,16 +310,17 @@ impl Studio {
         }
     }
 
-    fn says_closed(&mut self, desk: &OnDesk) {
+    fn says_closed(&mut self, desk: &OnDesk, cx: &mut Context<Self>) {
         self.editor.closed = desk.id();
         if self.editor.closed.is_some() {
             self.offers(
                 "Closed. It is in your pictures",
                 "Open again",
                 super::Part::Editor,
+                cx,
             );
         } else {
-            self.says("Closed");
+            self.says("Closed", cx);
         }
     }
 

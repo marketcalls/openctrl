@@ -470,6 +470,9 @@ can stand in quotes.
 - "Send it to NAME" gives your AI the task to send it, and "put it on slide 2" the task to change that slide. "Insert it" and a mere
   "send" paste it where you worked before, and send nothing. What is said before it is done first, and if that is not for the picture,
   as in "make a presentation about boats and send it to Mara", the whole sentence goes to your AI and the picture to nobody.
+- A story, a poem, a letter, a mail or a message is never written onto the picture, in no language: "write a long story about a boat",
+  "एक चिट्ठी लिखो" and "மீராவுக்கு ஒரு மெயில் எழுது" go to your AI. To have such a word on the picture, put it in quotes.
+- In Hindi and Tamil the place stands beside the text: "ऊपर नमस्ते लिखो", "கீழே 'வணக்கம்' எழுது".
 - "Show in folder", "forget the original" and "delete this picture" mean the same as in the library.
 - Several orders in one sentence are one step for "undo".
 - What the editor does not understand goes to your AI once. Its answer can only be orders of this table, apart from Use, Back and
@@ -493,6 +496,8 @@ The first table works everywhere, the second only while the library is in use.
 | "copy it", "insert number 2", "print number 2", "copy the words from it" | Uses it |
 | "add the word tax to it", "take the word tax off", "show it in the folder" | |
 | "delete it", "delete numbers 1, 2 and 3", "forget the original of number 2" | The last one cannot be taken back |
+| "delete all of them", "सब हटाओ", "எல்லாத்தையும் நீக்கு" | All that are shown |
+| "delete the pictures", "delete all my videos" | If there are several, openctrl asks which one. "All of them" is an answer. Such a sentence never goes to the AI for the app behind the library |
 
 "Save number 2 as invoice", "next page", "scroll down", "open a file" and "undo" work there, too.
 
@@ -551,6 +556,17 @@ If your voice is in it, these sentences count, alone and between two short pause
 | "throw it away", "discard the recording", "delete this recording", "stop and delete it" | The end, and it goes to the trash. Not "delete the video" |
 | "remember this place", "mark this", "set a marker", "bookmark this", "marker" | A place to find again |
 
+The same in Hindi and Tamil. What is recorded can be called "रिकॉर्डिंग", "वीडियो", "ரெக்கார்டிங்", "பதிவு" or "வீடியோ":
+
+| Meaning | Hindi | Tamil |
+|---|---|---|
+| Pause | "पॉज़ करो", "रिकॉर्डिंग पॉज़ करो", "थोड़ी देर रुको", "रिकॉर्डिंग को थोड़ी देर रोको" | "பாஸ் பண்ணு", "ரெக்கார்டிங்கை பாஸ் பண்ணு", "கொஞ்ச நேரம் நிறுத்து" |
+| Go on | "जारी रखो", "रिकॉर्डिंग चालू रखो", "फिर से शुरू करो" | "தொடரு", "ரெக்கார்டிங்கை தொடரு", "மறுபடியும் ஆரம்பி" |
+| The end | "रुको", "रिकॉर्डिंग बंद करो", "वीडियो खत्म करो", "सब कुछ रोको", "बस इतना ही" | "நிறுத்து", "ரெக்கார்டிங்கை நிறுத்து", "வீடியோவை முடி", "அவ்வளவுதான்" |
+| The end, and then that | "रिकॉर्डिंग खत्म करके सेव करो", "वीडियो बंद करो और सेव करो" | "ரெக்கார்டிங்கை முடிச்சு சேமி", "வீடியோவை நிறுத்திட்டு சேமி" |
+| The end, and to the trash | "इसे फेंक दो", "रिकॉर्डिंग मिटा दो" | "இதை தூக்கி போடு", "ரெக்கார்டிங்கை நீக்கு" |
+| A place to find again | "यहाँ निशान लगाओ", "मार्कर लगाओ", "यह जगह याद रखो" | "இங்க குறி", "இதை மார்க் பண்ணு", "இந்த இடத்தை ஞாபகம் வை" |
+
 | And then | |
 |---|---|
 | `openctrl, COMMAND` | openctrl does it, and cuts the sentence out of the video |
@@ -564,8 +580,11 @@ If a task runs as well, "stop", "pause", "wait", "hold on", "go on" and "continu
 without. So is "pause" for the music that plays. Whoever names the recording means only that.
 
 Right after the end, "it", "this", "the video" and "the recording" are the one that was just kept: "cut it", "copy the video",
-"delete it", "send it to Mara", "put it on slide 2", "play it", "cut off the first second". Everything from the next part counts,
-and what the [library](#pictures) does with a video. Not "play" or "louder" alone.
+"delete it", "send it to Mara", "put it on slide 2", "insert the recording into the presentation", "वीडियो को स्लाइड 2 पर लगाओ",
+"play it", "cut off the first second", "उसे मिटा दो", "அதை திற". Everything from the next part counts, and what the
+[library](#pictures) does with a video. Not "play" or "louder" alone. "Hide" counts for what strangers may not read, such as "hide the
+address", "blur my name" and "पता छुपाओ", and for everything with a time. In one sentence with the end, it counts for anything: "stop
+recording and hide the sidebar".
 
 ### To cut a video
 
@@ -1071,9 +1090,10 @@ For the AI, because somebody has to think of the words or something else is mean
 |---|---|
 | `undo` | Presses the undo keys in the front window |
 | `undo it \| this \| that` | Takes back what openctrl did last, up to 5 minutes ago. After a typed text it presses undo. After "close tab" it opens the tab again. For anything that no key takes back, the AI does it. If openctrl did nothing in that time, it is the same as `undo` |
-| `put \| take it \| this \| that back` | The AI puts it back |
-| "take that back", "revert the last change", "go back to the old version", "undo करो", "इसे वापस लो", "அதை திரும்ப எடு", and the like | Only if a presentation was made or changed last: the same as `undo that` |
-| "do it again", "redo that", "bring it back", "I want it back", "इसे वापस लाओ", "திரும்ப கொண்டு வா", and the like | Only after "undo that", and only for a presentation: does it again. Up to 5 minutes later, until something else is done |
+| `put \| take it \| this \| that back` | The AI puts it back, except as the next two rows say |
+| "take that back", "undo the last change", "revert that", "undo करो", "इसे वापस लो", "அதை திரும்ப எடு", and the like | If a presentation was made or changed last, or a picture was saved: the same as `undo that`. In the editor, the window for cutting and the library they take back what was done there |
+| "put it back", "go back to the old version", "पहले जैसा कर दो", "பழையபடி மாத்து", and the like | Only if a presentation was made or changed last: the same as `undo that` |
+| "do it again", "redo that", "bring it back", "I want it back", "इसे वापस लाओ", "திரும்ப கொண்டு வா", and the like | Only after "undo that" took back a presentation or a saved picture: brings it back. Up to 5 minutes later, until something else is done |
 | "try again", `redo` | The same, but only right after "undo that" |
 
 - Without an AI, for something that no key takes back: "I cannot take that back without an AI.\nSay “undo”, and I press the undo
@@ -1105,7 +1125,12 @@ ah, hey, well, so, ok, okay, alright, now, just, then, and, very, really, thanks
 | **Afresh** | forget that, forget it, forget everything, forget all that, forget what I said, forget the conversation, start over, start afresh, start fresh, start again from scratch, new conversation, start a new conversation, clear the conversation. "New chat" is for the AI, because the app in front may have such a button |
 
 Around "stop" these can stand as well: it, that, this, no, yes, everything, all, wait, there, here, can, could, would, you, at once,
-immediately, quickly, the, task, working, that's, I said, sorry. "Okay, can you stop it right there please" is a stop.
+immediately, quickly, the, of, task, work, working, agent, agents, coding, that's, I said, sorry. "Okay, can you stop it right there
+please" and "stop the agent" are a stop.
+
+**While a task runs,** more words end it, because nothing else can be meant then: "quit", "end it", "stop writing", "stop making slides",
+"stop the presentation", and the same with story, poem, letter, text, report, essay, document, mail and message. In Hindi and Tamil it
+is the same: "लिखना बंद करो", "इसे बंद करो", "கதையை நிறுத்து". "Stop after the third slide" says more about the work, so the AI gets it.
 
 ### What they do
 
@@ -1122,7 +1147,7 @@ immediately, quickly, the, task, working, that's, I said, sorry. "Okay, can you 
 
 - "Stop" while an app opens: "Stopped. NAME may still open".
 - "Stop" and "wait" within 2 minutes after a [coding agent](../guide/mcp.md) used openctrl, if nothing else runs: "Stopped. NAME
-  does nothing more until you allow it". If there are several, it stops all of them: "Stopped. Your coding agents do nothing more
+  does nothing more until you allow it". "Stop" with its name counts as well, such as "stop gamma". If there are several, it stops all of them: "Stopped. Your coding agents do nothing more
   until you allow them".
 - "Pause" with nothing running: "Nothing is running. Say “press space” to pause a video". "Pause it", "pause this" and "pause
   that" go to the AI.
@@ -1215,7 +1240,19 @@ with music and in a call.
 | `move \| put bar [to \| at \| on \| ...] top \| up \| upper \| bottom \| down \| lower \| left \| right`, also two of them for a corner | Moves the bar to that edge or corner of the display |
 | `move \| put bar back \| to middle \| center \| centre` | Back to its first place |
 | `move \| put \| send \| bring bar [over] to \| on other \| next \| second \| another \| left \| right screen \| display \| monitor`, also "the screen on the left" | To another display |
-| `undo that` within 5 minutes | Takes it back |
+| `move openctrl \| yourself \| bar`, `move \| get out of the way`, `you are in the way`, `the bar is in the way` | To the top or the bottom, whichever is further away |
+| `undo that` within 5 minutes | Takes it back. If a window of openctrl is in front, "undo" is about that one |
+
+While it records, `move \| put the [recording] sign` with the same places, and `the sign is in the way`, move the sign of the recording.
+"You are in the way" moves both. All of this also counts with a picture or a video open, and beside a task. In Hindi and Tamil:
+
+| Meaning | Hindi | Tamil |
+|---|---|---|
+| To an edge, or to the other screen | "बार को ऊपर ले जाओ", "बार को बाईं तरफ करो", "बार को दूसरी स्क्रीन पर ले जाओ" | "பாரை மேலே நகர்த்து", "பாரை இடது பக்கம் வை", "பாரை அடுத்த ஸ்கிரீனுக்கு நகர்த்து" |
+| Back to its first place | "बार को बीच में रखो", "बार को वापस ले जाओ" | "பாரை நடுவுல வை", "பாரை திரும்ப கொண்டு போ" |
+| Out of the way | "रास्ते से हटो", "तुम रास्ते में हो" | "வழியை விடு", "நீ மறைக்கிற", "தள்ளி போ" |
+| The sign of a recording | "साइन को बाएँ ले जाओ" | "சைனை இடது பக்கம் நகர்த்து" |
+| The settings of openctrl | "अपनी सेटिंग्स खोलो", "openctrl की सेटिंग्स खोलो" | "உன் செட்டிங்ஸ் திற" |
 
 "Move the bar up and down" is no such command. With one display: "I see only one screen" / "Say “move the bar down” if it is in
 the way here."
@@ -1376,7 +1413,7 @@ the end.
 | `NAME [of \| only] screenshot TAKE` | take a screenshot of NAME | "Mail ka screenshot lo", "Mail mattum screenshot edu" |
 | `screenshot OPEN` | open the screenshot | "screenshot kholo" |
 | `FOLDER OPEN` or `FOLDER open DO` | open one of [your folders](#your-folders) | "downloads kholo", "downloads folder ah thora" |
-| From 0.4.0, Hindi and Tamil: [pictures](#pictures) and [videos](#videos) | The common orders for taking, marking, hiding, finding, recording, cutting and saving | "इस विंडो को मेरी आवाज़ के साथ रिकॉर्ड करो", "முதல் 1 நொடியை வெட்டு" |
+| From 0.4.0, Hindi and Tamil: [pictures](#pictures) and [videos](#videos) | The common orders for taking, marking, hiding, finding, recording, cutting and saving | "इस विंडो को मेरी आवाज़ के साथ रिकॉर्ड करो", "शुरू के 5 सेकंड काट दो", "ஒரு படம் எடுத்து சேவ் பண்ணு", "முதல் 1 செகண்ட கட் பண்ணு" |
 | Any command for sound, windows or scrolling in English, and `DO` | That command | "scroll down करो", "volume up pannu" |
 | `type DO [that] TEXT` | type TEXT | "type karo hello", "type kar do ki hello" |
 | `NAME use DO` | use NAME, for the AI | "Codex use pannu" |
@@ -1531,8 +1568,8 @@ Stop (`STOP`):
 
 | Letters | Words |
 |---|---|
-| Devanagari (Hindi, Marathi, Nepali) | रुको, रुकिए, रुक, रोको, रोकिए, रोक, स्टॉप, थांबा, थांब, थांबवा, रुकें, बस, कैंसिल, कैंसल |
-| Tamil | நிறுத்து, நிறுத்துங்க, நிறுத்துங்கள், ஸ்டாப், நிறுத்துடா, நிறுத்திடு, போதும், வேண்டாம், வேணாம், கேன்சல் |
+| Devanagari (Hindi, Marathi, Nepali) | रुको, रुकिए, रुक, रोको, रोकिए, रोक, स्टॉप, थांबा, थांब, थांबवा, रुकें, रुकना, रोकें, रोकना, बस, कैंसिल, कैंसल, रद्द |
+| Tamil | நிறுத்து, நிறுத்துங்க, நிறுத்துங்கள், ஸ்டாப், நிறுத்துடா, நிறுத்திடு, நிறுத்திடுங்க, நிறுத்திடுங்கள், நிறுத்தவும், நிறுத்தணும், நில், நில்லு, நில்லுங்க, நில்லுங்கள், ரத்து, போதும், வேண்டாம், வேணாம், கேன்சல் |
 | Telugu | ఆపు, ఆపండి, ఆగు, ఆగండి, స్టాప్ |
 | Kannada | ನಿಲ್ಲಿಸು, ನಿಲ್ಲಿಸಿ, ನಿಲ್ಲು, ಸ್ಟಾಪ್ |
 | Malayalam | നിർത്തൂ, നിര്‍ത്തൂ, നിർത്തുക, നിര്‍ത്തുക, സ്റ്റോപ്പ് |
@@ -1540,25 +1577,30 @@ Stop (`STOP`):
 | Gujarati | રોકો, થોભો, અટકો |
 | Punjabi | ਰੁਕੋ, ਰੋਕੋ |
 | Urdu | رکو, روکو |
-| Latin letters | ruko, ruk, roko, bas, thamba, niruthu, niruththu, podhum, pothum, vendam, venam, aapu, aapandi, nillisu, nillisi, nirthu, thamo |
+| Latin letters | ruko, ruk, rukiye, roko, rok, rokiye, radd, bas, thamba, niruthu, niruththu, niruthunga, niruthidu, niruthidunga, nillu, nillunga, podhum, pothum, vendam, venam, aapu, aapandi, nillisu, nillisi, nirthu, thamo |
 
-"Leave it" and "never mind", which end a task and no recording (`NEVER_MIND`):
+"Leave it", "never mind" and "don't do that", which end a task and no recording (`NEVER_MIND`):
 
 | Letters | Words |
 |---|---|
-| Devanagari (Hindi, Marathi, Nepali) | रहने दो, रहने दीजिए, छोड़ो, छोड़ दो, जाने दो |
-| Tamil | விடு, விடுங்க, விட்டுடு, விட்டுடுங்க |
-| Latin letters | rehne do, rahne do, chhodo, chodo, chhod do, chod do, jaane do, jane do, vidu, vidunga, vittudu |
+| Devanagari (Hindi, Marathi, Nepali) | रहने दो, रहने दीजिए, छोड़ो, छोड़ दो, जाने दो, मत करो, मत कर, मत कीजिए, also with ऐसा, यह, ये or नहीं before it |
+| Tamil | விடு, விடுங்க, விட்டுடு, விட்டுடுங்க, பண்ணாதே, பண்ணாத, பண்ணாதீங்க, செய்யாதே, செய்யாதீங்க, also with அதை, இதை or அப்படி before பண்ணாதே |
+| Latin letters | rehne do, rahne do, chhodo, chodo, chhod do, chod do, jaane do, jane do, mat karo, vidu, vidunga, vittudu, pannadhe, pannadheenga |
 
-"The task", as in "stop the task": टास्क, काम, kaam, டாஸ்க், வேலை, வேலையை, velaiyai.
+"The task", "the work" and "the agent", as in "stop the task": टास्क, काम, एजेंट, एजेंट्स, एजेन्ट, kaam, டாஸ்க், டாஸ்க்கை, வேலை, வேலையை,
+ஏஜென்ட், ஏஜென்ட்டை, ஏஜென்ட்ட, ஏஜெண்ட், ஏஜெண்ட்டை, velaiyai.
+
+"It", "this" and "everything", as in "stop everything": इसे, इसको, उसे, उसको, यह, ये, वो, सब, सबको, सबकुछ, सभी, सारा, सारे, कुछ, को, ise,
+isko, usko, yeh, sab, sabko, kuch, ko, இதை, இத, அதை, அத, எல்லாம், எல்லாமே, எல்லாத்தையும், எல்லாவற்றையும், idhai, idha, adhai, adha,
+ellam, ellathaiyum. "इसे बंद करो" can also be for a window, so it ends something only while a task runs.
 
 Wait, alone or as "one" with "minute", "second" or "moment":
 
 | Letters | Words |
 |---|---|
-| Devanagari (Hindi, Marathi, Nepali) | वेट, ठहरो, ठहरिए |
-| Tamil | இரு, இருங்க, பொறு, பொறுங்க, வெயிட் |
-| Latin letters | iru, irunga, poru, porunga |
+| Devanagari (Hindi, Marathi, Nepali) | वेट, ठहरो, ठहरिए, इंतज़ार, इंतजार, also थोड़ी देर and कुछ देर |
+| Tamil | இரு, இருங்க, பொறு, பொறுங்க, வெயிட், காத்திரு, காத்திருங்க, also கொஞ்ச நேரம் and சிறிது நேரம் |
+| Latin letters | iru, irunga, poru, porunga, intezaar, intezar, kaathiru, kaathirunga, thodi der, konja neram |
 
 "One":
 
@@ -1760,12 +1802,12 @@ A translated sentence is never typed as a text. Half a sentence is never carried
 | `crates/openctrl-core/src/touch.rs`, `touch/` | Clicks, numbers, grid, menus, keys, typing, changing words, signs |
 | `crates/openctrl-core/src/everyday.rs`, `everyday/` | [Everyday words](#everyday-words) |
 | `crates/openctrl-core/src/sum.rs`, `sum/` | [Sums](#sums): how they are read, and reckoning |
-| `crates/openctrl-core/src/short.rs` | Short words |
+| `crates/openctrl-core/src/short.rs`, `short/work.rs` | Short words, and "stop the agent" |
 | `crates/openctrl-core/src/answer.rs` | Answers to a question |
 | `crates/openctrl-core/src/itself.rs`, `itself/` | Which AI, the effort, and who decides |
 | `crates/openctrl-core/src/taking/read.rs`, `taking/choose/said.rs` | "Take a picture", and the words on the darker screen |
 | `crates/openctrl-core/src/editor/said.rs`, `editor/said/` | The editor for pictures |
-| `crates/openctrl-core/src/album/said.rs`, `preset.rs` | The library, and ways with a name |
+| `crates/openctrl-core/src/album/said.rs`, `album/deleting.rs`, `preset.rs` | The library, and ways with a name |
 | `crates/openctrl-core/src/film/said.rs`, `film/said/` | Recording (`start.rs`, `during.rs`) and cutting |
 | `crates/openctrl/src/voice/filming.rs` | For whom a sentence is while your voice is recorded |
 | `crates/openctrl-core/src/indian.rs`, `indian/` | All words of Indian languages |

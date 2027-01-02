@@ -3,13 +3,15 @@
 
 use super::meant::is_still_meant;
 use super::{Bar, BarEvent, To};
-use crate::overlay::stays;
+use crate::overlay::{reads, stays};
+use crate::own::SignGoes;
 use crate::scene_view::Pressed;
 use crate::studio::{Beside, Did, SAY_AGAIN, Shows, Studio};
 use crate::voice::{Aside, Open};
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{App, Context, Entity, Window};
 use openctrl_core::film::During;
+use openctrl_core::slides::surely_goes_back;
 use openctrl_core::touch::takes_back;
 use openctrl_core::{Action, ForStudio, Scene, Wish};
 use std::time::{Instant, SystemTime};
@@ -60,12 +62,22 @@ impl Bar {
 
     /// For how long nothing may take the place of what a task shows.
     pub fn shows_of_task(&self) -> Option<Shows> {
+        let is_read_after = |title: &str, text: &str| {
+            self.shown_since + reads(title.chars().count() + text.chars().count())
+        };
         if self.for_studio.is_some() {
-            return None;
+            return match self.scene.as_ref()? {
+                Scene::Problem { title, text, .. } => Some(Shows::Ours(is_read_after(title, text))),
+                scene => stays(scene).map(|time| Shows::Ours(self.shown_since + time)),
+            };
         }
         match self.scene.as_ref()? {
             Scene::Working(_) | Scene::Paused(_) => Some(Shows::Work),
-            Scene::Question { .. } | Scene::Problem { .. } => Some(Shows::UntilAnswered),
+            Scene::Question { .. } => Some(Shows::Question),
+            Scene::Problem { title, text, .. } => Some(Shows::Fault(
+                self.scene.clone()?,
+                is_read_after(title, text),
+            )),
             scene => stays(scene).map(|time| Shows::Until(self.shown_since + time)),
         }
     }
@@ -76,7 +88,8 @@ impl Bar {
             return false;
         };
         let mut texts = std::iter::once(&wish.words).chain(&wish.english);
-        let takes_back = self.undoes_for_studio() && texts.any(|text| takes_back(text));
+        let is_said = texts.any(|text| takes_back(text)) || surely_goes_back(wish);
+        let takes_back = is_said && self.undoes_for_studio();
         let is_for_it = studio.clone().update(cx, |it, cx| {
             it.is_read();
             // Also if its window is not in front any more: the button is still there.
@@ -109,6 +122,9 @@ impl Bar {
 
     /// Whether the task that runs has nothing to do with these words, and goes on: a window did that, or it is about openctrl.
     pub(super) fn is_beside_task(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
+        if self.arranges_openctrl(wish, cx) {
+            return true;
+        }
         let studio = self.studio.clone();
         let is_for_window =
             studio.is_some_and(|it| it.update(cx, |it, cx| it.hear_beside_task(wish, cx)));
@@ -116,6 +132,12 @@ impl Bar {
             self.own = None;
         }
         is_for_window || self.is_about_openctrl(wish, cx) || self.engine.answers_between(wish)
+    }
+
+    /// Whether there is a sign that could go anywhere.
+    pub(super) fn sends_sign(&self, goes: SignGoes, cx: &mut Context<Self>) -> bool {
+        let studio = self.studio.clone();
+        studio.is_some_and(|it| it.update(cx, |it, _| it.sends_sign(goes)))
     }
 
     /// The same for a task that asks something. Then only the recording is asked, because everything else may be the answer.
@@ -213,7 +235,7 @@ impl Bar {
                 Beside::Unclear => {
                     // A question stays where it is, and then the answer to it counts.
                     if to != To::Question {
-                        studio.says(SAY_AGAIN);
+                        studio.says(SAY_AGAIN, cx);
                     }
                     None
                 }
@@ -314,7 +336,7 @@ mod tests {
 
     fn offers(desk: &Desk, part: Part, cx: &mut TestAppContext) {
         desk.studio
-            .update(cx, |studio, _| studio.offers("Deleted", "Undo", part));
+            .update(cx, |studio, cx| studio.offers("Deleted", "Undo", part, cx));
         cx.run_until_parked();
     }
 

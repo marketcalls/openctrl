@@ -45,7 +45,7 @@ use openctrl_core::film::Record;
 use openctrl_core::preset::{self, SavedAs};
 use openctrl_core::safety::Told;
 use openctrl_core::screen::{Place, Signal};
-use openctrl_core::slides::goes_back;
+use openctrl_core::slides::{goes_back, surely_goes_back};
 use openctrl_core::taking::{self, NotTaken, Take, Taken, Then, What};
 use openctrl_core::task::{End, Hands, Outcome};
 use openctrl_core::{Action, ForStudio, Meaning, Progress, Scene, Wish, touch};
@@ -127,8 +127,8 @@ pub(super) fn comes_first(
     Some(worker.about_pictures(wish.clone(), wanted?))
 }
 
-/// The same in words that are only certain right after slides were made or changed. Some can say both, such as "put it back". After "undo
-/// that", they say "do it again".
+/// The same in words that are only certain right after slides were made or changed, or a picture was saved. Some can say both, such as
+/// "put it back". After "undo that", they say "do it again", and for a picture they say nothing.
 fn goes_back_or_again(wish: &Wish, task: &Task, last: &Last) -> Option<Wanted> {
     if let Some(again) = task.to_do_again(wish, last) {
         return Some(match again {
@@ -136,10 +136,11 @@ fn goes_back_or_again(wish: &Wish, task: &Task, last: &Last) -> Option<Wanted> {
             Again::Picture(went) => Wanted::BringBack(went),
         });
     }
-    let wanted = task.to_take_back(last).filter(|_| goes_back(wish));
-    wanted
-        .map(Wanted::from)
-        .filter(|it| matches!(it, Wanted::Slides(_)))
+    let wanted = task.to_take_back(last).filter(|undo| match undo {
+        Undo::Slides(_) => goes_back(wish),
+        Undo::Picture(_) => surely_goes_back(wish),
+    });
+    wanted.map(Wanted::from)
 }
 
 impl From<Undo> for Wanted {
