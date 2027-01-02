@@ -16,6 +16,8 @@ const BEAT: Duration = Duration::from_millis(50);
 /// Under a heavy load Windows can fail to start what reads the screen, and a moment later it works.
 const TRIES: u32 = 10;
 
+/// A copy asks the same desk.
+#[derive(Clone)]
 pub struct Worker {
     jobs: Sender<Job>,
     only: Option<u32>,

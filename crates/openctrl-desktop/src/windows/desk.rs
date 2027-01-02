@@ -21,8 +21,8 @@ use super::uia::{ABOVE_US, ANSWER, Element, Failed, Uia, number};
 use super::watch::{Watch, listen};
 use super::window::{Windows, popups};
 use crate::screenshot::Whose;
-use crate::seen::reading;
 use crate::seen::terminal;
+use crate::seen::{look, reading};
 use openctrl_core::App;
 use openctrl_core::action::Action;
 use openctrl_core::safety::{Approved, Rules, is_terminal};
@@ -147,6 +147,19 @@ impl Desk {
             only,
             rules: Rules::default(),
         })
+    }
+
+    /// For the next call of a coding agent. What leads from a number back to the screen stays, and everything else is found anew.
+    pub fn ends_the_call(&mut self) {
+        self.windows = std::mem::take(&mut self.windows).only_numbers();
+        for look in &mut self.kept {
+            look.pixels = None; // nobody points at a picture of an earlier call
+        }
+        self.found = None;
+        self.watch = None;
+        self.deed = Deed::default();
+        self.apps.clear();
+        self.awake.clear();
     }
 
     /// The window in front that does not belong to openctrl.
@@ -331,7 +344,7 @@ impl Desk {
             .map(|(index, _)| read.elements[*index].clone());
         let elements = elements.zip(notes).collect();
         self.typed.note(&read.elements, &read.nodes);
-        self.number += 1;
+        self.number = look::next();
         let shot = shot.and_then(picture::Coming::wait);
         let focus = front
             .focus

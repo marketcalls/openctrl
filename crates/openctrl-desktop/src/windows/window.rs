@@ -75,6 +75,16 @@ impl Windows {
         id
     }
 
+    /// For the next call of a coding agent, which can come hours later: nothing but the numbers. The person may have installed a browser
+    /// since then.
+    pub fn only_numbers(self) -> Windows {
+        Windows {
+            known: self.known,
+            last: self.last,
+            ..Windows::default()
+        }
+    }
+
     /// Nothing if it is closed.
     pub fn handle(&self, id: WindowId) -> Option<HWND> {
         let known = self.known.iter().find(|it| it.2 == id)?;

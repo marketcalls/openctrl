@@ -48,7 +48,8 @@ use crate::apps;
 use crate::permissions::{Permission, granted};
 use crate::screenshot::Whose;
 use crate::seen::{
-    aim, around, drawing, matching, menus, near, page, quiet, reading, terminal, tree, typed, words,
+    aim, around, drawing, look, matching, menus, near, page, quiet, reading, terminal, tree, typed,
+    words,
 };
 use crate::session::Session;
 use act::give_way;
@@ -60,8 +61,8 @@ use openctrl_core::action::Action;
 use openctrl_core::hands::PersonDid;
 use openctrl_core::safety::{Approved, Rules};
 use openctrl_core::screen::{
-    Control, ControlId, Desktop, InFront, Look, MenuItem, Picture, Place, Role, Running, Settled,
-    Signal, Target, Trouble, Unreadable, Window, WindowId, Word,
+    Control, ControlId, Desktop, InFront, Left, Look, MenuItem, Picture, Place, Role, Running,
+    Settled, Signal, Target, Trouble, Unreadable, Window, WindowId, Word,
 };
 use picture::Shot;
 use pixels::Pixels;
@@ -110,6 +111,19 @@ pub struct Mac {
     /// Tests see and touch no other app than this one.
     only: Option<u32>,
 }
+
+/// What the next desktop needs to find again what this one has shown. Everything else belongs to this thread or is found anew.
+struct Past {
+    number: u64,
+    windows: Windows,
+    kept: VecDeque<Kept>,
+    typed: History<Element>,
+}
+
+// SAFETY: nothing in it but the elements is not `Send` by itself, because `leaves` takes the pixels out. An element is a name for
+// something in another process. It never changes, belongs to no thread, and the system counts its owners in a way that holds on every
+// thread. And only one desktop at a time has this.
+unsafe impl Send for Past {}
 
 /// What belongs to a look but is of no use to anybody else.
 struct Kept {
@@ -246,7 +260,7 @@ impl Mac {
             let (pids, place) = ([front.app.pid, window.app.pid], window.place);
             thread::spawn(move || picture::capture(&pids, place))
         });
-        self.number += 1;
+        self.number = look::next();
         let mut look = Look {
             number: self.number,
             front: front.app.clone(),
@@ -454,6 +468,35 @@ impl Desktop for Mac {
 
     fn person_left(&mut self) {
         self.session.person_left();
+    }
+
+    fn leaves(&mut self) -> Option<Left> {
+        let mut kept = std::mem::take(&mut self.kept);
+        for look in &mut kept {
+            look.pixels = None; // nobody points at a picture of an earlier call
+        }
+        Some(Box::new(Past {
+            number: self.number,
+            windows: std::mem::take(&mut self.windows).only_numbers(),
+            kept,
+            typed: std::mem::take(&mut self.typed),
+        }))
+    }
+
+    fn goes_on_with(&mut self, left: Left) {
+        let Ok(past) = left.downcast::<Past>() else {
+            return; // from another kind of desktop, so its numbers lead nowhere
+        };
+        let Past {
+            number,
+            windows,
+            kept,
+            typed,
+        } = *past;
+        self.number = number;
+        self.windows = windows;
+        self.kept = kept;
+        self.typed = typed;
     }
 }
 

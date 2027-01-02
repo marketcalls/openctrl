@@ -625,6 +625,10 @@ question in it at most 45.
 - **What the person does between two calls** counts in the next one: the watch of a call (`Tools::watch`) stays for 2 minutes
   (`Agents::between`, `AGENT_THINKS`), or until the next call has its own. Without that, the next text would go to where they have
   just clicked.
+- **The numbers of one call count in the next one**, although every call has a desktop of its own, on a thread of its own. What a
+  desktop needs to find its looks and windows again goes to the next one (`Desktop::leaves`, `goes_on_with`, `Agents::left`): one
+  chain for all agents, so that a window has the same number for each of them. Nothing else goes along, because hours can lie between
+  two calls. If the chain breaks, a number of a control leads nowhere, because no two looks have the same number (`seen/look.rs`).
 - **Switching agents off** ends a running call like a Stop, but it is none: `while_it_is_wanted` tells them apart.
 
 ## Finding a control again

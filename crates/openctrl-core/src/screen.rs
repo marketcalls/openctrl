@@ -3,6 +3,7 @@
 use crate::action::{Action, Direction};
 use crate::hands::PersonDid;
 use crate::safety::Approved;
+use std::any::Any;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
@@ -411,6 +412,9 @@ pub struct InFront {
     pub window: u64,
 }
 
+/// What a desktop leaves to the next one. Only one of the same kind can do something with it.
+pub type Left = Box<dyn Any + Send>;
+
 /// The system, as the task loop sees it. All calls may block, so they never run on the UI thread.
 pub trait Desktop {
     /// Reads the front window. `picture` asks for a picture that was taken at the same moment.
@@ -472,6 +476,15 @@ pub trait Desktop {
 
     /// Nobody may be at the computer any more, so its display may go dark and it may lock itself, until the next look or step.
     fn person_left(&mut self) {}
+
+    /// What it takes to find the controls and the windows of its looks again. A coding agent names them by their numbers in its next
+    /// call, and that one has another desktop. After this, only the next one knows them. Nothing if there is nothing to leave.
+    fn leaves(&mut self) -> Option<Left> {
+        None
+    }
+
+    /// From now on, the looks of the desktop before this one count here as well. Comes before the first look.
+    fn goes_on_with(&mut self, _left: Left) {}
 }
 
 /// How the person stops or pauses everything from any thread. Clones belong together.
