@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::editor::{has_consequences, sends, sends_video};
+use crate::film;
 
 const FOR_SLIDES_WITH_THE_PICTURE: [&str; 20] = [
     "put this picture on slide 2",
@@ -138,4 +139,40 @@ fn a_mark_at_a_slide_in_the_picture_is_for_the_picture() {
     }
     let said = understand("remove the arrow from slide 2", &fresh());
     assert_eq!(said, Said::ForTheAi);
+}
+
+/// Whoever tells at length what they want speaks of pictures and of videos in it, too.
+#[test]
+fn a_long_order_stays_one_order() {
+    let trip = "make a presentation about our trip to the lake for the whole family it should have eight slides and the first one has a \
+        title with the name of the lake then tell about the boat and the people on it and then about the video that we made there and how \
+        long it took which was about ten minutes and then one with a table of what everybody brought and what we ate in the evening and \
+        then one about the way back and how the face of my brother looked when he saw the bill for the boat and in the end one with a big \
+        number that says how many hours we slept and thank everybody who was there and say that we will come back next year";
+    let more = " and then one with a picture of the lake and a few words under it that say how cold the water was";
+    let story = "write a very long story about a boat and the people on it who cross a lake at night and then tell what they want and let \
+        it end in the morning when the picture on the wall is gone";
+    for text in [
+        trip.into(),
+        trip.to_owned() + more + more + more,
+        story.into(),
+        story.to_owned() + &more.repeat(8),
+    ] {
+        assert_eq!(
+            understand(&text, &marked()),
+            Said::NotForTheEditor,
+            "{text}"
+        );
+        let seen = film::Seen {
+            length: film::Millis::of_seconds(48),
+            ..film::Seen::default()
+        };
+        assert_eq!(
+            film::understand(&text, &seen),
+            film::Said::NotForTheVideo,
+            "{text}"
+        );
+        assert_eq!(film::wanted(&text), None, "{text}");
+        assert_eq!(sends(&text), None, "{text}");
+    }
 }

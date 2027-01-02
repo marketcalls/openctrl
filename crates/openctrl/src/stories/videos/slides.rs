@@ -440,3 +440,45 @@ fn undo_reaches_past_the_window_for_cutting() {
     }
     assert_eq!(story.asked(), 0);
 }
+
+/// "It" is what they have just ordered then, and not what is open. And whoever tells a story at length speaks of pictures in it, too.
+#[test]
+fn what_is_ordered_elsewhere_has_nothing_to_do_with_what_is_open() {
+    if !has_videos() {
+        return;
+    }
+    let mut story = Both::new("elsewhere");
+    let orders = [
+        "make a presentation about boats and send it to Mara",
+        "write a very long story about a boat and let it end when the picture on the wall is gone",
+        "what is the weather tomorrow",
+    ];
+    let goes_past_it = |story: &mut Both| {
+        for words in orders {
+            story.replies(&[done("That is done.")]);
+            let asked = story.asked();
+            story.stage.hears(words);
+            story.is_asked(asked + 1);
+            story.stage.until("it is over", |stage| !stage.works());
+            let told = story.tools.0.said.lock().unwrap().clone();
+            assert!(
+                told.contains(&format!("What I want now: {words}")),
+                "{told}"
+            );
+            assert!(!told.contains("on the clipboard"), "{words}: {told}");
+        }
+    };
+
+    story.stage.hears("take a picture of this");
+    story.stage.until("the editor opens", Stage::has_editor);
+    goes_past_it(&mut story);
+
+    story.records("record the screen", Millis(300));
+    story.stage.hears("stop the recording");
+    story.is_kept();
+    goes_past_it(&mut story);
+
+    story.stage.hears("open my last video");
+    story.stage.until("it opens", Stage::has_cutter);
+    goes_past_it(&mut story);
+}

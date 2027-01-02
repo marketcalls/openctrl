@@ -1,7 +1,7 @@
 //! Sentences that are no orders for the picture, but belong to it: who gets it, and where something goes that has no name.
 
 use super::*;
-use crate::editor::{Spot, answered_number, place, sends, shows_numbers};
+use crate::editor::{Spot, answered_number, place, sends, sends_video, shows_numbers};
 
 /// What is done before, what is sent with, and whether somebody gets it.
 #[track_caller]
@@ -54,6 +54,74 @@ fn what_is_said_before_is_for_the_picture() {
         sent("mail address chhupao aur Mara ko bhejo"),
         Some(("mail address chhupao", "Mara ko bhejo", true))
     );
+}
+
+/// The price would go to Mara.
+#[test]
+fn in_hindi_and_tamil_it_does_not_go_out_before_that_is_done() {
+    for (text, before, words) in [
+        ("कीमत छुपाओ और मारा को भेजो", "कीमत छुपाओ", "मारा को भेजो"),
+        (
+            "कीमत छुपा दो और इसे मारा को भेज दो",
+            "कीमत छुपा दो",
+            "इसे मारा को भेज दो",
+        ),
+        (
+            "keemat chhupao aur Mara ko bhejo",
+            "keemat chhupao",
+            "Mara ko bhejo",
+        ),
+        ("விலையை மறை, மாராவுக்கு அனுப்பு", "விலையை மறை", "மாராவுக்கு அனுப்பு"),
+    ] {
+        assert_eq!(sent(text), Some((before, words, true)), "{text}");
+    }
+    // Nothing stands between the two, so nobody can tell which words are for the picture.
+    for text in [
+        "विलेज का नाम छुपाकर मारा को भेजो",
+        "விலையை மறைச்சு மாராவுக்கு அனுப்பு",
+    ] {
+        assert_eq!(sent(text), None, "{text}");
+    }
+    for text in [
+        "इसे मारा और सैम को भेजो",
+        "इसे मार्को और सैम को भेजो",
+        "फोटो मारा को भेजो",
+        "दिनकर को भेजो",
+        "isko Marco aur Sam ko bhejo",
+        "நாளை மாராவுக்கு அனுப்பு",
+    ] {
+        assert_eq!(sent(text), Some(("", text, true)), "{text}");
+    }
+}
+
+/// "It" is that then, and not the picture that happens to be open.
+#[test]
+fn what_is_made_elsewhere_is_not_the_picture() {
+    for text in [
+        "make a presentation about boats and send it to Mara",
+        "make a PPT about water, and then send it to Mara",
+        "write a story about a boat and send it to Mara",
+        "write a very long story about a boat and send it to Mara",
+        "write a mail to Sam and send it",
+        "open the calculator and send it to Mara",
+        "take a screenshot of the browser and send it to Mara",
+        "नावों के बारे में प्रेजेंटेशन बनाओ और मारा को भेजो",
+        "नाव के बारे में कहानी लिखो और मारा को भेजो",
+        "नाव के बारे में एक स्टोरी लिखो और मारा को भेजो",
+        "படகு பத்தி ஒரு கதை எழுதி மாராவுக்கு அனுப்பு",
+        "படகு பத்தி ப்ரெசென்டேஷன் பண்ணி மாராவுக்கு அனுப்பு",
+    ] {
+        assert_eq!(sent(text), None, "{text}");
+        assert_eq!(sends_video(text), None, "{text}");
+    }
+    for text in [
+        "okay great, send it to Mara",
+        "yes, send it to Mara",
+        "make it clear where to click and send it to Mara",
+        "write Draft on it and send it to Mara",
+    ] {
+        assert!(sent(text).is_some(), "{text}");
+    }
 }
 
 /// As the button does it. It goes into the app that was used before, and nobody gets it yet.

@@ -341,6 +341,11 @@ and waiting until an app is in front, stands in `task/offscreen.rs` and is share
 - **In a window of openctrl,** such as the editor of pictures, an order for slides is none for that window
   (`editor/said/slides.rs`). "Put this picture on slide 2" goes the same way as "send it to Mara", with the finished picture. Then
   `"picture": "newest"` is that one (`OneCommand::with_picture`), and not the last one in the library.
+- **"Make a presentation about boats and send it to Mara"** is not about the picture or the video in that window either. `sends` asks
+  `about::is_for_something_else` for what comes before the words that send. Where Hindi and Tamil leave open what is for the picture
+  ("छुपाकर … भेजो"), it is no order to send, and the AI decides.
+- **A long order** is read by its first words (`spoken::begin_of`). Whoever tells at length what is to stand on ten slides also speaks
+  of pictures and videos in it.
 - **The last one in the library** may be open in the editor, with something hidden in it a moment ago. So a slide gets it only through
   `Pictures::as_left`, which waits until the editor has kept everything. The editor does that as soon as a sentence goes on to the
   engine, and otherwise in the next pause.

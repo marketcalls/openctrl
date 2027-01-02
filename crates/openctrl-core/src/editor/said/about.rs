@@ -1,10 +1,11 @@
 //! What a sentence is about that is no order. What has to be thought about goes to an AI, and what has nothing to do with the
 //! picture to the rest of openctrl.
 
+use super::further::IT;
 use super::phrase::{Phrase, Sentence};
 use super::reading::{Joint, joint, without_politeness};
-use super::{Seen, sends};
-use crate::indian::pictures;
+use super::{Seen, sends, slides};
+use crate::indian::{asks, pictures, writing};
 use crate::spoken::plain_words;
 
 /// Only somebody who works on a picture says these, whatever they are about.
@@ -60,6 +61,57 @@ pub(super) fn is_about_the_picture(sentence: &Sentence) -> bool {
 /// Whether a part of it sends, pays or closes something, wherever that is.
 pub fn has_consequences(text: &str) -> bool {
     begins_somewhere(text, HAS_CONSEQUENCES) || sends(text).is_some()
+}
+
+/// "Write a long story about a boat and let it end when the picture on the wall is gone": all that follows is a part of the story.
+pub(super) fn is_a_story(sentence: &Sentence) -> bool {
+    let mut p = without_politeness(sentence.all(sentence.now()));
+    p.eat("write|type|draft|compose|make up") && {
+        p.skip("me|us|my|our|the|a|an|some");
+        is_a_long_text(p)
+    }
+}
+
+/// An order for another app. What comes of it has nothing to do with the picture, unless the words say so.
+const OTHER_ORDERS: &str = "open|play|call|search|look up|find|start|launch|go to|visit|click|press|tell|ask|remind|switch to|read|\
+    reply|answer|book|buy|order|pay|take a picture|take a screenshot|take a photo|take another picture|take a new picture|\
+    take a new screenshot|record|download|install|schedule|calculate|dictate";
+
+/// Whether something else is ordered first: "make a presentation about boats". Then "send it" is about that, and the picture that is
+/// open must not go to anybody. "Okay great" orders nothing.
+pub(super) fn is_for_something_else(text: &str) -> bool {
+    let seen = Seen::default();
+    let is_it = |mut part: Phrase| {
+        part.skip("then|and|also|just");
+        let writes = part.begins("write|type") && {
+            let what = part.from(part.at + 1);
+            is_written_elsewhere(what) || tells_somebody(what)
+        };
+        writes || part.begins(OTHER_ORDERS) && !part.contains(IT)
+    };
+    slides::are_ordered(text)
+        || any_part(&Sentence::new(text, &seen), is_it)
+        || is_a_story_in_indian(text)
+}
+
+fn is_a_story_in_indian(text: &str) -> bool {
+    const LOANWORDS: &[&str] = &[
+        "story",
+        "स्टोरी",
+        "ஸ்டோரி",
+        "essay",
+        "एस्से",
+        "கட்டுரை",
+        "article",
+        "आर्टिकल",
+        "report",
+        "रिपोर्ट",
+        "ரிப்போர்ட்",
+    ];
+    let words = plain_words(text);
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    let has_loanword = || words.iter().any(|word| LOANWORDS.contains(word));
+    asks::is_about_a_story(&words) || writing::orders_a_text(text) && has_loanword()
 }
 
 /// Whether nothing is lost if an AI is wrong about what this sentence is for.
@@ -168,7 +220,20 @@ pub(super) fn is_written_elsewhere(mut p: Phrase) -> bool {
     // "A small game" says one word more.
     let has_one_more = p.begins("a|an");
     p.eat("my|our|the|a|an|some")
-        && (p.begins(PEOPLE) || p.begins(WORKS) || has_one_more && p.from(p.at + 1).begins(WORKS))
+        && (p.begins(PEOPLE)
+            || p.begins(WORKS)
+            || has_one_more && (p.from(p.at + 1).begins(WORKS) || is_a_long_text(p)))
+}
+
+/// "Very long and funny story". Nobody writes one into a picture, so more words can stand before it.
+fn is_a_long_text(p: Phrase) -> bool {
+    const TEXTS: &str =
+        "story|stories|poem|essay|letter|article|report|speech|novel|chapter|email|mail";
+    const ENDS: &str = "on|in|at|to|over|under|beside|with|of|for|from|about|that|which";
+    (p.at..p.end.min(p.at + 6))
+        .map(|at| p.from(at))
+        .take_while(|p| !p.begins(ENDS))
+        .any(|p| p.begins(TEXTS))
 }
 
 /// "Write Sam a message", "write a mail to Sam", "write Sam that I am late".

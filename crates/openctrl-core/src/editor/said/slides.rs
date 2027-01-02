@@ -8,6 +8,7 @@ use super::words::{Mark, Word};
 use super::{Seen, indian};
 use crate::indian::slides::gets_this;
 use crate::safety::{Slides, slides_ordered};
+use crate::spoken::begin_of;
 
 /// What the editor draws. A picture can show a presentation, and with one of these, a slide is a place in the picture: "an arrow to
 /// slide 2".
@@ -25,10 +26,8 @@ const TO: &str = "to|onto|into";
 /// Whether somebody orders a presentation or a change of one, and nothing that stands in the picture.
 pub(super) fn are_ordered(text: &str) -> bool {
     let seen = Seen::default();
+    let text = begin_of(text, MOST_WORDS);
     let sentence = Sentence::new(text, &seen);
-    if sentence.words.len() > MOST_WORDS {
-        return false;
-    }
     let mut all = sentence.all(sentence.now());
     while all.eat(POLITE) {}
     match slides_ordered(text) {
@@ -89,7 +88,8 @@ fn speaks_of(one: &Named, said: &str, words: &[Word], may_be_it: bool) -> bool {
         let mut p = all.from(at);
         if p.eat(WITH) {
             let (mut it, mut named) = (p, p);
-            return named.eat(one.english) && !named.begins("of")
+            // "The video that we made there" is another one.
+            return named.eat(one.english) && !named.begins("of|that|which|from|where")
                 || may_be_it && it.eat(IT) && ends(it);
         }
         let to = match () {

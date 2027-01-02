@@ -3,7 +3,7 @@
 use super::phrase::{Phrase, Sentence};
 use super::reading::without_politeness;
 use super::words::{Mark, Word};
-use super::{Seen, amount, slides, understand};
+use super::{Seen, about, amount, slides, understand};
 use crate::editor::{At, Order, Said, Which};
 use crate::indian::{orders, pictures, slides as in_indian, taking};
 use crate::touch::{self, Touch};
@@ -102,12 +102,16 @@ fn sends_one<'a>(text: &'a str, of: &Named) -> Option<Sends<'a>> {
         let to_somebody = sent.or(for_slides.then_some(true))?;
         let ends = |word: &&Word| !is_and(word);
         let before = words[..at].iter().rev().find(ends);
+        let before_it = before.map_or("", |last| text[..last.place.end].trim());
+        if !for_slides && about::is_for_something_else(before_it) {
+            return None;
+        }
         let begin = match before {
             Some(_) => words[clause.at].place.start,
             None => 0,
         };
         Some(Sends {
-            before: before.map_or("", |last| text[..last.place.end].trim()),
+            before: before_it,
             words: text[begin..].trim(),
             to_somebody,
             for_slides,
@@ -203,8 +207,54 @@ fn goes_in_indian(text: &str, words: &[Word], whole: &[&str]) -> Option<bool> {
     }
     // All before the words that send.
     let verb = words.iter().rposition(sends)?;
+    let said = &text[words[0].place.start..words[verb].place.start];
+    if about::is_for_something_else(said) || says_more_first(&words[..verb], whole) {
+        return None;
+    }
     let is_named = |word: &Word| !is_it(word) && !is_of(whole, word);
     Some(words[..verb].iter().any(is_named))
+}
+
+/// "कीमत छुपाओ और मारा को भेजो", "விலையை மறைச்சு மாராவுக்கு அனுப்பு": something has to be done before, and the picture must not go out without that.
+fn says_more_first(words: &[Word], whole: &[&str]) -> bool {
+    /// How a Hindi verb ends in an order, and after that what means "having done" in both.
+    const ORDERS: &[&str] = &["ओ", "ो", "इए", "िए", "iye", "ao"];
+    const DONE: &[&str] = &[
+        "कर",
+        "करके",
+        "kar",
+        "karke",
+        "பண்ணி",
+        "செய்து",
+        "செஞ்சு",
+        "உருவாக்கி",
+        "எழுதி",
+        "மறைத்து",
+        "மறைச்சு",
+        "வெட்டி",
+        "போட்டு",
+        "சேர்த்து",
+        "மாத்தி",
+        "மாற்றி",
+    ];
+    /// They end in the same way.
+    const NONE: &[&str] = &["நாளை", "வரை"];
+    let ends = |word: &Word, all: &[&str]| all.iter().any(|end| word.plain.ends_with(end));
+    let is_to =
+        |word: Option<&Word>| word.is_some_and(|it| ["को", "ko"].contains(&it.plain.as_str()));
+    let is_it = |word: &Word| pictures::is_it(&word.plain) || whole.contains(&word.plain.as_str());
+    words.iter().enumerate().any(|(at, word)| {
+        let next = words.get(at + 1);
+        if is_it(word) || is_to(Some(word)) || is_to(next) || ends(word, &["को"]) {
+            return false;
+        }
+        let is_last = word.mark != Mark::Nothing || next.is_some_and(is_and);
+        let gives_an_order =
+            is_last && (ends(word, ORDERS) || ["दो", "do"].contains(&word.plain.as_str()));
+        // In Tamil, this is what something is done with. Only the picture itself can be sent.
+        let has_an_object = word.plain.ends_with('ை') && !NONE.contains(&word.plain.as_str());
+        gives_an_order || ends(word, DONE) || has_an_object
+    })
 }
 
 /// Everything that can be seen in the picture gets a number, because its name is not clear or nobody can say it.

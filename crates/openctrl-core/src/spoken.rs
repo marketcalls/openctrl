@@ -136,6 +136,12 @@ fn is_name(word: &str) -> bool {
     word.chars().all(|c| c.is_alphanumeric() || c == '-')
 }
 
+/// Its first `words`. Whoever tells at length what they want says first what it is, and nobody has to read a whole book for that.
+pub fn begin_of(text: &str, words: usize) -> &str {
+    let mut spaces = text.match_indices(char::is_whitespace);
+    spaces.nth(words).map_or(text, |(end, _)| &text[..end])
+}
+
 /// Without signs and capital letters. What an apostrophe joins stays one word.
 pub fn plain_words(text: &str) -> Vec<String> {
     let text = text.replace(APOSTROPHES, "").to_lowercase();

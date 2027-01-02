@@ -446,7 +446,8 @@ quotes.
 - If the editor does not find what you named, it asks. Then a place is enough, such as "on Save", or "show the numbers" and after
   that only the number.
 - "Send it to NAME" gives your AI the task to send it, and "put it on slide 2" the task to change that slide. "Insert it" and a mere
-  "send" paste it where you worked before, and send nothing.
+  "send" paste it where you worked before, and send nothing. What is said before it is done first, and if that is not for the picture,
+  as in "make a presentation about boats and send it to Mara", the whole sentence goes to your AI and the picture to nobody.
 - "Show in folder", "forget the original" and "delete this picture" mean the same as in the library.
 - Several orders in one sentence are one step for "undo".
 - What the editor does not understand goes to your AI once. Its answer can only be orders of this table, apart from Use, Back and

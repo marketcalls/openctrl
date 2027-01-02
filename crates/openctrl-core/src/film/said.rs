@@ -38,6 +38,7 @@ use crate::indian::film::in_english;
 use crate::local;
 use crate::safety::wants_slides;
 use crate::slides::comes_back;
+use crate::spoken::begin_of;
 use reading::{Before, Now};
 
 /// What the window for cutting knows at the moment when somebody says something.
@@ -117,7 +118,7 @@ pub fn understand(text: &str, seen: &Seen) -> Said {
         Some(orders) => Said::Orders(orders),
         None if seen.can_redo && comes_back(&text.into()) => Said::Orders(vec![Order::Redo(1)]),
         // A presentation has nothing to do with it, and is ordered the same way wherever the person is.
-        None if is_short(&said) && wants_slides(text) => Said::NotForTheVideo,
+        None if wants_slides(begin_of(text, reading::MOST_WORDS)) => Said::NotForTheVideo,
         // "Mute" and "louder" alone are for the loudspeaker, as everywhere else.
         None if local::read(text).is_some() => Said::NotForTheVideo,
         None if about::is_about_the_video(said.all(said.now())) => Said::ForTheAi,

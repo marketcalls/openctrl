@@ -153,6 +153,8 @@ why.
 
 - **If openctrl works on a task, that comes first.** "Send it to Mara" and "insert it" wait until it is done, and "stop" takes them
   back. The picture is the one that you saw when you said it.
+- **"It" is what you have just ordered.** "Hide the price and send it to Mara" hides the price first and then sends the picture. After
+  "make a presentation about boats and send it to Mara", "it" is the presentation, and the picture stays where it is.
 - **The button "Send" is the same as "insert it".** It puts the picture into the app and sends nothing. Only a name sends it.
 - **"Insert it" looks first.** If another chat or document is open there by now, openctrl pastes nothing and says so. What you had
   copied before comes back to the clipboard afterwards.

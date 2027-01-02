@@ -80,6 +80,7 @@ pub fn understand(text: &str, seen: &Seen) -> Said {
     match orders {
         Some(orders) => Said::Orders(orders),
         None if seen.can_redo && comes_back(&text.into()) => Said::Orders(vec![Order::Redo(1)]),
+        None if about::is_a_story(&sentence) => Said::NotForTheEditor,
         None if about::is_about_the_picture(&sentence) => Said::ForTheAi,
         None => Said::NotForTheEditor,
     }
