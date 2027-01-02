@@ -35,6 +35,8 @@ no API key.
 | `ai` | null, or an [AI](#an-ai) | `null` | The AI that openctrl uses. `null` means none | Your AI, Service and Model |
 | `ais_before` | A list of [AIs](#an-ai) | `[]` | The ones before it, the last one first. Going back to one with "use NAME" in the bar or in the settings window takes its model from here. At most 8 are kept, one for each service | none |
 | `thinks` | null, `"little"`, `"more"`, `"much"`, `"very_much"`, `"most"` | `null` | How long the AI thinks. `null` means that openctrl decides | Your AI, Effort |
+| `decides` | `"ai_only"`, `"ai_only_as_before"`, `"decisions_first"`, `"together"`, `"sort_first"` | `"ai_only"` | [How openctrl decides](#how-openctrl-decides) what comes next | none |
+| `decisions_from` | null, `"gemini"`, `"openai"`, `"gemini_over_openrouter"`, `"openai_over_openrouter"`, `"jev_over_openrouter"` | `null` | Where the decision model is asked. `null` means the first one that there is a key for | none |
 | `daily_limit` | null, or a whole number of cents from 0 to 4294967295 | `500` | openctrl asks before a day costs more. `500` is $5.00. `null` means no limit | Your AI, Daily limit |
 | `asks` | true or false | `false` (`true` in 0.1.0) | Whether openctrl asks before it pays, deletes or sends, for the person and for coding agents | Safety, Ask before paying, deleting and sending |
 | `hides_from_others` | true or false | `true` | Hides openctrl on a shared screen. It has an effect on Windows only | Privacy, Hide openctrl while you share your screen |
@@ -56,6 +58,35 @@ The words for `thinks` and what the window calls them:
 | `"much"` | High |
 | `"very_much"` | Extra high |
 | `"most"` | Max |
+
+### How openctrl decides
+
+Plain orders such as "open the calculator" need no AI, whatever stands here. For everything else there are five ways:
+
+| File | Name | What it is |
+|---|---|---|
+| `"ai_only"` | AI only | The AI decides everything. It knows that openctrl waits after each step and checks the last one, so it is asked less often |
+| `"ai_only_as_before"` | AI only, as before | The way of version 0.3: the AI is not told that, and is asked more often |
+| `"decisions_first"` | Decisions first | A decision model picks each press. The AI gets what is unsure, what is held back and what is more than a press |
+| `"together"` | AI and decisions together | Both begin at the same moment. The first sure answer counts |
+| `"sort_first"` | Sort first | The decision model says who gets the order, and then that one does it |
+
+**Only the first one is built yet.** openctrl keeps the others in the file, but works as with `"ai_only"` and asks no decision model.
+
+They need a key for a decision model. `decisions_from` says from where:
+
+| File | Name | Whose key |
+|---|---|---|
+| `"gemini"` | Gemini | Google |
+| `"openai"` | OpenAI | OpenAI |
+| `"gemini_over_openrouter"` | Gemini over OpenRouter | OpenRouter |
+| `"openai_over_openrouter"` | OpenAI over OpenRouter | OpenRouter |
+| `"jev_over_openrouter"` | Jev over OpenRouter | OpenRouter |
+
+- With `null`, Gemini comes before OpenAI and OpenAI before Jev. Each one is asked at its own company first, and over OpenRouter only
+  if there is no key for that.
+- If you chose one and there is no key for it, the AI decides alone. openctrl does not take another one instead, because that company
+  would get your order.
 
 ### Inside `speech`
 
@@ -185,6 +216,8 @@ Every key is here. The file of a new installation has the first values from the 
     }
   ],
   "thinks": null,
+  "decides": "ai_only",
+  "decisions_from": null,
   "daily_limit": 1000,
   "asks": true,
   "hides_from_others": true,
@@ -281,7 +314,7 @@ It is best to quit openctrl first. If it runs, this is when it notices a change 
 
 | Key | Counts |
 |---|---|
-| `ai`, `thinks`, `daily_limit`, `asks`, `hidden`, `messengers`, `learn` | From the next task on, and from the next call of a coding agent on |
+| `ai`, `thinks`, `decides`, `decisions_from`, `daily_limit`, `asks`, `hidden`, `messengers`, `learn` | From the next task on, and from the next call of a coding agent on |
 | `agents` | At the next call of a coding agent |
 | `speech.by`, `speech.language`, `speech.service_language`, `speech.microphone`, `speech.sites` | When it listens the next time |
 | `speech.key`, `speech.only_bar`, `speech.wakes` | Within a minute |
@@ -307,6 +340,7 @@ It is best to quit openctrl first. If it runs, this is when it notices a change 
 | The keys, their types and first values | `crates/openctrl-core/src/settings.rs`, `Settings` and `Speech` |
 | Reading, repairing and writing the file | `crates/openctrl/src/home.rs` |
 | The folder | `crates/openctrl/src/system.rs` |
+| The ways to decide and where a decision model is asked | `crates/openctrl-core/src/decisions.rs`, `Deciding` and `DecisionsFrom` |
 | The keys to hold | `crates/openctrl-core/src/hold.rs`, `HoldKey` |
 | The ways of taking pictures | `crates/openctrl-core/src/preset.rs`, `Preset` and `Way` |
 | How an entry of `hidden` is compared | `crates/openctrl-core/src/safety/places.rs`, `is_app` and `is_site` |

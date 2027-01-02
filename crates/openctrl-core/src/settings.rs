@@ -1,6 +1,7 @@
 //! What a person can set, and how it is kept in a file.
 
 use crate::ai::Thought;
+use crate::decisions::{Deciding, DecisionsFrom};
 use crate::hold::HoldKey;
 use crate::preset::{Preset, Presets};
 use serde::de::DeserializeOwned;
@@ -21,6 +22,10 @@ pub struct Settings {
     pub ais_before: Vec<AiChoice>,
     /// How long the AI thinks for each request. Nothing means that openctrl decides.
     pub thinks: Option<Thought>,
+    /// Who decides what comes next: the AI alone, or a decision model together with it.
+    pub decides: Deciding,
+    /// Where the decision model is asked. Nothing means the first one that there is a key for.
+    pub decisions_from: Option<DecisionsFrom>,
     /// In cents. openctrl asks before a day costs more. Nothing means no limit.
     pub daily_limit: Option<u32>,
     /// Before openctrl sends, deletes or buys something, and where it is not certain. Otherwise the person's words are the yes to
@@ -140,6 +145,8 @@ impl Default for Settings {
             ai: None,
             ais_before: Vec::new(),
             thinks: None,
+            decides: Deciding::default(),
+            decisions_from: None,
             daily_limit: Some(500),
             asks: false,
             hides_from_others: true,
@@ -175,6 +182,8 @@ impl Settings {
             ai: file.take("ai", first.ai),
             ais_before: file.take("ais_before", first.ais_before),
             thinks: file.take("thinks", first.thinks),
+            decides: file.take("decides", first.decides),
+            decisions_from: file.take("decisions_from", first.decisions_from),
             daily_limit: file.take("daily_limit", first.daily_limit),
             asks: file.take("asks", first.asks),
             hides_from_others: file.take("hides_from_others", first.hides_from_others),
@@ -289,6 +298,8 @@ mod tests {
                 address: Some("http://localhost:8080".into()),
                 model: "small".into(),
             }),
+            decides: Deciding::Together,
+            decisions_from: Some(DecisionsFrom::OpenAiOverOpenRouter),
             daily_limit: None,
             asks: false,
             hides_from_others: false,
@@ -338,6 +349,57 @@ mod tests {
         assert_eq!(settings.shortcut, Keys::AltSpace);
         assert_eq!(settings.hidden, changed().hidden);
         assert_eq!(settings.appearance, Appearance::Dark);
+    }
+
+    /// Nobody who updates finds openctrl working in another way, or a second service asked.
+    #[test]
+    fn after_an_update_the_ai_decides_alone() {
+        let of_the_last_version = r#"{"first_start_done": true, "thinks": "more", "asks": true}"#;
+        let (settings, lost) = Settings::read(of_the_last_version);
+        assert_eq!(settings.decides, Deciding::AiOnly);
+        assert_eq!(settings.decisions_from, None);
+        assert!(settings.asks && lost.is_empty());
+    }
+
+    #[test]
+    fn every_way_to_decide_has_its_word_in_the_file() {
+        let words = |it: Value| it.as_str().unwrap().to_owned();
+        let ways = Deciding::ALL.map(|it| words(serde_json::to_value(it).unwrap()));
+        assert_eq!(
+            ways,
+            [
+                "ai_only",
+                "ai_only_as_before",
+                "decisions_first",
+                "together",
+                "sort_first"
+            ]
+        );
+        let sources = DecisionsFrom::ALL.map(|it| words(serde_json::to_value(it).unwrap()));
+        assert_eq!(
+            sources,
+            [
+                "gemini",
+                "openai",
+                "gemini_over_openrouter",
+                "openai_over_openrouter",
+                "jev_over_openrouter"
+            ]
+        );
+    }
+
+    /// Such as after going back from a version that knows one more.
+    #[test]
+    fn a_way_to_decide_that_nobody_knows_leaves_the_rest_as_it_is() {
+        let text = r#"{"decides": "by_dice", "decisions_from": "somewhere", "thinks": "most", "learn": false}"#;
+        let (settings, lost) = Settings::read(text);
+        assert_eq!(lost, ["decides", "decisions_from"]);
+        let wanted = Settings {
+            thinks: Some(Thought::Most),
+            learn: false,
+            ..Settings::default()
+        };
+        assert_eq!(settings, wanted);
     }
 
     #[test]

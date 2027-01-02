@@ -9,6 +9,7 @@ pub mod answer;
 mod boxes;
 pub mod clock;
 mod command;
+pub mod decisions;
 pub mod dictation;
 pub mod drawing;
 pub mod early;
