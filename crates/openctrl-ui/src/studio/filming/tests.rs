@@ -105,6 +105,29 @@ fn stop_ends_the_recording_and_the_task_beside_it(cx: &mut TestAppContext) {
     assert_eq!(desk.engine.added.take(), ["stop"]);
 }
 
+/// "Not needed", "enough", "leave it" and "stop the task" have nothing to do with the recording, and it would not come back.
+#[gpui::test]
+fn words_that_only_the_task_can_mean_let_the_recording_go_on(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    for words in [
+        "வேண்டாம்",
+        "बस",
+        "रहने दो",
+        "விடு",
+        "leave it",
+        "stop the task",
+        "cancel the task",
+        "stop working",
+        "काम बंद करो",
+    ] {
+        desk.works(cx);
+        desk.hears(words, cx);
+        assert!(film.told.lock().unwrap().is_empty(), "{words}");
+        assert_eq!(desk.engine.added.take(), [words]);
+    }
+}
+
 /// Who names the recording means only that.
 #[gpui::test]
 fn stop_recording_lets_a_task_go_on(cx: &mut TestAppContext) {

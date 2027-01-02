@@ -312,6 +312,16 @@ pub fn is_enough(text: &str) -> bool {
     words.iter().any(is_enough) && !words.iter().any(|word| stops(word) && !is_enough(word))
 }
 
+/// Whether they name what has to stop, and it is the task: "stop the task", "stop working".
+pub fn names_the_task(text: &str) -> bool {
+    const NAMES: [&str; 2] = ["task", "working"];
+    let is_name = |word: &String| {
+        let word = word.as_str();
+        NAMES.contains(&word) || indian::TASK.contains(&word)
+    };
+    plain_words(text).iter().any(is_name)
+}
+
 /// Whether these words ask to do the same once more, and not only to go on.
 pub fn says_again(text: &str) -> bool {
     let words = with_a_plain_yes(text);
@@ -358,7 +368,12 @@ fn stops(words: &[&str]) -> bool {
     let stops = is_any(&[&STOP, indian::STOP]);
     let closed = is_any(&[indian::CLOSED]);
     let does = is_any(&[indian::DO]);
-    let around = is_any(&[&AROUND_STOP, indian::POLITE, indian::AROUND_STOP]);
+    let around = is_any(&[
+        &AROUND_STOP,
+        indian::POLITE,
+        indian::AROUND_STOP,
+        indian::TASK,
+    ]);
     (stops > 0 || closed > 0 && does > 0) && stops + closed + does + around >= words.len()
 }
 

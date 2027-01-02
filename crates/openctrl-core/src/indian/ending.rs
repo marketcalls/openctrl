@@ -94,6 +94,35 @@ pub const ENOUGH: &[&str] = &[
     "venam",
 ];
 
+/// "Leave it" and "never mind": they end a task and never a recording.
+pub const NEVER_MIND: &[&str] = &[
+    "रहने दो",
+    "रहने दीजिए",
+    "छोड़ो",
+    "छोडो",
+    "छोड़ दो",
+    "छोड दो",
+    "जाने दो",
+    "rehne do",
+    "rahne do",
+    "chhodo",
+    "chodo",
+    "chhod do",
+    "chod do",
+    "jaane do",
+    "jane do",
+    "விடு",
+    "விடுங்க",
+    "விட்டுடு",
+    "விட்டுடுங்க",
+    "vidu",
+    "vidunga",
+    "vittudu",
+];
+
+/// "The task" and "the work", as in "stop the task".
+pub const TASK: &[&str] = &["टास्क", "काम", "kaam", "டாஸ்க்", "வேலை", "வேலையை", "velaiyai"];
+
 /// "Closed", as in "Chrome बंद करो".
 pub const CLOSED: &[&str] = &["बंद", "বন্ধ", "બંધ", "ਬੰਦ", "ବନ୍ଦ", "بند", "bandh", "band"];
 

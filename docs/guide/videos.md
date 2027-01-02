@@ -72,7 +72,9 @@ want it in there, say "bring my commands back" when you cut it.
 buttons of the sign. You can also let openctrl work on something while you record it. Then
 
 - "stop" and Esc twice end both, the recording and the task
-- "stop recording" ends only the recording, "never mind" only the task
+- "stop recording" ends only the recording
+- "never mind", "leave it" and "stop the task" end only the task. So do "रहने दो" and "बस" in Hindi, and "விடு" and "வேண்டாம்" in
+  Tamil
 - a password field holds only the task. The recording goes on.
 
 ### When it ends by itself

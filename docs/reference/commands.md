@@ -1289,6 +1289,16 @@ Stop (`STOP`):
 | Urdu | رکو, روکو |
 | Latin letters | ruko, ruk, roko, bas, thamba, niruthu, niruththu, podhum, pothum, vendam, venam, aapu, aapandi, nillisu, nillisi, nirthu, thamo |
 
+"Leave it" and "never mind", which end a task and no recording (`NEVER_MIND`):
+
+| Letters | Words |
+|---|---|
+| Devanagari (Hindi, Marathi, Nepali) | रहने दो, रहने दीजिए, छोड़ो, छोड़ दो, जाने दो |
+| Tamil | விடு, விடுங்க, விட்டுடு, விட்டுடுங்க |
+| Latin letters | rehne do, rahne do, chhodo, chodo, chhod do, chod do, jaane do, jane do, vidu, vidunga, vittudu |
+
+"The task", as in "stop the task": टास्क, काम, kaam, டாஸ்க், வேலை, வேலையை, velaiyai.
+
 Wait, alone or as "one" with "minute", "second" or "moment":
 
 | Letters | Words |

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::film::During;
+use crate::short::{Short, short};
 
 #[test]
 fn a_recording_is_asked_for() {
@@ -194,6 +195,20 @@ fn a_recording_can_be_steered() {
         "bas",
     ] {
         assert_eq!(during(text), None, "{text}");
+    }
+    // "Leave it", and "stop the work".
+    for text in [
+        "रहने दो",
+        "छोड़ो",
+        "rehne do",
+        "விடு",
+        "விட்டுடு",
+        "vidu",
+        "काम बंद करो",
+        "வேலையை நிறுத்து",
+    ] {
+        assert_eq!(during(text), None, "{text}");
+        assert_eq!(short(text), Some(Short::Stop), "{text}");
     }
     for text in ["बस, रुको", "போதும், நிறுத்து"] {
         assert_eq!(during(text), Some(During::Stop), "{text}");

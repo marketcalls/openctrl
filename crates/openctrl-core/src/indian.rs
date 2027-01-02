@@ -15,7 +15,7 @@ pub(crate) mod taking;
 pub(crate) mod writing;
 
 use crate::short::Short;
-pub use ending::{AROUND_STOP, CLOSED, ENOUGH, STOP, WAIT};
+pub use ending::{AROUND_STOP, CLOSED, ENOUGH, NEVER_MIND, STOP, TASK, WAIT};
 
 /// "Do", as in "Chrome open பண்ணு", and "give" and "go", which some add to it.
 pub const DO: &[&str] = &[
@@ -180,6 +180,7 @@ pub const AGAIN: &[&str] = &[
 
 /// Whole sentences that are certain without any AI.
 pub const SHORT: &[(Short, &[&str])] = &[
+    (Short::Stop, NEVER_MIND),
     (
         Short::GoOn,
         &[

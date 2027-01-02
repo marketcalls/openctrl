@@ -234,6 +234,10 @@ fn a_recording_can_be_steered_while_it_runs() {
         ("never mind", None),
         ("leave it", None),
         ("no, don't do that", None),
+        // Who names the task means only that.
+        ("stop the task", None),
+        ("cancel the task", None),
+        ("stop working", None),
         ("try again", None),
         ("do it", None),
         ("that is all you need to know", None),

@@ -4,7 +4,7 @@
 use crate::command::bare;
 use crate::film::During;
 use crate::indian;
-use crate::short::{Short, is_enough, short};
+use crate::short::{Short, is_enough, names_the_task, short};
 use crate::spoken::plain_words;
 
 const PHRASES: &[(During, &[&str])] = &[
@@ -120,12 +120,13 @@ pub fn during(text: &str) -> Option<During> {
     }
     let has = |known: &[&str]| words.iter().any(|word| known.contains(&&**word));
     match short(text)? {
+        Short::Stop if names_the_task(text) => None,
         // "Never mind", "leave it" and "no, don't" end a task, but somebody who explains something says them as well.
         Short::Stop if has(&["no", "dont", "mind", "nevermind", "leave", "forget", "not"]) => {
             has(&["stop", "cancel", "halt", "abort"]).then_some(During::Stop)
         }
         // The same in Tamil and Hindi: "வேண்டாம்" and "बस" are also "not needed" and "enough".
-        Short::Stop if is_enough(text) => None,
+        Short::Stop if is_enough(text) || indian::NEVER_MIND.contains(&&*all) => None,
         Short::Stop => Some(During::Stop),
         // "One second" is no wish for a pause.
         Short::Wait => {

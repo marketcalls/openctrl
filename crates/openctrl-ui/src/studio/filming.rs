@@ -258,10 +258,10 @@ impl Studio {
     }
 
     /// "Stop" while a task runs as well. Nobody says in a hurry which of the two they mean, and what was recorded is kept, so both end.
-    /// "Never mind" is only about the task, and "stop recording" only about this.
+    /// "Never mind", "enough" and "stop the task" are only about the task, and "stop recording" only about this.
     pub fn recording_hears_stop(&self, wish: &Wish) {
         if let Some(film) = &self.filming.film
-            && is_for_recording(wish) == Some(During::Stop)
+            && names_what_to_do(wish) == Some(During::Stop)
         {
             film.stop();
         }
@@ -326,11 +326,15 @@ fn unfinished_in_words(all: &[Unfinished]) -> String {
     }
 }
 
-/// In the words of the person, or in their translation. "போதும்" ("enough") is no word for a recording that hears them, because they say
-/// it while they explain something. But what gets here was said to openctrl.
-fn is_for_recording(wish: &Wish) -> Option<During> {
+/// In the words of the person, or in their translation.
+fn names_what_to_do(wish: &Wish) -> Option<During> {
     let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+    texts.find_map(|text| during(text))
+}
+
+/// Without a task that it could be for. "போதும்" ("enough") is no word for a recording that hears the person, because they say it while
+/// they explain something. But what gets here was said to openctrl.
+fn is_for_recording(wish: &Wish) -> Option<During> {
     let is_enough = || wish.short() == Some(Short::Stop) && wish.is_enough();
-    let said = texts.find_map(|text| during(text));
-    said.or_else(|| is_enough().then_some(During::Stop))
+    names_what_to_do(wish).or_else(|| is_enough().then_some(During::Stop))
 }
