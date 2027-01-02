@@ -96,6 +96,12 @@ impl RealTools {
         self
     }
 
+    /// From now on, what openctrl keeps of a presentation goes soon after its file, also if nobody asks for one any more.
+    pub fn with_tidy_slides(self) -> RealTools {
+        self.slides.keeps_tidy();
+        self
+    }
+
     pub fn with_speech(self, models: Models) -> RealTools {
         RealTools {
             models: Some(models),

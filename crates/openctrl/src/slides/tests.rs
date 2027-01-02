@@ -348,10 +348,10 @@ fn sand(number: u32) -> [u8; 4] {
 fn the_newest_picture_stands_on_a_slide() {
     let computer = Computer::default();
     let command = computer.slides().begins(None);
-    assert!(command.newest_picture().is_none());
+    assert!(command.newest_picture().unwrap().is_none());
     *computer.0.newest.lock().unwrap() = Some(picture(40, |_| [10, 200, 30, 255]));
-    let name = command.newest_picture().unwrap();
-    assert_eq!(command.newest_picture().as_ref(), Some(&name));
+    let name = command.newest_picture().unwrap().unwrap();
+    assert_eq!(command.newest_picture().unwrap().as_ref(), Some(&name));
     let mut with_picture = about("Water", 1);
     let plain = write(&command, &with_picture);
     with_picture.slides[0].picture = Some(Picture::Kept(name));
@@ -373,4 +373,36 @@ fn a_large_photo_becomes_a_smaller_file() {
     // A photo has no way to say that one can look through it.
     let glass = super::for_a_slide(&picture(1_600, |it| sand(it).map(|it| it / 2))).unwrap();
     assert!(glass.starts_with(b"\x89PNG"));
+}
+
+/// Otherwise the AI would say that there is no picture, and the person sees one.
+#[test]
+fn a_picture_that_cannot_be_put_aside_is_told() {
+    let computer = Computer::default();
+    let command = computer.slides().begins(None);
+    *computer.0.newest.lock().unwrap() = Some(picture(4, sand));
+    fs::create_dir_all(computer.0.root.join("openctrl")).unwrap();
+    fs::write(computer.0.root.join("openctrl/slides"), "in the way").unwrap();
+    let Err(Trouble::Failed(why)) = command.newest_picture() else {
+        panic!("it is nowhere");
+    };
+    assert!(why.contains("picture could not be put aside"), "{why}");
+}
+
+/// Somebody can say the ending as well, and the AI writes it.
+#[test]
+fn a_name_gets_its_ending_once() {
+    for (name, file) in [
+        ("Water pollution.pptx", "Water pollution"),
+        ("Budget.PPTX", "Budget"),
+        ("Notes.ppt", "Notes"),
+        ("Water.pptx.pptx", "Water"),
+        (".pptx", "Presentation"),
+        ("Version 2.0", "Version 2.0"),
+    ] {
+        let computer = Computer::default();
+        let written = write(&computer.slides().begins(None), &about(name, 1));
+        assert_eq!(called(&written.file), file, "{name}");
+        assert!(!written.is_beside, "{name}");
+    }
 }

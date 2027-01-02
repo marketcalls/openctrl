@@ -14,7 +14,7 @@ use std::path::Path;
 
 pub use place::{folders, to_trash, write_new, write_over};
 
-const ENDING: &str = "pptx";
+pub const ENDING: &str = "pptx";
 
 /// The system can name them for such files, and nobody can change a slide in them: they only show it, unpack it, ask for an app, or send the
 /// file to the internet first. By their ids, in small letters.

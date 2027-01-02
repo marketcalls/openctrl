@@ -56,7 +56,8 @@ Say it as it comes: "slide 3 is too long", "more pictures, please" and "इस�
 openctrl closes the window of the presentation, changes the file and opens it again.
 
 **If you have worked on it yourself in the meantime,** your file stays as it is, and the new one comes beside it under another name.
-openctrl tells you that. What you changed by hand is only in your own file then.
+openctrl tells you that. What you changed by hand is only in your own file then. If your app or your cloud has only saved the same slides
+once more, that counts as no work of yours. When openctrl is not sure, it takes it for yours.
 
 ## Take it back
 
@@ -81,8 +82,10 @@ In **Documents**, under the name of the presentation. If there is a file with th
 - **Without a presentation app** the folder opens with the file selected, and openctrl tells you where it is. You can send the file to
   a computer that has one.
 - **For a PDF,** say "save it as a PDF". The AI uses the window of your app for that.
-- **openctrl keeps the content of the last 20** in its own folder on this computer, so that it can change them later. If you delete
-  the file, this goes as well. More: [Privacy](privacy.md).
+- **You can give the file another name.** openctrl still knows it, as long as it stays in the same folder. In another folder it does not.
+- **openctrl keeps the content of the last 20** in its own folder on this computer, so that it can change them later. If you delete the
+  file, this goes one to two hours later, while openctrl runs. If the whole folder is away, such as on a stick, openctrl waits 30 days for
+  it. More: [Privacy](privacy.md).
 
 ## What it does not do
 
@@ -112,6 +115,7 @@ title, and nothing is lost.
 | "No app on this computer shows presentations" | Install one, or open the file somewhere else |
 | "The presentation could not be opened in …" | Open the file yourself. Perhaps you told openctrl to stay out of this app |
 | "The system does not let me write into your documents" | Mac: allow it under Privacy & Security, "Files and Folders". Windows: "Controlled folder access" in Windows Security |
+| openctrl can change a presentation "only until openctrl ends" | Its own folder took nothing, mostly because the disk is full. Make room. The file itself is complete |
 | A window for signing in or about news of the app lies on it | Say "close this window". openctrl signs in nowhere |
 | The AI did something else in the app | Say "stop", and then "make a presentation about …" with the word "presentation" in it |
 | "… is in Documents, with 10 slides", and nothing opened | A coding agent announced more slides and sent none for 2 minutes. Ask it to go on, or open the file yourself |

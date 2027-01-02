@@ -22,7 +22,7 @@ fn river(name: &str) -> Option<PictureFile> {
 }
 
 /// Every letter is as wide as the others here, so that the slides are the same on every computer.
-fn made(presentation: &Presentation) -> Made {
+pub fn made(presentation: &Presentation) -> Made {
     make(presentation, &Letters::none(), &river, &Signal::default()).unwrap()
 }
 

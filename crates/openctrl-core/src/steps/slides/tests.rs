@@ -90,6 +90,29 @@ fn a_presentation_has_a_name_and_perhaps_a_look_an_app_and_more_to_come() {
     }
 }
 
+/// The file gets its ending from openctrl.
+#[test]
+fn the_ending_in_a_name_is_left_out() {
+    for (said, name) in [
+        ("Water pollution.pptx", Some("Water pollution")),
+        ("Budget.PPTX", Some("Budget")),
+        ("Water.pptx.pptx", Some("Water")),
+        (" Notes.ppt ", Some("Notes")),
+        ("Version 2.0", Some("Version 2.0")),
+        ("How to open a .pptx", Some("How to open a .pptx")),
+        (".pptx", None),
+    ] {
+        let Order::Change(changes) = order(
+            &json!({"do": "change_slides", "name": said, "save_as": said,
+            "changes": [{"slide": 1, "what": "remove"}]}),
+        ) else {
+            panic!("another step");
+        };
+        assert_eq!(changes.name.as_deref(), name, "{said}");
+        assert_eq!(changes.save_as.as_deref(), name, "{said}");
+    }
+}
+
 /// The person sees no line in a title that is not there, and the AI cannot hide one. Joiners stay, because some scripts need them.
 #[test]
 fn a_text_is_taken_as_it_is_seen() {

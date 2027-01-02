@@ -165,6 +165,10 @@ be changed and saved?
       chooses "Cancel", and **your words are still there**.
 - [ ] Type something into a slide and save it. Then say "add a slide about snow". Your file stays, and a second one with a **(2)** in its
       name opens. openctrl tells you that.
+- [ ] Switch on that your app saves by itself, if it can. Open a presentation of openctrl, wait a minute, change nothing, and say "add a
+      slide about ice". There is still **one** file. A second one is no loss, but write it down: then your app says something into the
+      file that openctrl does not know.
+- [ ] Give the file another name in its folder, and say "add a slide about rain". The file with the new name has one slide more.
 - [ ] "Make a presentation with forty slides about the history of maps". The bar counts "Writing slides 11 to 20 of 40", and the app
       opens once, at the end.
 - [ ] Say "stop" in the middle of such a long one. openctrl says how many slides there are and where the file is.

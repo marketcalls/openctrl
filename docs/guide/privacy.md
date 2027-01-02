@@ -323,7 +323,8 @@ Besides that:
 - **Your projects** are in the folder `openctrl-projects` in your home folder.
 - **Presentations** that you ask for are files in your Documents folder. If the system keeps openctrl out of it, they go into Downloads or
   your home folder. Your name is not in them, and neither is the place where a picture was taken. If you delete one, openctrl deletes what
-  it kept of it, too.
+  it kept of it, too: one to two hours later, because a file can also be away for a moment. openctrl has to run for that. If the whole
+  folder is away, such as on a stick or a disk in the network, openctrl waits 30 days for it.
 - **Screenshots** that you ask for are pictures in the folder where your system puts them, such as
   `Screenshot 2026-12-31 at 10.45.33.png`. openctrl gives them to no AI. A coding agent on your computer can open them like your
   other files, if its own settings let it.

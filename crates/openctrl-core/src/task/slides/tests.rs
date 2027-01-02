@@ -388,6 +388,50 @@ fn the_newest_picture_goes_onto_the_slide() {
     assert_eq!(presents.calls().len(), 2);
 }
 
+/// "No picture yet" would be wrong, because the person sees it in front of them.
+#[test]
+fn a_full_disk_is_not_taken_for_no_picture() {
+    let mut slides = titled(1..=2);
+    slides[1].picture = Some(Picture::Newest);
+    let with_picture = Order::Make(Portion {
+        name: "Water".into(),
+        slides,
+        ..Portion::default()
+    });
+    let (mut stage, presents) = desk([
+        says([order(with_picture)]),
+        says([makes("Water", 2), done("It is open, without the picture.")]),
+    ]);
+    *presents.picture.borrow_mut() = Some("river".into());
+    presents.keeps_nothing.set(true);
+    stage.play(ORDERED);
+    let told = stage.told_ai(1);
+    contains(&told, "not done. There is a picture");
+    contains(&told, "no room on the disk");
+    assert!(!told.contains("no picture yet"), "{told}");
+}
+
+/// Otherwise they say "add a slide" tomorrow, and openctrl knows nothing of it.
+#[test]
+fn what_cannot_be_changed_tomorrow_is_told() {
+    let steps = || {
+        [
+            says([makes("Water", 2)]),
+            says([order(change(None, vec![retitles(1, "Rain")]))]),
+            says([done("It is open.")]),
+        ]
+    };
+    for keeps_nothing in [false, true] {
+        let (mut stage, presents) = desk(steps());
+        presents.keeps_nothing.set(keeps_nothing);
+        stage.play(ORDERED);
+        for turn in 1..=2 {
+            let told = stage.told_ai(turn);
+            assert_eq!(told.contains("only until openctrl ends"), keeps_nothing);
+        }
+    }
+}
+
 /// Only an AI that can use the steps has anything of the rules for them.
 #[test]
 fn the_rules_speak_of_presentations_only_where_somebody_writes_them() {

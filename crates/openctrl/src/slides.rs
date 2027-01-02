@@ -34,6 +34,8 @@ use std::cell::Cell;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, SystemTime};
 use version::Version;
 
 pub use deed::Deed;
@@ -119,11 +121,26 @@ impl Slides {
         Err(shut)
     }
 
-    /// For the next change, and for a later day.
-    fn keeps(&self, file: PathBuf, made: Made, goes_on: bool) -> Version {
+    /// For the next change, and for a later day. Says whether the disk has taken it for that.
+    fn keeps(&self, file: PathBuf, made: Made, goes_on: bool) -> (Version, bool) {
         let version = Version::new(file, &made.bytes, made.presentation, goes_on);
-        self.kept.put(version.clone());
-        version
+        let is_kept = self.kept.put(version.clone());
+        (version, is_kept)
+    }
+
+    /// Forgets the presentations whose files are gone, now and from time to time. The person may never ask for one again.
+    pub fn keeps_tidy(self: &Arc<Self>) {
+        const NOW_AND_THEN: Duration = Duration::from_secs(30 * 60);
+        let slides = Arc::downgrade(self);
+        let tidies = move || {
+            while let Some(slides) = slides.upgrade() {
+                slides.kept.looks_around(SystemTime::now());
+                drop(slides);
+                thread::sleep(NOW_AND_THEN);
+            }
+        };
+        // Without a thread for it, the next start tries it again.
+        let _ = thread::Builder::new().name("slides".into()).spawn(tidies);
     }
 
     /// If the person keeps the app closed, it stays closed. The core has judged that already, so this is the second lock.
@@ -210,7 +227,7 @@ impl Presenter for OneCommand {
             None => Some(format!("{}.pptx", file_name(name)).into()),
         };
         let is_beside = file.file_name().map(Into::<PathBuf>::into) != wanted;
-        let now = self.slides.keeps(file, made, goes_on);
+        let (now, is_kept) = self.slides.keeps(file, made, goes_on);
         let before = before.filter(|it| it.file == now.file);
         self.deed.wrote(before, now.clone());
         self.wrote.set(true);
@@ -219,6 +236,7 @@ impl Presenter for OneCommand {
             presentation: now.presentation,
             divided,
             is_beside,
+            is_kept,
         })
     }
 
@@ -241,10 +259,22 @@ impl Presenter for OneCommand {
         self.slides.folder_of(file)
     }
 
-    fn newest_picture(&self) -> Option<String> {
+    fn newest_picture(&self) -> Result<Option<String>, Trouble> {
         let in_hand = self.in_hand.clone();
-        let newest = in_hand.or_else(|| self.slides.desk.newest_picture())?;
-        self.slides.kept.put_picture(&for_a_slide(&newest)?)
+        let Some(newest) = in_hand.or_else(|| self.slides.desk.newest_picture()) else {
+            return Ok(None);
+        };
+        let bytes = for_a_slide(&newest).ok_or(ErrorKind::InvalidData);
+        let put = bytes.map_err(io::Error::from);
+        let put = put.and_then(|it| self.slides.kept.put_picture(&it));
+        put.map(Some).map_err(|why| {
+            Trouble::Failed(match why.kind() {
+                ErrorKind::StorageFull | ErrorKind::QuotaExceeded => {
+                    "There is no room for the picture on the disk".into()
+                }
+                _ => format!("The picture could not be put aside: {why}"),
+            })
+        })
     }
 
     fn kept(&self) -> Vec<slides::Kept> {
@@ -292,8 +322,8 @@ impl Presenter for OnlyTells {
         self.0.folder_of(file)
     }
 
-    fn newest_picture(&self) -> Option<String> {
-        None
+    fn newest_picture(&self) -> Result<Option<String>, Trouble> {
+        Ok(None)
     }
 
     fn kept(&self) -> Vec<slides::Kept> {
@@ -303,7 +333,7 @@ impl Presenter for OnlyTells {
 
 /// As every system allows it, without the ending.
 fn file_name(name: &str) -> String {
-    file::name(name).unwrap_or_else(|| "Presentation".into())
+    file::name(slides::without_ending(name)).unwrap_or_else(|| "Presentation".into())
 }
 
 /// Made anew from what the picture shows, so it is upright, and it says nothing about where and with what it was taken.

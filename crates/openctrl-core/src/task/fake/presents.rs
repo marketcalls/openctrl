@@ -31,6 +31,8 @@ pub struct Presents {
     /// The app shows these instead of the file, the last one in front.
     pub shows: RefCell<Vec<Pane>>,
     pub picture: RefCell<Option<String>>,
+    /// The disk took neither the picture nor the content.
+    pub keeps_nothing: Cell<bool>,
     /// Where all of them are.
     pub folder: Cell<Option<Folder>>,
 }
@@ -56,6 +58,7 @@ impl Presents {
             starts_slowly: Cell::new(false),
             shows: RefCell::default(),
             picture: RefCell::default(),
+            keeps_nothing: Cell::default(),
             folder: Cell::new(Some(Folder::Documents)),
         })
     }
@@ -157,6 +160,7 @@ impl Presenter for Presents {
         Ok(Written {
             file,
             is_beside: name != presentation.name,
+            is_kept: !self.keeps_nothing.get(),
             presentation,
             divided,
         })
@@ -199,8 +203,11 @@ impl Presenter for Presents {
         self.folder.get()
     }
 
-    fn newest_picture(&self) -> Option<String> {
-        self.picture.borrow().clone()
+    fn newest_picture(&self) -> Result<Option<String>, Trouble> {
+        if self.keeps_nothing.get() {
+            return Err(Trouble::Failed("There is no room on the disk".into()));
+        }
+        Ok(self.picture.borrow().clone())
     }
 
     fn kept(&self) -> Vec<Kept> {

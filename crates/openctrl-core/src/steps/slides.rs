@@ -9,6 +9,7 @@ use crate::screen::visible;
 use crate::slides::{
     Change, Changes, Column, Field, LONGEST_LINE, LONGEST_NAME, LONGEST_NOTES, Look, MOST_AT_ONCE,
     MOST_CELLS, MOST_CHANGES, MOST_POINTS, MOST_ROWS, Number, Order, Picture, Portion, Size, Slide,
+    without_ending,
 };
 use serde_json::{Map, Value, json};
 
@@ -214,12 +215,13 @@ fn called(parts: &mut Object) -> Result<Option<String>, String> {
 
 fn name_of(parts: &mut Object, part: &str) -> Result<Option<String>, String> {
     let name = line(parts.remove(part), part)?;
+    let name = without_ending(&name);
     match name.chars().count() {
         0 => Ok(None),
         many if many > LONGEST_NAME => Err(format!(
             "\"{part}\" has {many} letters, and at most {LONGEST_NAME} fit. Make it shorter."
         )),
-        _ => Ok(Some(name)),
+        _ => Ok(Some(name.to_owned())),
     }
 }
 

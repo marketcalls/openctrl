@@ -650,8 +650,9 @@ Rules live in `core` and judge the real control found on screen, never the model
   dependable way, and Settings says so.
 - **Stored on this computer:** saved tasks and the conversation history. Both can hold what the user typed, are readable only by
   the user, and can be turned off and deleted. Also the content of the last 20 presentations that openctrl wrote, so that it can
-  change them later. It is readable only by the user as well, and goes as soon as the file is gone. A trace is written only on request, warns that it holds screen content, and is
-  never part of a problem report.
+  change them later. It is readable only by the user as well, and goes an hour or two after the file
+  is gone, or 30 days after its whole folder is. A trace is written only on request, warns that it holds screen content, and is never part
+  of a problem report.
 
 ### What the user sees
 

@@ -1,4 +1,4 @@
-//! Where a presentation is, in words.
+//! Where a presentation is and what it is called, in words.
 
 use crate::folder::Folder;
 use std::path::Path;
@@ -24,6 +24,22 @@ pub(crate) fn is_in(folder: Option<Folder>) -> &'static str {
 pub(crate) fn name_of(file: &Path) -> &str {
     let name = file.file_stem().and_then(|it| it.to_str());
     name.unwrap_or("presentation")
+}
+
+/// A person can say the ending as well, and the AI writes it. Without this, the file would have it twice.
+pub fn without_ending(name: &str) -> &str {
+    let mut name = name.trim();
+    while let Some((before, ending)) = name.rsplit_once('.') {
+        let is_ending = ["pptx", "ppt"]
+            .iter()
+            .any(|it| ending.eq_ignore_ascii_case(it));
+        // "How to open a .pptx" is a name, and the ending belongs to it.
+        if !is_ending || before.ends_with(char::is_whitespace) {
+            break;
+        }
+        name = before;
+    }
+    name
 }
 
 pub(crate) fn slides(many: usize) -> String {

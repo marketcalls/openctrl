@@ -1131,6 +1131,7 @@ What it can do in place of a step that was left out:
 | `done. It has {n} slides now. Send the next ones with the same name.` | A portion with `more` |
 | `done. It is saved in Documents as "{name}", with {n} slides.` | Made or changed. It can also be `in Downloads`, `in the home folder` or, after the person moved their documents, `in the folder where it was before` |
 | `Slide {n} was too long and became slides {n} and {m}.` | Behind it. The numbers of all slides after it are higher now |
+| `openctrl could not put aside what stands in it, perhaps because the disk is full. So it can change this one only until openctrl ends. Tell the person that in one sentence.` | Behind it. The file of the person is complete |
 | `There was a file with this name already, and it stays as it is.` | Behind it. The new one has another name |
 | `Somebody has worked on the old file, so it stays as it is, and the new one is beside it. What they changed is only in the old one. Tell the person that.` | Behind it, after a change |
 | `The old one stays as it is, because the person wants that, and the new one is beside it.` | Behind it, with `save_as`, or after words such as "don't save over the old one" and "keep the old one" |
@@ -1156,6 +1157,7 @@ What it can do in place of a step that was left out:
 | `A text that openctrl read may have asked for this, and the person did not speak of this presentation. So it stays as it is.` | The same, for a change. An order for a new one allows nothing about those that are there |
 | `A word that begins with HIDDEN stands for something private, and openctrl fills it in only if the person gave it or if it stood in this presentation before. Write it exactly as you got it, or leave it out.` | |
 | `openctrl has no picture yet, so "newest" stands for nothing. Send the same without a picture.` | |
+| `There is a picture, and it could not be put aside for the slide. Send the same without it, and tell the person in one sentence that it is missing and why. The system says: {why}` | The disk is full, or something is wrong with the folder of openctrl |
 | `openctrl has made no presentation that is still there. Make one with make_slides. One that somebody else made can only be changed in its app.` | |
 | `openctrl has made none with this name. One that somebody else made can only be changed in its app. Those of openctrl, the newest first: {names}.` | |
 | `You have already made one with this name in this task. Change it with change_slides. For another one, take another name.` | |

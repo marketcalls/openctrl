@@ -9,6 +9,8 @@
 //! 4. `file` writes that down and packs it.
 //!
 //! How it looks stands in [`openctrl_core::slides::look`], and only there.
+//!
+//! `seen` goes the other way, and only to compare: whether a file still shows what openctrl wrote.
 
 mod clean;
 mod divide;
@@ -19,6 +21,7 @@ mod picture;
 mod place;
 mod role;
 mod script;
+mod seen;
 #[cfg(test)]
 mod tests;
 mod writing;
@@ -35,6 +38,7 @@ use std::fmt;
 use writing::Writing;
 
 pub use picture::PictureFile;
+pub use seen::what_shows;
 
 /// A finished file.
 pub struct Made {

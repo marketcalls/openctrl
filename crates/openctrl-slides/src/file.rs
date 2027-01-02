@@ -8,7 +8,7 @@ mod table;
 mod text;
 mod theme;
 mod xml;
-mod zip;
+pub mod zip;
 
 use crate::clean;
 use crate::layout::{Layout, PICTURE};

@@ -233,7 +233,7 @@ impl Slides {
         signal.check().map_err(halted)?;
         let put = self.put(&version.presentation.name, &made.bytes, over);
         let file = put.map_err(Outcome::Stuck)?;
-        Ok(self.keeps(file, made, version.goes_on))
+        Ok(self.keeps(file, made, version.goes_on).0)
     }
 
     fn puts_away(&self, version: &Version) -> Result<Trashed, Outcome> {

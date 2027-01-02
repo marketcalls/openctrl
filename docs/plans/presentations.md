@@ -40,7 +40,8 @@ means the same in any order, and nobody has to count along. All changes of a lis
 
 **What openctrl keeps:** the content of the last 20 presentations, in its own folder on this computer. Without it, "add a slide" an
 hour later would not work. If somebody has worked on the file in the meantime, it stays as it is, and the new version comes beside it
-under another name.
+under another name. An app that only saves the same slides in its own way has not worked on it: openctrl compares everything that can be
+seen, and takes whatever it does not know for work of the person. A file with another name in the same folder is still the same one.
 
 | On one slide | At most |
 |---|---|

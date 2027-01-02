@@ -24,7 +24,7 @@ pub use change::Change;
 pub(crate) use closing::{Apps, is_title_of};
 pub use closing::{Closed, close};
 pub use look::Look;
-pub use saved::where_it_is;
+pub use saved::{where_it_is, without_ending};
 pub use slide::{
     COLUMNS, Column, Field, LONGEST_CELL, LONGEST_LINE, LONGEST_NOTES, LONGEST_NUMBER, MOST_CELLS,
     MOST_POINTS, MOST_ROWS, Number, Picture, Size, Slide,
@@ -206,8 +206,9 @@ pub trait Presenter {
     /// In which folder of the person the file is, to tell them. Nothing if it is somewhere else, such as in a folder that was theirs.
     fn folder_of(&self, file: &Path) -> Option<Folder>;
 
-    /// Puts the picture aside that was last made or opened in openctrl, and says under which name. Nothing if there is none.
-    fn newest_picture(&self) -> Option<String>;
+    /// Puts the picture aside that was last made or opened in openctrl, and says under which name. Nothing if there is none, and an error
+    /// if there is one and the disk did not take it.
+    fn newest_picture(&self) -> Result<Option<String>, Trouble>;
 
     /// The presentations that it has written and whose files are still there, the newest first.
     fn kept(&self) -> Vec<Kept>;
@@ -235,6 +236,8 @@ pub struct Written {
     pub divided: Vec<Divided>,
     /// There was a file already that stayed as it is, so this one has another name than the presentation.
     pub is_beside: bool,
+    /// Its content is kept for a later day, too. Without that, it can only be changed until openctrl ends.
+    pub is_kept: bool,
 }
 
 /// Why a presentation was not written.

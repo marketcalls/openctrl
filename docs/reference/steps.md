@@ -923,7 +923,7 @@ people can say for it stands in [Presentations](../guide/presentations.md).
 
 | Part | Type | |
 |---|---|---|
-| `name` | string | What it is called, and the name of the file. At most 100 letters |
+| `name` | string | What it is called, and the name of the file. At most 100 letters. Its ending `.pptx` is left out |
 | `slides` | list | 1 to 10 slides, see below |
 | `look` | string | `day`: white with blue. `night`: black with yellow. `garden`: cream with green. Left out, it is `day` |
 | `app` | string | Only if the person named one |

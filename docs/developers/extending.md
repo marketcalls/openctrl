@@ -468,6 +468,7 @@ pub fn make(
 | `place.rs`, `place/` | Puts one slide together: points, columns, number, table, picture |
 | `picture.rs` | Which kind a picture is, how large, and what is cut off |
 | `file.rs`, `file/` | Writes the parts of the file and packs them |
+| `seen.rs` | `what_shows`: the same text for two files with the same slides, whoever has saved them last. Only what certainly says nothing about the slides is left out, so an unknown part counts as a change |
 
 **A color, a size or a font** stands in `slides/look.rs` of the core and nowhere else. `place/tests.rs` fails if something no longer
 has room.
@@ -541,8 +542,8 @@ coding agents is made in another program, so it has a switch of its own, `PRESEN
 | Part | What |
 |---|---|
 | `slides.rs` | `write` makes the file, asks the signal once more and puts it into its place. `open` takes only a file that openctrl wrote, and judges the app a second time. The newest picture is made anew from its pixels, so it is upright and says nothing about the place where it was taken |
-| `slides/version.rs` | What openctrl has written into one file. Its SHA-256 sum decides whether somebody has worked on it since |
-| `slides/kept.rs` | The content of the last 20 in `slides` in the folder of openctrl, a file for each. The content goes when the presentation is deleted |
+| `slides/version.rs` | What openctrl has written into one file. Somebody has worked on it since if its SHA-256 sum and the sum of `what_shows` are both others |
+| `slides/kept.rs` | The content of the last 20 in `slides` in the folder of openctrl, a file for each. It follows a file with another name in the same folder. The content goes when the file has been missing for an hour, and after 30 days if its folder is away, too. `Slides::keeps_tidy` looks at every start and every half an hour |
 | `slides/deed.rs` | What "undo that" takes back. A new file goes into the trash, and a changed one gets what stood in it before |
 | `slides/desk.rs` | The computer around it: folders, app, trash, fonts, library. `slides/fake.rs` is the one for tests |
 | `engine/taking/lately.rs` | Which deed "undo that" and "do it again" are about, of the person and of coding agents. The words are in `slides/back.rs` and `indian/slides/back.rs` of the core |

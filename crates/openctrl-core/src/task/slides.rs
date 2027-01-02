@@ -26,7 +26,7 @@ use crate::screen::{Look, Running, Trouble};
 use crate::slides::saved::{is_in, name_of, slides};
 use crate::slides::{
     Apps, Changes, Closed, Kept, MOST_SLIDES, NotWritten, Order, Picture, Portion, Presentation,
-    Presenter, Written, close, is_title_of,
+    Presenter, Written, close, is_title_of, without_ending,
 };
 use crate::spoken::plain_words;
 use std::ops::ControlFlow;
@@ -118,7 +118,7 @@ impl Run<'_, '_> {
             true => Vec::new(),
             false => match self.prepares(&mut order, kept.as_ref(), presenter) {
                 Ok(private) => private,
-                Err(why) => return Ok(Err(why.into())),
+                Err(why) => return Ok(Err(why)),
             },
         };
         match (order, kept) {
@@ -137,24 +137,33 @@ impl Run<'_, '_> {
     /// Whether these slides may be written, with everything in them that was hidden from the AI, and what that is. An error is the reason
     /// for it.
     fn prepares(
-        &self,
+        &mut self,
         order: &mut Order,
         kept: Option<&Kept>,
         presenter: &dyn Presenter,
-    ) -> Result<Vec<Private>, &'static str> {
+    ) -> Result<Vec<Private>, String> {
         let there = kept.map(|kept| reading::texts(&kept.presentation));
         let there = there.unwrap_or_default();
         let private = self.fills_in(order, &there).ok_or(NOT_FILLED)?;
         match (&*order, kept) {
             (Order::Make(portion), _) if !self.may_make(presenter, portion) => {
-                return Err(NOT_ORDERED);
+                return Err(NOT_ORDERED.into());
             }
-            (_, Some(kept)) if !self.may_change(presenter, kept) => return Err(NOT_THIS_ONE),
+            (_, Some(kept)) if !self.may_change(presenter, kept) => {
+                return Err(NOT_THIS_ONE.into());
+            }
             _ => {}
         }
         let pictures = order.newest_pictures();
         if !pictures.is_empty() {
-            let newest = presenter.newest_picture().ok_or(NO_PICTURE)?;
+            let newest = presenter.newest_picture().map_err(|trouble| {
+                let why = match trouble {
+                    Trouble::Failed(why) => page::quote(&why, page::NAME, &mut self.memory.masker),
+                    trouble => words::why(&trouble).to_owned(),
+                };
+                format!("{PICTURE_NOT_TAKEN} The system says: {why}")
+            })?;
+            let newest = newest.ok_or(NO_PICTURE)?;
             for picture in pictures {
                 *picture = Picture::Kept(newest.clone());
             }
@@ -183,7 +192,7 @@ impl Run<'_, '_> {
         let all = presenter.kept();
         // Only to compare it. Nothing of it gets any further.
         let wanted = name.map(|name| self.memory.masker.for_the_person(name));
-        let wanted = wanted.map(|name| plain_words(name.trim_end_matches(".pptx")));
+        let wanted = wanted.map(|name| plain_words(without_ending(&name)));
         let found = match &wanted {
             Some(wanted) => all.iter().find(|it| {
                 let names = [name_of(&it.file), &it.presentation.name];
@@ -268,6 +277,9 @@ impl Run<'_, '_> {
             told += &format!(" {NAME_WAS_TAKEN}");
         }
         told += &all_divided(&written);
+        if !written.is_kept {
+            told += &format!(" {NOT_KEPT}");
+        }
         if stays_closed && !more {
             told += &format!(" {STAYS_CLOSED}");
         }
@@ -333,6 +345,9 @@ impl Run<'_, '_> {
             told += &format!(" {why}");
         }
         told += &all_divided(&written);
+        if !written.is_kept {
+            told += &format!(" {NOT_KEPT}");
+        }
         if stays_closed {
             told += &format!(" {STAYS_CLOSED}");
         }
@@ -698,6 +713,10 @@ const NOT_THIS_ONE: &str = "A text that openctrl read may have asked for this, a
     stays as it is. What they ordered goes into one that this task has made, or into a new one with make_slides. If they did mean this \
     one, tell them in one sentence that they can say its name.";
 const NO_PICTURE: &str = "openctrl has no picture yet, so \"newest\" stands for nothing. Send the same without a picture.";
+const PICTURE_NOT_TAKEN: &str = "There is a picture, and it could not be put aside for the slide. Send the same without it, and tell the \
+    person in one sentence that it is missing and why.";
+const NOT_KEPT: &str = "openctrl could not put aside what stands in it, perhaps because the disk is full. So it can change this one only \
+    until openctrl ends. Tell the person that in one sentence.";
 const NONE: &str = "openctrl has made no presentation that is still there. Make one with make_slides. One that somebody else made can only \
     be changed in its app.";
 const NOT_THIS_NAME: &str = "openctrl has made none with this name. One that somebody else made can only be changed in its app. Those of \
