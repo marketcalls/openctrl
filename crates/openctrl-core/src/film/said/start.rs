@@ -259,47 +259,64 @@ fn says_by_hand(words: &[&str]) -> bool {
 
 /// "Only my voice", "my voice", "only the sound of the computer", "my voice and the sound of the computer".
 fn only_sound(words: &[&str]) -> Option<With> {
-    let nothing = With {
+    let sounds = match sounds_alone(words) {
+        Some(sounds) if sounds.is_empty() => vec![Source::Voice, Source::Computer],
+        Some(sounds) => sounds,
+        None => sounds_by_name(words)?,
+    };
+    let mut with = With {
         my_voice: false,
         computer: false,
         camera: false,
         pointer: false,
     };
-    let (is_only, words) = match words {
+    for source in sounds {
+        with.set(source, true);
+    }
+    Some(with)
+}
+
+/// What somebody wants to hear who says that there is no picture: "only my voice", "my voice without a picture". None of the two by its
+/// name for "only sound". Nothing if no word says that there is no picture, or if anything else is in these words, which come without
+/// "the" and "my".
+fn sounds_alone(words: &[&str]) -> Option<Vec<Source>> {
+    let words = match words {
         ["only", words @ ..]
         | [words @ .., "only"]
         | [words @ .., "without", "a" | "any", "picture" | "video"]
-        | [words @ .., "without", "picture" | "video" | "screen"] => (true, words),
-        words => (false, words),
+        | [words @ .., "without", "picture" | "video" | "screen"] => words,
+        _ => return None,
     };
-    if is_only && matches!(words, ["sound" | "audio" | "sounds"]) {
-        return Some(With {
-            my_voice: true,
-            computer: true,
-            ..nothing
-        });
+    if matches!(words, ["sound" | "audio" | "sounds"]) {
+        return Some(Vec::new());
     }
-    let mut with = nothing;
-    let mut is_named = false;
-    for item in items(words) {
-        let item = item.join(" ");
-        let is = |known: &[&str]| known.contains(&&*item);
-        match () {
-            () if is(VOICE) => (with.my_voice, is_named) = (true, true),
-            // "Record the sound" alone: nobody knows which one.
-            () if is(COMPUTER)
-                && (is_only || item != "sound" && item != "audio" && item != "sounds") =>
-            {
-                with.computer = true;
-            }
-            _ => return None,
-        }
-    }
+    let sounds: Option<Vec<_>> = items(words).map(|item| sound(&item.join(" "))).collect();
+    sounds.filter(|sounds| !sounds.is_empty())
+}
+
+/// "My voice and the sound of the computer". It says nothing about the picture, so each sound has to be named without a doubt.
+fn sounds_by_name(words: &[&str]) -> Option<Vec<Source>> {
+    // "Record the sound" alone: nobody knows which one.
+    let is_any = |item: &[&str]| matches!(item, ["sound" | "audio" | "sounds"]);
+    let named = items(words).map(|item| match is_any(item) {
+        true => None,
+        false => sound(&item.join(" ")),
+    });
+    let sounds = named.collect::<Option<Vec<_>>>()?;
     // "Record the computer" can mean its screen.
     let says_sound = words
         .iter()
         .any(|it| it.starts_with("sound") || *it == "audio");
-    (is_named || with.computer && (is_only || says_sound)).then_some(with)
+    let is_clear = sounds.contains(&Source::Voice) || !sounds.is_empty() && says_sound;
+    is_clear.then_some(sounds)
+}
+
+fn sound(name: &str) -> Option<Source> {
+    match () {
+        () if VOICE.contains(&name) => Some(Source::Voice),
+        () if COMPUTER.contains(&name) => Some(Source::Computer),
+        () => None,
+    }
 }
 
 fn items<'a, 'b>(words: &'b [&'a str]) -> impl Iterator<Item = &'b [&'a str]> {

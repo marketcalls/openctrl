@@ -5,6 +5,16 @@ use crate::film::{Source, named_sources};
 
 /// "Make it a video", "a picture instead". It only changes what the bar is about, and nothing is taken and nothing recorded.
 pub(super) fn makes(words: &[&str]) -> Option<Order> {
+    let words = what_it_becomes(words);
+    match () {
+        () if is(VIDEO, words) => Some(Order::Video(true)),
+        () if is(PICTURE, words) => Some(Order::Video(false)),
+        () => None,
+    }
+}
+
+/// The words behind "make it", "switch to" and the like, and before "instead".
+pub(super) fn what_it_becomes<'a, 'b>(words: &'b [&'a str]) -> &'b [&'a str] {
     let words = match words {
         [
             "make" | "take" | "change" | "switch" | "turn" | "do",
@@ -23,14 +33,9 @@ pub(super) fn makes(words: &[&str]) -> Option<Order> {
         }
         rest => rest,
     };
-    let words = match words {
+    match words {
         [rest @ .., "instead" | "mode"] => rest,
         rest => rest,
-    };
-    match () {
-        () if is(VIDEO, words) => Some(Order::Video(true)),
-        () if is(PICTURE, words) => Some(Order::Video(false)),
-        () => None,
     }
 }
 
