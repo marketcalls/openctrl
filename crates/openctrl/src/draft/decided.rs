@@ -21,6 +21,10 @@ enum Question {
     Who,
 }
 
+/// What was asked, and where.
+#[derive(Clone, Copy, PartialEq)]
+struct Put(Question, DecisionsFrom);
+
 #[derive(Clone, Copy)]
 struct Answer {
     /// Only if it was asked for that.
@@ -62,8 +66,8 @@ pub struct Early {
 enum Asked {
     #[default]
     NotYet,
-    Waits(Question, DecisionRequest),
-    Answered(Question, DecisionRequest, Result<Answer, AiTrouble>),
+    Waits(Put, DecisionRequest),
+    Answered(Put, DecisionRequest, Result<Answer, AiTrouble>),
     /// The task has the answer, and pays for it.
     Taken,
     /// Nobody wants it any more.
@@ -76,11 +80,11 @@ impl Early {
     }
 
     /// Whether this is the first question, and somebody still wants to know.
-    fn begins(&self, question: Question, request: &DecisionRequest) -> bool {
+    fn begins(&self, put: Put, request: &DecisionRequest) -> bool {
         let mut asked = self.now();
         let is_first = matches!(*asked, Asked::NotYet);
         if is_first {
-            *asked = Asked::Waits(question, request.clone());
+            *asked = Asked::Waits(put, request.clone());
             self.news.notify_all();
         }
         is_first
@@ -89,7 +93,7 @@ impl Early {
     fn hears(&self, answer: Result<Answer, AiTrouble>) {
         let mut asked = self.now();
         *asked = match std::mem::take(&mut *asked) {
-            Asked::Waits(question, request) => Asked::Answered(question, request, answer),
+            Asked::Waits(put, request) => Asked::Answered(put, request, answer),
             other => other,
         };
         self.news.notify_all();
@@ -105,10 +109,11 @@ impl Early {
         has_task
     }
 
-    /// Waits for it if it is still on its way. Nothing if it was asked something else, or not in time.
+    /// Waits for it if it is still on its way. Nothing if it was asked something else, another source, or not in time. How sure it has
+    /// to be is different for each source. Only a trouble counts for all of them: the AI has begun then, and nobody asks once more.
     fn takes(
         &self,
-        question: Question,
+        put: Put,
         request: &DecisionRequest,
         signal: &Signal,
     ) -> Option<Result<Answer, AiTrouble>> {
@@ -117,11 +122,12 @@ impl Early {
         loop {
             let longest = match &*asked {
                 Asked::NotYet => MOST,
-                Asked::Waits(was, sent) if *was == question && is_same(sent, request) => {
+                Asked::Waits(was, sent) if *was == put && is_same(sent, request) => {
                     LONGEST_DECISION
                 }
                 Asked::Answered(was, sent, answer)
-                    if *was == question && is_same(sent, request) =>
+                    if (*was == put || was.0 == put.0 && answer.is_err())
+                        && is_same(sent, request) =>
                 {
                     let answer = answer.clone().map(|it| it.now_in(sent, request));
                     *asked = Asked::Taken;
@@ -189,7 +195,7 @@ impl Aside {
         request: &DecisionRequest,
         signal: &Signal,
     ) -> Result<Answer, AiTrouble> {
-        if !self.early.begins(question, request) {
+        if !self.early.begins(Put(question, self.from()), request) {
             self.signal.stop();
             return Err(AiTrouble::Stopped);
         }
@@ -255,7 +261,8 @@ impl Known {
         signal: &Signal,
     ) -> Result<Answer, AiTrouble> {
         let early = lock(&self.early).take();
-        let answer = early.and_then(|early| early.takes(question, request, signal));
+        let put = Put(question, self.from());
+        let answer = early.and_then(|early| early.takes(put, request, signal));
         match answer {
             Some(Ok(answer)) => {
                 *lock(&self.used) = answer.usage;

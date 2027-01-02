@@ -3,9 +3,10 @@
 
 use super::early::{a_while, asked, begins, cents, pressed};
 use super::*;
+use crate::decisions::tests::has_key_of;
 use crate::draft::fake::{Decisions, Says};
 use openctrl_core::ai::AiTrouble;
-use openctrl_core::decisions::{Deciding, DecisionsFrom};
+use openctrl_core::decisions::{Deciding, DecisionsFrom, KeyOf};
 use openctrl_core::{AboutDeciding, Source};
 
 const WITH_DECISIONS: [Deciding; 3] = [
@@ -118,6 +119,30 @@ fn a_decision_for_other_words_or_another_list_is_dropped() {
             a_while();
             assert_eq!(cents(&tools), questions as f64, "{way:?} {words}");
         }
+    }
+}
+
+/// Each model has to be more or less sure before something is pressed. So the answer of one says nothing for another one.
+#[test]
+fn what_one_source_picked_early_is_not_pressed_for_another() {
+    for way in WITH_DECISIONS {
+        let says = [Says::Press("New note"), Says::Press("New note"), Says::Done];
+        let (tools, decisions) = tools(way, &says);
+        has_key_of(&tools.0.keys, KeyOf::OpenAi);
+        let mut desk = begins(tools.clone());
+        desk.engine.hears(NEW_NOTE, true);
+        eventually(|| decisions.questions() == 1);
+        a_while();
+        *tools.0.decisions_from.lock().unwrap() = Some(DecisionsFrom::OpenAi);
+        desk.hears(NEW_NOTE);
+        assert_eq!(desk.answer(), "Done", "{way:?}");
+        assert_eq!(pressed(&tools), 1);
+        let with = decisions.with.lock().unwrap().clone();
+        let with: Vec<_> = with.into_iter().map(|(from, _)| from).collect();
+        let (first, then) = with.split_first().unwrap();
+        assert_eq!(*first, DecisionsFrom::Gemini);
+        let questions = 1 + usize::from(way == Deciding::DecisionsFirst);
+        assert_eq!(then, vec![DecisionsFrom::OpenAi; questions], "{way:?}");
     }
 }
 
