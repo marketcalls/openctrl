@@ -8,7 +8,7 @@ use gpui::{Bounds, Context, Entity, EventEmitter, Pixels, Point, point, px, size
 use openctrl_core::film::Source;
 use openctrl_core::screen::Place;
 use openctrl_core::taking::Shown;
-use openctrl_core::taking::choose::{Choice, Done, Order, Screen};
+use openctrl_core::taking::choose::{Choice, Done, Kind, Order, Screen};
 
 /// What came of the mouse or a key, for the studio.
 pub enum Wants {
@@ -21,6 +21,8 @@ pub enum Wants {
 }
 
 impl EventEmitter<Wants> for Chooser {}
+
+const SOUNDS: [Source; 2] = [Source::Voice, Source::Computer];
 
 pub struct Chooser {
     pub choice: Choice,
@@ -117,6 +119,19 @@ impl Chooser {
         self.choice.with().has(source) && self.devices.refusal(source).is_none()
     }
 
+    /// Why nothing of it would be recorded, as far as anybody knows. Only sound needs one of its sounds, and everything else the screen.
+    pub(super) fn refusal(&self) -> Option<String> {
+        if !self.choice.is_only_sound() {
+            return self.devices.refusal(Source::Screen).map(str::to_owned);
+        }
+        let with = self.choice.with();
+        let wanted = SOUNDS.into_iter().filter(|source| with.has(*source));
+        let refusals: Option<Vec<_>> = wanted.map(|it| self.devices.refusal(it)).collect();
+        refusals
+            .filter(|all| !all.is_empty())
+            .map(|all| all.join(". "))
+    }
+
     /// For what was said. Whoever asks sees to it that the picture is taken.
     pub fn follow(&mut self, orders: &[Order], cx: &mut Context<Self>) -> Done {
         self.is_touched();
@@ -129,6 +144,13 @@ impl Chooser {
                 Order::Preset(_) => self.devices.names_all(with),
                 _ => {}
             }
+        }
+        // It may have turned them on by itself, and without them there is nothing at all.
+        let is_named =
+            |order: &Order| matches!(order, Order::Kind(Kind::OnlySound) | Order::Preset(_));
+        if self.choice.is_only_sound() && orders.iter().any(is_named) {
+            let sounds = SOUNDS.into_iter().filter(|source| with.has(*source));
+            sounds.for_each(|source| self.devices.names(source));
         }
         self.looks(cx);
         done

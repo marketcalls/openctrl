@@ -75,6 +75,9 @@ const TOO_LONG: [&str; 2] = [
     "No area was chosen, so there is no picture.",
     "No area was chosen, so nothing is recorded.",
 ];
+/// The same two for only sound, which has no area.
+const OTHER_SCREENS_SOUND: &str = "The screens have changed. Say “record only sound” once more.";
+const NOT_STARTED: &str = "Nobody said “start”, so nothing is recorded.";
 
 /// What the person wants of the area.
 #[derive(Clone, Debug)]
@@ -159,6 +162,23 @@ struct Now {
     /// The system asks the person for something, and the windows are away until they have answered.
     is_asking: bool,
     is_video: bool,
+    is_only_sound: bool,
+}
+
+impl Now {
+    fn other_screens(&self) -> &'static str {
+        match self.is_only_sound {
+            true => OTHER_SCREENS_SOUND,
+            false => words(OTHER_SCREENS, self.is_video),
+        }
+    }
+
+    fn too_long(&self) -> &'static str {
+        match self.is_only_sound {
+            true => NOT_STARTED,
+            false => words(TOO_LONG, self.is_video),
+        }
+    }
 }
 
 /// From outside.
@@ -389,9 +409,9 @@ impl Studio {
             let is_gone = |it: &WindowHandle<AreaWindow>| it.update(cx, |_, _, _| ()).is_err();
             let why = match () {
                 () if windows.iter().any(is_gone) => Some(""),
-                () if now.displays != displays => Some(words(OTHER_SCREENS, now.is_video)),
+                () if now.displays != displays => Some(now.other_screens()),
                 () if was_free && now.is_working => Some(""),
-                () if idle >= STAY => Some(words(TOO_LONG, now.is_video)),
+                () if idle >= STAY => Some(now.too_long()),
                 () => None,
             };
             if let Some(why) = why {
@@ -439,6 +459,7 @@ impl Studio {
             is_working,
             is_asking: chooser.devices.is_asking,
             is_video: chooser.choice.is_video(),
+            is_only_sound: chooser.choice.is_only_sound(),
         })
     }
 }

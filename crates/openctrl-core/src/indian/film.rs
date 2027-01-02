@@ -173,14 +173,12 @@ fn with_sources(names: &mut Vec<&str>) -> Option<String> {
     let mut all = String::new();
     while let Some(at) = names.iter().position(|it| ["with", "without"].contains(it)) {
         let word = names.remove(at);
-        let before = names[..at]
-            .iter()
-            .rev()
-            .take_while(|it| is_source(it))
-            .count();
+        // "With only my voice" turns the other sound off. In "only without my voice", it says nothing about a sound.
+        let is_source = |it: &&&str| is_source(it) || word == "with" && **it == "only";
+        let before = names[..at].iter().rev().take_while(is_source).count();
         let sources = match before {
             0 => {
-                let behind = names[at..].iter().take_while(|it| is_source(it)).count();
+                let behind = names[at..].iter().take_while(is_source).count();
                 at..at + behind
             }
             before => at - before..at,

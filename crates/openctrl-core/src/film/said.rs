@@ -27,8 +27,8 @@ pub use ask::{answer, request};
 pub use during::{EndsAnd, EndsBefore, during, ends_and, ends_before, names_the_recording};
 pub use kept::{Wanted, wanted, wanted_with_its_end};
 pub use silent::makes_silent;
-pub(crate) use start::named_sources;
 pub use start::read;
+pub(crate) use start::{named_sources, records_sounds_alone, sounds_alone};
 
 use super::{Cut, Millis, Order};
 use crate::editor;

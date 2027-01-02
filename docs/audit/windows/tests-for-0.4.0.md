@@ -152,6 +152,10 @@ it is saved.
 
 - [ ] "Record this window with my voice", speak for 20 seconds, "stop". Picture and voice go together.
 - [ ] "Record the whole screen with the sound of the computer". Plug in headphones in the middle. Leave a silent part in it.
+- [ ] "Record a video" in the menu of openctrl, then press Only sound. The screen is not dark, and only My voice and Sound of the
+      computer are left. Press Start, speak, and say "stop". Once more at 150 and at 200 percent: every word on the bar can be read.
+- [ ] Press Only sound again, and double-click a file on the desktop: nothing begins. Say "record only my voice, cancel": the bar is
+      gone, and nothing was recorded.
 - [ ] Hide an app and open, move and close it while you record. Switch windows with Alt and Tab, change the virtual desktop, and
       rest the mouse on the task bar, so that the small pictures appear. **It is never to be seen.** (10)
 - [ ] The same with the page of a hidden website in a browser.

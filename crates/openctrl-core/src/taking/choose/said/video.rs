@@ -1,10 +1,20 @@
 //! What somebody says about a video while they choose: that it is one, what is recorded with it, and that it begins.
 
-use super::{Order, is_a_thing, one, orders};
+use super::{Order, is_a_thing, one};
 use crate::film::{Source, named_sources};
 
 /// "Make it a video", "a picture instead". It only changes what the bar is about, and nothing is taken and nothing recorded.
 pub(super) fn makes(words: &[&str]) -> Option<Order> {
+    let words = what_it_becomes(words);
+    match () {
+        () if is(VIDEO, words) => Some(Order::Video(true)),
+        () if is(PICTURE, words) => Some(Order::Video(false)),
+        () => None,
+    }
+}
+
+/// The words behind "make it", "switch to" and the like, and before "instead".
+pub(super) fn what_it_becomes<'a, 'b>(words: &'b [&'a str]) -> &'b [&'a str] {
     let words = match words {
         [
             "make" | "take" | "change" | "switch" | "turn" | "do",
@@ -23,14 +33,9 @@ pub(super) fn makes(words: &[&str]) -> Option<Order> {
         }
         rest => rest,
     };
-    let words = match words {
+    match words {
         [rest @ .., "instead" | "mode"] => rest,
         rest => rest,
-    };
-    match () {
-        () if is(VIDEO, words) => Some(Order::Video(true)),
-        () if is(PICTURE, words) => Some(Order::Video(false)),
-        () => None,
     }
 }
 
@@ -117,7 +122,10 @@ pub(super) fn sources(words: &[&str]) -> Option<Vec<Order>> {
 }
 
 fn named(words: &[&str], is_on: bool) -> Option<Vec<Order>> {
-    let all = named_sources(words)?;
+    // "Turn off only my voice" says nothing about the other sound, and must not turn it on.
+    let words = words.iter().copied();
+    let words: Vec<_> = words.filter(|it| is_on || *it != "only").collect();
+    let all = named_sources(&words)?;
     let orders = all.into_iter().map(|(source, on)| {
         // "Turn off" turns around what stands before the name, which is nothing there.
         let on = Some(on == is_on);
@@ -130,8 +138,11 @@ fn named(words: &[&str], is_on: bool) -> Option<Vec<Order>> {
     (!orders.is_empty()).then_some(orders)
 }
 
-/// "Window three with my voice": something else, and then what is recorded with it.
-pub(super) fn with_sources(words: &[&str]) -> Option<Vec<Order>> {
+/// "Window three with my voice": something else, which `reads` knows, and then what is recorded with it.
+pub(super) fn with_sources(
+    words: &[&str],
+    reads: fn(&[&str]) -> Option<Vec<Order>>,
+) -> Option<Vec<Order>> {
     let begins = |word: &str| matches!(word, "with" | "without" | "including" | "plus" | "no");
     let mut places = (1..words.len()).filter(|at| begins(words[*at]));
     places.find_map(|at| {
@@ -140,7 +151,7 @@ pub(super) fn with_sources(words: &[&str]) -> Option<Vec<Order>> {
             [before @ .., "and" | "but"] => before,
             before => before,
         };
-        let mut all = orders(before)?;
+        let mut all = reads(before)?;
         all.extend(named);
         Some(all)
     })

@@ -207,8 +207,9 @@ If you often take the same picture, keep the way. Take it once, and then say a n
 | "rename my report picture to weekly picture" | Another name |
 | "forget my report picture" | It is gone. "Undo" brings it back |
 
-It works with the window in front, the whole screen, an area, a whole page and [videos](videos.md). It does not work with one app,
-one display or one button. There is room for 50.
+It works with the window in front, the whole screen, an area, a whole page, [videos](videos.md) and only sound. It does not work with
+one app, one display or one button. There is room for 50. While you choose on the darker screen, "call this my report picture" keeps
+what is chosen at that moment.
 
 ## Where everything is, and for how long
 

@@ -99,9 +99,15 @@ fn draws(name: &str, dark: bool, (width, height): (f32, f32), sentences: &[&str]
                     pointer: true,
                     ..Way::default()
                 };
+                let note = Way {
+                    what: preset::What::OnlySound,
+                    my_voice: true,
+                    ..Way::default()
+                };
                 let keep = |settings: &mut Settings| {
                     settings.presets.keep("report picture", way).unwrap();
                     settings.presets.keep("lesson video", lesson).unwrap();
+                    settings.presets.keep("voice note", note).unwrap();
                 };
                 home.change(keep, cx);
             });
@@ -120,9 +126,13 @@ fn draws(name: &str, dark: bool, (width, height): (f32, f32), sentences: &[&str]
                         });
                         continue;
                     }
-                    "preset" | "preset for videos" => {
+                    "preset" | "preset for videos" | "preset for only sound" => {
                         let preferences = chooser.read(cx).preferences.read(cx);
-                        let place = usize::from(*sentence != "preset");
+                        let place = match *sentence {
+                            "preset" => 0,
+                            "preset for videos" => 1,
+                            _ => 2,
+                        };
                         let preset = &preferences.settings().presets.all()[place];
                         vec![Order::Preset(preset.clone())]
                     }
@@ -163,5 +173,10 @@ fn area() {
         let without = ["a video", "no camera is there", "form"];
         draws(&name("video-without-camera"), dark, SCREEN, &without);
         draws(&name("video-small"), dark, (683.0, 384.0), &video);
+        let sound = ["a video", "only my voice and the sound of the computer"];
+        draws(&name("sound"), dark, SCREEN, &sound);
+        draws(&name("sound-window"), dark, (910.0, 512.0), &sound);
+        let note = ["preset for only sound"];
+        draws(&name("sound-small"), dark, (683.0, 384.0), &note);
     }
 }

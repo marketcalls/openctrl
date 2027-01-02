@@ -187,16 +187,20 @@ impl AreaWindow {
         let frames = choice.frames().into_iter().map(here);
         let frame = frames.into_iter().find(|it| it.intersects(&whole));
         // The window that a click would choose is bright, too, before anything is chosen.
+        let has_picture = !choice.is_only_sound();
         let below = match self.under(cx) {
-            Under::Window(place) if choice.area().is_none() => Some(here(place)),
+            Under::Window(place) if has_picture && choice.area().is_none() => Some(here(place)),
             _ => None,
         };
         let bright = frame.or(below);
         let pink = self.theme.pointer;
-        let mut drawn: Vec<AnyElement> = around(bright, all)
-            .into_iter()
-            .map(|it| at(it).bg(rgba(DARK)).into_any_element())
-            .collect();
+        // Without a picture nothing is missing on the screen.
+        let dark = has_picture.then(|| around(bright, all));
+        let dark = dark.into_iter().flatten().map(|it| {
+            let piece = at(it).bg(rgba(DARK)).debug_selector(|| "dark".into());
+            piece.into_any_element()
+        });
+        let mut drawn: Vec<AnyElement> = dark.collect();
         if let Some(bright) = bright {
             let line = at(bright.dilate(LINE / 2.0))
                 .border(LINE)

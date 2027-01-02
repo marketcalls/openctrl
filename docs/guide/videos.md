@@ -17,7 +17,8 @@ camera, and nothing of it on Windows. Begin with a short video and look at it be
 | "record the second display" | That display |
 | "record the notes app", "record the browser window" | The window of that app. If several fit, each gets a number, and you say one |
 | "record an area" | The area that you [choose](pictures.md#choose-an-area) on the darker screen. Then say "start" |
-| "record only my voice" | Only sound |
+| "record only sound" | Only sound, without a picture: your voice and what the computer plays. It begins at once |
+| "record only my voice" | Only sound, of you |
 | "record only the sound of the computer" | Only sound, of what plays |
 
 | You add | What it does |
@@ -36,8 +37,18 @@ camera, and nothing of it on Windows. Begin with a short video and look at it be
   you said, it is the one in front.
 - **Only you can begin a recording.** No AI can, no saved task and no coding agent. "Try again" does not do it either: say the whole
   sentence once more.
-- **With the mouse:** "Record a video" in the menu of openctrl. Choose Area, Window or Whole screen, then My voice, Sound of the
-  computer, Camera and Pointer, and press Start. A recording of only sound can be started only by voice so far.
+- **With the mouse:** "Record a video" in the menu of openctrl. Choose Area, Window, Whole screen or Only sound, then My voice, Sound
+  of the computer, Camera and Pointer, and press Start.
+- **Only sound, without a picture:** press Only sound there, or say "only sound". What was on for the video stays on. If neither sound
+  was on, both go on. Say "only my voice" or "only the sound of the computer" for one of them. The screen is not dark then, because
+  nothing on it is recorded, and there is no camera and no pointer. "Window one", "the whole screen" or a click on a window brings the
+  picture back. A double click begins nothing there: look first at what it has chosen.
+- **"Record only sound" begins at once,** so you do not see the switches. It records both sounds. If you have turned one of them off
+  in the bar before, that one stays off. "Undo" does not turn your voice on again either.
+- **If you change your mind in the middle of the sentence,** say "cancel" or "stop". "Record only my voice, cancel" closes the bar and
+  records nothing. So does "take it, cancel" for a picture.
+- **Keep it for the next time:** with the bar open, say "call this my voice note". After that, "record my voice note" begins it at
+  once, also without the bar.
 - **What your system wants to know.** On a Mac, Screen Recording has to be allowed, and macOS asks for the microphone and the camera
   when you first want them. If openctrl may not use one of the two, it records without it, and the sign says why.
 

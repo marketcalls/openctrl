@@ -125,28 +125,57 @@ fn the_last_recording_gives_its_way_a_name() {
     assert!(text.contains("“record my lesson video” records"), "{text}");
     desk.says("record my lesson video");
     assert_eq!(desk.recorded(), [first]);
-    desk.says("record only my voice");
+    desk.shows(&["Notes"]);
+    desk.says("record the notes app");
     let Scene::Answer { title, text, .. } = desk.says("keep this as my diary video") else {
         panic!("nothing could be recorded in that way");
     };
     assert!((title + &text).contains("the whole screen"));
 }
 
+/// "Record my voice note" is the same again, and the sentence says which sounds it has.
+#[test]
+fn a_recording_of_only_sound_gives_its_way_a_name_too() {
+    let mut desk = Desk::new();
+    desk.says("record only my voice");
+    let first = desk.recorded().remove(0);
+    assert_eq!(first.what, What::OnlySound);
+    let Scene::Done { text, .. } = desk.says("keep this as my voice note") else {
+        panic!("it has no name");
+    };
+    assert!(
+        text.contains("“record my voice note” records only your voice"),
+        "{text}"
+    );
+    assert_eq!(desk.says("record my voice note"), records());
+    assert_eq!(desk.recorded(), [first]);
+    assert!(desk.took().is_empty());
+}
+
 /// A button and what was said end in the same place.
 #[test]
 fn a_window_records_as_well() {
-    let mut desk = Desk::new();
-    let record = Record {
-        with: With {
-            my_voice: true,
-            ..With::default()
-        },
-        ..Record::of(What::Screen)
+    let with_voice = With {
+        my_voice: true,
+        ..With::default()
     };
-    let about = AboutVideo::Record(record.clone());
-    desk.asks(|engine, show| engine.video(about, show));
-    assert_eq!(desk.next(), records());
-    assert_eq!(desk.recorded(), [record]);
+    let only_voice = With {
+        my_voice: true,
+        computer: false,
+        camera: false,
+        pointer: false,
+    };
+    for (what, with) in [(What::Screen, with_voice), (What::OnlySound, only_voice)] {
+        let mut desk = Desk::new();
+        let record = Record {
+            with,
+            ..Record::of(what)
+        };
+        let about = AboutVideo::Record(record.clone());
+        desk.asks(|engine, show| engine.video(about, show));
+        assert_eq!(desk.next(), records());
+        assert_eq!(desk.recorded(), [record]);
+    }
 }
 
 #[test]

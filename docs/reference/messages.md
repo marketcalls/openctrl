@@ -487,9 +487,12 @@ If a long page is not complete, you get what there is, with one of these:
 | `You have not taken an area yet. Draw one, or say “window one”.` | For "the same area as last time" |
 | `A video has no long page. Say “a window”, or “make it a picture” for the page.` | |
 | `Only a picture has words to copy. Say “make it a picture” first.` | |
-| `The screens have changed. Say “take a picture of an area” once more.` | Or `… “record an area” once more.` |
+| `Nothing would be recorded. Say “my voice” or “the sound of the computer”, or press one of them.` | Only sound is chosen, and both are off |
+| `Only sound has no camera. Say “the whole screen with the camera” for a video with it.` | Also for the pointer |
+| `Only sound has no area. Say “window one” or “the left half” for a video with a picture.` | You said "bigger" or something like it |
+| `The screens have changed. Say “take a picture of an area” once more.` | Or `… “record an area” once more.`, `… “record only sound” once more.` |
 | `The system keeps the keys for another app. Say what you want to take, or draw it with the mouse.` | The keys of the keyboard do nothing there. Your voice and the mouse do |
-| `No area was chosen, so there is no picture.`, `No area was chosen, so nothing is recorded.` | |
+| `No area was chosen, so there is no picture.`, `No area was chosen, so nothing is recorded.`, `Nobody said “start”, so nothing is recorded.` | The last one for only sound |
 
 ### In the editor
 

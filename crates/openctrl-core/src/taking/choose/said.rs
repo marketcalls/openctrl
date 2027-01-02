@@ -4,11 +4,13 @@
 //! "take it" mean something else.
 
 mod changes;
+mod sound;
 mod video;
 
 use super::{Kind, Of, Order, Part};
 use crate::answer::{nth, only_number};
-use crate::indian::{choosing, film};
+use crate::film::named_sources;
+use crate::indian;
 use crate::spoken::plain_words;
 use crate::sum;
 use crate::taking::Then;
@@ -30,40 +32,70 @@ pub fn read(text: &str) -> Option<Vec<Order>> {
         return orders;
     }
     // "Teesri window" is the third one, and not one that is called so.
-    let translated = || in_english(&choosing::in_english(text)?);
-    let about_video = || in_english(&film::while_choosing(text)?);
+    let translated = || in_english(&indian::choosing::in_english(text)?);
+    let about_video = || in_english(&indian::film::while_choosing(text)?);
     translated().or_else(about_video).or(orders)
 }
+
+/// Whether it is nothing but "no picture", and what it says.
+type Clause = (bool, Option<Vec<Order>>);
 
 fn in_english(text: &str) -> Option<Vec<Order>> {
     let parts = text.split([',', ';', '.', '!', '?', '।', '\n']);
     let parts = parts.map(plain_words).filter(|words| !words.is_empty());
-    let mut all = Vec::new();
-    for words in parts {
+    let clauses = parts.map(|words| {
         let words: Vec<_> = words.iter().map(String::as_str).collect();
-        all.extend(clause(&words)?);
+        (sound::says_no_picture(&words), clause(&words))
+    });
+    let clauses: Vec<Clause> = clauses.collect();
+    let mut all = Vec::new();
+    for (at, (says_none, orders)) in clauses.iter().enumerate() {
+        if !(*says_none && says_what_instead(&clauses, at)) {
+            all.extend(orders.clone()?);
+        }
     }
-    // "Take it in five seconds" wants the five seconds first.
-    all.sort_by_key(|order| *order == Order::Take);
+    sound::belongs_to_its_picture(&mut all);
+    takes_last(&mut all);
     (!all.is_empty()).then_some(all)
+}
+
+/// "Only sound, no picture" says it twice, and "no picture, a video" says what instead. Neither of them wants to leave.
+fn says_what_instead(clauses: &[Clause], at: usize) -> bool {
+    let wants = |(place, (says_none, orders)): (usize, &Clause)| {
+        let is_video = |all: &[Order]| place > at && all.contains(&Order::Video(true));
+        let is_it = |all: &Vec<Order>| sound::is_alone(all) || is_video(all);
+        !says_none && orders.as_ref().is_some_and(is_it)
+    };
+    clauses.iter().enumerate().any(wants)
+}
+
+/// "Take it in five seconds" wants the five seconds first. Whoever says "cancel" as well wants nothing to begin, wherever that stands:
+/// "stop, now" and "cancel, okay" end with a word that would take it.
+fn takes_last(all: &mut Vec<Order>) {
+    let taken = all.iter().position(|order| *order == Order::Take);
+    let is_undone = taken.is_some_and(|at| all[at..].contains(&Order::Back));
+    all.retain(|order| *order != Order::Take);
+    if taken.is_some() && !is_undone && !all.contains(&Order::Leave) {
+        all.push(Order::Take);
+    }
 }
 
 fn clause(words: &[&str]) -> Option<Vec<Order>> {
     if words.len() > MOST_WORDS {
         return None;
     }
-    let is_around = |word: &&&str| {
+    let is_around = |word: &&str| {
         matches!(
-            **word,
-            "please" | "kindly" | "the" | "just" | "only" | "also" | "my" | "openctrl"
+            *word,
+            "please" | "kindly" | "the" | "also" | "my" | "openctrl"
         )
     };
-    let bare: Vec<_> = words
-        .iter()
-        .filter(|word| !is_around(word))
-        .copied()
+    let all = words.iter().copied().filter(|word| !is_around(word));
+    let all: Vec<_> = all
+        .map(|word| if word == "just" { "only" } else { word })
         .collect();
-    let bare = match &bare[..] {
+    let bare: Vec<_> = all.iter().copied().filter(|it| *it != "only").collect();
+    let [all, bare] = [&all, &bare].map(|it| match &it[..] {
         ["can" | "could" | "would" | "will", "you", rest @ ..]
         | ["i", "want" | "need" | "would", "to" | "like", rest @ ..]
         | ["ok" | "okay" | "and" | "then" | "now", rest @ ..]
@@ -71,14 +103,18 @@ fn clause(words: &[&str]) -> Option<Vec<Order>> {
         {
             rest
         }
-        bare => bare,
-    };
-    orders(bare)
+        it => it,
+    });
+    let is_meant = |all: &Vec<Order>| sound::is_meant_by_only(all) && sound::is_clear(words, all);
+    orders(all).filter(is_meant).or_else(|| orders(bare))
 }
 
 fn orders(words: &[&str]) -> Option<Vec<Order>> {
     if words.is_empty() {
         return None;
+    }
+    if let Some(all) = sound::alone(words).or_else(|| video::with_sources(words, sound::alone)) {
+        return Some(all);
     }
     // Before the windows, because "without the sound of the app" names none.
     if let Some(all) = video::starts(words).or_else(|| video::sources(words)) {
@@ -93,7 +129,7 @@ fn orders(words: &[&str]) -> Option<Vec<Order>> {
     if let Some(all) = taken_at_once(words) {
         return Some(all);
     }
-    if let Some(all) = video::with_sources(words).or_else(|| with_a_wish(words)) {
+    if let Some(all) = video::with_sources(words, orders).or_else(|| with_a_wish(words)) {
         return Some(all);
     }
     // "Bigger and a little lower".
@@ -493,9 +529,11 @@ fn size(words: &[&str]) -> Option<Order> {
     Some(Order::Size(width as f32, height as f32))
 }
 
-/// "The window of the calculator", "the calculator window". Without the word, a name can be anything.
+/// "The window of the calculator", "the calculator window". Without the word, a name can be anything. "A window with my voice" names a
+/// sound, and no window.
 fn named(words: &[&str]) -> Option<Order> {
     let name = match words {
+        ["window", "with", name @ ..] if named_sources(name).is_some() => return None,
         [
             "window" | "app",
             "of" | "from" | "called" | "named" | "with",

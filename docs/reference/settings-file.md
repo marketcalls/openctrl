@@ -161,13 +161,13 @@ Each entry of `presets` has a `name`, as you say it but without "my", and a `way
 
 | Key | Type and allowed values | First value | What it does |
 |---|---|---|---|
-| `what` | `"area"`, `"window"`, `"screen"`, `"long_page"`, `"words"`, `"video_of_area"`, `"video_of_window"`, `"video_of_screen"` | `"area"` | What is taken |
-| `pointer` | true or false | `false` | The pointer is in the picture |
+| `what` | `"area"`, `"window"`, `"screen"`, `"long_page"`, `"words"`, `"video_of_area"`, `"video_of_window"`, `"video_of_screen"`, `"only_sound"` | `"area"` | What is taken |
+| `pointer` | true or false | `false` | The pointer is in the picture. Not for only sound |
 | `wait_seconds` | A whole number | `0` | How long openctrl waits before it takes it |
 | `then` | `"edit"`, `"copy"`, `"save"` | `"edit"` | What happens right after that |
 | `saved_as` | null, `"png"`, `"jpeg"`, `"pdf"` | `null` | How it is saved. `null` means as always |
-| `my_voice` | true or false | `false` | Only for a video: what you say is in it |
-| `computer_sound` | true or false | `false` | Only for a video: what the computer plays is in it |
+| `my_voice` | true or false | `false` | Only for a video and for only sound: what you say is in it |
+| `computer_sound` | true or false | `false` | Only for a video and for only sound: what the computer plays is in it |
 | `camera` | true or false | `false` | Only for a video: the picture of the camera is in it |
 
 ### Language codes
