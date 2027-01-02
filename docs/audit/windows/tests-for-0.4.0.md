@@ -264,9 +264,8 @@ middle without a word, openctrl itself would end there, too.
 3. Take your hands off for about seven minutes.
 4. Search what it printed for NOT TESTED and for "FAILED".
 
-**It works if:** At the end stands "test result: ok". Two tests were shaky on the servers:
-"a_page_that_a_person_opens_comes_to_the_front" and "a_click_of_the_person_belongs_to_the_window_that_it_reached". If only one
-of these fails, close the browser window of the tests and do it once more. If
+**It works if:** At the end stands "test result: ok". If only "a_page_that_a_person_opens_comes_to_the_front" fails, open your
+browser once by hand, go through its first steps, close it, and do it once more. If
 "every_press_lands_at_its_place_while_the_mouse_moves" fails, write down all that it printed: then a click can land beside its
 button. **The worst:** a test about hands, stopping or the window in front fails each time.
 
@@ -328,8 +327,7 @@ microphone gives sound, and the clip is understood. **The worst:** a key counts 
 
 *If there is time · 35 minutes · on the Mac: tried on the screen*
 
-1. Close what nobody may see. Type: cargo run --release -p openctrl-desktop --example record-screen 5. If it says that there is
-   no such example, this build lacks the real tests of the Mac. Write that down and go on.
+1. Close what nobody may see. Type: cargo run --release -p openctrl-desktop --example record-screen 5.
 2. With your own AI signed in, type: cargo test -p openctrl-drivers --lib -- --ignored --nocapture the_real
 3. With a shared folder on another computer, type: OPENCTRL_SHARED="//computer/folder" cargo test -p openctrl-desktop --lib
    a_folder_on_another_computer -- --ignored --nocapture
@@ -363,6 +361,14 @@ test has shown nothing. In B2 these tests matter most, in this order:
 5. `a_window_that_changes_its_size_again_and_again_is_recorded_to_the_end`. On both servers openctrl itself ended there before, as
    after a crash. If the test ends in the middle and says nothing, that is this fault again.
 6. `how_large_a_video_windows_writes_and_reads`, which only measures. Write down what it prints.
+
+**All of B2 passes on both servers.** But there, NOT TRIED stood for the sound of the computer, of another app, of openctrl and of
+a hidden app, for the camera, for two displays, for a computer that somebody locks, for the copy that Windows makes of a window
+that hangs, and for what lies over a window that moves. Only a real computer can show these.
+
+**In B3, a click of openctrl stays at its place while a hand moves the mouse.** On the server that is like Windows 10, 17 of 8,188
+clicks had landed beside it, up to 49 pixels away. Since openctrl holds the pointer for that moment, it was none of 5,940 on each
+of the two servers. A real mouse has not been tried.
 
 **If number 2, 3 or 4 fails, stop there and repair it first.** Something hidden that can be seen in a video is the worst fault
 of this version.
