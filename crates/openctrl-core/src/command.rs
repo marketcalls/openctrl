@@ -76,6 +76,18 @@ pub fn asks_for_the_browser(wish: &Wish, apps: &[App]) -> bool {
     is_it(wish.in_english())
 }
 
+/// "Open the calculator", whatever that is. Only the app knows which ones are installed.
+pub(crate) fn opens_something(text: &str) -> bool {
+    let is_order = |text: &str| {
+        let text = bare(text);
+        let (named, words) = split(&text, &OPENING);
+        let it = plain_words(&words.join(" "));
+        named
+            && !matches!(&it[..], [] | [_] if it.iter().all(|it| ["it", "this", "that", "again"].contains(&it.as_str())))
+    };
+    is_order(text) || indian::in_english(text).is_some_and(|text| is_order(&text))
+}
+
 /// Whether this name, without an article, is no app but the browser that the person has chosen.
 pub fn is_the_browser(name: &str, apps: &[App]) -> bool {
     let words = plain_words(name);

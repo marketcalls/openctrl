@@ -62,8 +62,8 @@ pub use millis::{BLINK, Millis, Part};
 pub use order::{Back, During, Format, GIF_WIDE, Grow, Moment, Order, Size, Speed, Stretch, Use};
 pub(crate) use said::named_sources;
 pub use said::{
-    EndsAnd, Said, Seen, Wanted, answer, during, ends_and, makes_silent, names_the_recording, read,
-    request, understand, wanted,
+    EndsAnd, EndsBefore, Said, Seen, Wanted, answer, during, ends_and, ends_before, makes_silent,
+    names_the_recording, read, request, understand, wanted,
 };
 pub use sample::{RATE, frames, time};
 pub use state::{End, Note, Over, Phase, State, Warning};

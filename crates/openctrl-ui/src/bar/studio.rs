@@ -85,6 +85,14 @@ impl Bar {
         is_for_it
     }
 
+    /// What is left of a sentence that ended a recording: "stop recording and open the calculator". The rest is an order like any other.
+    pub(super) fn after_recording(&self, wish: Wish, cx: &mut Context<Self>) -> Wish {
+        let studio = self.studio.clone();
+        let rest =
+            studio.and_then(|it| it.update(cx, |it, cx| it.ends_recording_before(&wish, cx)));
+        rest.unwrap_or(wish)
+    }
+
     /// Whether they want something with what is offered that no button says.
     pub(super) fn studio_offer_hears(&self, wish: &Wish, cx: &mut Context<Self>) -> bool {
         let studio = self.studio.clone();

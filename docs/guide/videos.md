@@ -53,10 +53,14 @@ down. Drag it wherever you like. It is never in the video. If openctrl cannot sh
 | "remember this place", "mark this" | A marker, so that you find the place later |
 | "stop", "that is all" | It ends, and the video is kept. During the countdown nothing is left of it |
 | "stop recording and save it" | It ends, and then the second half happens. Also "and open it", "and copy it", "and send it to Mara" |
+| "stop recording and make a presentation about water" | It ends, and your AI begins with the presentation. The same with "open the calculator", "take a picture" and another recording |
 | "throw it away" | It ends, and the video is deleted. "Undo that" brings it back |
 
 **If your voice is in the video, everything else you say is for the video.** openctrl does nothing of it. Only these words count,
 and only if you are silent for a moment before and after them: "Wait, this one is wrong" pauses nothing.
+
+After "stop recording and", only an order that nobody gives to those who watch counts. "Stop recording and then you look at the list"
+stays in the video. With "openctrl" before it, or if your voice is not in the video, any order can follow.
 
 **If your voice is not in the video, nothing is different while the bar is open.** With the bar closed, only what names the
 recording or openctrl counts: "stop recording", "pause the recording", "stop recording and save it", or "openctrl" and what you

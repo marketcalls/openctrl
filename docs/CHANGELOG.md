@@ -96,7 +96,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   order for the task any more. openctrl does them beside it.
 - **Say in one sentence how a recording ends and what comes then.** "Stop recording and save it", "stop recording and send it to
   Mara". Right after it, "it" is always the video: "cut it", "delete it" and "cut off the first second" need no window before.
-  "Send it" and "insert it" wait until a task that runs is done, and do not change it.
+  "Send it" and "insert it" wait until a task that runs is done, and do not change it. Something else can follow as well: "stop
+  recording and make a presentation about water". Before, the recording went on, and the AI got the whole sentence.
 - **A video goes where you wanted it, also if its file takes minutes.** Say "insert it" and go on somewhere else. openctrl then
   brings the window back that you meant, waits until your hands rest, and looks whether the same thing is still open there. If it is
   not, nothing is pasted, and the video is kept.

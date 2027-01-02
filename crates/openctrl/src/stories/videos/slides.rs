@@ -482,3 +482,28 @@ fn what_is_ordered_elsewhere_has_nothing_to_do_with_what_is_open() {
     story.stage.until("it opens", Stage::has_cutter);
     goes_past_it(&mut story);
 }
+
+/// Nobody makes a pause between the two. What they say is in the video, and the bar is closed.
+#[test]
+fn a_recording_ends_and_the_slides_begin_in_one_sentence() {
+    if !has_videos() {
+        return;
+    }
+    for records in ["record the screen", "record the screen with my voice"] {
+        let mut story = Both::new(&format!("in-one-{}", records.len()));
+        story.will_make(&["Water", "Rivers"]);
+        story.stage.hears(records);
+        story.stage.until("the sign is there", Stage::has_sign);
+        story.is(Phase::Records);
+        let words = "stop recording and make a presentation about water";
+        match story.film().record().with.my_voice {
+            true => story.says(words),
+            false => story.stage.hears(words),
+        }
+        story.is_line("It is open");
+        assert!(!story.stage.has_sign());
+        assert_eq!(story.slides("Water"), ["Water", "Rivers"]);
+        let told = story.tools.0.said.lock().unwrap().clone();
+        assert!(!told.contains("stop recording"), "{told}");
+    }
+}

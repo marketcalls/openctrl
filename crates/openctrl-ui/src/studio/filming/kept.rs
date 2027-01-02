@@ -12,7 +12,7 @@ use crate::studio::{Deletion, Part, Studio};
 use gpui::Context;
 use openctrl_core::Wish;
 use openctrl_core::album::{Does, Id};
-use openctrl_core::film::{During, Wanted, ends_and, wanted};
+use openctrl_core::film::{During, Wanted, ends_and, ends_before, wanted};
 use openctrl_core::touch::takes_back;
 use std::time::{Instant, SystemTime};
 
@@ -209,19 +209,48 @@ impl Studio {
         if !is_meant || !self.is_recording() && !self.is_offered() {
             return false;
         }
-        self.ends_recording_and(Wish::spoken(ends.then, None), cx);
-        true
+        self.ends_recording_and(Wish::spoken(ends.then, None), cx)
     }
 
-    /// What they want with it waits until it is there.
-    pub fn ends_recording_and(&mut self, then: Wish, cx: &mut Context<Self>) {
+    /// What they want with the video waits until it is there. Anything else has nothing to do with it and begins at once, and for that
+    /// this returns false.
+    pub fn ends_recording_and(&mut self, then: Wish, cx: &mut Context<Self>) -> bool {
+        let is_for_it = wants(&then).is_some();
         if let Some(film) = &self.filming.film {
             film.stop();
-            self.filming.then = Some((then, self.leaving.begins()));
+            if is_for_it {
+                self.filming.then = Some((then, self.leaving.begins()));
+            }
             cx.notify();
-        } else {
+        } else if is_for_it {
             self.offer_hears(&then, cx);
         }
+        is_for_it
+    }
+
+    /// "Stop recording and open the calculator": it ends, and the second half comes back. Only to be asked for words that are surely for
+    /// openctrl and not for the video.
+    pub fn ends_recording_before(&mut self, wish: &Wish, cx: &mut Context<Self>) -> Option<Wish> {
+        if !self.is_recording() && !self.is_offered() {
+            return None;
+        }
+        // What has to stop is the task if they do not name the recording.
+        let is_clear = self.is_recording() && !self.engine.is_working();
+        let rest = |text| {
+            let ends = ends_before(text).filter(|it| it.is_named || is_clear)?;
+            Some(ends.then.to_owned())
+        };
+        let (own, english) = (rest(&wish.words), wish.english.as_deref().and_then(rest));
+        let then = match own {
+            Some(words) => Wish {
+                words,
+                english,
+                ..wish.clone()
+            },
+            None => Wish::spoken(&english?, None),
+        };
+        self.ends_recording_and(then.clone(), cx);
+        Some(then)
     }
 
     pub(super) fn does_what_they_said(&mut self, wish: &Wish, id: &Id, cx: &mut Context<Self>) {

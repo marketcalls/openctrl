@@ -524,6 +524,7 @@ If your voice is in it, these sentences count, alone and between two short pause
 | "go on", "continue", "continue recording", "resume recording", "start again" | It goes on |
 | "stop", "stop recording", "end the recording", "finish the video", "that is all", "I am done recording" | The end. "Stop" and Esc twice also end a task that runs |
 | "stop recording and save it", "end the recording and open it", "stop recording and send it to Mara" | The end, and then that with the video: save, copy, open, insert, send or cut it. "Stop and save it" counts as well, but beside a task and without your voice in the video it is for the task |
+| "stop recording and make a presentation about water", "stop the recording and open the calculator" | The end, and then that as an order of its own, or as more for a task that runs. If your voice is in the video, only a presentation, opening something, a picture or a recording can follow without "openctrl" before it |
 | "throw it away", "discard the recording", "delete this recording", "stop and delete it" | The end, and it goes to the trash. Not "delete the video" |
 | "remember this place", "mark this", "set a marker", "bookmark this", "marker" | A place to find again |
 

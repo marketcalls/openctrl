@@ -26,7 +26,7 @@ use gpui::{
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
 };
 use openctrl_core::sketch::OnScreen;
-use openctrl_core::{Part, Scene};
+use openctrl_core::{Part, Scene, Wish};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -94,6 +94,8 @@ pub struct Overlay {
     leaving: Option<Task<()>>,
     /// Stands in the bar when it opens next.
     first_words: Option<String>,
+    /// What they ordered in the sentence that ended a recording.
+    after_recording: Option<Wish>,
     asked_for_settings: bool,
     /// For a bar that is not there yet.
     news: Option<News>,
@@ -210,6 +212,7 @@ impl Overlay {
             was_at: None,
             leaving: None,
             first_words: None,
+            after_recording: None,
             asked_for_settings: false,
             news: None,
             listened: false,

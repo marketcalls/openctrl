@@ -208,3 +208,57 @@ fn what_follows_the_end_can_be_stopped(cx: &mut TestAppContext) {
     let shown = desk.shown(cx);
     assert!(matches!(shown, Some(Scene::Offer { .. })), "{shown:?}");
 }
+
+/// The end needs no sentence of its own, and the AI gets only the other half.
+#[gpui::test]
+fn a_recording_ends_and_another_order_begins_with_one_sentence(cx: &mut TestAppContext) {
+    for (words, then) in [
+        (
+            "stop recording and make a presentation about water",
+            "make a presentation about water",
+        ),
+        (
+            "Stop recording. Open the calculator.",
+            "Open the calculator.",
+        ),
+        (
+            "stop and what is the weather tomorrow",
+            "what is the weather tomorrow",
+        ),
+        ("रिकॉर्डिंग बंद करो और कैलकुलेटर खोलो", "कैलकुलेटर खोलो"),
+    ] {
+        let desk = Desk::new(cx);
+        let film = records(&desk, usual(), cx);
+        desk.hears(words, cx);
+        assert_eq!(*film.told.lock().unwrap(), [During::Stop], "{words}");
+        assert_eq!(desk.engine.submitted.take(), [then], "{words}");
+        is_over(&film, kept(), cx);
+        assert!(done(&desk).is_empty(), "{words}");
+    }
+}
+
+/// The rest is more for the task then, and "stop" alone may mean the task as well.
+#[gpui::test]
+fn what_follows_the_end_is_added_to_a_task(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    desk.works(cx);
+    desk.hears("stop and take the train", cx);
+    assert_eq!(desk.engine.added.take(), ["stop and take the train"]);
+    assert!(film.told.lock().unwrap().is_empty());
+    desk.hears("stop recording and add a slide about wells", cx);
+    assert_eq!(desk.engine.added.take(), ["add a slide about wells"]);
+    assert_eq!(*film.told.lock().unwrap(), [During::Stop]);
+}
+
+/// The ears hear it while the bar is closed, and it comes for the rest.
+#[gpui::test]
+fn the_bar_comes_for_an_order_behind_the_end(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    let moment = Moment::Aside(Aside::EndsAnd("open the calculator".into()));
+    desk.overlay.update(cx, |it, cx| it.hear(moment, cx));
+    cx.run_until_parked();
+    assert_eq!(*film.told.lock().unwrap(), [During::Stop]);
+    assert_eq!(desk.engine.submitted.take(), ["open the calculator"]);
+}

@@ -24,7 +24,7 @@ mod watch;
 mod when;
 
 pub use ask::{answer, request};
-pub use during::{EndsAnd, during, ends_and, names_the_recording};
+pub use during::{EndsAnd, EndsBefore, during, ends_and, ends_before, names_the_recording};
 pub use kept::{Wanted, wanted};
 pub use silent::makes_silent;
 pub(crate) use start::named_sources;

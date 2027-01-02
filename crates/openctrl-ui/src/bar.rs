@@ -690,6 +690,7 @@ impl Bar {
 
     fn submit(&mut self, wish: Wish, window: &mut Window, cx: &mut Context<Self>) {
         self.leaves = false;
+        let wish = self.after_recording(wish, cx);
         if self.says_what_is_shown(&wish, cx)
             || self.is_for_studio(&wish, cx)
             || self.is_about_openctrl(&wish, cx)

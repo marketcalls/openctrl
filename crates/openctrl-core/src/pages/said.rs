@@ -106,7 +106,9 @@ fn is_understood(heading: &str, text: &str) -> bool {
         "Ways with a name" => preset::read(text, &presets()).is_some(),
         "Start a recording" | "To begin a recording" => records(text),
         "While it records" | "While a recording runs" => {
-            film::during(text).is_some() || film::ends_and(text).is_some()
+            film::during(text).is_some()
+                || film::ends_and(text).is_some()
+                || film::ends_before(text).is_some_and(|it| it.is_sure)
         }
         "Go somewhere"
         | "Cut something out, and bring it back"

@@ -151,8 +151,9 @@ impl Bar {
         if wish.is_empty() {
             return;
         }
-        let (by_voice, which) = (*by_voice, which(choices));
-        let said = self.asked.hears(&wish, choices, by_voice, false);
+        let (choices, by_voice, which) = (choices.clone(), *by_voice, which(choices));
+        let wish = self.after_recording(wish, cx);
+        let said = self.asked.hears(&wish, &choices, by_voice, false);
         match said {
             Said::Choice(place) => self.engine.choose_aloud(place),
             Said::NumberMissing => {

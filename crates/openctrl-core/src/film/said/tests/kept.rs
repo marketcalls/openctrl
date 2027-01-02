@@ -298,3 +298,78 @@ fn a_recording_goes_on_if_the_rest_is_about_something_else() {
         assert_eq!(ends_and(text), None, "{text}");
     }
 }
+
+/// Somebody who shows how a thing is done says "stop" as well, so only what nobody can explain is sure.
+#[test]
+fn a_recording_ends_and_something_else_begins() {
+    for (text, then, is_sure) in [
+        (
+            "stop recording and make a presentation about water",
+            "make a presentation about water",
+            true,
+        ),
+        (
+            "Stop recording. Make a presentation about water.",
+            "Make a presentation about water.",
+            true,
+        ),
+        (
+            "stop the recording and open the calculator",
+            "open the calculator",
+            true,
+        ),
+        (
+            "end the recording, then take a picture of this",
+            "take a picture of this",
+            true,
+        ),
+        (
+            "रिकॉर्डिंग बंद करो और पानी पर एक प्रेजेंटेशन बनाओ",
+            "पानी पर एक प्रेजेंटेशन बनाओ",
+            true,
+        ),
+        ("रिकॉर्डिंग बंद करके कैलकुलेटर खोलो", "कैलकुलेटर खोलो", true),
+        (
+            "ரெக்கார்டிங்கை நிறுத்தி கால்குலேட்டரைத் திற",
+            "கால்குலேட்டரைத் திற",
+            true,
+        ),
+        (
+            "stop recording and write to Sam that I am late",
+            "write to Sam that I am late",
+            false,
+        ),
+        (
+            "stop recording and then you look at the list",
+            "you look at the list",
+            false,
+        ),
+        ("stop recording and thank you", "thank you", false),
+    ] {
+        let found = EndsBefore {
+            then,
+            is_named: true,
+            is_sure,
+        };
+        assert_eq!(ends_before(text), Some(found), "{text}");
+    }
+    let found = EndsBefore {
+        then: "open the calculator",
+        is_named: false,
+        is_sure: false,
+    };
+    assert_eq!(
+        ends_before("stop here and open the calculator"),
+        Some(found)
+    );
+    for text in [
+        "stop recording",
+        "stop recording, please",
+        "stop recording and save it",
+        "open the calculator and stop recording",
+        "the music stops and the lights go out",
+        "make a presentation about water",
+    ] {
+        assert_eq!(ends_before(text), None, "{text}");
+    }
+}

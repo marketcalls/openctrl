@@ -105,6 +105,10 @@ impl Bar {
             false => String::new(),
         };
         self.write(&still, cx);
+        let moment = match moment {
+            Moment::Over(wish) => Moment::Over(self.after_recording(wish, cx)),
+            moment => moment,
+        };
         let goes_on = match moment {
             Moment::Over(wish) if wish.is_empty() => {
                 if !paused {
