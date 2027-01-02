@@ -290,7 +290,7 @@ say this.
 | "use AI only", "decisions first", "AI and decisions together", "sort first", "AI only as before" | [Who decides](choosing-your-ai.md#who-decides) from now on: your AI alone, or also a quick model |
 | "turn off the decisions" | Your AI decides alone again |
 | "take the decisions from Jev", "use decisions first with Gemini" | Another source of the decisions |
-| "undo that", right after one of these | As it was before |
+| "undo that", right after one of these | As it was before. Also if you chose it while a task ran |
 | "what are you using?", "which way do you decide?" | Who decides, where the decisions come from, and which AI it is |
 | "use the key I copied", "I copied the key" | Tries the key on your clipboard, keeps it, and takes it off there |
 | "how do I add a key?" | Says how |

@@ -1,6 +1,6 @@
 //! What begins while the person still speaks. Nothing of it presses, types or sends anything.
 
-use super::{LocalEngine, Now, Opening, System, Task, lock, opened};
+use super::{LocalEngine, Now, Opening, System, Task, lock, opened, taking};
 use crate::draft::Draft;
 use crate::job::Job;
 use crate::services::about_ai;
@@ -80,7 +80,8 @@ impl<S: System> LocalEngine<S> {
             && is_worth_a_try(words)
             && meant(&wish, &known.apps) == Meaning::Unknown
             && !asks_for_the_browser(&wish, &known.apps)
-            && about_ai(&wish, &self.system.used_ais()).is_none();
+            && about_ai(&wish, &self.system.used_ais()).is_none()
+            && !taking::needs_no_ai(&wish, &self.worker, &task);
         if !is_for_the_ai || task.instead.is_some() || task.early.drafts >= MOST_DRAFTS {
             return;
         }

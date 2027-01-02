@@ -788,6 +788,32 @@ mod tests {
         );
     }
 
+    /// Some people stop in the middle, and "put the first one back in" is over there. Each sentence ends after each of its words once.
+    #[test]
+    fn a_sentence_can_end_after_any_word() {
+        check(
+            false,
+            &[
+                "put the first one back in",
+                "draw a red dot in",
+                "put a box in",
+                "write a text in",
+            ],
+        );
+        for sentence in [
+            "make a made in India presentation of the trip",
+            "make a thank you slide and a who we are slide about us",
+            "make a contact us presentation or ten to twelve slides of it",
+            "put a short and simple how to cook slide in it and make it the last of them",
+            "make a summary of the mail and a presentation out of it and send it to me",
+        ] {
+            let words: Vec<_> = sentence.split(' ').collect();
+            for end in 0..=words.len() {
+                wants_slides(&words[..end].join(" "));
+            }
+        }
+    }
+
     /// Speech to text writes no stops for some people, and then all that they say is one long sentence.
     #[test]
     fn a_long_sentence_takes_no_long_time() {

@@ -33,6 +33,7 @@ mod which;
 pub(crate) mod wider;
 pub(crate) mod words;
 
+pub(crate) use about::begins_with_a_new_one;
 pub use about::{has_consequences, is_harmless, is_only_for_a_picture};
 pub use ask::{answer, is_for_others, request};
 pub use asked::Asked;
@@ -41,7 +42,6 @@ pub use half::{misses, wants_the_other};
 
 use super::{Order, Said, Tool};
 use crate::slides::{comes_back, surely_goes_back};
-use crate::taking;
 use phrase::Sentence;
 
 /// What the editor knows at the moment when somebody says something.
@@ -86,15 +86,10 @@ pub fn understand(text: &str, seen: &Seen) -> Said {
         None if seen.can_redo && comes_back(&text.into()) => Said::Orders(vec![Order::Redo(1)]),
         None if surely_goes_back(&text.into()) => Said::Orders(vec![Order::Undo(1)]),
         None if about::is_a_story(&sentence) => Said::NotForTheEditor,
-        None if takes_another(text) => Said::NotForTheEditor,
+        None if about::begins_with_a_new_one(text) => Said::NotForTheEditor,
         None if about::is_about_the_picture(&sentence) => Said::ForTheAi,
         None => Said::NotForTheEditor,
     }
-}
-
-/// "Take a picture of the screen and save it": what is said about a picture there is about one that does not exist yet.
-fn takes_another(text: &str) -> bool {
-    taking::read(text).is_some() || taking::read_with_more(text).is_some()
 }
 
 fn orders(sentence: &Sentence) -> Option<Vec<Order>> {

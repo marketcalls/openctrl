@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::editor::{Spot, answered_number, place, sends, sends_video, shows_numbers};
+use crate::film;
 
 /// What is done before, what is sent with, and whether somebody gets it.
 #[track_caller]
@@ -119,6 +120,66 @@ fn what_is_made_elsewhere_is_not_the_picture() {
         "yes, send it to Mara",
         "make it clear where to click and send it to Mara",
         "write Draft on it and send it to Mara",
+    ] {
+        assert!(sent(text).is_some(), "{text}");
+    }
+}
+
+/// They want a new one, and somebody would get the one that happens to be open.
+#[test]
+fn what_is_taken_first_is_what_goes_out() {
+    let films = film::Seen {
+        length: film::Millis::of_seconds(48),
+        ..film::Seen::default()
+    };
+    for text in [
+        "take a picture of this window and send it to Mara",
+        "Take a picture of this window. Then send it to Mara.",
+        "take a picture of this window and put it on slide 2",
+        "take a picture of this window and copy it",
+        "take a picture of this window and save it",
+        "take a picture of this window. Put a red arrow on Save",
+        "wait five seconds and take a picture of this window and send it to Mara",
+        "take a screenshot and send it to Mara",
+        "take a screenshot and put it on slide 2",
+        "record this window and send it to Mara",
+        "screenshot lo aur Mara ko bhejo",
+        "screenshot lo aur chat pe Mara ko bhej do",
+        "स्क्रीनशॉट लो और मारा को भेजो",
+        "इस window की photo लो और मारा को भेजो",
+        "ஸ்கிரீன்ஷாட் எடு, மாராவுக்கு அனுப்பு",
+    ] {
+        assert_eq!(sent(text), None, "{text}");
+        assert_eq!(sends_video(text), None, "{text}");
+        assert_eq!(understand(text, &fresh()), Said::NotForTheEditor, "{text}");
+        assert_eq!(
+            film::understand(text, &films),
+            film::Said::NotForTheVideo,
+            "{text}"
+        );
+    }
+}
+
+/// "The photos from yesterday" are in the library, and the one that is open is none of them.
+#[test]
+fn other_pictures_are_not_the_one_that_is_open() {
+    for text in [
+        "Mara ko photos bhejo",
+        "Mara ku nethu edutha photos anuppu",
+        "Mara ku nethu edutha photos anuppu, best 3 podhum",
+        "कल की फोटो मारा को भेजो",
+        "मारा को मेरी आखिरी तस्वीर भेजो",
+        "मारा को तस्वीरें भेजो",
+        "மாராவுக்கு நேத்து எடுத்த படத்தை அனுப்பு",
+        "மாராவுக்கு வீடியோக்களை அனுப்பு",
+    ] {
+        assert_eq!(sent(text), None, "{text}");
+        assert_eq!(sends_video(text), None, "{text}");
+    }
+    for text in [
+        "इस photo को मारा को भेजो",
+        "कल मारा को फोटो भेजो",
+        "photo Mara ko bhejo",
     ] {
         assert!(sent(text).is_some(), "{text}");
     }

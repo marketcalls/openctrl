@@ -1,13 +1,14 @@
 //! What a sentence is about that is no order. What has to be thought about goes to an AI, and what has nothing to do with the
 //! picture to the rest of openctrl.
 
-use super::further::IT;
+use super::further::{IT, is_and};
 use super::phrase::{Phrase, Sentence};
-use super::reading::{Joint, joint, without_politeness};
-use super::words::Word;
+use super::reading::{Joint, MOST_WORDS, joint, without_politeness};
+use super::words::{Mark, Word};
 use super::{Seen, sends, slides};
+use crate::command::takes_from_screen;
 use crate::indian::{asks, pictures, writing};
-use crate::spoken::plain_words;
+use crate::spoken::{begin_of, plain_words};
 
 /// Only somebody who works on a picture says these, whatever they are about.
 const SURE_VERBS: &str = "draw|hide|highlight|erase|crop|blur|paint|underline|magnify|simplify|mirror|annotate|decorate|circle|\
@@ -103,6 +104,31 @@ pub(super) fn is_for_something_else(text: &str) -> bool {
     slides::are_ordered(text)
         || any_part(&Sentence::new(text, &seen), is_it)
         || is_a_story_in_indian(text)
+        || takes_a_new_one(text)
+}
+
+/// Whether something new is taken from the screen in one of its parts, in any language: "screenshot लो और मारा को भेजो".
+pub(super) fn takes_a_new_one(text: &str) -> bool {
+    let seen = Seen::default();
+    let sentence = Sentence::new(text, &seen);
+    let mut parts = slides::parts(&sentence.words);
+    parts.any(|part| slides::said(text, part).is_some_and(takes_from_screen))
+}
+
+/// Whether it begins with that: "take a picture of this window and put it on slide 2". Then all of it is about the new one, and neither
+/// the picture nor the video that is open has anything to do with it.
+pub(crate) fn begins_with_a_new_one(text: &str) -> bool {
+    let text = begin_of(text, MOST_WORDS);
+    let seen = Seen::default();
+    let sentence = Sentence::new(text, &seen);
+    let words = &sentence.words;
+    // "Wait five seconds and take a picture" has an "and" in itself, so every beginning counts.
+    let is_cut = |at: &usize| {
+        let next = words.get(at + 1);
+        words[*at].mark != Mark::Nothing || next.is_none_or(is_and)
+    };
+    let mut ends = (0..words.len()).filter(is_cut);
+    ends.any(|at| slides::said(text, &words[..=at]).is_some_and(takes_from_screen))
 }
 
 /// "एक चिट्ठी लिखो", "மீராவுக்கு ... எழுது", "मेरी डायरी में एक कविता लिखो": it belongs into a document, a mail or a chat. "कहानी पर arrow लगाओ"

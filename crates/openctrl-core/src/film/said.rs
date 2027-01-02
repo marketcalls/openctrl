@@ -138,6 +138,8 @@ pub fn understand(text: &str, seen: &Seen) -> Said {
         None if surely_goes_back(&text.into()) => Said::Orders(vec![Order::Undo(1)]),
         // A presentation has nothing to do with it, and is ordered the same way wherever the person is.
         None if wants_slides(begin_of(text, reading::MOST_WORDS)) => Said::NotForTheVideo,
+        // Neither has what comes new from the screen.
+        None if editor::begins_with_a_new_one(text) => Said::NotForTheVideo,
         // "Mute" and "louder" alone are for the loudspeaker, as everywhere else.
         None if local::read(text).is_some() => Said::NotForTheVideo,
         None if about::is_about_the_video(said.all(said.now())) || names_a_length(text) => {

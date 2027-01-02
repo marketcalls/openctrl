@@ -59,7 +59,7 @@ fn the_five_ways_are_chosen_by_their_names() {
         (
             DecisionsFirst,
             "decisions first|Decisions first!|use decisions first|decision first|take decisions first|switch to decisions first|\
-             use AI and decisions|use AI + decisions|AI + Decisions|use AI with decisions|use the decisions|use a decision model|\
+             use AI and decisions|use AI + decisions|AI + Decisions|AI plus decisions|use AI plus decisions|use AI with decisions|use the decisions|use a decision model|\
              I'd like decisions first|I would like decisions first|no, use decisions first|actually, decisions first",
         ),
         (
@@ -83,7 +83,7 @@ fn a_sentence_that_says_more_is_an_order() {
          use AI only for this letter|use AI only for this|use AI|AI|only AI|the only AI that I know|write AI only|\
          is this AI only|AI only works online|as before|like before|make it as before|\
          decisions first then the minutes|which decisions first|write decisions first|first decisions|decisions|the decisions|\
-         show me the decisions|AI and decisions|a talk about AI and decisions|read the page about AI and decisions|\
+         show me the decisions|AI and decisions|a talk about AI and decisions|a talk about AI plus decisions|read the page about AI and decisions|\
          AI and decisions together with Sam|together|don't use AI only|open decisions first|\
          type sort first|click sort first|search for AI only",
     );
@@ -272,10 +272,10 @@ fn openctrl_says_which_way_it_uses() {
         AboutDeciding::Which,
         "which way do you decide|Which way do you decide?|how do you decide|what are you using|What are you using?|\
          what are you using now|who decides|which way are you using|where do the decisions come from|\
-         where do you get the decisions from",
+         where do you get the decisions from|where do you get the decisions|where do you take your decisions",
     );
     none_say_it(
-        "what are you using for it|what are you using to write this|what is Sam using|which way is it to the station|\
+        "where do you get the decisions in this letter from|what are you using for it|what are you using to write this|what is Sam using|which way is it to the station|\
          which way do I decide|how do you decide what to buy|how do I decide|what do you use|who decides about the budget|\
          which way|what are they using|where do the decisions in this letter come from",
     );

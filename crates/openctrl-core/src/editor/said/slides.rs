@@ -56,10 +56,7 @@ pub(super) fn get_it(text: &str, words: &[Word], it: &Named) -> bool {
         return false;
     }
     let mut parts = parts(words);
-    let said = |part: &[Word]| -> Option<&str> {
-        let (first, last) = (part.first()?, part.last()?);
-        text.get(first.place.start..last.place.end)
-    };
+    let said = |part: &[Word]| said(text, part);
     let are_ordered = |part: &[Word]| said(part).is_some_and(are_ordered);
     let Some(first) = parts.next().filter(|part| are_ordered(part)) else {
         return false;
@@ -70,8 +67,14 @@ pub(super) fn get_it(text: &str, words: &[Word], it: &Named) -> bool {
     goes_along(first, true) || parts.any(|part| goes_along(part, are_ordered(part)))
 }
 
+/// These words as they stand in the text.
+pub(super) fn said<'a>(text: &'a str, words: &[Word]) -> Option<&'a str> {
+    let (first, last) = (words.first()?, words.last()?);
+    text.get(first.place.start..last.place.end)
+}
+
 /// Between the words that join two orders.
-fn parts(words: &[Word]) -> impl Iterator<Item = &[Word]> {
+pub(super) fn parts(words: &[Word]) -> impl Iterator<Item = &[Word]> {
     let ends = |word: &Word| word.mark != Mark::Nothing;
     let sentences = words.split_inclusive(ends);
     let parts = sentences.flat_map(|sentence| sentence.split(is_and));

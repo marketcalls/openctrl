@@ -13,7 +13,7 @@ use std::time::Duration;
 /// after one was taken, or if the name says so.
 pub(super) fn is_meant(said: &Said, last: &Last) -> bool {
     match said {
-        Said::Keep(name) => last.way().is_some() || preset::names_a_picture(name),
+        Said::Keep(name) => last.way().is_some() || preset::names_one(name),
         _ => true,
     }
 }

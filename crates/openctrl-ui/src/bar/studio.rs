@@ -13,7 +13,7 @@ use gpui::{App, Context, Entity, Window};
 use openctrl_core::film::During;
 use openctrl_core::slides::surely_goes_back;
 use openctrl_core::touch::takes_back;
-use openctrl_core::{Action, ForStudio, Scene, Wish};
+use openctrl_core::{AboutDeciding, Action, ForStudio, Scene, Wish, about_deciding};
 use std::time::{Instant, SystemTime};
 
 impl Bar {
@@ -131,7 +131,17 @@ impl Bar {
         if is_for_window {
             self.own = None;
         }
-        is_for_window || self.is_about_openctrl(wish, cx) || self.engine.answers_between(wish)
+        if is_for_window || self.is_about_openctrl(wish, cx) {
+            return true;
+        }
+        let is_answered = self.engine.answers_between(wish);
+        if is_answered
+            && about_deciding(wish).is_some_and(AboutDeciding::is_a_choice)
+            && let Some(studio) = self.studio.clone()
+        {
+            studio.update(cx, |studio, cx| studio.engine_did(Did::Choice, cx));
+        }
+        is_answered
     }
 
     /// Whether there is a sign that could go anywhere.

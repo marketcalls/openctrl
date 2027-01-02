@@ -130,6 +130,9 @@ impl Task {
     /// Whether they said right before how openctrl shall decide. In the apps, nothing was done then. What a coding agent has done since is
     /// newer.
     pub(super) fn chose_a_way_last(&self) -> bool {
+        if self.chose_a_way_beside() {
+            return true;
+        }
         let Some(last) = self.before.last().filter(|it| it.is_within(JUST_DONE)) else {
             return false;
         };

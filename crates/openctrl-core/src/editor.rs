@@ -15,6 +15,7 @@ pub use order::{
     Across, At, Crop, Format, Layer, LineUp, Nth, Order, OwnStyle, Ratio, Shift, Side, Spot, Turn,
     Use, Which,
 };
+pub(crate) use said::begins_with_a_new_one;
 pub use said::{
     Asked, Seen, Sends, answer, answered_number, has_consequences, is_for_others, is_harmless,
     is_only_for_a_picture, misses, place, request, sends, sends_video, shows_numbers, understand,

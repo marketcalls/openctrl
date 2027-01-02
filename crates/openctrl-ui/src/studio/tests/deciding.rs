@@ -7,7 +7,7 @@ use openctrl_core::album::Id;
 use openctrl_core::film;
 use openctrl_core::taking::Take;
 
-const SAID: [&str; 18] = [
+const SAID: [&str; 37] = [
     "use AI only",
     "AI only as before",
     "decisions first",
@@ -26,6 +26,25 @@ const SAID: [&str; 18] = [
     "पहले decisions",
     "AI only use pannu",
     "நான் copy பண்ண key-ஐ use பண்ணு",
+    "choose decisions first",
+    "pick AI only",
+    "select sort first",
+    "change to AI only",
+    "change to AI only as before",
+    "change to decisions first",
+    "change to AI and decisions together",
+    "change to sort first",
+    "remove my Google key",
+    "remove the Google key",
+    "keep the key I copied",
+    "save the key I copied",
+    "add a key",
+    "add my Google key",
+    "turn off the decisions",
+    "where do you get the decisions",
+    "पहले जैसा सिर्फ AI use करो",
+    "sirf AI pehle jaisa use karo",
+    "जो key मैंने copy की है उसे use करो",
 ];
 
 /// Only those that openctrl understands at all: how each of them is said is tested where that is.
@@ -169,4 +188,67 @@ fn undo_that_is_about_the_choice_and_then_about_the_library(cx: &mut TestAppCont
     // Otherwise the engine would press the key for it in the app behind.
     desk.hears("undo that", cx);
     assert_eq!(desk.engine.submitted.take(), [""; 0]);
+}
+
+/// The task goes on, and the arrow stays until they say it once more.
+#[gpui::test]
+fn undo_that_is_about_a_choice_beside_a_task_first(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    desk.says("take a picture", cx);
+    desk.engine_shows(picture(), cx);
+    let sheet = |cx: &mut TestAppContext| {
+        desk.studio
+            .update(cx, |studio, cx| studio.on_desk(cx).map(|(_, it)| it))
+            .unwrap()
+    };
+    let empty = sheet(cx);
+    desk.hears("draw an arrow in the middle", cx);
+    let marked = sheet(cx);
+    desk.works(cx);
+    desk.engine.is_about_itself.set(true);
+    desk.hears("use decisions first", cx);
+    assert_eq!(desk.engine.between.take(), ["use decisions first"]);
+    desk.hears("undo that", cx);
+    assert_eq!(desk.engine.between.take(), ["undo that"]);
+    assert!(sheet(cx).looks_like(&marked), "the arrow stays");
+    desk.engine.is_about_itself.set(false);
+    desk.hears("undo that", cx);
+    assert!(sheet(cx).looks_like(&empty), "and now it goes");
+    assert!(desk.engine.added.take().is_empty());
+}
+
+/// Most of it openctrl does alone, and what an AI would have thought meanwhile is paid.
+#[gpui::test]
+fn words_for_a_recording_are_not_told_early(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    desk.films.records(film::read("record the screen").unwrap());
+    cx.run_until_parked();
+    let hear = |moment, cx: &mut TestAppContext| {
+        desk.overlay.update(cx, |overlay, cx| {
+            overlay.hear(moment, cx);
+        });
+        cx.run_until_parked();
+    };
+    let told = |words: &str, cx: &mut TestAppContext| {
+        let so_far = Listening {
+            words: words.into(),
+            rests: true,
+            ..Listening::default()
+        };
+        desk.engine.so_far.take();
+        hear(Moment::Starting, cx);
+        hear(Moment::Listening(so_far), cx);
+        let told = desk.engine.so_far.take();
+        hear(Moment::Over("".into()), cx);
+        told.iter().any(|(it, _)| it == words)
+    };
+    for words in [
+        "end the recording",
+        "stop recording and save it",
+        "stop recording and open the calculator",
+        "pause the recording",
+    ] {
+        assert!(!told(words, cx), "{words}");
+    }
+    assert!(told("make a new note", cx), "that is for the engine");
 }

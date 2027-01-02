@@ -274,41 +274,51 @@ fn is_device(name: &str) -> bool {
     ["con", "prn", "aux", "nul"].contains(&name.as_str()) || numbered("com") || numbered("lpt")
 }
 
-/// Why it is not there, and what the person can say now.
+/// Why it is not there, and what the person can say now. They cannot name a folder, so every sentence here is one that works: a second
+/// try, a name, or the clipboard.
 pub(super) fn in_words(why: &io::Error, folder: &str) -> String {
     use ErrorKind::*;
     match why.kind() {
         StorageFull | QuotaExceeded | FileTooLarge => format!(
-            "There is no room for it in {folder}. It is still here.\nDelete something that you do not need, or say another folder."
+            "There is no room for it in {folder}. It is still here.\nDelete something that you do not need and say “save it” again, or \
+             say “copy it”."
         ),
-        // Windows has no setting for this, but its protection against ransomware keeps programs out of some folders.
-        PermissionDenied if cfg!(windows) => format!(
-            "I may not write into {folder}. It is still here.\nSay “save it in my pictures”, or another folder. If “Controlled folder \
-             access” is on in Windows Security, allow openctrl there."
-        ),
-        PermissionDenied => format!(
-            "I may not write into {folder}. It is still here.\nSay “save it in my pictures”, or allow openctrl to use this folder in the \
-             privacy settings of the system."
-        ),
+        PermissionDenied => not_allowed(folder, cfg!(windows)),
         ReadOnlyFilesystem => format!(
-            "Nothing can be saved in {folder}, because it can only be read. It is still here.\nSay “save it in my pictures”."
+            "Nothing can be saved in {folder}, because it can only be read. It is still here.\nSay “copy it”, and paste it where you \
+             need it."
         ),
         NotFound | NotADirectory => format!(
-            "The folder {folder} is not there any more. It is still here.\nSay “save it in my pictures”."
+            "The folder {folder} is not there any more. It is still here.\nBring the folder back and say “save it” again, or say “copy \
+             it”."
         ),
-        InvalidFilename => "This name does not work for a file. Say another one.".into(),
-        AlreadyExists => {
-            format!("There are too many with this name in {folder}. Say another name.")
+        InvalidFilename => {
+            "This name does not work for a file.\nSay “save it as” and another name.".into()
         }
+        AlreadyExists => format!(
+            "There are too many with this name in {folder}.\nSay “save it as” and another name."
+        ),
         _ => format!(
-            "{folder} did not take it. It is still here.\nSay “save it in my pictures”, or “save it” to try again."
+            "{folder} did not take it. It is still here.\nSay “save it” to try again, or “copy it”."
         ),
     }
+}
+
+/// Windows has no setting for this, but its protection against ransomware keeps programs out of some folders.
+fn not_allowed(folder: &str, on_windows: bool) -> String {
+    let allow = match on_windows {
+        true => "If “Controlled folder access” is on in Windows Security, allow openctrl there",
+        false => "Allow openctrl to use this folder in the privacy settings of the system",
+    };
+    format!(
+        "I may not write into {folder}. It is still here.\n{allow} and say “save it” again, or say “copy it”."
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openctrl_core::{editor, film};
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     use std::sync::atomic::AtomicBool;
     use std::thread;
@@ -619,6 +629,49 @@ mod tests {
             let text = in_words(&kind.into(), "Trips");
             assert!(text.contains("ay ") || text.contains("Delete"), "{text}");
             assert!(!text.contains("error"), "{text}");
+        }
+    }
+
+    /// What stands between the marks is what they say next, and nobody understands a folder there.
+    #[test]
+    fn what_it_tells_to_say_is_understood() {
+        use ErrorKind::*;
+        let kinds = [
+            StorageFull,
+            QuotaExceeded,
+            FileTooLarge,
+            PermissionDenied,
+            ReadOnlyFilesystem,
+            NotFound,
+            NotADirectory,
+            InvalidFilename,
+            AlreadyExists,
+            TimedOut,
+        ];
+        let mut texts = kinds.map(|kind| in_words(&kind.into(), "Trips")).to_vec();
+        texts.push(super::super::NO_FOLDER.into());
+        // Each system has words of its own for this one.
+        texts.extend([false, true].map(|on_windows| not_allowed("Trips", on_windows)));
+        for text in texts {
+            let mut all = 0;
+            for said in text.split('\u{201c}').skip(1) {
+                let said = said.split('\u{201d}').next().unwrap();
+                if said == "Controlled folder access" {
+                    continue; // the name of a switch in the system
+                }
+                // They say a name of their own behind it.
+                let said = match said.ends_with(" as") {
+                    true => format!("{said} plan"),
+                    false => said.into(),
+                };
+                let picture = editor::understand(&said, &editor::Seen::default());
+                assert!(matches!(picture, editor::Said::Orders(_)), "{said}: {text}");
+                let video = film::understand(&said, &film::Seen::default());
+                assert!(matches!(video, film::Said::Orders(_)), "{said}: {text}");
+                all += 1;
+            }
+            assert!(all > 0, "{text}");
+            assert!(!text.contains("another folder"), "{text}");
         }
     }
 

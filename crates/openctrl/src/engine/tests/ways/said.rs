@@ -148,3 +148,63 @@ fn a_first_name_is_the_model_only_for_whoever_uses_it() {
     let set = home::look(&person.folder).unwrap();
     assert_eq!(set.decisions_from, None, "nobody there has a key for it");
 }
+
+/// What they said last is what they want back, and not what the task does. Also if the task has ended since.
+#[test]
+fn a_choice_beside_a_task_is_taken_back_first() {
+    for has_ended in [false, true] {
+        let name = format!("undo-beside-{has_ended}");
+        let mut person = Person::new(&name, "Codex", &[KeyOf::Google]);
+        person.is_ready();
+        let tools = person.tools.clone();
+        let thinking = tools.0.thinking.lock().unwrap();
+        person.desk.hears(NEW_NOTE);
+        eventually(|| asked(&tools) == 1);
+        person.desk.says_meanwhile("use decisions first");
+        eventually(|| person.way() == Deciding::DecisionsFirst);
+        if !has_ended {
+            person.desk.says_meanwhile("undo that");
+            eventually(|| person.way() == Deciding::AiOnly);
+        }
+        drop(thinking);
+        assert_eq!(person.did(), by_the_ai(), "{has_ended}");
+        if has_ended {
+            let answer = person.says("undo that");
+            assert!(answer.contains("“AI only” is on"), "{answer}");
+            assert_eq!(person.way(), Deciding::AiOnly);
+        }
+        assert_eq!(asked(&tools), 2, "{has_ended}: no AI hears that");
+        let heard = tools.0.heard.lock().unwrap().join("\n").to_lowercase();
+        assert!(!heard.contains("undo that"), "{has_ended}");
+        // The next one is about what the task did.
+        person.is_ready();
+        person.says("undo that");
+        assert_eq!(person.way(), Deciding::AiOnly, "{has_ended}");
+        assert!(asked(&tools) > 0, "{has_ended}");
+    }
+}
+
+/// "And call it plan", said after the choice, is newer. So is the next order.
+#[test]
+fn what_was_ordered_after_a_choice_is_taken_back_before_it() {
+    let mut person = Person::new("undo-later", "Codex", &[KeyOf::Google]);
+    let done = || Ok(vec![AiStep::Done("Made it".into())]);
+    *person.tools.0.replies.lock().unwrap() = [Ok(vec![press()]), done(), done()].into();
+    let tools = person.tools.clone();
+    let thinking = tools.0.thinking.lock().unwrap();
+    person.desk.hears(NEW_NOTE);
+    eventually(|| asked(&tools) == 1);
+    person.desk.says_meanwhile("use decisions first");
+    eventually(|| person.way() == Deciding::DecisionsFirst);
+    assert!(
+        person
+            .desk
+            .engine
+            .add(&Wish::spoken("and call it plan", None))
+    );
+    let undo = Wish::spoken("undo that", None);
+    assert!(!person.desk.engine.answers_between(&undo));
+    drop(thinking);
+    assert!(person.hears_back().starts_with("Made it"));
+    assert_eq!(person.way(), Deciding::DecisionsFirst);
+}

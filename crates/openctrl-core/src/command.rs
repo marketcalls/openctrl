@@ -1,6 +1,7 @@
 //! What a typed command means, as far as that is certain without any AI. In English, and a few commands also in Indian
 //! languages.
 
+use crate::action::Dial;
 use crate::address::{Address, Refused};
 use crate::album::{self, Find};
 use crate::everyday;
@@ -104,6 +105,20 @@ pub(crate) fn opens_something(text: &str) -> bool {
             && !matches!(&it[..], [] | [_] if it.iter().all(|it| ["it", "this", "that", "again"].contains(&it.as_str())))
     };
     is_order(text) || indian::in_english(text).is_some_and(|text| is_order(&text))
+}
+
+/// Whether it asks for something new from the screen: a picture, a screenshot that is saved at once, or a recording. What is said of "it"
+/// behind that is about the new one.
+pub(crate) fn takes_from_screen(text: &str) -> bool {
+    let is_new = match without_everyday(text, &[]) {
+        Meaning::Take(_) | Meaning::Record(_) => true,
+        Meaning::Do(local) => matches!(
+            local,
+            Local::Photograph(_) | Local::Adjust(Dial::Screenshot)
+        ),
+        _ => false,
+    };
+    is_new || local::read_pictured(text).is_some()
 }
 
 /// Whether this name, without an article, is no app but the browser that the person has chosen.

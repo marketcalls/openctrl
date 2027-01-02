@@ -476,6 +476,8 @@ can stand in quotes.
 - A story, a poem, a letter, a mail or a message is never written onto the picture, in no language: "write a long story about a boat",
   "एक चिट्ठी लिखो" and "மீராவுக்கு ஒரு மெயில் எழுது" go to your AI. To have such a word on the picture, put it in quotes.
 - In Hindi and Tamil the place stands beside the text: "ऊपर नमस्ते लिखो", "கீழே 'வணக்கம்' எழுது".
+- A sentence that first takes a new picture or video is about that one: "take a picture of this window and put a red arrow on Save",
+  "take a screenshot and send it to Mara". The open one stays as it is.
 - "Show in folder", "forget the original" and "delete this picture" mean the same as in the library.
 - Several orders in one sentence are one step for "undo".
 - What the editor does not understand goes to your AI once. Its answer can only be orders of this table, apart from Use, Back and
@@ -511,6 +513,9 @@ The first table works everywhere, the second only while the library is in use.
 | "keep this as my report picture", "remember this way as my report picture" | Keeps how the last one was taken. 50 at most, 60 letters each |
 | "take my report picture", "record my lesson video", "my report picture" | The same again. Only names that you kept count |
 | "rename my report picture to weekly picture", "forget my report picture", "show my presets" | |
+
+They also count with a picture or a video in front. There "keep this as" needs a name that ends with picture, screenshot, photo, image,
+video or recording, because "keep this as my soft style" is about the look of a mark.
 
 ## Videos
 
@@ -1346,7 +1351,7 @@ needs an AI, and no AI hears them.
 | `[use] AI only`, `only \| just use AI`, `use only AI \| only the AI \| just the AI \| the AI alone`, `let the AI decide`, `back to AI only` | "AI only" from now on |
 | `turn \| switch off the decisions`, `disable \| stop using \| don't use the decisions`, `no decisions` | "AI only", too. Instead of `the decisions` the name of a way with decisions counts as well |
 | `[use] AI only as \| like before`, `use only AI as before` | "AI only, as before" |
-| `[use] decisions first`, `use AI and decisions`, `use AI with decisions`, `AI + Decisions`, `use the decisions`, `use a decision model`, `turn \| switch on \| enable the decisions`, `switch to decisions` | "Decisions first" |
+| `[use] decisions first`, `use AI and decisions`, `use AI with decisions`, `AI + Decisions`, `AI plus decisions`, `use the decisions`, `use a decision model`, `turn \| switch on \| enable the decisions`, `switch to decisions` | "Decisions first" |
 | `[use] AI and decisions together`, `[use] AI and decisions at the same time` | "AI and decisions together" |
 | `[use] sort first` | "Sort first" |
 | `[use] WAY with SOURCE`, `decide with SOURCE` | Both at once: "use sort first with Gemini". Without a way it is "Decisions first" |
@@ -1355,7 +1360,7 @@ needs an AI, and no AI hears them.
 | `use \| take \| keep \| add \| save \| store \| remember the key [that] I [have] [just] copied [for \| from COMPANY]`, `use the COMPANY key I copied`, `use my copied key`, `use the key from \| on the clipboard`, `I [have] [just] copied the key`, `the key I copied` | Tries the key, keeps it, and takes it off the clipboard. `API key` is the same as `key` |
 | `add my \| a [COMPANY] key`, `how do I add a key`, `use \| I have a COMPANY key` | Says how: copy it, and "use the key I copied" |
 | `forget \| remove \| throw away my \| the COMPANY key`, `forget the key for \| of COMPANY` | Deletes it from the key store |
-| `undo that`, right after a way or a source was chosen | The way and the source from before. What was made before that stays: a presentation, a saved picture, and what was last done in the window of a picture or a video. The next "undo that" is about it |
+| `undo that`, right after a way or a source was chosen | The way and the source from before. What was made before that stays: a presentation, a saved picture, and what was last done in the window of a picture or a video. The next "undo that" is about it. The same if you chose while a task ran, also after it has ended, unless you said something else to it since |
 
 - While a task runs, they are no addition to it, and the AI does not hear them. The answer stands below the steps, and what was chosen
   counts from the next order on. A task that waits, because you said "wait", waits on. Only while the task asks something they count

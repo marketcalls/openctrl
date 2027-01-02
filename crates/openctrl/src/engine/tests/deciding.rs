@@ -1,7 +1,7 @@
 //! How openctrl decides: the choice by voice, and the ways with a decision model from the sentence to the end. Also what it is asked
 //! while they still speak.
 
-use super::early::{a_while, asked, begins, cents, pressed};
+use super::early::{a_while, asked, begins, cents, has_a_preset, pressed};
 use super::*;
 use crate::decisions::tests::has_key_of;
 use crate::draft::fake::{Decisions, Says};
@@ -308,4 +308,23 @@ fn an_order_that_begins_like_a_choice_is_done() {
     desk.then("use AI only for this letter");
     assert_eq!(desk.answer(), "Sorted");
     assert!(tools.0.about_deciding.lock().unwrap().is_empty());
+}
+
+/// Each of them would be paid, and then nobody would need the answer.
+#[test]
+fn in_none_of_the_ways_anybody_is_asked_early_for_a_picture() {
+    for way in Deciding::ALL {
+        let (tools, decisions) = tools(way, &[]);
+        has_a_preset(&tools);
+        for words in [
+            "take my report picture",
+            "take a picture of this window and put a red arrow on Save",
+        ] {
+            let desk = begins(tools.clone());
+            desk.engine.hears(words, true);
+            a_while();
+            let questions = (asked(&tools), decisions.questions());
+            assert_eq!(questions, (0, 0), "{way:?}: {words}");
+        }
+    }
 }
