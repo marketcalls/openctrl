@@ -172,14 +172,14 @@ Planned for 0.4.0 on macOS and Windows, nothing of it is built. Linux follows wi
 | Left out of its own screenshots; hidden from other people's screen sharing (Windows only), with a switch (built) | 1 |
 | Software that openctrl writes stays in one folder, no file in it starts by itself, and nothing that somebody else changed is written over unseen (built) | 1 |
 | Keys only in the system's own key store | 1 |
-| Ignores orders hidden in pages, messages and files; after reading them, asks before opening a site, sending, sharing, changing settings or typing elsewhere, unless the user named it | 1 |
+| Ignores orders hidden in pages, messages and files; after reading them, opening a site, sending, sharing, changing settings or typing elsewhere needs the user's own words for it | 1 |
 | A question highlights the button it is about and can be answered with fixed keys while it has the focus, never by a program | 1 |
 | Ask about a permission question before answering; the answer appears below it while it waits | 1 |
 | A no skips only that step, and the same is not asked again; "stop" ends the task | 1 |
 | Extra warning when a message holds private details or will be public | 1 |
 | Never answers the system's own permission and password questions; leaves them to the user | 1 |
 | Commands and scripts explained in plain words before approval, with the command itself one click away; a switch turns them off | 5 |
-| Switch for fewer confirmations; the strictest checks stay on | 5 |
+| Two modes: YOLO mode asks nothing and is the standard, safe mode asks only before it sends, pays, deletes or changes access; what is never done is the same in both | 1 |
 
 ## Connections
 

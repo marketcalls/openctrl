@@ -186,7 +186,7 @@ person can choose Sarvam instead, under Settings, Speech. It needs their own key
 9. **Silence or a fan:** nothing is typed. Other people's voices can be written down, but the bubble shows it, and Esc drops it.
 10. **The wrong language is set:** the text is nonsense. Settings shows which one it is, before the download too. The bubble could
     name it, too.
-11. **A misheard command,** such as "delete": the rules judge the real button, and deleting always asks.
+11. **A misheard command,** such as "delete": the rules judge the real button, and deleting needs an order. In safe mode it asks as well.
 
 ## Tasks
 

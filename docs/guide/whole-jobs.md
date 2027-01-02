@@ -146,8 +146,8 @@ It works in drawing apps and on drawing sites that have a free area.
 
 ### Good to know
 
-- **No question comes** if your words ask for a drawing. If they do not, openctrl asks once: "Draw here?"
-- **A field for a signature always asks:** "Draw a signature?"
+- **No question comes,** in no mode. Only a field for a signature asks in safe mode: "Draw a signature?" In YOLO mode it is signed if
+  you ordered that.
 - **On a Mac** your pointer stays where it is. **On Windows** it moves by itself while openctrl draws.
 - **It draws only on free places,** never over a button, and never outside of the area.
 - **openctrl cannot see well what is on the sheet already.** So "make the roof larger" can go wrong. Starting with an empty sheet
@@ -223,13 +223,13 @@ presses nothing and changes no app, and clicks go through it. "Clear that" takes
 2. It writes the text, in your language or in the one that you name.
 3. Before it sends, it looks at the field To: is the one in it whom you named? If the app has put in somebody else, it stops and
    looks again.
-4. It sends it, because you asked for it. **With the questions switched on** it asks you first, unless you gave the exact words and
-   said to whom. The question shows the text and the receiver.
+4. It sends it, because you asked for it. **In safe mode** it asks you first, once. The question shows the text and the receiver.
 
 ### Good to know
 
 - **Chat apps work like any other app.** Only version 0.1.0 asks once for the encrypted ones.
-- **In a chat, a line break sends.** openctrl writes lines with Shift and Return, and asks if several messages would come of it.
+- **In a chat, a line break sends.** openctrl writes lines with Shift and Return. In safe mode it asks if several messages would come of
+  it.
 - **Something is in the field already?** Then openctrl types nothing into it before it has seen what it is.
 - **Several languages:** "Tell him in Tamil that …" works like any other text. Names that were heard wrong are the usual fault, so
   look at the name in the question.

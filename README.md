@@ -83,7 +83,8 @@ The first start helps you with the rest. [Help with installing](docs/guide/insta
 - **None at all:** the simple commands work without one
 
 It also works the other way round. Your coding agent can use openctrl to work the apps on your screen, through
-[MCP](docs/guide/mcp.md). openctrl then does what the agent sends, without asking you, unless you switch the questions on.
+[MCP](docs/guide/mcp.md). openctrl then does what the agent sends, without asking you, unless you choose
+[safe mode](docs/guide/safety.md#yolo-mode-and-safe-mode).
 [Help with choosing](docs/guide/choosing-your-ai.md)
 
 ## Your privacy

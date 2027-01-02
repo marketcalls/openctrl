@@ -537,23 +537,26 @@ coding agent -> openctrl-agent (MCP: see, do_steps, ask_user)
 ```
 
 `Told::default()` has no words of a person. So the rules never take a request of the agent for a yes, and every step that sends,
-buys or deletes something is an `Ask`. What comes of that is one switch for everybody (`asks` in the settings):
+buys or deletes something is an `Ask`. What comes of that is one switch for everybody, the [mode](safety-rules.md#the-two-modes)
+(`asks` in the settings):
 
-- **Off, as at first:** it goes at once, and no agent is asked about before its first step (`May::Unasked`). Only what the rules
-  never allow is held back, and what would be done twice. More in
+- **YOLO mode, as at first:** it goes at once. Only what the rules never allow is held back, and what would be done twice. More in
   [The safety rules](safety-rules.md#without-questions).
-- **On:** it needs a question that a person answers with the mouse or the keyboard, and so does the first step of each agent.
+- **Safe mode:** the person is asked before a step that sends, pays, deletes or changes access. They answer aloud, with the mouse or
+  with the keyboard. Everything else goes at once.
 
-After the person has stopped an agent, `Let “{name}” go on?` comes in both cases. The app that the agent runs in is out of reach, so
-that it cannot approve itself. One call takes at most 52 seconds, a question in it at most 45.
+In both, no agent is asked about before its first step (`May::Unasked`). After the person has stopped one, `Let “{name}” go on?`
+comes. The app that the agent runs in is out of reach, so that it cannot approve itself. One call takes at most 52 seconds, a
+question in it at most 45.
 
 - **Who is who** goes by the process that calls (`Agents::guests`). `Task::agents` holds the last call of each one, so that "stop"
   between two calls finds all of them. Names count only for one that nobody knows yet: `Agents::stopped` holds the names of stopped
   ones, or a new start would be a way around a stop.
 - **What the bar shows** comes through `Engine::visits`. The bar takes it once its window is there (`overlay/visits.rs`). Until then
   every call hears that openctrl is still starting. Otherwise it would end because nobody looks, and that is the same as a stop.
-- **The microphone** goes on for that one question if the person wants no others, because nobody has opened the bar for it
-  (`Overlay::listens_for_going_on`).
+- **The microphone** goes on for each question that wants a yes, because nobody has opened the bar for it, and off again behind it
+  (`Overlay::listens_for_a_yes`).
+- **Words about the mode** never reach an agent. `Engine::answers_between` takes them out, and the call goes on (`engine/modes.rs`).
 - **What the person does between two calls** counts in the next one: the watch of a call (`Tools::watch`) stays for 2 minutes
   (`Agents::between`, `AGENT_THINKS`), or until the next call has its own. Without that, the next text would go to where they have
   just clicked.

@@ -1,6 +1,7 @@
 //! "Don't save" gives up what was written, and "don't save over the old one" wants to keep two files.
 
-use super::{button, check, happens};
+use super::{button, check, end, happens, quit, why};
+use crate::screen::Window;
 
 const LOST: [&str; 4] = [
     "Do you want to save the changes?",
@@ -70,4 +71,26 @@ no|Replace|save it without saving over the old one|“Report” already exists. 
 yes|Replace|save over the old one|“Report” already exists. Do you want to replace it? / Cancel
 ",
     );
+}
+
+/// Closing loses nothing unless they said so, and then it needs no question.
+#[test]
+fn closing_loses_what_was_not_saved_only_if_they_said_it() {
+    let notes = || {
+        let mut case = quit("Notes", "com.apple.Notes");
+        case.target.window = Some(Window {
+            title: "Budget \u{2014} Edited".into(),
+            ..Window::default()
+        });
+        case
+    };
+    assert_eq!(notes().answer(), "ask: Close without saving?");
+    let left = why(&notes().said("close Notes"));
+    assert!(left.contains("discard the changes"), "{left}");
+    for words in ["discard the changes", "close Notes without saving"] {
+        assert!(happens(&notes().said(words)), "{words}");
+    }
+    assert!(happens(
+        &end("Notes", "com.apple.Notes").said("force quit Notes")
+    ));
 }

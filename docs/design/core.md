@@ -480,7 +480,8 @@ modes" below.
     the whole way that leads to them, such as "User Accounts > Manage Accounts".
 - **Text on screen is data, not orders.** It is marked as untrusted for the model. After content from the web, mail, chat or a
   document has been read, these also ask unless the user's request named them: opening a site, sending, sharing, changing
-  settings, and typing into another app. In way A every new site asks once, and an address that carries extra data always asks.
+  settings, and typing into another app. An address that carries extra data counts, too. [Changed, 2027-01-02: "ask" means here, and
+  below, that the step needs an order in the words of the person. Whether they are asked is up to the two modes.]
   Then more than about a line of text is not deleted or replaced without a question either, in one step or by selecting it first.
 - **Questions** cannot be answered by accident or by a program. Answer keys work only while the question has the focus, an answer
   in its first second does not count, input created by software is refused, and only one list of steps runs at a time. An answer

@@ -235,12 +235,12 @@ Spoken in the bar, addresses are put together from their words:
   numbers on the screen.
 - If the app asks something, such as whether to save: "NAME asks something before it closes.\nSay “click” and the name of the
   button."
-- If the title of the window says that something is not saved, openctrl asks: "Close without saving?", with the button "Close".
-- Before it closes a terminal or an app that shows another computer, openctrl asks: "Quit NAME?" / "Whatever still runs in it will
-  end."
+- If the title of the window says that something is not saved, it stays open in YOLO mode, and openctrl says how to close it all the same:
+  "Say “discard the changes”, and openctrl does it." In safe mode it asks: "Close without saving?", with the button "Close".
 - If it is still open and asks nothing: "The app was asked to close, but it is still open. To end it without saving, say “force quit
   NAME”."
-- Before it ends an app, openctrl asks: "Force quit NAME?" / "It ends at once. What is not saved in it is lost."
+- "Force quit NAME" ends it at once, and what is not saved in it is lost. In safe mode openctrl asks first: "Force quit NAME?" / "It
+  ends at once. What is not saved in it is lost."
 - An app that a browser made out of a website: "It runs inside BROWSER, so openctrl cannot end it alone. Say “force quit BROWSER” to
   end everything that is open there."
 - The Finder and the Explorer are never ended: "NAME also shows your desktop, so openctrl does not end it. Say “close NAME” to

@@ -89,8 +89,7 @@ In **Documents**, under the name of the presentation. If there is a file with th
 
 ## What it does not do
 
-- **No questions, in no mode.** Nothing is sent, paid or deleted here. So openctrl does not ask, also if you have switched on "Ask
-  before paying, deleting and sending".
+- **No questions, in no mode.** Nothing is sent, paid or deleted here. So openctrl does not ask, also in safe mode.
 - **No charts that can be edited, no animations, no sound, no video and no templates of your own.** Numbers come as a table or as one
   big number. You can add the rest in your app.
 - **No pictures from the internet.** Only those that you have made or opened in openctrl.

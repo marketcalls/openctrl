@@ -102,9 +102,9 @@ like “Send”, and a harmless item passes also if its shortcut is not in this 
 | `return` | The button that it presses, or sending in the field for a message |
 | `main+return`, `other+return` | Sending, in a field for a message or a longer text |
 | `space` | Pressing the control. In a field, typing |
-| `main+v`, `main+shift+v`, `main+alt+shift+v` | Pasting: `Paste into …?` can come |
+| `main+v`, `main+shift+v`, `main+alt+shift+v` | Pasting |
 | `main+w`, `main+shift+w`, `main+q`, `alt+f4` | Closing: `Close without saving?` can come |
-| `main+o`, `main+down` | Opening what is selected. A program is asked about |
+| `main+o`, `main+down` | Opening what is selected. In safe mode a program is asked about |
 | `backspace`, `delete` outside of a field | `Delete “X”?` or `Delete what is selected here?` |
 | `main+shift+backspace`, `main+shift+delete` | Emptying the Trash |
 | `main+d` in the File Explorer | Deleting |
@@ -189,7 +189,7 @@ systems.
 | `slider` | Also a small field with arrows up and down for a number | `set_value` with a number | The number, at most three places after the point |
 | `text field` | One line. Also search fields, dates, and lists that one can write in | `set_value`, `type`, `key` | What is in it |
 | `text area` | Several lines | `type`, `set_value`, `replace_text`, `select_text`, `read_text` | What is in it, up to 500 letters, in one line |
-| `password field` | Also a field that is only called password, passcode or passphrase | `set_value` or `type`, and it always asks. It is never read | Never anything |
+| `password field` | Also a field that is only called password, passcode or passphrase | `set_value` or `type`. It is never read | Never anything |
 | `list` | Also a tree | `scroll`, `read_text`. Press its rows | |
 | `table` | | The same | |
 | `row` | An entry of a list or a table | `press` selects, `double_click` opens, `right_click` | `"selected"` |

@@ -91,8 +91,7 @@ The complete schema, as the program sends it, is in [Tools](tools.md#the-complet
 1. It looks whether the person pressed Stop or said something.
 2. It finds the control again and asks the [safety rules](../developers/safety-rules.md). They say go, ask the person, or never.
    **In YOLO mode, which is the standard, "ask" means go for a coding agent.** In safe mode only four kinds of step ask: what sends,
-   pays, deletes or changes who may see or do something. So where this page says that the person is asked, the step runs at once in all
-   other cases, see [Does openctrl ask you?](../guide/mcp.md#does-openctrl-ask-you)
+   pays, deletes or changes who may see or do something, see [Does openctrl ask you?](../guide/mcp.md#does-openctrl-ask-you)
 3. It checks once more what is in front, then presses or types.
 4. It waits until the window is quiet: up to 8 times half a second, so at most 4 seconds.
 5. It reads the window again and compares it with before.
@@ -264,7 +263,8 @@ Closes an app, as a person would. It never ends an app by force.
 - If the app asks something first, such as whether to save, the answer is
   `not closed yet, because it asks something first. The question is on the screen now.` The list ends there.
 - In the Finder and in File Explorer it closes the windows, because these apps show the desktop as well.
-- For a terminal or an app that shows another computer, the person is asked: `Quit X?`
+- Nobody is asked, also not for a terminal or an app that shows another computer. Whatever still runs in it ends with it. If the
+  title says that something is not saved, safe mode asks: `Close without saving?`
 
 | Fails with | |
 |---|---|
@@ -294,12 +294,8 @@ Opens a web page in the browser that the person chose for web pages in their sys
 
 - **Not taken:** `file:`, `javascript:` and every other kind of address, and addresses with a user name in front, such as
   `https://`, a name, an `@` and then the site. The step is then not understood, and nothing of the list runs.
-- **If the person wants questions, every site is asked about,** with the whole address: `Open example.com?` This is so also if the
-  page is open already. After a yes, the same site opens without a question, unless the address could carry something along:
-  - a `?`, a `#`, or more than 200 letters
-  - more than two words or more than three digits that no link and no address of that site has shown before. Over several addresses,
-    eight words and eight digits are possible without a new yes. Usual parts such as `help`, `news` or `cart` do not count
-  - one new word that is longer than 15 letters
+- **A site opens without a question,** in both modes. Only if something private of the person stands in the address, safe mode asks
+  `Open example.com?`, with the whole address.
 - **Search in one step:** open the address of the results instead of typing into the search field.
 - **Then end the list,** or wait with [`wait_for`](#wait_for) for a word that only the new page has.
 
@@ -392,7 +388,7 @@ Clicks a control twice.
 ```
 
 - **Use it** to open a file, a folder or a message in a list. On a button, `press` is right.
-- A file that can start a program is asked about: `Open “X”?`, with `This can start a program.`
+- In safe mode, a file that can start a program is asked about: `Open “X”?`, with `This can start a program.`
 
 ### right_click
 
@@ -448,9 +444,8 @@ Replaces everything in a field. Also sets switches, choices and sliders.
 
 - If a switch is set that way already, nothing is pressed, and the step is done.
 - **A code with one box for each digit:** write the whole code into the first box. openctrl spreads 4 to 16 digits over the boxes.
-- **A longer text that is there already** is asked about: `Replace this text?` To change a part of it, use
+- **A longer text that is there already is gone then,** and nobody is asked before. To change a part of it, use
   [`replace_text`](#replace_text).
-- **A password field** is asked about: `Type into a password field?`
 
 | Fails with | |
 |---|---|
@@ -482,7 +477,7 @@ Changes some words in a longer text. The rest stays as it is, also how it looks.
 
 - **To write behind something,** replace these words by themselves and the new ones.
 - If the look says `several lines, shown here as one`, get the lines with [`read_text`](#read_text) first.
-- If more than 60 letters lose more than half of themselves, the person is asked: `Replace this text?` or `Delete this text?`
+- In safe mode, the person is asked if more than 60 letters would be gone with nothing in their place: `Delete this text?`
 
 | Fails with | |
 |---|---|
@@ -556,7 +551,6 @@ Drags one control onto another.
 ```
 
 - **Use it** on boards and lists, and to connect things. Files are better copied and pasted with [keys](keys-and-controls.md).
-- In a browser and with private chats, the person is asked: `Move “X” to “Y”?`
 - It is built and tested with made-up apps. With a real AI on a real screen it was not tried yet.
 
 | Fails with | |
@@ -604,7 +598,7 @@ Two boxes with an arrow, and a name in each:
 
 - **First choose the tool and the color** by pressing the buttons of the app. One `draw` step has one color.
 - **A coding agent cannot see what it drew,** because it gets no picture. Plan the whole drawing in numbers.
-- **The person is asked** once for each app or site: `Draw here?` A field for a signature always asks: `Draw a signature?`
+- **Nobody is asked** whether you may draw. A field for a signature asks in safe mode: `Draw a signature?`
 - **On a Mac** the pointer of the person stays where it is. **On Windows** it moves by itself while openctrl draws.
 
 | Limit | |
@@ -664,15 +658,13 @@ Adds text where the caret is in a field. What is there stays.
   keyboard, each goes where the caret is, so behind the one before. If something else had the keyboard, it goes to the end.
 - **Some apps on Windows do not say where the keyboard is,** such as chat apps that paint their page themselves. There the field has to
   show what is typed, and `\n` or `\t` can only be the last sign of a step.
-- **In a chat, Return sends.** Type the first line, press `shift+return`, type the next one. A text with line breaks is asked about:
-  `Send this in several messages?`
+- **In a chat, Return sends.** Type the first line, press `shift+return`, type the next one. In safe mode, a text with line breaks is
+  asked about: `Send this in several messages?`
 - **Cells of a sheet:** one value for each step, with `\t` or `\n` at its end: `A cell takes one value. Type one, press tab or
   return, and go on in the next cell.` On Windows this works where the app calls its cells "B2" and "C2" and says what is in them.
 - **Code of several lines** goes into a text area in one piece, over the clipboard, because editors add brackets and spaces to
   what is typed. What the person had on the clipboard comes back. So send all of the code in one step.
 - **The calculator of the system** takes a whole sum in one step, such as `1312/6=`, with any of its buttons as `control`.
-- **After reading text of others,** typing in another place than the one where it was read is asked about: `Type this into
-  example.com?` A yes counts there for further texts under 200 letters without a line break.
 
 | Fails with | |
 |---|---|
@@ -698,9 +690,7 @@ Presses keys while a control has the focus.
 
 - All names and the difference between the systems are in [Keys and controls](keys-and-controls.md).
 - **Return, Tab and Escape** also work if nothing has the focus.
-- **Return in the field for a message sends it.** So it is asked about like the button.
-- A shortcut that openctrl does not know is asked about: `Press Command + D?`, with `openctrl does not know what these keys do
-  here.`
+- **Return in the field for a message sends it.** So in safe mode it is asked about like the button.
 
 | Fails with | |
 |---|---|
@@ -733,7 +723,7 @@ Gives the whole text of a control: a document, a page, a table, or a field.
 - **A long text comes in parts** of at most 20,000 letters. The last line then says
   `This is part 1 of 3. read_on gives you the next one, and with about only the places with certain words. Give no total, and do not
   say that something is missing in it, before you have all.`
-- Nothing on the screen moves, and nothing is asked. Afterwards the text counts as read from others, so some steps get a question.
+- Nothing on the screen moves, and nothing is asked. Afterwards the text counts as read from others.
 
 | Other results | |
 |---|---|
@@ -845,8 +835,7 @@ Saves a picture of the front window of one app as a file for the person, without
 - "Taking a screenshot of Notes": done. The file is in the folder Desktop.
 ```
 
-- **If the person wants questions, it always asks:** `Save a picture of “Notes”?`, with `The program that asks for it could look at
-  the file.` If they want none, it is saved at once.
+- **It is saved at once,** in both modes.
 - **Nothing in the picture is covered.** An app that is out of reach for you gets none.
 - It is not among the person's own pictures in openctrl, and not the one that they open with "open the screenshot".
 - Fails with `This app has no open window that I could take a picture of. Open it first.`

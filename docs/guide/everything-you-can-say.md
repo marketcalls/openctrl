@@ -64,7 +64,7 @@ and the grid need "See the screen". Windows has no such permissions.
 | "close mail", "quit mail", "exit mail" | The app closes, as if you had done it yourself: "Closed Mail" |
 | "close window", "close this window" | Only the window in front |
 | "close tab" | Only the tab |
-| "force quit mail", "kill mail" | For an app that hangs. openctrl asks first, because what is not saved is lost |
+| "force quit mail", "kill mail" | For an app that hangs. It ends at once, and what is not saved is lost. In safe mode openctrl asks first |
 
 - If the app asks something, such as whether to save, openctrl tells you: "Mail asks something before it closes. Say “click” and
   the name of the button."
@@ -304,9 +304,9 @@ Good to know:
 
 | Better | Because |
 |---|---|
-| "Send Kim the message: I am ten minutes late" | If you name the person and the words, openctrl need not ask. It shows you words that the AI thought of before they go out |
+| "Send Kim the message: I am ten minutes late" | If you name the person and the words, exactly that goes out. Otherwise the AI finds the words |
 | "Buy the blue one, for at most 20 dollars" | A price that you name is compared before it pays |
-| "Delete the three oldest screenshots" | Say "delete" if you mean it. With the questions switched off, openctrl leaves out what your words did not order, and says so |
+| "Delete the three oldest screenshots" | Say "delete" if you mean it. openctrl leaves out what your words did not order, and says so |
 | "Open the mail from Kim and tell me what she wants" | Say where to look if there are several |
 | "Write it, but do not send it yet" | What you forbid or put off counts |
 
