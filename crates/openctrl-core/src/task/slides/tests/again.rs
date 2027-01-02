@@ -136,6 +136,17 @@ fn whoever_wants_the_old_one_kept_gets_a_second_file() {
         "make the title on slide 1 of the presentation shorter and don't save over the old one",
         "make the title on slide 1 shorter without saving it over the old one",
         "make the title on slide 1 shorter, but don't overwrite the old presentation",
+        "keep the old presentation and make the title on slide 1 shorter",
+        "make the title on slide 1 shorter and save it under a new name",
+        "make the title on slide 1 shorter and save it as a new file",
+        "make a copy of the presentation and make the title on slide 1 shorter in the copy",
+        "make a second version of the presentation with a shorter title on slide 1",
+        "make the title on slide 1 shorter but leave the original as it is",
+        "make the title on slide 1 shorter, don't change the original",
+        "make the title on slide 1 shorter and don't touch the old file",
+        "स्लाइड 1 का शीर्षक छोटा करो, पुरानी फाइल वैसी ही रहने दो",
+        "स्लाइड 1 का शीर्षक छोटा करो पर पुरानी वाली मत बदलो",
+        "ஸ்லைடு 1 தலைப்பை சின்னதாக்கு, பழைய ஃபைல் அப்படியே இருக்கட்டும்",
     ] {
         let (mut stage, presents) = desk([
             says([makes("Water", 2), done("It is open.")]),
@@ -156,6 +167,56 @@ fn whoever_wants_the_old_one_kept_gets_a_second_file() {
             "The old one stays as it is, because the person wants that",
         );
         nobody_was_asked(&stage);
+    }
+}
+
+/// No list of words is complete, so the AI can say it as well, and give the new one a name.
+#[test]
+fn the_ai_can_leave_the_old_one_as_it_is() {
+    let shorter = |slide| {
+        order(Order::Change(Changes {
+            all: vec![retitles(slide, "Rain")],
+            save_as: Some("Water for children".into()),
+            ..Changes::default()
+        }))
+    };
+    let (mut stage, presents) = desk([
+        says([makes("Water", 2), done("It is open.")]),
+        says([shorter(1), shorter(2), step(Step::Look)]),
+        says([done("The old one is still there.")]),
+    ]);
+    stage.play(ORDERED);
+    stage.play("make one for children out of the presentation as well");
+    assert_eq!(presents.titles("Water"), ["Fact 1", "Fact 2"]);
+    // The second change is for the new one, and does not begin a third.
+    assert_eq!(presents.titles("Water for children"), ["Rain", "Rain"]);
+    contains(
+        &stage.told_ai(2),
+        "It is saved in Documents as \"Water for children\", with 2 slides. The old one stays as it is",
+    );
+    assert_eq!(front(&stage), "Water for children - Slides");
+}
+
+/// And everybody else gets one file, and not one more for each change.
+#[test]
+fn a_change_goes_into_the_same_file() {
+    for words in [
+        "make the title on slide 1 shorter",
+        "make the old title on slide 1 shorter",
+        "make a new title for slide 1",
+        "make slide 1 like the original",
+        "पुरानी प्रेजेंटेशन की स्लाइड 1 का शीर्षक छोटा करो",
+    ] {
+        let (mut stage, presents) = desk([
+            says([makes("Water", 2), done("It is open.")]),
+            says([
+                order(change(None, vec![retitles(1, "Rain")])),
+                done("It is shorter."),
+            ]),
+        ]);
+        stage.play(ORDERED);
+        stage.play(words);
+        assert_eq!(presents.titles("Water"), ["Rain", "Fact 2"], "{words}");
     }
 }
 

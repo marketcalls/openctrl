@@ -55,8 +55,10 @@ One step brings at most 10 slides, and one presentation has at most 200. That co
 came from dividing a long one. A portion that would go beyond it is not written. The AI hears how many there are now, and that it
 should write less on each or end there. What was written before stays.
 
-**When it counts as made:** the file is written and the presentation app shows it. Nobody has to click through the app for that. If it
-could not be opened, the person hears in one sentence where it is, and nothing says that it is open.
+**When it counts as made:** the file is written and the presentation app shows it. Nobody has to click through the app for that. Only a
+window with the name of the file counts. If the app shows something else, such as another presentation or a window for signing in, the AI
+hears what stands there and has to look. If it could not be opened, the person hears in one sentence where it is, and nothing says that
+it is open.
 
 ## What stays closed
 

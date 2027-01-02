@@ -43,7 +43,11 @@ fn a_new_one_is_made_in_whatever_words_it_is_ordered() {
         "தண்ணீர் பத்தி ஒரு பிரசன்டேஷன் பண்றியா",
         "నీటి గురించి ప్రెజెంటేషన్ చేసి పెట్టు",
     ] {
-        let replies = [says([makes("Water", 8), done("It is open.")])];
+        let replies = [
+            says([makes("Water", 8), done("It is open.")]),
+            // Some of them want it sent as well.
+            says([done("It is open.")]),
+        ];
         let (mut stage, presents) = desk(replies);
         stage.person.wants_no_questions = true;
         let report = stage.play(words);

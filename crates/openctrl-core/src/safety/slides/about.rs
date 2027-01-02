@@ -95,12 +95,12 @@ impl Told {
 }
 
 /// What stands between two stops, in plain words.
-fn parts(words: &str) -> impl Iterator<Item = Vec<String>> {
+pub(super) fn parts(words: &str) -> impl Iterator<Item = Vec<String>> {
     const STOPS: [char; 9] = [',', '.', '!', '?', ';', ':', '।', '۔', '\n'];
     words.split(STOPS).map(plain_words)
 }
 
-fn is_slides(word: &str) -> bool {
+pub(super) fn is_slides(word: &str) -> bool {
     SLIDES.contains(&word) || indian::slides::is_slides(word)
 }
 

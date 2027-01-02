@@ -1,12 +1,14 @@
 //! Whether somebody orders slides in Hindi or Tamil, or in one of their neighbours: "पानी पर एक प्रेजेंटेशन बनाओ", "ஒரு ppt பண்ணு". The
 //! English words are written in the letters of the language or in Latin ones, and in Tamil they grow at their end.
 
+mod files;
 mod words;
 
 use super::orders::{DELETE, DO_NOT, GIVE, NOT, NOT_NEEDED, SEND, wants_a_change};
 use super::{DOES, ONE, OPEN, WRITE, is, without_endings};
 use crate::safety::Said;
 use crate::spoken::plain_words;
+pub(crate) use files::{denies_something, keeps_the_old_one, says_it_is_open, stays_closed};
 use words::{
     ABOUT, ADDS, ADDS_BEGUN, ADDS_WITH_DO, AND, ANY, BEGUN, BEGUN_AND_GIVES, DO_IS_MAKE, GIVES,
     HAS_TO_MAKE, HAVING, HAVING_MADE, HOW, HOW_IT_IS, HOW_MANY, INTO, IS, IS_KNOWN, IS_KNOWN_ENDS,

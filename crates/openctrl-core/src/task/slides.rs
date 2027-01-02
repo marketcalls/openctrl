@@ -2,8 +2,10 @@
 //! of it. Who writes the file and opens it is a [`Presenter`].
 
 mod allowed;
+pub(super) mod claims;
 mod reading;
 mod shelf;
+mod shows;
 mod signs;
 #[cfg(test)]
 mod tests;
@@ -31,6 +33,7 @@ use std::time::Duration;
 use allowed::{shown_in, wants_slides_in};
 pub(super) use shelf::Shelf;
 use shelf::{Work, is_in, name_of};
+use shows::Shows;
 
 /// About what one of these steps takes, for a coding agent that waits for the answer.
 const TAKES: Duration = Duration::from_secs(10);
@@ -207,6 +210,7 @@ impl Run<'_, '_> {
 
     fn makes(&mut self, presenter: &dyn Presenter, portion: Portion) -> Result<Tried, Outcome> {
         let (more, app) = (portion.more, portion.app.clone());
+        let stays_closed = portion.stays_closed || self.memory.told.wants_it_closed();
         let known = self.memory.shelf.called(&portion.name);
         if known.is_some_and(|work| !work.grows) {
             return Ok(Err(IS_THERE.into()));
@@ -239,11 +243,15 @@ impl Run<'_, '_> {
             told += &format!(" {NAME_WAS_TAKEN}");
         }
         told += &all_divided(&written);
+        if stays_closed && !more {
+            told += &format!(" {STAYS_CLOSED}");
+        }
         self.memory.drafts.has_slides(more);
         self.takes_for_an_order(Slides::Makes);
         self.memory.shelf.put(Work {
             grows: more,
             app,
+            stays_closed,
             ..Work::of(written, presenter)
         });
         Ok(did(told))
@@ -267,22 +275,45 @@ impl Run<'_, '_> {
         let grows = known.is_some_and(|work| work.grows);
         let app = known.map_or_else(|| self.app_in_use(presenter, kept), |work| work.app.clone());
         let many = kept.presentation.slides.len();
-        let is_spared = known.is_none() && self.memory.told.spares_the_old_file();
+        // The next change for the same new one goes into that.
+        let is_it = |name: &&String| plain_words(name) == plain_words(name_of(&kept.file));
+        let new_name = changes.save_as.as_ref().filter(|name| !is_it(name));
+        let is_spared =
+            new_name.is_some() || known.is_none() && self.memory.told.spares_the_old_file();
+        let whole = match new_name {
+            Some(name) => Presentation {
+                name: self.memory.masker.for_the_person(name),
+                ..whole
+            },
+            None => whole,
+        };
         let before = (!is_spared).then(|| kept.clone());
         let written = match self.writes(presenter, &whole, before, grows, many)? {
             Ok(written) => written,
             Err(why) => return Ok(Err(why)),
         };
+        // What they had in front of them comes back.
+        let was_open = self
+            .memory
+            .shelf
+            .at(&kept.file)
+            .is_some_and(|it| it.was_open);
+        let stays_closed =
+            (changes.stays_closed || self.memory.told.wants_it_closed()) && !was_open;
         let mut told = self.is_saved(&written, presenter);
         if written.file != kept.file {
             let why = if is_spared { IS_SPARED } else { WAS_CHANGED };
             told += &format!(" {why}");
         }
         told += &all_divided(&written);
+        if stays_closed {
+            told += &format!(" {STAYS_CLOSED}");
+        }
         self.takes_for_an_order(Slides::Changes);
         self.memory.shelf.put(Work {
             grows,
             app,
+            stays_closed,
             ..Work::of(written, presenter)
         });
         Ok(did(told))
@@ -484,24 +515,37 @@ impl Run<'_, '_> {
         if !self.may_open(app) {
             return Ok(Err(format!("{CLOSED} {}", self.tell_where(work))));
         }
+        let before = self.memory.newest.look.clone();
         let handed_over = self.hands_over(|signal| presenter.open(&work.file, app, signal))?;
         if let Err(why) = handed_over {
             return Ok(Err(format!("{why} {}", self.tell_where(work))));
         }
-        let is_it = |look: &Look| look.front.id.eq_ignore_ascii_case(&app.id);
-        let shows_it = |look: &Look| {
-            let window = look.window.as_ref().filter(|_| is_it(look));
-            window.is_some_and(|it| it.dialog || is_title_of(&it.title, name))
-        };
-        // Not every app writes the name of the file above its window.
-        let is_there = self.until_in_front(shows_it)? || is_it(&self.memory.newest.look);
-        if is_there {
+        let shows = |look: &Look| Shows::of(look, &before, app, name);
+        self.until_in_front(|look| shows(look).is_settled(look, app))?;
+        let shows = shows(&self.memory.newest.look);
+        if matches!(shows, Shows::Something(_) | Shows::Perhaps(_)) {
             self.memory.last = Last::Changed;
         }
-        let quoted = page::quote(&app.name, page::NAME, &mut self.memory.masker);
-        let mut told = match is_there {
-            true => format!("done. It is open in {quoted}. {AFTERWARDS}"),
-            false => format!("done. It was handed over to {quoted}, {STILL_STARTING}"),
+        let masker = &mut self.memory.masker;
+        let quoted = page::quote(&app.name, page::NAME, masker);
+        let mut quote = |title: &str| page::quote(title, page::NAME, masker);
+        let mut told = match &shows {
+            Shows::It => format!("done. It is open in {quoted}. {AFTERWARDS}"),
+            Shows::Something(title) => format!(
+                "done. It is open in {quoted}, and something lies in front of it: {}. Look at the screen. {CLOSE_IT}",
+                quote(title)
+            ),
+            Shows::Perhaps(title) => format!(
+                "done. It was handed over to {quoted}, and there is a new window: {}. That title does not say whether it is this one, \
+                 so look at the screen.",
+                quote(title)
+            ),
+            Shows::Else(title) => format!(
+                "done. It was handed over to {quoted}, and that shows something else: {}. Do not open it again, and look whether it is \
+                 there before you say so. {CLOSE_IT}",
+                quote(title)
+            ),
+            Shows::Nothing => format!("done. It was handed over to {quoted}, {STILL_STARTING}"),
         };
         if let Some(wished) = work.app.as_ref().filter(|it| !is_called(&app.name, it)) {
             let wished = page::quote(wished, page::NAME, &mut self.memory.masker);
@@ -509,7 +553,7 @@ impl Run<'_, '_> {
         }
         Ok(Ok(Did {
             told,
-            must_look: !is_there,
+            must_look: shows != Shows::It,
         }))
     }
 
@@ -604,6 +648,8 @@ impl Work {
             presentation: written.presentation,
             grows: false,
             app: None,
+            stays_closed: false,
+            was_open: false,
             is_shown: false,
             is_seen: false,
         }
@@ -634,8 +680,12 @@ const WAS_CHANGED: &str = "Somebody has worked on the old file, so it stays as i
 const IS_SPARED: &str =
     "The old one stays as it is, because the person wants that, and the new one is beside it.";
 const IS_LIKE_THIS: &str = "done. It was like this before, so nothing was written.";
+const STAYS_CLOSED: &str =
+    "It was not opened, because the person does not want that. openctrl tells them where it is.";
 const AFTERWARDS: &str = "Change it with change_slides. For a PDF, use the save or export window of the app. If a window about signing in, \
     privacy or design ideas lies on it, close that and sign in nowhere.";
+const CLOSE_IT: &str =
+    "If that is a window about signing in, privacy or design ideas, close it, and sign in nowhere.";
 const STILL_STARTING: &str = "which is still starting. Do not open it again, look at the screen.";
 const TELL_WHICH: &str = "Tell the person which app it is.";
 const NO_APP: &str = "No app on this computer shows presentations.";

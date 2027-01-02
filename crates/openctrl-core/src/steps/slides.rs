@@ -35,6 +35,14 @@ pub(super) fn kind(step: &str, part: &str) -> Option<Value> {
             json!({"type": "boolean", "description": "True if the next slides come in another step."})
         }
         "changes" => changes(),
+        "save_as" => json!({
+            "type": "string",
+            "description": "Only if the old file is to stay as it is: the name of a new one with these changes. Without it, the \
+                            old one is written over.",
+        }),
+        "stays_closed" => {
+            json!({"type": "boolean", "description": "True only if the person does not want it opened."})
+        }
         _ => return None,
     })
 }
@@ -125,6 +133,8 @@ pub(super) fn read(name: &str, parts: &mut Parts) -> Result<Order, String> {
         "make_slides" => Order::Make(portion(&mut parts.0)?),
         "change_slides" => Order::Change(Changes {
             name: called(&mut parts.0)?,
+            save_as: name_of(&mut parts.0, "save_as")?,
+            stays_closed: yes_or_no(&mut parts.0, "stays_closed")?,
             all: all_changes(parts.0.remove("changes"))?,
         }),
         "read_slides" => Order::Read {
@@ -156,12 +166,17 @@ fn portion(parts: &mut Object) -> Result<Portion, String> {
             word => Some(one_of(&Look::ALL, Look::word, &word, "look")?),
         },
         app: Some(line(parts.remove("app"), "app")?).filter(|it| !it.is_empty()),
-        more: match parts.remove("more") {
-            None => false,
-            Some(Value::Bool(more)) => more,
-            Some(_) => return Err("\"more\" has to be true or false.".into()),
-        },
+        more: yes_or_no(parts, "more")?,
+        stays_closed: yes_or_no(parts, "stays_closed")?,
     })
+}
+
+fn yes_or_no(parts: &mut Object, name: &str) -> Result<bool, String> {
+    match parts.remove(name) {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(it)) => Ok(it),
+        Some(_) => Err(format!("\"{name}\" has to be true or false.")),
+    }
 }
 
 fn all_changes(value: Option<Value>) -> Result<Vec<Change>, String> {
@@ -194,11 +209,15 @@ fn whole_slide(value: Value) -> Result<Slide, String> {
 
 /// What the presentation is called. Nothing if it is not said.
 fn called(parts: &mut Object) -> Result<Option<String>, String> {
-    let name = line(parts.remove("name"), "name")?;
+    name_of(parts, "name")
+}
+
+fn name_of(parts: &mut Object, part: &str) -> Result<Option<String>, String> {
+    let name = line(parts.remove(part), part)?;
     match name.chars().count() {
         0 => Ok(None),
         many if many > LONGEST_NAME => Err(format!(
-            "\"name\" has {many} letters, and at most {LONGEST_NAME} fit. Make it shorter."
+            "\"{part}\" has {many} letters, and at most {LONGEST_NAME} fit. Make it shorter."
         )),
         _ => Ok(Some(name)),
     }

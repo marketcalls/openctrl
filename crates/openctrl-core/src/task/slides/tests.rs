@@ -18,6 +18,7 @@ mod again;
 mod agents;
 mod foreign;
 mod meant;
+mod opening;
 mod questions;
 mod troubles;
 
@@ -67,6 +68,7 @@ fn change(name: Option<&str>, changes: Vec<Change>) -> Order {
     Order::Change(Changes {
         name: name.map(Into::into),
         all: changes,
+        ..Changes::default()
     })
 }
 

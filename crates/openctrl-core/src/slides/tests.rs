@@ -581,6 +581,8 @@ fn nothing_of_the_content_is_printed() {
     let change = Order::Change(Changes {
         name: Some("private".into()),
         all: vec![add(1, "private")],
+        save_as: Some("private".into()),
+        stays_closed: false,
     });
     let read = Order::Read {
         name: Some("private".into()),

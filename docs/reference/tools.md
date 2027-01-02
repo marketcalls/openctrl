@@ -812,7 +812,8 @@ This is the `inputSchema` of `do_steps`:
               "description": "Colors: day is white with blue, night is black with yellow, garden is cream with green."
             },
             "app": {"type": "string", "description": "Only if the person named one."},
-            "more": {"type": "boolean", "description": "True if the next slides come in another step."}
+            "more": {"type": "boolean", "description": "True if the next slides come in another step."},
+            "stays_closed": {"type": "boolean", "description": "True only if the person does not want it opened."}
           },
           "required": ["do", "name", "slides"],
           "additionalProperties": false
@@ -868,7 +869,12 @@ This is the `inputSchema` of `do_steps`:
                 "required": ["slide", "what"],
                 "additionalProperties": false
               }
-            }
+            },
+            "save_as": {
+              "type": "string",
+              "description": "Only if the old file is to stay as it is: the name of a new one with these changes. Without it, the old one is written over."
+            },
+            "stays_closed": {"type": "boolean", "description": "True only if the person does not want it opened."}
           },
           "required": ["do", "changes"],
           "additionalProperties": false

@@ -374,14 +374,6 @@ pub(super) fn why(trouble: &Trouble) -> String {
     }
 }
 
-/// Whether an answer says that something is open now. Not if it says that it could not be opened.
-pub(super) fn says_it_is_open(answer: &str) -> bool {
-    const NOT: [&str; 6] = ["not", "couldnt", "cannot", "cant", "wasnt", "isnt"];
-    let words = plain_words(answer);
-    let has = |all: &[&str]| words.iter().any(|it| all.contains(&it.as_str()));
-    has(&["open", "opened"]) && !has(&NOT)
-}
-
 pub(super) const LOCKED: &str = "The computer is locked.";
 pub(super) const NO_ADDRESS: &str = "The address of the page in front cannot be read.";
 pub(super) const PAGE_IS_LATE: &str = "Waiting for the page in front";

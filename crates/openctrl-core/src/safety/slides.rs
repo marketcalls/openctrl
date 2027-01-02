@@ -2,6 +2,7 @@
 //! and not what stands there.
 
 mod about;
+mod files;
 mod heard;
 
 use super::Told;
@@ -57,11 +58,6 @@ impl Told {
 
     pub(crate) fn wants_slides(&self, apps: &[String]) -> bool {
         self.slides(apps) != Slides::Nothing
-    }
-
-    /// Whether the file is to stay as it is, and what is new goes into another one.
-    pub(crate) fn spares_the_old_file(&self) -> bool {
-        self.request().spares_the_old_file()
     }
 
     /// Whether they want something changed that they see or spoke of before.

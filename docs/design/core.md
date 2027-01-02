@@ -578,8 +578,9 @@ Rules live in `core` and judge the real control found on screen, never the model
   the system names for it. There is no clicking through that app. [Decided, 2027-01-02, by the order of the owner]
   - How many slides, the look and what stands on them is up to the AI. If it asks that, or answers with an outline, it is sent back
     like for a story. What only the person knows, such as the topic, gets through.
-  - A file that openctrl wrote and that the app shows counts as made. If nothing can show it, the person hears in one sentence where
-    it is, and nothing says that it is open.
+  - A file that openctrl wrote and that the app shows counts as made. The name of the file has to stand above the window, and that the
+    app is in front is not enough. If nothing can show it, the person hears in one sentence where it is, and nothing says that it is
+    open. The same if they do not want it opened.
   - No file is written over that somebody else made, changed or has open. The new one comes beside it. "Undo that" puts a new one into
     the trash and brings a changed one back to what it was.
   - After a text from somebody else was read, a new presentation is written only if the words of the person ask for one or may mean

@@ -65,6 +65,8 @@ pub struct Portion {
     pub app: Option<String>,
     /// Further slides follow under the same name, so nothing is opened yet.
     pub more: bool,
+    /// The person does not want it opened.
+    pub stays_closed: bool,
 }
 
 /// What becomes different in one that openctrl has made.
@@ -73,6 +75,10 @@ pub struct Changes {
     /// Without a name it is the one that the person looks at, and otherwise the one that was made last.
     pub name: Option<String>,
     pub all: Vec<Change>,
+    /// The old file stays as it is, and the new one gets this name.
+    pub save_as: Option<String>,
+    /// The person does not want it opened.
+    pub stays_closed: bool,
 }
 
 impl Order {
@@ -85,9 +91,11 @@ impl Order {
                 let slides = slides.iter_mut().flat_map(Slide::texts);
                 [name].into_iter().chain(app).chain(slides).collect()
             }
-            Order::Change(Changes { name, all }) => {
+            Order::Change(Changes {
+                name, all, save_as, ..
+            }) => {
                 let changes = all.iter_mut().flat_map(Change::texts);
-                name.iter_mut().chain(changes).collect()
+                name.iter_mut().chain(save_as).chain(changes).collect()
             }
             Order::Read { name } => name.iter_mut().collect(),
         }

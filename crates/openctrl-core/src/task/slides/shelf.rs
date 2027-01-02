@@ -23,6 +23,10 @@ pub(super) struct Work {
     pub(super) grows: bool,
     /// The app that the person named, in their words.
     pub(super) app: Option<String>,
+    /// The person does not want it opened.
+    pub(super) stays_closed: bool,
+    /// Its window was there, and openctrl has closed it to write the file.
+    pub(super) was_open: bool,
     /// It was opened since it was last written.
     pub(super) is_shown: bool,
     /// And openctrl has seen it in front.
@@ -48,6 +52,10 @@ pub(in crate::task) struct Shelf {
     pub(super) heard: String,
     /// They ordered another text after the slides were there.
     is_over: bool,
+    /// The AI has given its answer again, because nobody could tell whether it said that a presentation is open.
+    pub(super) was_asked_again: bool,
+    /// It has heard that the presentation was to be sent as well.
+    pub(super) was_told_to_send: bool,
     /// For the person, in one sentence: where the presentation is that could not be opened.
     pub(in crate::task) not_shown: Option<String>,
 }
@@ -121,13 +129,15 @@ impl Shelf {
     /// openctrl has closed its window to write it anew.
     pub(super) fn was_closed(&mut self, kept: &Kept, folder: Option<Folder>) {
         match self.works.iter_mut().find(|it| it.file == kept.file) {
-            Some(work) => (work.is_shown, work.is_seen) = (false, false),
+            Some(work) => (work.is_shown, work.is_seen, work.was_open) = (false, false, true),
             None => self.works.push(Work {
                 file: kept.file.clone(),
                 folder,
                 presentation: kept.presentation.clone(),
                 grows: false,
                 app: None,
+                stays_closed: false,
+                was_open: true,
                 is_shown: false,
                 is_seen: false,
             }),
@@ -148,10 +158,33 @@ impl Shelf {
         }
     }
 
-    /// One that was not opened since it was written. `all` is also one that still grows.
-    pub(super) fn next_to_open(&self, all: bool) -> Option<Work> {
-        let mut waiting = self.works.iter().filter(|it| !it.is_shown);
-        waiting.find(|it| all || !it.grows).cloned()
+    /// One that was not opened since it was written. `is_over` if no more slides will come, so that one that still grows opens as well.
+    pub(super) fn next_to_open(&self, is_over: bool) -> Option<Work> {
+        let waits = |(at, it): &(usize, &Work)| {
+            let may_open = !it.grows || is_over && !self.was_given_up(*at);
+            !it.is_shown && !it.stays_closed && may_open
+        };
+        let mut waiting = self.works.iter().enumerate().filter(waits);
+        waiting.next().map(|(_, work)| work.clone())
+    }
+
+    /// Whether another one was made instead, after "no, make it about rivers". It must not open on top of that.
+    fn was_given_up(&self, at: usize) -> bool {
+        self.works[at].grows && self.works[at + 1..].iter().any(|it| !it.grows)
+    }
+
+    /// For the person, at the end: where those are that they do not see, although nothing went wrong.
+    pub(in crate::task) fn stays_closed(&self) -> Option<String> {
+        let all = self.works.iter().enumerate();
+        let closed =
+            all.filter(|(at, it)| !it.is_shown && (it.stays_closed || self.was_given_up(*at)));
+        in_words(closed.map(|(_, it)| it))
+    }
+
+    /// Whether slides were written and nobody sees any. What could not be opened counts as shown, because nobody tries it again.
+    pub(super) fn has_none_open(&self) -> bool {
+        self.not_shown.is_some()
+            || self.stays_closed().is_some() && !self.works.iter().any(|it| it.is_shown)
     }
 
     /// Whatever came of it, it is not tried a second time.
@@ -163,17 +196,21 @@ impl Shelf {
 
     /// For the person, after Stop and the like: what stands in files, and openctrl has not seen it on the screen.
     pub(in crate::task) fn is_saved(&self) -> Option<String> {
-        let waiting = self.works.iter().filter(|it| !it.is_seen);
-        let all: Vec<_> = waiting
-            .map(|it| {
-                let name = name_of(&it.file);
-                let slides = super::slides(it.presentation.slides.len());
-                let place = is_in(it.folder);
-                format!("\u{201c}{name}\u{201d} is {place}, with {slides}.")
-            })
-            .collect();
-        (!all.is_empty()).then(|| all.join(" "))
+        in_words(self.works.iter().filter(|it| !it.is_seen))
     }
+}
+
+/// Where these are, one sentence for each.
+fn in_words<'a>(works: impl Iterator<Item = &'a Work>) -> Option<String> {
+    let all: Vec<_> = works
+        .map(|it| {
+            let name = name_of(&it.file);
+            let slides = super::slides(it.presentation.slides.len());
+            let place = is_in(it.folder);
+            format!("\u{201c}{name}\u{201d} is {place}, with {slides}.")
+        })
+        .collect();
+    (!all.is_empty()).then(|| all.join(" "))
 }
 
 /// For the person and for the AI. The whole path has the name of the person in it.

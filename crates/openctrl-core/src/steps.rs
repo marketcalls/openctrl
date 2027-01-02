@@ -224,13 +224,13 @@ static OFFERS: [Offer; 43] = [
         "Makes a presentation as a file and opens it in the presentation app, where the person can change everything. You give only \
          the content, and openctrl chooses the layout. At most 10 slides in one step. For more, set more and go on in the next step \
          with the same name, up to 200.",
-        &["name", "slides", "look?", "app?", "more?"],
+        &["name", "slides", "look?", "app?", "more?", "stays_closed?"],
     ),
     (
         "change_slides",
         "Changes slides of a presentation that openctrl made: the one with this name, or else the one in front or the last one. In with, give only what \
          becomes different. An empty text or list takes away what is there.",
-        &["name?", "changes"],
+        &["name?", "changes", "save_as?", "stays_closed?"],
     ),
     (
         "read_slides",

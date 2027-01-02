@@ -28,6 +28,8 @@ pub struct Presents {
     pub not_opened: RefCell<Option<Trouble>>,
     /// It was handed over, and no window comes.
     pub starts_slowly: Cell<bool>,
+    /// The app shows these instead of the file, the last one in front.
+    pub shows: RefCell<Vec<Pane>>,
     pub picture: RefCell<Option<String>>,
     /// Where all of them are.
     pub folder: Cell<Option<Folder>>,
@@ -52,6 +54,7 @@ impl Presents {
             divides: Cell::new(None),
             not_opened: RefCell::default(),
             starts_slowly: Cell::new(false),
+            shows: RefCell::default(),
             picture: RefCell::default(),
             folder: Cell::new(Some(Folder::Documents)),
         })
@@ -182,8 +185,11 @@ impl Presenter for Presents {
         if let Some(why) = self.not_opened.take() {
             return Err(why);
         }
-        if !has_no_app && !self.starts_slowly.get() {
-            let pane = self.window(file, app);
+        let mut panes = self.shows.take();
+        if panes.is_empty() && !has_no_app && !self.starts_slowly.get() {
+            panes.push(self.window(file, app));
+        }
+        for pane in panes {
             self.world.borrow_mut().show(pane);
         }
         Ok(())

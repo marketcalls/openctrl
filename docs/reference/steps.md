@@ -42,8 +42,8 @@ A part with a `?` can be left out. All others are needed.
 | [`screenshot_app`](#screenshot_app) | `app` | Saves a picture of one app's window as a file |
 | [`wait_for`](#wait_for) | `text`, `seconds` | Waits until a text appears |
 | [`read_on`](#read_on) | `about?` | Gives the next part of a long text |
-| [`make_slides`](#make_slides) | `name`, `slides`, `look?`, `app?`, `more?` | Makes a presentation and opens it |
-| [`change_slides`](#change_slides) | `name?`, `changes` | Changes slides of one that openctrl made |
+| [`make_slides`](#make_slides) | `name`, `slides`, `look?`, `app?`, `more?`, `stays_closed?` | Makes a presentation and opens it |
+| [`change_slides`](#change_slides) | `name?`, `changes`, `save_as?`, `stays_closed?` | Changes slides of one that openctrl made |
 | [`read_slides`](#read_slides) | `name?` | Gives what stands on its slides |
 
 The complete schema, as the program sends it, is in [Tools](tools.md#the-complete-schema-of-a-step).
@@ -928,6 +928,7 @@ people can say for it stands in [Presentations](../guide/presentations.md).
 | `look` | string | `day`: white with blue. `night`: black with yellow. `garden`: cream with green. Left out, it is `day` |
 | `app` | string | Only if the person named one |
 | `more` | `true` or `false` | `true` if the next slides come in another step |
+| `stays_closed` | `true` or `false` | `true` only if the person does not want it opened, such as while they write something else |
 
 Every part of a slide can be left out, but one without anything on it is refused:
 
@@ -985,6 +986,8 @@ Changes slides of a presentation that openctrl made, also an hour or a day later
 |---|---|---|
 | `name` | string | Can be left out. Then it is the one in front, if openctrl made it, and otherwise the last one |
 | `changes` | list | 1 to 200 changes, and at most 10 of them `add_after` |
+| `save_as` | string | Only if the old file is to stay as it is: the name of the new one. Without it, the old one is written over |
+| `stays_closed` | `true` or `false` | As in `make_slides`. One that was open comes back all the same |
 
 | Part of a change | Type | |
 |---|---|---|

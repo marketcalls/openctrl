@@ -1132,9 +1132,15 @@ What it can do in place of a step that was left out:
 | `Slide {n} was too long and became slides {n} and {m}.` | Behind it. The numbers of all slides after it are higher now |
 | `There was a file with this name already, and it stays as it is.` | Behind it. The new one has another name |
 | `Somebody has worked on the old file, so it stays as it is, and the new one is beside it. What they changed is only in the old one. Tell the person that.` | Behind it, after a change |
-| `The old one stays as it is, because the person wants that, and the new one is beside it.` | Behind it, after "don't save over the old one" |
+| `The old one stays as it is, because the person wants that, and the new one is beside it.` | Behind it, with `save_as`, or after words such as "don't save over the old one" and "keep the old one" |
+| `It was not opened, because the person does not want that. openctrl tells them where it is.` | Behind it, with `stays_closed`, or after "don't open it" |
 | `done. It is open in "{app}". Change it with change_slides. For a PDF, use the save or export window of the app. If a window about signing in, privacy or design ideas lies on it, close that and sign in nowhere.` | |
+| `done. It is open in "{app}", and something lies in front of it: "{title}". Look at the screen. If that is a window about signing in, privacy or design ideas, close it, and sign in nowhere.` | |
+| `done. It was handed over to "{app}", and there is a new window: "{title}". That title does not say whether it is this one, so look at the screen.` | Some apps never write the name of a file above their window |
+| `done. It was handed over to "{app}", and that shows something else: "{title}". Do not open it again, and look whether it is there before you say so. If that is a window about signing in, privacy or design ideas, close it, and sign in nowhere.` | Another presentation, the start of the app, or only a window for signing in |
 | `done. It was handed over to "{app}", which is still starting. Do not open it again, look at the screen.` | |
+| `The person did not see this answer, because openctrl cannot tell whether it says that the presentation is open, and it is not. openctrl tells them itself where it is. Say only what else they have to know, such as what you left out. If there is nothing, answer with done and nothing else.` | In a task, once, after an answer in a language that openctrl does not know well enough |
+| `They also wanted it sent, and openctrl has sent nothing in this task. Do that now, with the file that was saved. If it cannot be sent, say that in one sentence.` | In a task, once, after "make it and send it to Mara" |
 | `"{wished}" is not here or shows no presentations. Tell the person which app it is.` | Behind it, if another app was named |
 | `done. This is "{name}", with {n} slides and the look "{look}":` | Reading |
 | `Somebody has worked on the file since, and that does not stand here. Look at it in its app if it matters.` | Behind the slides, after reading |

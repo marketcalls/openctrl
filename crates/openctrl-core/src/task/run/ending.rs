@@ -240,6 +240,10 @@ impl Run<'_, '_> {
             return Ok(());
         }
         self.shows_what_is_there()?;
+        if self.forgets_to_send() {
+            self.memory.remember(said);
+            return Ok(());
+        }
         let has_said =
             !said.is_empty() || !self.memory.said.is_empty() || self.memory.drafts.has_kept_one();
         let doubt = self.doubt(done.is_some() && !has_said);
@@ -260,6 +264,11 @@ impl Run<'_, '_> {
             self.note(format!("{why} {what_now}"));
             return Ok(());
         }
+        let is_done = done.is_some();
+        if self.claims_too_much(&mut said, &mut done) {
+            return Ok(());
+        }
+        let memory = &mut self.memory;
         let ends = done.as_ref().or(said.last()).cloned().unwrap_or_default();
         if let Some(text) = memory.drafts.take(&ends) {
             if is_only_to_hear(&ends) && done.take().is_none() {
@@ -269,10 +278,7 @@ impl Run<'_, '_> {
         }
         memory.remember(said);
         let not_shown = memory.shelf.not_shown.take();
-        let is_done = done.is_some();
-        if not_shown.is_some() {
-            done = done.filter(|it| !words::says_it_is_open(it));
-        }
+        let not_shown = not_shown.into_iter().chain(memory.shelf.stays_closed());
         // Whoever wanted something drawn has it.
         let is_drawn = memory.last == Last::Nothing && self.stands != Stands::Nothing;
         let has_changed = is_drawn || matches!(memory.last, Last::Changed | Last::Repainted);

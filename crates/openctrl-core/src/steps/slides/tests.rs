@@ -113,7 +113,7 @@ fn what_is_empty_takes_something_away() {
         "notes": "", "title_size": "normal", "text_size": "",
     });
     let changes = json!([{"slide": 1, "what": "change", "with": empty}]);
-    let Order::Change(Changes { name, mut all }) = order(&change(changes)) else {
+    let Order::Change(Changes { name, mut all, .. }) = order(&change(changes)) else {
         panic!("another step");
     };
     assert_eq!(name, None);

@@ -22,12 +22,16 @@ files with the ending `.pptx`.
 | "Make a dark presentation about the stars" | There are three looks: white with blue, black with yellow, and cream with green |
 | "Make a presentation with sixty slides about the history of the city" | The slides come ten at a time. The bar says how far it is, and the app opens once, at the end |
 | "Make a presentation from this page" | The AI reads the window in front first |
+| "Make a presentation about tea, but don't open it" | It is only saved, and openctrl tells you where |
+| "Make a presentation about tea and send it to Mara" | Both. If it cannot be sent, you hear that |
 
 - **You can say the name of your presentation app** instead of the word "presentation", also in Hindi and Tamil. openctrl knows the
   names of the apps that are on this computer and open such files.
 - **Say everything that matters in one go:** for whom it is, how long the talk is, what must be on it. openctrl does not ask you about
   any of it.
 - **The only questions that are left** are for what nobody else can know, for example what it is about if you have not said that.
+- **You can change your mind while it is made:** "no, make it about rivers instead". What was there of the first one stays in Documents
+  and is not opened, and openctrl tells you that.
 - **"Stop"** ends it at any moment. What is written by then stays, and openctrl tells you where it is.
 
 ## Change it
@@ -47,7 +51,7 @@ Say it as it comes: "slide 3 is too long", "more pictures, please" and "इस�
 | "Put this picture on slide 2" | The picture that you made or opened last in openctrl. It is cut to fit and never stretched |
 | "Take a picture of this window and put it on slide 2" | Both in one go |
 | "Translate the presentation into Tamil" | The AI writes every slide anew |
-| "Shorten the presentation, and don't save over the old one" | You have two files then |
+| "Shorten the presentation, and don't save over the old one", "keep the old one", "save it under a new name" | You have two files then |
 
 openctrl closes the window of the presentation, changes the file and opens it again.
 
