@@ -67,6 +67,7 @@ impl Slides {
         OneCommand {
             slides: self.clone(),
             deed: goes_on.unwrap_or_default(),
+            in_hand: None,
             wrote: Cell::new(false),
         }
     }
@@ -162,10 +163,17 @@ pub fn presenter(command: Option<&OneCommand>) -> Option<&dyn Presenter> {
 pub struct OneCommand {
     slides: Arc<Slides>,
     deed: Deed,
+    /// The picture that the person gave along.
+    in_hand: Option<Finished>,
     wrote: Cell<bool>,
 }
 
 impl OneCommand {
+    /// "Put it on slide 2", said about a picture in a window of openctrl. Then the newest one is this, and no other one.
+    pub fn with_picture(self, in_hand: Option<Finished>) -> OneCommand {
+        OneCommand { in_hand, ..self }
+    }
+
     /// What "undo that" takes back. Nothing if it has written nothing.
     pub fn did(&self) -> Option<Deed> {
         self.wrote.get().then(|| self.deed.clone())
@@ -228,7 +236,8 @@ impl Presenter for OneCommand {
     }
 
     fn newest_picture(&self) -> Option<String> {
-        let newest = self.slides.desk.newest_picture()?;
+        let in_hand = self.in_hand.clone();
+        let newest = in_hand.or_else(|| self.slides.desk.newest_picture())?;
         self.slides.kept.put_picture(&for_a_slide(&newest)?)
     }
 

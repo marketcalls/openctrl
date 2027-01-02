@@ -325,6 +325,9 @@ and waiting until an app is in front, stands in `task/offscreen.rs` and is share
 - **Twice the same** portion is made once. The same change can be meant twice, so that one is left out only if the reply before broke
   off.
 - **The ordered work is done** as soon as slides are written, also for "write a presentation", which sounds like a text to type.
+- **In a window of openctrl,** such as the editor of pictures, an order for slides is none for that window
+  (`editor/said/slides.rs`). "Put this picture on slide 2" goes the same way as "send it to Mara", with the finished picture. Then
+  `"picture": "newest"` is that one (`OneCommand::with_picture`), and not the last one in the library.
 
 ## Reading the screen
 

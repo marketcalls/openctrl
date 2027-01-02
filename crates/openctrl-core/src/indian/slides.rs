@@ -10,8 +10,8 @@ use crate::spoken::plain_words;
 use words::{
     ABOUT, ADDS, ADDS_WITH_DO, AND, ANY, BEGUN, BEGUN_AND_GIVES, DO_IS_MAKE, GIVES, HAVING, HOW,
     HOW_IT_IS, HOW_MANY, INTO, IS, IT, LATER, LATIN_SLIDE, LITTLE, MAKE, MAKES_IT, MANY, ME, MORE,
-    NEEDS, NUMBERS, PRESENTATION, READY, SHOWS, SLIDE, SOMETHING_ELSE, TELLS, THAT, TO_MAKE, TURNS,
-    WHICH, WHICH_ENDS, WHOLE,
+    NEEDS, NUMBERS, PICTURE, PRESENTATION, READY, SHOWS, SLIDE, SOMETHING_ELSE, TELLS, THAT, THIS,
+    THIS_ONE, TO_MAKE, TURNS, WHICH, WHICH_ENDS, WHOLE,
 };
 
 /// So many words may stand between the slides and the verb.
@@ -29,6 +29,14 @@ pub(crate) fn says_of_slides(text: &str) -> impl Iterator<Item = Said> {
         let says = sentences(&words).into_iter().filter_map(says);
         says.collect::<Vec<_>>()
     })
+}
+
+/// Whether the picture goes along that the person has in front of them: "इस तस्वीर को", and "இதை" alone, if that is no presentation.
+pub(crate) fn gets_this_picture(words: &[&str], may_be_it: bool) -> bool {
+    // In Tamil, such a word grows at its end.
+    let is_a_picture = |word: &str| PICTURE.iter().any(|known| word.starts_with(known));
+    let has_noun = |two: &[&str]| is(THIS, two[0]) && is_a_picture(two[1]);
+    words.windows(2).any(has_noun) || may_be_it && words.iter().any(|word| is(THIS_ONE, word))
 }
 
 /// "प्रेजेंटेशन बनाओ और मुझे बताओ" says two things. Not in "और एक प्रेजेंटेशन", where no verb stands before the "and", and not in what

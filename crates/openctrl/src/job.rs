@@ -398,7 +398,9 @@ impl Job {
         let ai = Ahead::new(ai, draft, words.unwrap_or_default());
         let meter = Meter::new(&ai, tools, self.counted);
         let (workshop, hears) = (tools.workshop(), tools.hears());
+        let in_hand = self.picture.clone();
         let slides = tools.slides().map(|it| it.begins(self.slides.clone()));
+        let slides = slides.map(|it| it.with_picture(in_hand));
         let mut worker = Worker {
             desktop: &mut *desktop,
             ai: &meter,

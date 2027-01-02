@@ -1,4 +1,4 @@
-//! "Send it to Mara": the AI works as for every other command, by the same rules, and the finished picture lies on the clipboard until it
+//! "Send it to Mara" and "put it on slide 2": the AI works as for every other command, by the same rules, and the finished picture lies on the clipboard until it
 //! is done. Afterwards the clipboard is as it was.
 
 use super::inserting::png;
@@ -15,7 +15,8 @@ use std::time::SystemTime;
 /// The AI hears it from openctrl, and not as something that the person said.
 pub const NOTE: &str = "openctrl has put a finished picture of the person on the clipboard. \u{201c}It\u{201d}, \u{201c}this\u{201d} and \
                         \u{201c}the picture\u{201d} in their words mean this picture. Paste it with the usual key for that (main and \u{201c}v\u{201d}) where \
-                        it belongs, once, and copy nothing else before. You do not get to see it here. Nothing has been sent yet.";
+                        it belongs, once, and copy nothing else before. In make_slides and change_slides, the picture \u{201c}newest\u{201d} is this one, \
+                        and nothing has to be pasted for that. You do not get to see it here. Nothing has been sent yet.";
 
 /// Nothing if the task has no picture.
 pub struct OnClipboard(Option<Box<dyn Loan>>);

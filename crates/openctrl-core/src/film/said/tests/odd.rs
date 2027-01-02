@@ -23,6 +23,9 @@ fn what_is_about_something_else_goes_on() {
         "record this window",
         "thanks",
         "scroll down",
+        "make a presentation about tea",
+        "delete slide 4",
+        "தண்ணீர் பத்தி ஒரு ppt பண்ணு",
         "what is a second",
         "yes",
     ] {

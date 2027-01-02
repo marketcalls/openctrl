@@ -11,7 +11,7 @@ use crate::spoken::plain_words;
 ///
 /// It knows no app by its name. Whoever knows which apps are installed writes "presentation" for the name of one.
 pub fn wants_slides(words: &str) -> bool {
-    ordered(words) != Slides::Nothing
+    slides_ordered(words) != Slides::Nothing
 }
 
 /// What the person ordered.
@@ -25,7 +25,8 @@ pub(crate) enum Slides {
     Makes,
 }
 
-fn ordered(words: &str) -> Slides {
+/// The same, and whether it is a presentation or only a change of one.
+pub(crate) fn slides_ordered(words: &str) -> Slides {
     at_the_end(Request::of(words).says_of_slides())
         .max(at_the_end(indian::slides::says_of_slides(words)))
 }
@@ -45,7 +46,8 @@ impl Told {
     /// are installed.
     pub(crate) fn slides(&self, apps: &[String]) -> Slides {
         let all = [&self.words, &self.english].into_iter().flatten();
-        let all = all.map(|words| ordered(words).max(ordered(&with_plain_names(words, apps))));
+        let all = all
+            .map(|words| slides_ordered(words).max(slides_ordered(&with_plain_names(words, apps))));
         all.max().unwrap_or_default()
     }
 

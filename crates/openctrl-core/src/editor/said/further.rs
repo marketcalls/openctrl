@@ -3,7 +3,7 @@
 use super::phrase::{Phrase, Sentence};
 use super::reading::without_politeness;
 use super::words::{Mark, Word};
-use super::{Seen, amount, understand};
+use super::{Seen, amount, slides, understand};
 use crate::editor::{At, Order, Said, Which};
 use crate::indian::{orders, pictures, taking};
 use crate::touch::{self, Touch};
@@ -17,11 +17,13 @@ pub struct Sends<'a> {
     pub words: &'a str,
     /// Without a name, the picture only goes into the app that was used before, as with the button.
     pub to_somebody: bool,
+    /// Nobody gets it, and it goes into a presentation: "put it on slide 2".
+    pub for_slides: bool,
 }
 
 /// What points to the whole picture. The first ones can also mean something else, so they stand right behind the verb.
-const IT: &str = "it|this|that|this one|that one";
-const THE_PICTURE: &str = "the picture|this picture|that picture|my picture|the finished picture|the image|this image|that image|\
+pub(super) const IT: &str = "it|this|that|this one|that one";
+pub(super) const THE_PICTURE: &str = "the picture|this picture|that picture|my picture|the finished picture|the image|this image|that image|\
     the photo|this photo|that photo|the screenshot|this screenshot|that screenshot|my screenshot";
 
 /// Whether somebody is to get the picture that stands in the editor. Ask [`understand`] first: "send it to the back" is an order.
@@ -37,7 +39,9 @@ pub fn sends(text: &str) -> Option<Sends<'_>> {
     };
     (0..words.len()).filter(begins).find_map(|at| {
         let clause = without_politeness(sentence.all(sentence.now()).from(at));
-        let to_somebody = goes(clause, at == 0).or_else(|| goes_in_indian(text, &words[at..]))?;
+        let sent = goes(clause, at == 0).or_else(|| goes_in_indian(text, &words[at..]));
+        let for_slides = sent.is_none() && slides::get_it(text, &words[at..]);
+        let to_somebody = sent.or(for_slides.then_some(true))?;
         let ends = |word: &&Word| !is_and(word);
         let before = words[..at].iter().rev().find(ends);
         let begin = match before {
@@ -48,11 +52,12 @@ pub fn sends(text: &str) -> Option<Sends<'_>> {
             before: before.map_or("", |last| text[..last.place.end].trim()),
             words: text[begin..].trim(),
             to_somebody,
+            for_slides,
         })
     })
 }
 
-fn is_and(word: &Word) -> bool {
+pub(super) fn is_and(word: &Word) -> bool {
     !word.is_quoted() && pictures::is_and(&word.plain)
 }
 

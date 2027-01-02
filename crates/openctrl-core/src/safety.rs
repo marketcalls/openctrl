@@ -62,7 +62,7 @@ pub use places::{is_calculator, is_messenger, is_terminal, messenger_site, messe
 pub use shell::is_at_the_same;
 pub(crate) use shell::pastes;
 pub use slides::wants_slides;
-pub(crate) use slides::{Said, Slides};
+pub(crate) use slides::{Said, Slides, slides_ordered};
 pub(crate) use unasked::{
     Deed, Unasked, is_for_people, names_something_for_good, orders_to_pay, orders_to_pay_again,
     recipients, words_of,

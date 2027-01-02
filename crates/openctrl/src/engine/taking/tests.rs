@@ -149,6 +149,17 @@ fn what_has_to_be_thought_about_goes_to_the_editor_as_well() {
     }
 }
 
+/// The editor gives the finished picture along. An AI for the whole computer would have none, and take the last one of the library.
+#[test]
+fn a_picture_for_a_slide_goes_through_the_editor() {
+    let more = "put it on slide 2";
+    let mut desk = Desk::new();
+    let scene = desk.says(&*format!("Take a picture of this window and {more}"));
+    assert_eq!(scene, picture(more));
+    assert_eq!(desk.took(), [Take::of(What::Front)]);
+    assert_eq!(desk.asked_the_ai(), 0);
+}
+
 /// A task with more in it than a picture stays one.
 #[test]
 fn what_the_editor_cannot_do_is_still_for_the_ai() {

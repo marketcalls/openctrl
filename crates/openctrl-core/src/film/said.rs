@@ -31,6 +31,7 @@ use crate::editor::said::heard::{Heard, with_others};
 use crate::editor::said::phrase::Sentence;
 use crate::indian::film::in_english;
 use crate::local;
+use crate::safety::wants_slides;
 use reading::{Before, Now};
 
 /// What the window for cutting knows at the moment when somebody says something.
@@ -91,14 +92,14 @@ pub fn understand(text: &str, seen: &Seen) -> Said {
     if said.words.is_empty() {
         return Said::NotForTheVideo;
     }
+    let is_short = |sentence: &Sentence| sentence.words.len() <= reading::MOST_WORDS;
     let orders = |sentence: &Sentence| {
         let now = Now {
             seen,
             before: Before::Nothing,
             read: &Default::default(),
         };
-        let is_short = sentence.words.len() <= reading::MOST_WORDS;
-        is_short.then(|| reading::orders(sentence, 0, now))?
+        is_short(sentence).then(|| reading::orders(sentence, 0, now))?
     };
     let translated = || in_english(text);
     let found = orders(&said)
@@ -106,6 +107,8 @@ pub fn understand(text: &str, seen: &Seen) -> Said {
         .or_else(|| orders(&with_others(&said, HEARD)?));
     match found {
         Some(orders) => Said::Orders(orders),
+        // A presentation has nothing to do with it, and is ordered the same way wherever the person is.
+        None if is_short(&said) && wants_slides(text) => Said::NotForTheVideo,
         // "Mute" and "louder" alone are for the loudspeaker, as everywhere else.
         None if local::read(text).is_some() => Said::NotForTheVideo,
         None if about::is_about_the_video(said.all(said.now())) => Said::ForTheAi,

@@ -199,8 +199,12 @@ fn says<T>(wish: &Wish, read: impl Fn(&str) -> Option<T>) -> Option<T> {
 }
 
 /// "Close it" after a picture is about the window in it, and "send it to Sam" needs an AI for the whole computer, so the whole sentence
-/// does. What only has to be thought about, the editor asks its own AI, if the picture comes to it at all.
+/// does. What only has to be thought about, the editor asks its own AI, if the picture comes to it at all. "Put it on slide 2" goes
+/// there, too, because the editor gives the picture along.
 fn is_for_the_editor(take: &Take, more: &str) -> bool {
+    if editor::sends(more).is_some_and(|it| it.for_slides) {
+        return take.then == Then::Edit;
+    }
     let closes = |order: &Order| matches!(order, Order::Use(Use::Close));
     match editor::understand(more, &Seen::default()) {
         Said::Orders(orders) => !orders.iter().any(closes),
