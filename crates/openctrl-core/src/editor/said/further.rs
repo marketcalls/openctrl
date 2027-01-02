@@ -203,7 +203,8 @@ fn goes_in_indian(text: &str, words: &[Word], whole: &[&str]) -> Option<bool> {
     Some(words[..verb].iter().any(is_named))
 }
 
-/// "कीमत छुपाओ और मारा को भेजो", "விலையை மறைச்சு மாராவுக்கு அனுப்பு": something has to be done before, and the picture must not go out without that.
+/// "कीमत छुपाओ और मारा को भेजो", "விலையை மறைச்சு மாராவுக்கு அனுப்பு": something has to be done before, and the picture must not
+/// go out without that.
 fn says_more_first(words: &[Word], whole: &[&str]) -> bool {
     /// How a Hindi verb ends in an order, and after that what means "having done" in both.
     const ORDERS: &[&str] = &["ओ", "ो", "इए", "िए", "iye", "ao"];

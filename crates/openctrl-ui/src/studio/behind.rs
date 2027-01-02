@@ -1,5 +1,5 @@
-//! The window that somebody worked in last, while another app is in front of it: a presentation that was made meanwhile, or one that came
-//! by itself. Nobody can click on it without a hand. So words that only this window can mean bring it to the front again.
+//! The window that somebody worked in last, while another app is in front of it: a presentation that was made meanwhile, or one that
+//! came by itself. Nobody can click on it without a hand. So words that only this window can mean bring it to the front again.
 //!
 //! Everything else is for the app in front, also "hide my name" and "cut this", because that is what the person sees.
 

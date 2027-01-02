@@ -1,5 +1,5 @@
-//! What the engine does for the person while a task runs, such as taking a picture or beginning a recording. The bar goes on showing the task, so what came of
-//! it gets here.
+//! What the engine does for the person while a task runs, such as taking a picture or beginning a recording. The bar goes on showing
+//! the task, so what came of it gets here.
 
 use super::{Show, Studio};
 use futures::StreamExt;

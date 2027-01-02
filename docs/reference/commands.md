@@ -423,9 +423,9 @@ Only while you choose an area or a window.
 ### In the editor
 
 Only while the editor is in use. Otherwise "bigger" and "close" mean something else. Only an order that begins with `blur` or
-`pixelate` brings the editor back from behind another app, within 5 minutes after it was used last. What a mark belongs to is a name that stands in
-the picture, a place such as "the top right corner", or "number 5" from the list of marks. Words that a mark shows can stand in
-quotes.
+`pixelate` brings the editor back from behind another app, within 5 minutes after it was used last. What a mark belongs to is a name
+that stands in the picture, a place such as "the top right corner", or "number 5" from the list of marks. Words that a mark shows
+can stand in quotes.
 
 | Order | You say |
 |---|---|

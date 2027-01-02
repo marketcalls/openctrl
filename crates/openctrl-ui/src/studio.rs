@@ -24,6 +24,7 @@
 //! - `sending.rs` understands who should get a picture, for the editor and for the library.
 //! - `stopping.rs` holds back what is on its way out of openctrl.
 //! - `engine_did.rs` knows whether "undo that" is about something of the engine, although a window is in front.
+//! - `behind.rs` brings a window back for words that only it can mean, if another app is in front of it by now.
 //! - `as_left.rs` is for a picture that is used without the editor, and lets both windows know what has changed.
 //!
 //! Each of the five is a part of [`Studio`] with an `impl` of its own and a struct for what it remembers. They call each other only
