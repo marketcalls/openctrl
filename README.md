@@ -36,6 +36,7 @@
 - **Do simple things at once:** "open calculator" or "dark mode" need no AI and cost nothing
 - **Answer questions** about what is on your screen, and draw on the screen to show you what it means
 - **Write messages,** or chat with somebody until something is agreed, if you ask for exactly that
+- **Make presentations:** "make a presentation with eight slides about water". [New after 0.3.0](docs/guide/presentations.md)
 - **Build small programs and games,** and open them for you
 - **Tell you what is said in a video,** if you ask. It never listens to a call
 - **Remember what worked:** say the same thing a third time, and it often needs no AI any more

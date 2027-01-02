@@ -1,6 +1,6 @@
 # Presentations
 
-Date: 2027-01-01. Status: being built. The look of the slides is drawn and waits for the owner. It stands in one small file with plain
+Date: 2027-01-01. Status: built but for point 7, and not tried in a real presentation app yet. The look of the slides is drawn and waits for the owner. It stands in one small file with plain
 numbers, `crates/openctrl-core/src/slides/look.rs`, so it can still change.
 
 **Goal:** "Make a presentation with eight slides about water pollution" ends with a finished presentation, open in the presentation app,
@@ -92,7 +92,9 @@ could not be opened, the person hears in one sentence where it is, and nothing s
       the answer is not the work, and neither are ten slides of sixty. The AI is sent back like for a story, twice at most for each
       portion.
 - [ ] **7. Typing into slides on Windows**, for presentations that openctrl did not make. Only after a look at the real app.
-- [ ] **8. The pages** for users and agents, the row in the coverage list, a whole job in the benchmark.
+- [x] **8. The pages** for users and agents, the row in the coverage list, a whole job in the benchmark (`make-presentation`). The
+      [guide](../guide/presentations.md) has the sentences, and a test checks that each of them counts as an order. Another one plays
+      the whole way, by voice and over MCP, and reads the finished file. The job in the benchmark was not run yet.
 
 ## Left out for now
 

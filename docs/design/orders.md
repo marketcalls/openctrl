@@ -35,7 +35,8 @@ This page says for each one which tests hold it, so that no release loses it aga
 | What was ordered gets made in the app | A very long text goes into the document, part by part, each part once | `a_very_long_story_gets_into_the_document_part_by_part`, `a_click_elsewhere_between_two_parts_spoils_no_long_story` |
 | What was ordered gets made in the app | The same in a document that a web page paints as a picture | open |
 | What was ordered gets made in the app | Ordered slides are written and opened without a question, also sixty of them. If the task ends early or nothing can show them, the person gets what is there or hears where it is. The same over MCP | `eight_slides_are_made_and_opened_with_one_request_and_no_question`, `sixty_slides_come_in_portions_into_one_file_that_is_opened_once`, `an_hour_later_a_slide_is_added_and_all_others_stay`, `a_task_that_ends_early_shows_what_was_written`, `after_stop_in_the_middle_they_hear_how_many_slides_there_are`, `without_any_app_the_folder_opens_and_the_person_hears_it`, `an_agent_makes_and_changes_slides_without_a_question` |
-| What was ordered gets made in the app | A presentation is made from start to end, in the real app on Windows | open |
+| What was ordered gets made in the app | A presentation from start to end: from the spoken order in English, Hindi or Tamil, also with the name of the app in place of the word for it, or from a coding agent, to a finished file. What was ordered stands in it and nothing else, and "undo that" takes it back | `whoever_orders_a_presentation_gets_a_finished_file`, `a_change_a_second_file_and_undo_leave_the_right_files`, `a_coding_agent_makes_the_same_file_in_portions`, `every_sentence_of_the_page_about_presentations_orders_slides` |
+| What was ordered gets made in the app | The same with a real AI and in the real presentation app, on Windows and on a Mac | open |
 | The bar can be moved | By voice to an edge, a corner or another display, and back | `what_is_about_openctrl_itself_begins_no_task`, `the_bar_goes_to_an_edge_and_opens_there_again`, `the_bar_stays_on_the_display_that_they_sent_it_to`, `the_bar_goes_back_to_where_it_was` |
 | The bar can be moved | With the mouse, and openctrl moves it itself where the system does not, as on Windows. It goes along until the button is let go, is always whole on the display with the pointer, and opens there again | `the_bar_goes_with_the_mouse_until_it_is_let_go`, `the_bar_is_let_go_also_if_nobody_heard_of_it`, `a_pull_with_the_mouse_gives_the_window_another_place`, `a_pulled_bar_stays_where_the_person_holds_it`, `a_pulled_bar_is_always_whole_on_the_display_with_the_pointer`, `the_bar_opens_again_where_the_person_pulled_it` |
 | The bar can be moved | The same tried on a real Windows, with one display and with two | open |
@@ -75,8 +76,9 @@ Only where a part is there already. The other open rows have no test yet, or nob
   that. Nothing goes on by itself as soon as the way is free.
 - **A long job has no end before its work is done:** the test that stood here is one of the benchmark, and it shows that a whole job
   is not stopped after the time of a short one. What is missing is a test in which the AI says "done" in the middle of a job.
-- **A presentation in the real app on Windows:** the whole way was only played with a pretend computer. What to try there stands in
-  [the plan](../plans/presentations.md#to-try-on-a-real-windows).
+- **A presentation in the real app:** the tests read the finished file, but the app, the screen and the AI are pretended. No app has
+  opened such a file yet, and no real AI has been asked for slides. The three tests `slides::on_screen` open the real app, and have
+  never run. What to try by hand stands in [part 7 of the list](../audit/windows/tests-for-0.4.0.md#part-7-presentations).
 - **A document that a web page paints as a picture:** openctrl may see nothing of the text there, so it does not know what arrived.
 - **The bar on a real Windows:** the tests have a pretend window and a model of the displays. Nobody has pulled the bar on Windows
   since the repair. Only such a computer can tell whether the bar hears a fast mouse that has left it, and what happens at the border

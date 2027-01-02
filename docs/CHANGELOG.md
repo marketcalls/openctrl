@@ -5,6 +5,14 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 
 ## Not released yet
 
+- **openctrl makes presentations.** Say "make a PPT with eight slides about water pollution", in English, Hindi, Tamil or another
+  language, and a finished file opens in your presentation app. Before, the AI clicked its way through the app, asked how you would
+  like to proceed, and often had nothing to show at the end. Now it only thinks of what stands on the slides, and openctrl writes the
+  file. Nobody is asked how many slides, which style or whether it looks good, also if the questions are on. The name of your app
+  works instead of the word "presentation". "Add a slide about wells", "make the title on slide 3 shorter" and "put this picture on
+  slide 2" change it, also days later. "Undo that" takes it back, and "do it again" brings it back. If you have worked on the file
+  yourself, it stays as it is, and the new one comes beside it. Coding agents can do the same over MCP. Tried with made-up apps and
+  recorded answers, not yet with a real presentation app. [More](guide/presentations.md)
 - **Moving the mouse pauses nothing any more.** openctrl goes on working, also if you click or turn the wheel. Esc twice and "stop"
   still stop at once, and "wait" holds it until you say "go on". Before, a movement of 24 points stopped the work and waited for
   "Resume". On Windows that came again and again.

@@ -127,6 +127,7 @@ After "undo that" and "do it again" for a presentation:
 | `“{name}” is not where I saved it. Somebody moved or deleted it.` | The same |
 | `“{name}” is still there, because the trash does not take it.` | The disk has no trash. Delete the file yourself |
 | `That is taken back already.`, `That is back already.` | You said it twice |
+| `It would have too many slides, so it stays as it is.` | Nothing has changed. Rare, because it had room enough before |
 | `You said “wait”, so it stays as it is. Say it again when you are ready.` | Nothing has changed |
 
 If a presentation cannot be written or opened, the AI hears one of these and tells you:
@@ -1136,6 +1137,8 @@ What it can do in place of a step that was left out:
 | `done. It was handed over to "{app}", which is still starting. Do not open it again, look at the screen.` | |
 | `"{wished}" is not here or shows no presentations. Tell the person which app it is.` | Behind it, if another app was named |
 | `done. This is "{name}", with {n} slides and the look "{look}":` | Reading |
+| `Somebody has worked on the file since, and that does not stand here. Look at it in its app if it matters.` | Behind the slides, after reading |
+| `This presentation cannot be read.` | What openctrl kept of it is damaged |
 | `done. It was like this before, so nothing was written.` | |
 | `No app on this computer shows presentations.`, `openctrl stays out of the app that shows presentations.` | Followed by where it is saved, and that the person has to hear that |
 | `openctrl may not open that folder.` | Without an app, its folder opens instead. The person keeps openctrl out of the app that shows folders |

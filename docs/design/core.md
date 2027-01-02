@@ -573,6 +573,18 @@ Rules live in `core` and judge the real control found on screen, never the model
     or named the project, or the task was writing in it already. Then a page opens only without an address of a site that they did
     not name. An address that a script puts together from pieces is not found.
   - A coding agent gets none of these steps, because it has its own.
+- **Presentations are written as files,** and nobody is asked about them in either mode, because nothing is sent, paid or deleted and
+  no access is changed. The AI gives only the content, and openctrl makes a `.pptx` file in Documents and opens it in the app that
+  the system names for it. There is no clicking through that app. [Decided, 2027-01-02, by the order of the owner]
+  - How many slides, the look and what stands on them is up to the AI. If it asks that, or answers with an outline, it is sent back
+    like for a story. What only the person knows, such as the topic, gets through.
+  - A file that openctrl wrote and that the app shows counts as made. If nothing can show it, the person hears in one sentence where
+    it is, and nothing says that it is open.
+  - No file is written over that somebody else made, changed or has open. The new one comes beside it. "Undo that" puts a new one into
+    the trash and brings a changed one back to what it was.
+  - After a text from somebody else was read, slides are written only if the person ordered some, or if this task has made some
+    already. A coding agent always may, because its person decides there.
+  - Presentations that openctrl did not make are changed in their app, like everything else there.
 - **openctrl listens to an app** only if the person's own words are about something that is heard or played. A page, a mail or a
   coding agent cannot ask for it. [Call]
   - Never to an app that uses a microphone itself at that moment, because people may be talking to each other there. If that begins
@@ -634,7 +646,8 @@ Rules live in `core` and judge the real control found on screen, never the model
   they switch that off in Settings. Then they are missing in the person's own screenshots and recordings as well. macOS offers no
   dependable way, and Settings says so.
 - **Stored on this computer:** saved tasks and the conversation history. Both can hold what the user typed, are readable only by
-  the user, and can be turned off and deleted. A trace is written only on request, warns that it holds screen content, and is
+  the user, and can be turned off and deleted. Also the content of the last 20 presentations that openctrl wrote, so that it can
+  change them later. It is readable only by the user as well, and goes as soon as the file is gone. A trace is written only on request, warns that it holds screen content, and is
   never part of a problem report.
 
 ### What the user sees
