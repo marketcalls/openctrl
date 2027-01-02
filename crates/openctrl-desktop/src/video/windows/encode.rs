@@ -1,7 +1,7 @@
 //! Writes an MP4. The encoders are those of Windows, and the file is made by openctrl itself, because Windows would take only one
 //! track of sound.
 
-use super::media::{Media, read};
+use super::media::{Media, bytes, read};
 use super::{Trouble, from_time, trouble};
 use crate::video::line::{Encoder, Stream};
 use crate::video::mp4::{Mp4, PACKET, Sets, failed};
@@ -357,15 +357,9 @@ impl Transform {
 
     /// How the pictures are to be read, if the encoder says it before the first one.
     fn sets(&self) -> Option<Sets> {
-        // SAFETY: the system writes no more bytes than there is room for.
-        unsafe {
-            let kind = self.it.GetOutputCurrentType(0).ok()?;
-            let length = kind.GetBlobSize(&MF_MT_MPEG_SEQUENCE_HEADER).ok()?;
-            let mut bytes = vec![0; length as usize];
-            kind.GetBlob(&MF_MT_MPEG_SEQUENCE_HEADER, &mut bytes, None)
-                .ok()?;
-            Sets::of(&bytes)
-        }
+        // SAFETY: only reads.
+        let kind = unsafe { self.it.GetOutputCurrentType(0) }.ok()?;
+        Sets::of(&bytes(&kind, &MF_MT_MPEG_SEQUENCE_HEADER)?)
     }
 
     /// Returns what got done, which may be nothing or something that went in before.
