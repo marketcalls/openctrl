@@ -339,6 +339,11 @@ pub(super) fn is_order(words: &[&str]) -> bool {
     order.is_some_and(|(_, length)| length == words.len())
 }
 
+/// Whether they say only "do it": "कर दो", "చెయ్యి".
+pub(crate) fn only_does(words: &[&str]) -> bool {
+    done(words) == Some(words.len())
+}
+
 fn words(line: &str) -> Vec<Word<'_>> {
     let word = |raw| {
         let plain = without_marks(raw);

@@ -12,6 +12,7 @@ pub mod library;
 pub(crate) mod mode;
 pub mod orders;
 pub(crate) mod pictures;
+pub(crate) mod replies;
 pub(crate) mod slides;
 pub(crate) mod sounds;
 pub(crate) mod taking;
@@ -396,6 +397,7 @@ pub const SHORT: &[(Short, &[&str])] = &[
             "हो",
             "ਹਾਂ",
             "ਠੀਕ ਹੈ",
+            "ହଁ",
             "ہاں",
             "ٹھیک ہے",
         ],
@@ -421,11 +423,25 @@ pub const SHORT: &[(Short, &[&str])] = &[
             "kaadu",
             "ಇಲ್ಲ",
             "ಬೇಡ",
+            "beda",
+            "వద్దు",
+            "వద్దండి",
+            "vaddu",
+            "vaddhu",
             "ഇല്ല",
             "അല്ല",
+            "വേണ്ട",
+            "venda",
+            "नको",
+            "नका",
+            "nako",
             "না",
             "ના",
+            "નહીં",
+            "નહિ",
             "ਨਹੀਂ",
+            "ନା",
+            "ନାହିଁ",
             "نہیں",
         ],
     ),

@@ -3,7 +3,7 @@
 use super::{Bar, SAY_AGAIN};
 use crate::voice::{Listening, Moment, PLAYS_BUT_STOP, THE_KEYS};
 use gpui::{Context, Window};
-use openctrl_core::answer::{ByVoice, Said, answer, answer_about_going_on};
+use openctrl_core::answer::{ByVoice, Said, answer, answer_about_going_on, without_the_question};
 use openctrl_core::short::Short;
 use openctrl_core::{Choice, Scene, Weight, Wish};
 use std::collections::hash_map::RandomState;
@@ -51,15 +51,29 @@ impl Asked {
         }
     }
 
-    /// What these words say to the question.
-    fn hears(&self, wish: &Wish, choices: &[Choice], by_voice: ByVoice, beside: bool) -> Said {
+    /// What these words say to the question with this title.
+    fn hears(
+        &self,
+        wish: &Wish,
+        title: &str,
+        choices: &[Choice],
+        by_voice: ByVoice,
+        beside: bool,
+    ) -> Said {
         // Where the rules ask whether to go on, a plain yes never counts.
         let reads = match by_voice {
             ByVoice::Plainly => answer_about_going_on,
             _ => answer,
         };
         let takes = self.takes(by_voice, beside);
-        let said = |words: &str| reads(words, choices, takes, self.number);
+        let reads = |words: &str| reads(words, choices, takes, self.number);
+        let said = |words: &str| {
+            let said = reads(words);
+            let is_open = matches!(said, Said::Other | Said::Unclear);
+            // "Yes, send it to Mara" repeats the question, and is no less than "yes, send it".
+            let shorter = is_open.then(|| without_the_question(words, title, choices));
+            shorter.flatten().map_or(said, |words| reads(&words))
+        };
         match (said(&wish.words), &wish.english) {
             (Said::Other, Some(english)) => said(english),
             (said, _) => said,
@@ -151,7 +165,10 @@ impl Bar {
 
     fn answered_aloud(&mut self, wish: Wish, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Scene::Question {
-            choices, by_voice, ..
+            title,
+            choices,
+            by_voice,
+            ..
         }) = &self.scene
         else {
             return;
@@ -160,7 +177,7 @@ impl Bar {
         if wish.is_empty() || self.engine.answers_between(&wish) {
             return;
         }
-        match self.asked.hears(&wish, choices, *by_voice, false) {
+        match self.asked.hears(&wish, title, choices, *by_voice, false) {
             Said::Choice(place) => self.engine.choose_aloud(place),
             Said::NumberMissing => {
                 let hint = format!("Say the number too: {}", self.yes());
@@ -198,6 +215,7 @@ impl Bar {
     /// A yes with a number, while the computer plays sound. Everything else that it could mean counts for nothing.
     pub(super) fn answered_beside(&mut self, wish: &Wish) {
         let Some(Scene::Question {
+            title,
             choices,
             by_voice,
             write: false,
@@ -206,7 +224,7 @@ impl Bar {
         else {
             return;
         };
-        match self.asked.hears(wish, choices, *by_voice, true) {
+        match self.asked.hears(wish, title, choices, *by_voice, true) {
             Said::Choice(place) => self.engine.choose_aloud(place),
             Said::NumberWrong => self.number_was_wrong(),
             Said::HandMissing => self.asked.hint = Some(Hint::Hand),
@@ -343,6 +361,39 @@ mod tests {
                 "{words}"
             );
             assert!(desk.engine.added.borrow().is_empty());
+        }
+    }
+
+    /// Whoever repeats the question has answered it, and "leave it" leaves out only this. Neither is a new wish, and neither ends the
+    /// task. An agent gets the same answers.
+    #[gpui::test]
+    fn an_answer_in_a_whole_sentence_is_an_answer(cx: &mut TestAppContext) {
+        for (words, place) in [
+            ("yes, send it to Sam", 0),
+            ("Yes, send this to Sam.", 0),
+            ("అవును, పంపు", 0),
+            ("no, don’t send it to Sam", 1),
+            ("leave it", 1),
+            ("no, leave it", 1),
+            ("வேண்டாம்", 1),
+            ("வேணாம்", 1),
+            ("रहने दो", 1),
+        ] {
+            let desk = asks(ByVoice::Clearly, cx);
+            say(&desk, words, cx);
+            assert_eq!(
+                *desk.engine.pressed.borrow(),
+                [Action::Choose(place)],
+                "{words}"
+            );
+            assert!(desk.engine.added.borrow().is_empty(), "{words}");
+        }
+        for words in ["yes, send it to Mara", "stop", "வேண்டாம், நிறுத்து"]
+        {
+            let desk = asks(ByVoice::Clearly, cx);
+            say(&desk, words, cx);
+            assert!(desk.engine.pressed.borrow().is_empty(), "{words}");
+            assert_eq!(*desk.engine.added.borrow(), [words]);
         }
     }
 

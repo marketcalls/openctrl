@@ -88,6 +88,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **"… and send it" at the end of a letter in Hindi is heard.** "मारा को मेल लिखो कि हम शुक्रवार को मिलेंगे, और भेज दो" wrote the mail and
   left out the sending, because everything after "कि" counted as the letter. If the letter itself tells its reader to do something
   ("रिपोर्ट देखो और भेज दो"), nobody can say who is to send it: then openctrl writes it, and sends it when you say "send it".
+- **Answers in whole sentences count:** "yes, send it to Mara", "no, leave it", and a yes with its verb in all the languages of India that
+  openctrl knows: "అవును, పంపు", "হ্যাঁ, পাঠাও", "हो, पाठवा". Before, the same question came a second time.
 - **A no ends nothing.** openctrl leaves out that one step, goes on with the rest and says at the end what it left out. Before,
   the second no ended the whole task, and stopped a coding agent.
 - **No question any more whether a coding agent may begin,** in both modes: not before its first step, and not after an hour's

@@ -18,7 +18,7 @@ first, and begin with things that you can undo.
 |---|---|
 | Press **Esc twice**, within 0.6 seconds | The task ends. Works in every app, also if openctrl is not in front. Cannot be changed |
 | Press **Stop** in the bar | The same |
-| Say **"stop"** | The same, while the bar listens. Also "cancel", "abort", "halt", "enough", "never mind", "leave it", "no no no" |
+| Say **"stop"** | The same, while the bar listens. Also "cancel", "abort", "halt", "enough", "never mind", "leave it", "no no no". As the answer to a question, "cancel", "never mind" and "leave it" refuse only what was asked |
 | Say **"wait"** | The task pauses. The bar shows "Your turn" with "Resume" and "Stop" |
 | **Say or type something else** | It pauses, reads that, and goes on with it |
 | Say **"go on"**, or press **Resume** | It goes on |
@@ -200,7 +200,7 @@ Say “yes”, “no”, or what to do instead                     [Don’t pay]
 | You want | You do |
 |---|---|
 | Yes | Say "yes", or the word on the button. Or click the button, or press Return while the bar has the keyboard |
-| No | Say "no", click the other button, or press Esc |
+| No | Say "no" or "leave it", click the other button, or press Esc |
 | Something else | Just say it: "no, write ten minutes". The step does not happen, and openctrl goes on with your words |
 
 - **You need no hand for it,** also while a coding agent works. If "Listen while the bar is open" is on, as it is at first, the
@@ -208,7 +208,8 @@ Say “yes”, “no”, or what to do instead                     [Don’t pay]
 - **Only a word that can mean nothing else is a yes:** "yes", "go ahead", "do it", "send it". After "okay", "right" or "fine", which
   people also say to each other, the card says "Please say “yes” or “no”". It works in
   [Indian languages](everything-you-can-say.md#in-an-indian-language), too: "हाँ", "ஆமா". There "ठीक है" and "சரி" are like "okay".
-  You can also repeat what shall happen: "yes, order it", "हाँ, भेज दो", "ஆமா, அனுப்பு".
+  You can also repeat what shall happen, and to whom: "yes, order it", "yes, send it to Mara", "हाँ, भेज दो", "ஆமா, அனுப்பு", "అవును, పంపు".
+  If you name only one of several people, or add something new, it is no yes.
 - **While your computer plays sound,** a yes needs the number on the card, such as "yes 47". No film can see it. After two wrong
   numbers, a yes by voice counts again once nothing plays any more.
 - **Somebody else in the room** can say "yes" as well. openctrl does not know your voice.

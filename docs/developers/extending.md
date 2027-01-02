@@ -431,6 +431,7 @@ correct them:
 | `indian/asks.rs`, `indian/hearing.rs` | Not to ask, and listening to what plays |
 | `indian/slides.rs` | Ordering a presentation or a change of its slides |
 | `indian/mode.rs` | YOLO mode and safe mode: one table of words, and patterns of its rows |
+| `indian/replies.rs` | Answers to a question: "leave it", and the verbs that can stand behind a yes or a no |
 | `indian/unfinished.rs` | The speaker goes on after this word: "and", "to", "after that" |
 | `indian/sounds.rs` | No words, but how the letters sound: so the name of an installed app is known in every script |
 

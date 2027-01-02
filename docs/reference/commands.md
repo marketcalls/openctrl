@@ -811,10 +811,12 @@ A "no" always works by voice.
 | Meaning | Words |
 |---|---|
 | Yes | yes, yeah, yep, yup, confirm, confirmed, absolutely, definitely, allow, accept, approve, go ahead, do it, do that, and the name on the button |
-| Yes, with what it does | In safe mode also: "yes, order it" to "Pay", "yes, remove them" to "Delete", "हाँ, भेज दो", "ஆமா, அனுப்பு". Without the yes, "order it" is a new command |
+| Yes, with what it does | In safe mode also: "yes, order it" to "Pay", "yes, remove them" to "Delete", "हाँ, भेज दो", "ஆமா, அனுப்பு", "అవును, పంపు", "ಹೌದು, ಕಳುಹಿಸಿ", "അതെ, അയക്കൂ", "হ্যাঁ, পাঠাও", "हो, पाठवा", "હા, મોકલી દો", "ਹਾਂ, ਭੇਜ ਦਿਓ", "ہاں، بھیج دو". Without the yes, "order it" is a new command |
+| Yes, with words of the question | "yes, send the message", "yes, send it to Mara" to "Send this message to Mara?". Not if it names only some of several people, or if anything new is in it: "yes, send it to Sam", "yes, but tomorrow" |
 | Perhaps a yes. In safe mode openctrl asks for a clear one | sure, ok, okay, right, correct, fine, agreed |
 | Yes, only to the question whether an agent may go on | Also: go on, let it go on, continue, carry on, keep going, "जारी रखो", "தொடரு" |
 | No | no, nope, not, don't, never, cancel, skip, neither, none, and the name on the other button |
+| No, with other words | leave it, keep it, forget it, never mind, not now, "रहने दो", "வேண்டாம்", "వద్దు", "ಬೇಡ", "വേണ്ട", "থাক", "नको", "રહેવા દો", "ਰਹਿਣ ਦਿਓ", "رہنے دو". Only this one thing is left out. While nothing is asked, "leave it" and "வேண்டாம்" end the task. "Stop" and "enough" always do |
 | The number | "yes 47", "yes forty seven", "yes four seven", "47th" |
 | One of several | Its name or a part of it, "the first", "the second" up to "the fifth", "the last one", "number two", "option 3" |
 
