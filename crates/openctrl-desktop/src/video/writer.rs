@@ -186,11 +186,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// Something still waits for the encoder.
-    pub fn has_to_write(writer: &Writer) -> bool {
-        writer.line.has_work()
-    }
-
     pub(super) fn trouble_at_the_end(file: &Path) -> Option<Trouble> {
         let all = FAILS.lock().unwrap_or_else(PoisonError::into_inner);
         all.iter().find(|it| it.0 == file).map(|it| it.1.clone())
