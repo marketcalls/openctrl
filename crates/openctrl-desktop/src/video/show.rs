@@ -262,24 +262,7 @@ impl Show {
     /// When to ask again. Nothing if the picture stays until somebody does something.
     pub fn until_next(&self) -> Option<Duration> {
         let now = self.shared.now();
-        let state = self.shared.lock();
-        if state.trouble.is_some() {
-            return None;
-        }
-        let time = state.player.time(now);
-        let plays = state.player.plays();
-        let views = state.views.iter().filter(|it| it.is_on);
-        let next = views.filter_map(|view| match view.screen.next() {
-            _ if view.screen.is_waiting() || view.screen.is_late(time) => Some(SOON),
-            Some(next) if plays || next <= time => Some(
-                next.saturating_sub(time)
-                    .div_f32(state.player.speed())
-                    .clamp(Duration::from_millis(1), LOOK_UP),
-            ),
-            None if plays => Some(SOON),
-            _ => None,
-        });
-        next.min()
+        self.shared.lock().until_next(now)
     }
 
     /// How many pictures nobody saw, because the computer was too slow.
@@ -332,6 +315,26 @@ impl Drop for Show {
 }
 
 impl State {
+    fn until_next(&self, now: Duration) -> Option<Duration> {
+        if self.trouble.is_some() {
+            return None;
+        }
+        let time = self.player.time(now);
+        let plays = self.player.plays();
+        let views = self.views.iter().filter(|it| it.is_on);
+        let next = views.filter_map(|view| match view.screen.next() {
+            _ if view.screen.is_waiting() || view.screen.is_late(time) => Some(SOON),
+            Some(next) if plays || next <= time => Some(
+                next.saturating_sub(time)
+                    .div_f32(self.player.speed())
+                    .clamp(Duration::from_millis(1), LOOK_UP),
+            ),
+            None if plays => Some(SOON),
+            _ => None,
+        });
+        next.min()
+    }
+
     fn start_pictures_again(&mut self, jumped: Option<Duration>) {
         for view in &mut self.views {
             view.start_again(jumped);
