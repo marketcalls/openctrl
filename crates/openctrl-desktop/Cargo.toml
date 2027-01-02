@@ -12,8 +12,8 @@ publish.workspace = true
 workspace = true
 
 [features]
-# A made-up screen with made-up sounds, for tests of the app, see src/film/made_up.rs. Only as a dev-dependency, so no build for people
-# has it.
+# For tests of other crates: a made-up screen with made-up sounds, see src/film/made_up.rs, and shortcuts although the main thread of a
+# test does not answer, see src/mac/layout.rs. Only as a dev-dependency, so no build for people has it.
 test-support = []
 
 [dependencies]

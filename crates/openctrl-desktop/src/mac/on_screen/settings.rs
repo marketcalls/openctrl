@@ -76,6 +76,14 @@ impl Pages {
         }
     }
 
+    fn press_row(&mut self, look: &Look, name: &str) -> Result<Option<String>, Trouble> {
+        let is_it = |it: &&Control| it.role == Role::Row && it.name == name;
+        let row = look.controls.iter().find(is_it).expect("no such row");
+        let press = Action::Press(row.id);
+        let target = self.mac.find(&press, look)?;
+        self.mac.act(approve(&press, &target), &Signal::default())
+    }
+
     /// Without the rules, because they keep openctrl away from the page about privacy.
     fn select(&self, mark: &str) {
         let is_row = |it: &Element| {
@@ -100,28 +108,31 @@ fn a_page_about_privacy_is_told_from_the_one_with_the_same_name() {
     pages.window();
     thread::sleep(A_WHILE);
     pages.select("com.apple.Sound-Settings");
-    let look = pages.until("System Settings > Sound");
-    let row = look
-        .controls
-        .iter()
-        .find(|it| it.role == Role::Row && it.name == "Bluetooth");
-    let press = Action::Press(row.expect("no row Bluetooth").id);
-    let target = pages.mac.find(&press, &look).unwrap();
-    pages
-        .mac
-        .act(approve(&press, &target), &Signal::default())
-        .unwrap();
+    let end = Instant::now() + PATIENCE;
+    loop {
+        // As before each step of a task.
+        let settled = pages.mac.settle(LONG);
+        let look = pages.until("System Settings > Sound");
+        match pages.press_row(&look, "Bluetooth") {
+            Ok(_) => break,
+            // A page can go on building itself without saying so. Half of one is never pressed, and the step begins again.
+            Err(Trouble::Gone | Trouble::Slow) if Instant::now() < end => {
+                println!("the page changed once more, although it was {settled:?}");
+            }
+            Err(trouble) => panic!("{trouble:?}"),
+        }
+    }
     pages.until("System Settings > Bluetooth");
 
     pages.select("com.apple.settings.PrivacySecurity");
     pages.until("System Settings > Privacy & Security");
-    // The page has its title before it has its entries.
-    let entry = || find(&pages.window(), &is_marked("Bluetooth_Navigator"));
+    // Its entries come after the title, and some of them are made again a moment later.
+    pages.mac.settle(LONG);
     let end = Instant::now() + PATIENCE;
-    while entry().is_none() {
+    let press = |it: Element| it.perform("AXPress").is_ok();
+    while !find(&pages.window(), &is_marked("Bluetooth_Navigator")).is_some_and(press) {
         assert!(Instant::now() < end, "no entry Bluetooth");
         thread::sleep(Duration::from_millis(50));
     }
-    entry().unwrap().perform("AXPress").unwrap();
     pages.until("System Settings > Privacy & Security > Bluetooth");
 }

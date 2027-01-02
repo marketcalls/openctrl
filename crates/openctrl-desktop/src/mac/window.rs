@@ -59,6 +59,7 @@ impl Windows {
             "AXSubrole",
             "AXTitle",
             "AXModal",
+            "AXMinimized",
             "AXPosition",
             "AXSize",
             "AXParent",
@@ -72,7 +73,8 @@ impl Windows {
         let mut take = || answers.next()?.ok();
         let mut text = || take().and_then(Value::text).unwrap_or_default();
         let (role, subrole, mut title) = (text(), text(), text());
-        let modal = take().and_then(Value::flag) == Some(true);
+        let mut is_so = || take().and_then(Value::flag) == Some(true);
+        let (modal, is_away) = (is_so(), is_so());
         let place = place(take(), take());
         // It hangs on a window, and that is what the person knows it by.
         let behind = take().and_then(Value::one);
@@ -84,11 +86,14 @@ impl Windows {
             title = settings::way_down(behind.as_ref().unwrap_or(window), &title);
         }
         let owner = window.pid().filter(|pid| *pid != app.pid);
+        let asks = modal || owner.is_some() || kind(&role, &subrole, "").1 == Part::Dialog;
         Ok(Window {
             id: self.id(window),
             app: owner.map_or_else(|| app.clone(), running),
             title,
-            dialog: modal || owner.is_some() || kind(&role, &subrole, "").1 == Part::Dialog,
+            // A Mac calls every minimized window a dialog, whatever it was before. Nothing in it waits for an answer, and it is not about
+            // the page of another window.
+            dialog: asks && !is_away,
             minimized: false,
             place,
             away: None,
@@ -203,13 +208,15 @@ impl Windows {
         Some(all.swap_remove(same).0)
     }
 
-    /// All others on the screen, from the front to the back, and then the minimized ones. `only` is for tests, which must not
-    /// read a person's windows.
-    pub fn others(&mut self, front: Option<&Element>, only: Option<u32>) -> Others {
+    /// All others on the screen, from the front to the back, and then the minimized ones. `app` is the one in front, with this window if
+    /// it has any. `only` is for tests, which must not read a person's windows.
+    pub fn others(&mut self, app: u32, front: Option<&Element>, only: Option<u32>) -> Others {
         let end = Instant::now() + OTHERS;
         let mut listed = windows();
         listed.retain(|it| it.layer == 0);
-        let mut pids: Vec<_> = listed.iter().map(|it| it.pid).collect();
+        // There is only a moment for all of them, and the app that the person works in matters most.
+        let mut pids = vec![app];
+        pids.extend(listed.iter().map(|it| it.pid));
         // An app whose windows are all minimized has none on the screen.
         pids.extend(apps());
         let mut asked = vec![process::id()];

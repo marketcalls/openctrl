@@ -568,6 +568,7 @@ pub fn make(
 |---|---|
 | `clean.rs` | Takes out the signs that the format forbids, and what nobody would see |
 | `script.rs`, `writing.rs` | Which script, which language, which font, and from which side it is read |
+| `fonts.rs` | Of the fonts for a script, the first one that this computer has |
 | `role.rs` | What a text on a slide is, and how it looks because of that |
 | `layout.rs` | The eight layouts and their places |
 | `measure.rs`, `divide.rs` | How much room a text needs, and on how many slides it goes |
@@ -591,6 +592,12 @@ are tried before the word is torn, and a table becomes up to five sizes smaller.
 of a width is used that another font may be 5 % wider, and 10 % for Indian scripts, Arabic and others, because each system has its own
 fonts for them. A line counts as 1.21 times as high as its letters, because the app makes it about that high in every font. Measuring is
 what takes the time, so `measure.rs` asks the fonts once for each text and only counts the lines again.
+
+**The file names fonts that this computer has.** For a script that Georgia and Arial do not have, `script.rs` lists one that comes with
+Windows and one that comes with a Mac, each with the height of its lines. The first one that is here goes into the file. With one that
+is missing, the app of a Mac shows a message on every slide, and its lines were up to a tenth higher than drawn. Whoever adds a font
+measures it in the app: the distance between two lines, divided by the size and by the share in `a:lnSpc`. That app first rounds the
+size to whole points.
 
 **Every change writes the whole file again,** from the slides as they stand in it, and the others have to look the same then. So a part
 of a longer slide notes in `Slide::taken` how large its texts became together with the others, and how wide the columns of its table
@@ -616,9 +623,17 @@ cargo run -p openctrl-slides --example samples -- FOLDER
 ```
 
 On a Mac, `qlmanage -t -s 1280 -o FOLDER FILE` draws the first slide as a picture and opens no window. That preview is no proof for
-the app. In Arabic it puts the dash at the wrong end, and it does not turn the columns of a table around. A word that is longer than
-its line runs out of the box, unless the text stands at the top. It also ignores a map of colors that exchanges dark and light,
-which is why the theme for the look "night" calls a light color dark.
+the app. In Arabic it puts the dash at the wrong end. A word that is longer than its line runs out of the box, unless the text stands
+at the top. It also ignores a map of colors that exchanges dark and light, which is why the theme for the look "night" calls a light
+color dark.
+
+**The app of a Mac reads three things in its own way,** seen on 2 January 2027 in the real one. Who changes a table or a font looks at
+it there:
+
+- It leaves out the room above and below the text of a cell. So the text stands in the middle of its row and not at the top.
+- It puts a table that is marked as read from the right outside the slide. So the columns of an Arabic table are written in the order in
+  which they are seen, without that mark.
+- It names a font that this Mac does not have in a message on every slide.
 
 ### The app that shows them
 
@@ -636,8 +651,10 @@ A Mac is asked by the kind of file, in `mac/system.rs`. Windows is asked in `win
 the way that the app has told Windows. Only that reaches an app from the store. Windows says that a file is open as soon as the program
 runs. So `windows/show.rs` waits until a window has the name of the file in its title.
 
-Windows locks a file that is open, and a Mac does not. On both, the apps put a small file beside it as long as they show it, and
-`write_over` looks for that one.
+Windows locks a file that is open, and a Mac does not. On both, most apps put a small file beside it as long as they show it, and
+`write_over` looks for that one. The app that comes from the maker of the Mac does not: it works on a copy of its own and never writes
+into the file. So only its window tells that somebody works there. `slides::close` of the core closes that first, and if the app asks
+whether to save, it stays open.
 
 ### Writing, keeping and taking back
 

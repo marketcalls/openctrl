@@ -421,15 +421,23 @@ impl Found {
         Err(Trouble::Failed(why.into()))
     }
 
-    /// The process that shows the control, which gets the keys. For a dialog to open a file it is not the app itself.
-    fn key_pid(&self) -> u32 {
+    /// The process that the control belongs to, as far as the system says.
+    fn owner_pid(&self) -> u32 {
         let owner = self.element.as_ref().and_then(Element::pid);
         owner.unwrap_or(self.target.app.pid)
     }
 
     /// The process that has to take in what is sent to the control.
     pub(super) fn owner(&self) -> Element {
-        Element::app(self.key_pid())
+        Element::app(self.owner_pid())
+    }
+
+    /// The process that gets the keys. For a window to open or save a file it is not the app itself.
+    fn key_pid(&self) -> u32 {
+        let is_dialog = self.target.window.as_ref().is_some_and(|it| it.dialog);
+        let focus = is_dialog.then(|| self.app.one("AXFocusedUIElement"));
+        let panel = focus.flatten().and_then(|it| system::panel_with(&it));
+        panel.unwrap_or_else(|| self.owner_pid())
     }
 
     fn send_key(
@@ -439,8 +447,10 @@ impl Found {
         watch: Option<&Watch>,
         signal: &Signal,
     ) -> Result<(), Trouble> {
+        let wait = |limit| hears(watch, limit);
+        forget(wait);
         self.post_key(&[input], anywhere, signal)?;
-        settle(|limit| hears(watch, limit));
+        settle(wait);
         Ok(())
     }
 
@@ -536,8 +546,7 @@ impl Found {
                     _ => None,
                 };
                 let wait = |limit| hears(watch, limit);
-                // What changed until now says nothing about the key that comes next.
-                (0..20).find(|_| !wait(Duration::ZERO));
+                forget(wait);
                 self.post_key(&typing(std::slice::from_ref(piece)), false, signal)?;
                 match (piece, before) {
                     // It writes its lines anew, so only that something has come says anything.
@@ -563,6 +572,11 @@ impl Found {
         }
         Ok(())
     }
+}
+
+/// What changed until now says nothing about the key that comes next. An app that never stops talking is not listened to without end.
+fn forget(wait: impl Fn(Duration) -> bool) {
+    (0..20).find(|_| !wait(Duration::ZERO));
 }
 
 /// Until the app says that something has changed, and at most this long.

@@ -35,7 +35,7 @@ Counted on 2027-01-02:
 | Lines | File |
 |---|---|
 | 1598 | `crates/openctrl-core/src/task/seeing.rs` |
-| 1438 | `crates/openctrl-desktop/src/mac/act.rs` |
+| 1452 | `crates/openctrl-desktop/src/mac/act.rs` |
 | 1375 | `crates/openctrl-core/src/safety/meaning.rs` |
 | 1345 | `crates/openctrl-core/src/safety/ordered.rs` |
 | 1126 | `crates/openctrl/src/engine.rs` |

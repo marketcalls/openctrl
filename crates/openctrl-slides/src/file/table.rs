@@ -30,11 +30,19 @@ impl Line {
 
 impl Pen<'_> {
     pub fn table(&self, id: usize, table: &Table, place: &Place) -> String {
-        let columns = table.widths.iter();
-        let columns: String = columns
-            .map(|width| format!(r#"<a:gridCol w="{}"/>"#, emu(*width)))
-            .collect();
         let from_the_right = self.writing.is_from_the_right;
+        // The format also has a mark for a table that is read from the right. But with it, the app of a Mac puts the table outside the
+        // slide. So the columns are written as they are seen, which looks the same in every app.
+        let as_seen = |columns: &mut dyn Iterator<Item = String>| {
+            let mut columns: Vec<String> = columns.collect();
+            if from_the_right {
+                columns.reverse();
+            }
+            columns.concat()
+        };
+        let widths = table.widths.iter();
+        let columns =
+            as_seen(&mut widths.map(|width| format!(r#"<a:gridCol w="{}"/>"#, emu(*width))));
         let mut above = Line::Nothing;
         let mut rows = String::new();
         for (nth, (row, role)) in table.rows.iter().zip(roles()).enumerate() {
@@ -47,24 +55,25 @@ impl Pen<'_> {
             } else {
                 ("marL", "marR")
             };
+            // The app of a Mac leaves out the room above and below the text, and keeps only the height of the row. At the top, the text
+            // would stick to the line above it there.
             let properties = format!(
-                r#"<a:tcPr {left}="0" {right}="{beside}" marT="{around}" marB="{around}" anchor="t">{lines}<a:noFill/></a:tcPr>"#,
+                r#"<a:tcPr {left}="0" {right}="{beside}" marT="{around}" marB="{around}" anchor="ctr">{lines}<a:noFill/></a:tcPr>"#,
                 beside = emu(look::BESIDE_CELL),
                 around = emu(table.around),
             );
-            let cells = row.cells.iter().map(|text| {
+            let mut cells = row.cells.iter().map(|text| {
                 let text = self.cell(text, role, table);
                 format!(
                     "<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>{text}</a:txBody>{properties}</a:tc>"
                 )
             });
-            let (height, cells) = (emu(row.height), cells.collect::<String>());
+            let (height, cells) = (emu(row.height), as_seen(&mut cells));
             rows += &format!(r#"<a:tr h="{height}">{cells}</a:tr>"#);
             above = below;
         }
-        let side = if from_the_right { r#" rtl="1""# } else { "" };
         format!(
-            r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{id}" name="Table {number}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr><p:ph{place}/></p:nvPr></p:nvGraphicFramePr>{frame}<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr{side} firstRow="1"/><a:tblGrid>{columns}</a:tblGrid>{rows}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#,
+            r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{id}" name="Table {number}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr><p:ph{place}/></p:nvPr></p:nvGraphicFramePr>{frame}<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1"/><a:tblGrid>{columns}</a:tblGrid>{rows}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#,
             number = id - 1,
             place = self::place(place.kind, place.index),
             frame = frame("p:xfrm", &table.area),

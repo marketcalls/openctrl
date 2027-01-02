@@ -163,17 +163,24 @@ impl Closing<'_, '_> {
     /// Waits until it is, or until the app asks something.
     fn is_gone(&mut self, window: WindowId) -> Result<bool, Outcome> {
         let end = Instant::now() + CLOSES;
+        let mut was_missing = false;
         loop {
             self.hands.desktop.settle(A_MOMENT);
             let began = Instant::now();
             let look = self.look()?;
+            let is_there = self.shown_in(&look).is_some_and(|it| it.id == window);
             let asks = look.window.as_ref().filter(|it| it.dialog);
-            if asks.is_some_and(|it| self.apps.have(&it.app)) {
-                self.cancels(&look, began)?;
-                return Ok(false);
-            }
-            if self.shown_in(&look).is_none_or(|it| it.id != window) {
-                return Ok(true);
+            let asks = asks.filter(|it| self.apps.have(&it.app));
+            // A window about which the app asks something stays in the list. So a question without it is about another presentation. But an
+            // app that is busy may leave it out once, and a question can be called like the window that it hangs on.
+            match asks {
+                Some(question) if is_there || is_title_of(&question.title, self.name) => {
+                    self.cancels(&look, began)?;
+                    return Ok(false);
+                }
+                Some(_) if !was_missing => was_missing = true,
+                _ if !is_there => return Ok(true),
+                _ => {}
             }
             if Instant::now() >= end {
                 return Ok(false);
@@ -325,6 +332,48 @@ mod tests {
         let inputs = stage.inputs();
         assert_eq!(inputs.len(), 3, "{inputs:?}");
         assert!(inputs[2].starts_with("Close the question"), "{inputs:?}");
+    }
+
+    /// Somebody has worked on "Water", and its app still asks them about it. That says nothing about the other presentation.
+    #[test]
+    fn the_open_question_of_another_presentation_is_left_alone() {
+        let (mut stage, presents) = desk(&["Water", "Water (2)"], Closes::AtOnce);
+        let app = presents.app_for(None).unwrap();
+        let mut question = dialog(70, "Water", "Keep this document?", vec![text("Cancel")]);
+        question.window.app = app;
+        // It comes to the front as soon as the window before it is gone.
+        let mut world = stage.world.borrow_mut();
+        let mut panes = world.panes.iter();
+        let second = panes.position(|it| it.window.title == "Water (2) - Slides");
+        let second = world.panes.remove(second.unwrap());
+        world.show(question);
+        world.show(second);
+        drop(world);
+        assert_eq!(closed(&mut stage, "Water (2).pptx", None), Ok(Closed::Gone));
+        let inputs = stage.inputs();
+        assert_eq!(inputs, ["Close the window in Water (2) - Slides"]);
+    }
+
+    /// The app is busy with its question and does not tell of its window in time. So nobody may write over the file yet.
+    #[test]
+    fn a_window_that_is_missing_while_its_app_asks_is_not_gone() {
+        // The app calls the question like its window, or not at all.
+        for title in ["", "Water"] {
+            let (mut stage, _) = desk(&["Water"], Closes::AfterAQuestion);
+            stage.after(2, Moment::Look, move |world| {
+                let last = world.panes.len() - 1;
+                world.panes[last].window.title = title.into();
+                let behind = world.panes.remove(last - 1);
+                assert_eq!(behind.window.title, "Water - Slides");
+                world.after(0, Moment::Look, |world| {
+                    let front = world.panes.len() - 1;
+                    world.panes.insert(front, behind);
+                });
+            });
+            assert_eq!(closed(&mut stage, "Water.pptx", None), Ok(Closed::Stays));
+            let inputs = stage.inputs();
+            assert!(inputs[2].starts_with("Close the question"), "{inputs:?}");
+        }
     }
 
     /// The system says in the title that something is not saved. Nobody asks then whether it can go.

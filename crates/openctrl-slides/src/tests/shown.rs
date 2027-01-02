@@ -52,6 +52,18 @@ pub struct Run {
     pub font: String,
 }
 
+impl Paragraph {
+    pub fn plain(&self) -> String {
+        self.runs.iter().map(|it| &*it.text).collect()
+    }
+}
+
+impl Text {
+    pub fn plain(&self) -> String {
+        self.paragraphs.iter().map(Paragraph::plain).collect()
+    }
+}
+
 /// How wide a line is, and its color.
 pub type Line = Option<(f32, u32)>;
 

@@ -1,5 +1,7 @@
 //! Which script a letter belongs to, and what the file needs to know about it.
 
+use crate::fonts::{ARIAL, Font, USUAL, font};
+
 /// A run of text has a place for a font of each kind, and the app takes the one that belongs to its letters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
@@ -16,42 +18,38 @@ pub struct Script {
     /// The codes of its letters, from the first to the last one.
     letters: &'static [(u32, u32)],
     pub slot: Slot,
-    /// Nothing if the fonts of the look have its letters. Otherwise one that comes with Windows. Where it is missing, such as on a
-    /// Mac, the system takes one of its own.
-    pub font: Option<&'static str>,
+    /// Nothing if the fonts of the look have its letters. Otherwise the first one comes with Windows and the others with a Mac, see
+    /// [`Fonts`](crate::fonts::Fonts).
+    pub fonts: &'static [Font],
     /// The language in which it is written most. [`Writing`](crate::writing::Writing) looks closer at some.
     pub language: &'static str,
-    /// How high a line of its font is where nobody asks for more, as a share of the size. The file says the height of a line as a
-    /// share of this.
-    pub line: f32,
 }
 
 /// The app makes a line of most fonts 1.2 times as high as its letters, whatever the font itself says. Measured were 1.199 to 1.213.
 /// This one is a little more, so that no text is higher than its box.
 pub const LINE_OF_APP: f32 = 1.21;
-/// Of the fonts that Windows uses for its own windows, and of their brothers for other scripts.
-const USUAL: f32 = 1.33;
-
-const ARIAL: Option<&str> = Some("Arial");
-const INDIAN: Option<&str> = Some("Nirmala UI");
-const MAINLAND: Option<&str> = Some("Leelawadee UI");
-const AFRICAN: Option<&str> = Some("Ebrima");
+/// Each of these is there for several scripts. The lines of those that come with a Mac were measured in its own presentation app. They
+/// are as high as the file of the font says, only Tamil is higher.
+const INDIAN: Font = font("Nirmala UI", USUAL);
+const MAINLAND: Font = font("Leelawadee UI", USUAL);
+const AFRICAN: Font = font("Ebrima", USUAL);
+const SERIF: Font = font("Sylfaen", 1.32);
+const AMERICAN: Font = font("Gadugi", USUAL);
+const UNICODE: Font = font("Arial Unicode MS", 1.37);
 
 const fn script(
     tag: &'static str,
     letters: &'static [(u32, u32)],
     slot: Slot,
-    font: Option<&'static str>,
+    fonts: &'static [Font],
     language: &'static str,
-    line: f32,
 ) -> Script {
     Script {
         tag,
         letters,
         slot,
-        font,
+        fonts,
         language,
-        line,
     }
 }
 
@@ -59,12 +57,13 @@ const fn indian(
     tag: &'static str,
     letters: &'static [(u32, u32)],
     language: &'static str,
+    fonts: &'static [Font],
 ) -> Script {
-    script(tag, letters, Slot::Complex, INDIAN, language, USUAL)
+    script(tag, letters, Slot::Complex, fonts, language)
 }
 
 /// Every letter that is in none of the others.
-pub static LATIN: Script = script("Latn", &[], Slot::Latin, None, "en-US", LINE_OF_APP);
+pub static LATIN: Script = script("Latn", &[], Slot::Latin, &[], "en-US");
 
 /// Chinese, Japanese and Korean signs and the marks between them. Which language it is shows only the whole text.
 pub static EAST: Script = script(
@@ -84,9 +83,8 @@ pub static EAST: Script = script(
         (0x2_0000, 0x3_FFFD),
     ],
     Slot::EastAsian,
-    None,
+    &[],
     "zh-CN",
-    1.5,
 );
 
 pub static SCRIPTS: [Script; 31] = [
@@ -94,17 +92,15 @@ pub static SCRIPTS: [Script; 31] = [
         "Grek",
         &[(0x0370, 0x03FF), (0x1F00, 0x1FFF)],
         Slot::Latin,
-        None,
+        &[],
         "el-GR",
-        LINE_OF_APP,
     ),
     script(
         "Cyrl",
         &[(0x0400, 0x052F), (0x1C80, 0x1C8F), (0xA640, 0xA69F)],
         Slot::Latin,
-        None,
+        &[],
         "ru-RU",
-        LINE_OF_APP,
     ),
     script(
         "Hebr",
@@ -112,7 +108,6 @@ pub static SCRIPTS: [Script; 31] = [
         Slot::Complex,
         ARIAL,
         "he-IL",
-        LINE_OF_APP,
     ),
     script(
         "Arab",
@@ -126,139 +121,181 @@ pub static SCRIPTS: [Script; 31] = [
         Slot::Complex,
         ARIAL,
         "ar-SA",
-        LINE_OF_APP,
     ),
-    indian("Deva", &[(0x0900, 0x097F), (0xA8E0, 0xA8FF)], "hi-IN"),
-    indian("Beng", &[(0x0980, 0x09FF)], "bn-IN"),
-    indian("Guru", &[(0x0A00, 0x0A7F)], "pa-IN"),
-    indian("Gujr", &[(0x0A80, 0x0AFF)], "gu-IN"),
-    indian("Orya", &[(0x0B00, 0x0B7F)], "or-IN"),
-    indian("Taml", &[(0x0B80, 0x0BFF)], "ta-IN"),
-    indian("Telu", &[(0x0C00, 0x0C7F)], "te-IN"),
-    indian("Knda", &[(0x0C80, 0x0CFF)], "kn-IN"),
-    indian("Mlym", &[(0x0D00, 0x0D7F)], "ml-IN"),
-    indian("Sinh", &[(0x0D80, 0x0DFF)], "si-LK"),
-    indian("Olck", &[(0x1C50, 0x1C7F)], "sat-Olck-IN"),
-    indian("Mtei", &[(0xAAE0, 0xAAFF), (0xABC0, 0xABFF)], "mni-Mtei-IN"),
+    indian(
+        "Deva",
+        &[(0x0900, 0x097F), (0xA8E0, 0xA8FF)],
+        "hi-IN",
+        &[INDIAN, font("Kohinoor Devanagari", 1.5)],
+    ),
+    indian(
+        "Beng",
+        &[(0x0980, 0x09FF)],
+        "bn-IN",
+        &[INDIAN, font("Kohinoor Bangla", 1.5)],
+    ),
+    indian(
+        "Guru",
+        &[(0x0A00, 0x0A7F)],
+        "pa-IN",
+        &[INDIAN, font("Mukta Mahee", 1.67)],
+    ),
+    indian(
+        "Gujr",
+        &[(0x0A80, 0x0AFF)],
+        "gu-IN",
+        &[INDIAN, font("Kohinoor Gujarati", 1.5)],
+    ),
+    indian(
+        "Orya",
+        &[(0x0B00, 0x0B7F)],
+        "or-IN",
+        &[INDIAN, font("Noto Sans Oriya", 1.4)],
+    ),
+    indian(
+        "Taml",
+        &[(0x0B80, 0x0BFF)],
+        "ta-IN",
+        &[INDIAN, font("Tamil Sangam MN", 1.46)],
+    ),
+    indian(
+        "Telu",
+        &[(0x0C00, 0x0C7F)],
+        "te-IN",
+        &[INDIAN, font("Kohinoor Telugu", 1.5)],
+    ),
+    indian(
+        "Knda",
+        &[(0x0C80, 0x0CFF)],
+        "kn-IN",
+        &[INDIAN, font("Noto Sans Kannada", 1.35)],
+    ),
+    indian(
+        "Mlym",
+        &[(0x0D00, 0x0D7F)],
+        "ml-IN",
+        &[INDIAN, font("Malayalam Sangam MN", 1.31)],
+    ),
+    indian(
+        "Sinh",
+        &[(0x0D80, 0x0DFF)],
+        "si-LK",
+        &[INDIAN, font("Sinhala Sangam MN", 1.47)],
+    ),
+    indian("Olck", &[(0x1C50, 0x1C7F)], "sat-Olck-IN", &[INDIAN]),
+    indian(
+        "Mtei",
+        &[(0xAAE0, 0xAAFF), (0xABC0, 0xABFF)],
+        "mni-Mtei-IN",
+        &[INDIAN, font("Noto Sans Meetei Mayek", 1.4)],
+    ),
     script(
         "Thai",
         &[(0x0E00, 0x0E7F)],
         Slot::Complex,
-        Some("Tahoma"),
+        &[font("Tahoma", LINE_OF_APP)],
         "th-TH",
-        LINE_OF_APP,
     ),
     script(
         "Laoo",
         &[(0x0E80, 0x0EFF)],
         Slot::Complex,
-        MAINLAND,
+        &[MAINLAND, font("Lao Sangam MN", 1.32)],
         "lo-LA",
-        USUAL,
     ),
     script(
         "Khmr",
         &[(0x1780, 0x17FF), (0x19E0, 0x19FF)],
         Slot::Complex,
-        MAINLAND,
+        &[MAINLAND, font("Khmer Sangam MN", 1.99)],
         "km-KH",
-        USUAL,
     ),
     script(
         "Mymr",
         &[(0x1000, 0x109F), (0xA9E0, 0xA9FF), (0xAA60, 0xAA7F)],
         Slot::Complex,
-        Some("Myanmar Text"),
+        &[font("Myanmar Text", 1.9), font("Noto Sans Myanmar", 2.19)],
         "my-MM",
-        1.9,
     ),
     script(
         "Tibt",
         &[(0x0F00, 0x0FFF)],
         Slot::Complex,
-        Some("Microsoft Himalaya"),
+        &[font("Microsoft Himalaya", 1.0), font("Kailasa", 1.3)],
         "bo-CN",
-        1.0,
     ),
     script(
         "Mong",
         &[(0x1800, 0x18AF)],
         Slot::Complex,
-        Some("Mongolian Baiti"),
+        &[font("Mongolian Baiti", 1.1)],
         "mn-Mong-CN",
-        1.1,
     ),
     script(
         "Syrc",
         &[(0x0700, 0x074F), (0x0860, 0x086F)],
         Slot::Complex,
-        Some("Segoe UI Historic"),
+        &[
+            font("Segoe UI Historic", USUAL),
+            font("Noto Sans Syriac", 1.42),
+        ],
         "syr-SY",
-        USUAL,
     ),
     script(
         "Thaa",
         &[(0x0780, 0x07BF)],
         Slot::Complex,
-        Some("MV Boli"),
+        &[font("MV Boli", 1.6)],
         "dv-MV",
-        1.6,
     ),
     script(
         "Nkoo",
         &[(0x07C0, 0x07FF)],
         Slot::Complex,
-        AFRICAN,
+        &[AFRICAN, font("Noto Sans NKo", 1.37)],
         "nqo-GN",
-        USUAL,
     ),
     script(
         "Ethi",
         &[(0x1200, 0x139F), (0x2D80, 0x2DDF), (0xAB00, 0xAB2F)],
         Slot::Latin,
-        AFRICAN,
+        &[AFRICAN, font("Kefa III", LINE_OF_APP)],
         "am-ET",
-        USUAL,
     ),
     script(
         "Tfng",
         &[(0x2D30, 0x2D7F)],
         Slot::Latin,
-        AFRICAN,
+        &[AFRICAN],
         "tzm-Tfng-MA",
-        USUAL,
     ),
     script(
         "Armn",
         &[(0x0530, 0x058F), (0xFB13, 0xFB17)],
         Slot::Latin,
-        Some("Sylfaen"),
+        &[SERIF, UNICODE],
         "hy-AM",
-        1.32,
     ),
     script(
         "Geor",
         &[(0x10A0, 0x10FF), (0x1C90, 0x1CBF), (0x2D00, 0x2D2F)],
         Slot::Latin,
-        Some("Sylfaen"),
+        &[SERIF, UNICODE],
         "ka-GE",
-        1.32,
     ),
     script(
         "Cher",
         &[(0x13A0, 0x13FF), (0xAB70, 0xABBF)],
         Slot::Latin,
-        Some("Gadugi"),
+        &[AMERICAN, font("Galvji", LINE_OF_APP)],
         "chr-Cher-US",
-        USUAL,
     ),
     script(
         "Cans",
         &[(0x1400, 0x167F)],
         Slot::Latin,
-        Some("Gadugi"),
+        &[AMERICAN, font("Euphemia UCAS", 1.37)],
         "iu-Cans-CA",
-        USUAL,
     ),
 ];
 

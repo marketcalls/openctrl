@@ -129,6 +129,26 @@ fn a_question_over_a_page_that_nobody_can_name_stays_hidden() {
     assert_eq!(address(&mut desk), Some(Err(Unreadable)));
 }
 
+/// A Mac calls every minimized window a dialog. It is no question about the page in front, so it must not pass for that page.
+#[test]
+fn a_minimized_window_does_not_get_the_address_of_another_page() {
+    let (mut desk, window) = browser(Some(HOME));
+    let away = fake::window_behind(fake::APP, "Somebody's account");
+    fake::draw(&away, "AXToolbar\n  AXTextField Address=secret.example");
+    fake::set(&away, "AXMinimized", Value::Flag(true));
+    fake::set(&away, "AXSubrole", fake::text("AXDialog"));
+    let app = Element::app(fake::APP);
+    fake::set(&app, "AXMainWindow", Value::One(window.clone()));
+    fake::set(&app, "AXWindows", Value::Many(vec![window, away]));
+    let look = desk.look();
+    assert_eq!(look.others.len(), 1, "{:?}", look.others);
+    assert_eq!(look.others[0].address, Some(Err(Unreadable)));
+    // The rules judge by the same whether it may come back.
+    let back = Action::FocusWindow(look.others[0].id);
+    let target = desk.mac.find(&back, &look).unwrap();
+    assert_eq!(target.window.unwrap().address, Some(Err(Unreadable)));
+}
+
 #[test]
 fn a_question_with_a_page_in_it_needs_the_address_of_that_page() {
     let (mut desk, window) = browser(Some(HOME));

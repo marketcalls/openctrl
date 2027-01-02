@@ -16,8 +16,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   so what you have just hidden in it is not on the slide. "Make a presentation about boats and send it to Mara" sends her the
   presentation, and never the picture or the video that happens to be open. If the presentation stands in front of your video or
   picture, "cut the first ten seconds" and "blur my name" bring that window back. If you have worked on the file yourself, it stays
-  as it is, and the new one comes beside it. Coding agents can do the same over MCP, without your pictures. Tried with made-up apps
-  and recorded answers, not yet with a real presentation app. [More](guide/presentations.md)
+  as it is, and the new one comes beside it. Coding agents can do the same over MCP, without your pictures. Tried with made-up apps,
+  and on one Mac with its own presentation app, both with recorded answers of an AI. Not tried on Windows yet.
+  [More](guide/presentations.md)
 - **Moving the mouse pauses nothing any more.** openctrl goes on working, also if you click or turn the wheel. Esc twice and "stop"
   still stop at once, and "wait" holds it until you say "go on". Before, a movement of 24 points stopped the work and waited for
   "Resume". On Windows that came again and again.
@@ -123,6 +124,15 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   middle of a word either. Without a pause it stays closed, and you hear where it is.
 - **A gap in the internet does not end a long job.** openctrl tries again for 10 minutes instead of one and goes on by itself when the
   connection is back. The bar says what it waits for.
+- **Keys arrive in the window to open or save a file on a Mac.** That window belongs to a process of the system, and macOS 26 does not
+  say so. openctrl sent Return, Escape and every other key to the app instead, and nothing happened.
+- **openctrl finds a minimized window on a Mac.** If the app in front had nothing but minimized windows, openctrl often missed them,
+  because it asks that app last and only for a moment. It also took every minimized window for a question that waits for an answer.
+  If that was one of a browser whose page nobody could name, the page of another window counted for it. Now it stays hidden.
+- **A clock in the window no longer holds openctrl up on a Mac.** Where something ticks or moves by itself, every step after the first
+  one of a reply could wait the full four seconds for it to stop.
+- **A program that writes in the terminal is no reason to give up.** If a new line came in the moment before a key, openctrl said that
+  the terminal was gone, and began to look again.
 - **A password field no longer stops the work for good.** On a Mac, openctrl waits while you type a password, because nobody could
   stop it with Esc then. It said only "Your turn", and did not go on until you told it to. Now the bar says "Password field in"
   and the name of the app, and the work goes on by itself when you have left the field. A coding agent hears the reason if that
