@@ -386,13 +386,14 @@ sentences that a test reads from here. Sentences in Hindi and Tamil work as well
 |---|---|
 | `VERB` | `take`, `make`, `grab`, `get`, `snap`. Also `capture WHAT` without a noun. `save` and `copy` say with it what happens then |
 | `NOUN` | `picture`, `photo`, `photograph`, `pic`, `image`, `snapshot` |
-| `WHAT` | Nothing or `this window`: the front window. `NAME window \| app`. `[whole] screen`, `second display`. `an area`, also region, part, section, rectangle. `last area`. `whole page`, also a document, an article, a chat or a list, `from top to bottom`. `NAME button \| link \| field \| menu \| icon` and other kinds of controls |
+| `WHAT` | Nothing or `this window`: the front window. `NAME window \| app`. `[whole] screen`, `second display`. `an area`, also region, part, section, rectangle. `last area`. `whole page`, also a document, an article, a chat or a list, `from top to bottom`. `NAME button \| link \| field \| menu \| icon` and other kinds of controls, but not with `make`: "make a picture of a button" is for your AI, because it can draw one |
 | `THEN` | `copy it`, `save it`, `open it`, `copy the text`. Without it, the editor opens |
 | The wait | 10 minutes at most. "In a moment" is five seconds |
 
 | You say | What it does |
 |---|---|
 | "take a picture of this window with the pointer in five seconds" | Waits, and the editor opens |
+| "take a picture of this window without the pointer" | The same as without these words: the pointer is only in it if you ask for that |
 | "save a picture of this page", "capture the search field" | The first becomes a file at once, the second opens in the editor |
 | "take a long picture of this page", "take a picture of this page from top to bottom" | Scrolls and puts it together |
 | "copy the words on the screen", "copy the text in this area" | Only words, to the clipboard. Not what stands in fields for passwords |

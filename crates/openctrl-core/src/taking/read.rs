@@ -164,8 +164,8 @@ impl Asked {
     }
 
     fn without_one<'a>(&mut self, words: &'a [&'a str]) -> Option<(&'a [&'a str], Duration)> {
-        if let Some(rest) = without_pointer(words) {
-            self.pointer = true;
+        if let Some((rest, is_in_it)) = without_pointer(words) {
+            self.pointer = is_in_it;
             return Some((rest, Duration::ZERO));
         }
         if let Some(rest) = without_way_down(words) {
@@ -180,24 +180,23 @@ impl Asked {
     }
 }
 
-pub(super) fn without_pointer<'a>(words: &'a [&'a str]) -> Option<&'a [&'a str]> {
+/// "With the pointer", "without the mouse in it", and the words before it.
+pub(super) fn without_pointer<'a>(words: &'a [&'a str]) -> Option<(&'a [&'a str], bool)> {
     let words = match words {
-        [words @ .., "pointer" | "cursor"] => words,
-        [words @ .., "mouse"] if words.last() == Some(&"with") => words,
-        [
-            words @ ..,
-            "with" | "including",
-            "pointer" | "cursor",
-            "in" | "on",
-            "it",
-        ] => {
-            return Some(words);
-        }
+        [words @ .., "in" | "on", "it"] => words,
+        words => words,
+    };
+    let (words, is_mouse) = match words {
+        [words @ .., "pointer" | "cursor"] => (words, false),
+        [words @ .., "mouse"] => (words, true),
         _ => return None,
     };
     let words = words.strip_suffix(&["mouse"]).unwrap_or(words);
     match words {
-        [words @ .., "with" | "including" | "and"] => Some(words),
+        [words @ .., "without"] | [words @ .., "with", "no"] => Some((words, false)),
+        [words @ .., "with"] => Some((words, true)),
+        // "Including the mouse" can be one that lies on a table.
+        [words @ .., "including" | "and"] if !is_mouse => Some((words, true)),
         _ => None,
     }
 }

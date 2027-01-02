@@ -146,6 +146,17 @@ fn waiting_the_pointer_and_what_happens_then() {
             "take a picture of this window with the mouse pointer in 5 seconds and copy it",
             "front, pointer, after 5, copy",
         ),
+        // That is so without these words, too. But whoever says them wants a picture, and no AI.
+        ("take a picture without the pointer", "front"),
+        (
+            "take a picture of this window without the mouse pointer in five seconds",
+            "front, after 5",
+        ),
+        (
+            "take a picture of the screen without my mouse in it",
+            "screen",
+        ),
+        ("take a picture of this page with no cursor", "front"),
         ("take a picture of an area and save it", "by hand, save"),
         (
             "take a picture of this window and copy it to the clipboard",
@@ -187,9 +198,12 @@ fn hindi_and_tamil() {
         ("save button की photo लो", "control save button"),
         ("इस हिस्से का text copy करो", "by hand, words"),
         ("pointer के साथ picture लो", "front, pointer"),
+        ("pointer के बिना picture लो", "front"),
+        ("बिना पॉइंटर के पूरी स्क्रीन की फोटो लो", "screen"),
         ("இந்த window-ஐ படம் எடு", "front"),
         ("இந்த விண்டோவை படம் எடுங்க", "front"),
         ("indha window photo edu", "front"),
+        ("pointer இல்லாமல் இந்த window-ஐ படம் எடு", "front"),
         ("முழு screen-ஐயும் படம் எடு", "screen"),
         ("முழு ஸ்கிரீனை போட்டோ எடு", "screen"),
         ("ஐந்து நொடியில் screen-ஐ படம் எடு", "screen, after 5"),

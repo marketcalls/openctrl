@@ -203,6 +203,10 @@ const WORDS: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "without",
+        &["बिना", "बगैर", "bina", "இல்லாமல்", "இல்லாம", "illama", "illamal"],
+    ),
+    (
         "",
         &[
             "के",
@@ -319,6 +323,11 @@ pub fn in_english(text: &str) -> Option<String> {
     let with_pointer = take_out(&mut said, &["pointer", "with"])
         | take_out(&mut said, &["mouse", "with"])
         | take_out(&mut said, &["mouse", "pointer", "with"]);
+    // "बिना pointer के" and "pointer के बिना". A picture has none unless somebody wants it.
+    let _ = take_out(&mut said, &["without", "pointer"])
+        || take_out(&mut said, &["without", "mouse"])
+        || take_out(&mut said, &["pointer", "without"])
+        || take_out(&mut said, &["mouse", "without"]);
     // "This page whole" and "this whole page" are the same.
     if let Some(at) = said.iter().position(|it| *it == "whole") {
         let whole = said.remove(at);

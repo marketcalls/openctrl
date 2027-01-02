@@ -108,10 +108,8 @@ fn orders(words: &[&str]) -> Option<Vec<Order>> {
 
 /// What a person adds at the end: how long to wait, the pointer, and what happens then.
 fn with_a_wish(words: &[&str]) -> Option<Vec<Order>> {
-    let (rest, wish) = if let Some(rest) = without_pointer(words) {
-        (rest, Order::Pointer(Some(true)))
-    } else if let [rest @ .., "without", "pointer" | "cursor" | "mouse"] = words {
-        (rest, Order::Pointer(Some(false)))
+    let (rest, wish) = if let Some((rest, is_in_it)) = without_pointer(words) {
+        (rest, Order::Pointer(Some(is_in_it)))
     } else if let Some((rest, then)) = without_then(words) {
         (rest, Order::Then(then))
     } else {

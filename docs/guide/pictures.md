@@ -27,7 +27,7 @@ You can add more to the same sentence:
 
 | You say | What it adds |
 |---|---|
-| "take a picture of this window with the pointer" | The pointer of the mouse is in it |
+| "take a picture of this window with the pointer" | The pointer of the mouse is in it. Without these words it is not |
 | "take a picture of this window in five seconds" | Time to open a menu. Ten minutes at most |
 | "take a picture of this window and copy it" | It goes to the clipboard, and the editor stays closed |
 | "take a picture of the screen and save it" | It becomes a file at once |
