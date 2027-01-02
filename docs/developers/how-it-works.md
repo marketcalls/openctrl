@@ -682,10 +682,10 @@ Windows key. That takes 4 seconds at most, and then the step ends with `Trouble:
 wait, and if the hand is at it again after that, all of it begins anew. A command that needs no AI has no watcher, so there the place
 of the pointer itself is asked again and again, and clicks do not wait.
 
-Microsoft says that the events of one `SendInput` are not mixed with those of the person. But a program that watches the mouse, as
-openctrl does during a task, is asked about each of them, and the person's own can come in meanwhile. So no event relies on the one
-before it. How far a click can still be off is for a test on a real screen to say, see number 21 in
-[the faults on Windows](../audit/windows/faults.md).
+Microsoft says that the events of one `SendInput` are not mixed with those of the person. On Windows 10 they are, about once in 500
+presses while the mouse moves all the time, also when no program watches the mouse. So no event relies on the one before it, and for
+the moment of a press or a turn of the wheel, `Pinned` in `windows/post.rs` limits the pointer to that one pixel (`ClipCursor`). With
+it, each of 5,940 presses landed at its place. See number 21 in [the faults on Windows](../audit/windows/faults.md).
 
 ## Memory between tasks
 

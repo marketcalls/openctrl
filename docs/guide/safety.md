@@ -37,8 +37,8 @@ by accident. Your hand shall not lead a click of openctrl to a wrong place eithe
 
 - **Each click and each turn of the wheel carries its own place.** On a Mac they go to the app itself and leave your pointer where
   it is. Windows has only one pointer, and it jumps to that place. So there openctrl first waits until the mouse has been still for
-  0.3 seconds, but never longer than 2 seconds for one step. Whether a mouse that moves on even then can shift a click by a little
-  has not been tried on Windows yet.
+  0.3 seconds, but never longer than 2 seconds for one step. If your mouse moves on even then, Windows holds the pointer at the place
+  of the click for that one moment, so that your hand cannot take it along.
 - **Drags, drawn lines and pointing at something** wait for your hand in the same way on both systems, a whole drawing not longer
   than one line. If you move the mouse in the middle of a line, the line can get a bend. If you click in the middle of a drag on
   Windows, that ends it there. Then openctrl looks where the thing is now, and does not say that it is done.

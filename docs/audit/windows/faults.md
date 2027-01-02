@@ -378,10 +378,12 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
   their hands rest and hold nothing down, brings its own window back and does the step that was not done
   (`openctrl-core/src/task/back.rs`). If they pressed something in its own window, it looks again before it writes or sends
   (`openctrl-core/src/task/beside.rs`).
-- **Ask the computer first:** the watcher of the stop keys is told of every event of the mouse, and while it is asked, a movement
-  of the person could come in between the movement of openctrl and its press. Run the test
-  `a_press_arrives_while_the_mouse_moves_and_this_prints_how_far_from_its_place` on Windows 10 and on Windows 11, and write here how
-  far the presses were off. If that is more than a few pixels, the watcher has to let go of the mouse for the moment of a press.
+- **What the computers said on 2027-01-02:** a mouse and a pen moved every 3 thousandths of a second, and nobody waited for them.
+  On Windows 10 (server 2022), 17 of 8,188 presses landed beside their place, up to 49 pixels away. Twice one of them must have hit
+  another window, which then lay over this one and got all the presses after it. On Windows 11 (server 2025) it was none of 9,180. We
+  had suspected the watcher of the stop keys, and that was wrong: it happened also when nobody watched the mouse. Now Windows holds
+  the pointer at the place of the press for that moment (`Pinned` in `windows/post.rs`). With that it was none of 5,940 on each of
+  them. The test `every_press_lands_at_its_place_while_the_mouse_moves` asks for it 1,000 times.
 - **Try it:** say "write a letter to the landlord about the heating" with an empty document in front, and move the mouse in circles
   all the time. The text has to arrive complete, and the bar must not say "Your turn". Then the same with "draw a house" in a
   drawing app: openctrl waits for your hand for 2 seconds before the first line, and not again before the others. Move the mouse
