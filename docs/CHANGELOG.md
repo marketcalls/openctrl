@@ -86,8 +86,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **After you have pulled the bar or clicked beside its text, you can type on.** Before, the letters went nowhere until you clicked
   into the text. On a Mac, too.
 - **The AI waits less in vain.** It now knows that openctrl waits after each step by itself, and that it need not be asked once more only
-  to say "done". This is for everybody, also with an AI and no other key, and there is nothing to set. How much sooner a task ends in the
-  app is not measured yet.
+  to say "done". This is for everybody, also with an AI and no other key, and there is nothing to set. Whoever wants it as in 0.3 can have
+  that with `decides` in the [settings file](reference/settings-file.md#how-openctrl-decides). How much sooner a task ends in the app is not
+  measured yet.
 - **Nothing is done before the AI has seen the next page.** An AI could press "Continue" and say "done" in one breath, and never saw that
   the next page had extras chosen already. Now it has to look at a page, a window or a question that came up. Whoever only says "open the
   settings" or "open the last mail" does not wait longer for that. Tried with made-up pages, not yet in real apps or on Windows.

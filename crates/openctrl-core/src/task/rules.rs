@@ -1,12 +1,17 @@
 //! What every AI is told before every task. How exactly it writes its steps is up to the connection to it.
 
 use super::no_questions;
+use crate::decisions::Deciding;
 
 /// For a person who has switched the questions off, two sentences are different. `presents` where openctrl can write presentations.
-pub(super) fn rules_for(asks: bool, presents: bool) -> String {
+pub(super) fn rules_for(deciding: Deciding, asks: bool, presents: bool) -> String {
+    let rules = match deciding {
+        Deciding::AiOnlyAsBefore => as_before(),
+        _ => RULES.into(),
+    };
     let rules = match asks {
-        true => RULES.into(),
-        false => RULES
+        true => rules,
+        false => rules
             .replace(ASKS, no_questions::WANTED)
             .replace(ASK_WHAT_CAME_OF_IT, no_questions::SAY_WHAT_CAME_OF_IT),
     };
@@ -15,6 +20,37 @@ pub(super) fn rules_for(asks: bool, presents: bool) -> String {
         false => rules,
     }
 }
+
+/// As the AI was told in version 0.3, for whoever wants it that way. What was added since then for safety stays.
+fn as_before() -> String {
+    let is_new = |line: &&str| SAVE_TIME.iter().any(|new| line.starts_with(new));
+    let lines: Vec<_> = RULES.lines().filter(|line| !is_new(line)).collect();
+    let text = lines.join("\n");
+    (WORDED_ANEW.iter()).fold(text, |text, (now, before)| text.replace(now, before))
+}
+
+/// How the two lines begin that keep the AI from losing time: openctrl waits by itself, and the last step and "done" belong together.
+const SAVE_TIME: [&str; 2] = [
+    "- After each step, openctrl waits by itself",
+    "- openctrl checks whether the last step did something",
+];
+/// What older lines say now so that they fit these two, and what they said before.
+const WORDED_ANEW: [(&str, &str); 3] = [
+    (
+        "open it or scroll to it.",
+        "open it, scroll, or wait for it.",
+    ),
+    (
+        "After a link or a search, the window can still show the old page, the old results or nothing. If more steps follow, wait for \
+        something that only the new one has. Look once more",
+        "Right after a search, the list can still show the old results or nothing. Wait for something that only the new results \
+        have, and look once more",
+    ),
+    (
+        "Done: right behind the last step",
+        "Done: after the last step",
+    ),
+];
 
 const PRESENTATIONS: &str = "\
 Presentations
@@ -220,10 +256,18 @@ in one sentence.";
 mod tests {
     use super::*;
 
+    /// For whoever wants questions, and for whoever wants none and can have presentations.
+    fn both(deciding: Deciding) -> [String; 2] {
+        [
+            rules_for(deciding, true, false),
+            rules_for(deciding, false, true),
+        ]
+    }
+
     /// An AI that is not told writes a story into its answer, where it is of no use, or tries to send all of it at once.
     #[test]
     fn a_text_goes_straight_into_the_app_and_a_long_one_in_parts() {
-        for rules in [rules_for(true, false), rules_for(false, true)] {
+        for rules in Deciding::ALL.into_iter().flat_map(both) {
             for rule in [
                 "straight into the app",
                 "never first into an answer",
@@ -237,7 +281,9 @@ mod tests {
     /// An AI that is not told waits for words that it has made up, and asks once more only to say that it is done.
     #[test]
     fn the_ai_knows_that_openctrl_waits_and_checks_by_itself() {
-        for rules in [rules_for(true, false), rules_for(false, true)] {
+        let told = Deciding::ALL.into_iter();
+        let told = told.filter(|it| *it != Deciding::AiOnlyAsBefore);
+        for rules in told.flat_map(both) {
             for rule in [
                 "waits by itself until the window is quiet",
                 "send done right behind it in the same reply",
@@ -253,10 +299,47 @@ mod tests {
         }
     }
 
+    /// Somebody can have it as in version 0.3. Then no newer sentence may tell the AI half of it.
+    #[test]
+    fn as_before_the_ai_is_not_told_that_openctrl_waits_and_checks_by_itself() {
+        for rules in both(Deciding::AiOnlyAsBefore) {
+            for old in [
+                "If something is not in the list, open it, scroll, or wait for it.",
+                "- Right after a search, the list can still show the old results or nothing.",
+                "- Done: after the last step, once nothing is left to do.",
+            ] {
+                assert_eq!(rules.matches(old).count(), 1, "{old}");
+            }
+            for new in [
+                "waits by itself",
+                "checks whether the last step",
+                "right behind",
+                "After a link",
+            ] {
+                assert!(!rules.contains(new), "{new}");
+            }
+        }
+    }
+
+    /// Two lines are not there, three are worded as they were, and whatever else the AI is told is the same.
+    #[test]
+    fn nothing_but_these_five_lines_is_different_as_before() {
+        for (now, before) in both(Deciding::AiOnly)
+            .iter()
+            .zip(&both(Deciding::AiOnlyAsBefore))
+        {
+            let only_in = |one: &str, other: &str| {
+                let other: Vec<_> = other.lines().collect();
+                one.lines().filter(|line| !other.contains(line)).count()
+            };
+            assert_eq!((only_in(now, before), only_in(before, now)), (5, 3));
+        }
+    }
+
     /// There is no lamp in the kitchen, and an AI that wants to help switches off the one in the hall.
     #[test]
     fn what_is_not_there_is_not_replaced_by_something_similar() {
-        for rules in [rules_for(true, false), rules_for(false, true)] {
+        for rules in Deciding::ALL.into_iter().flat_map(both) {
             for rule in [
                 "If what they name is not there",
                 "press nothing that belongs to another one",

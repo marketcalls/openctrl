@@ -61,6 +61,10 @@ These are four steps and one request. Two more sentences of the rules, in `task/
 On a pretend computer, orders with several steps ended about 12 to 15 percent sooner with them. That is no measurement of the app,
 and it is not known yet what they bring there. Coding agents over MCP have their own text, without these sentences.
 
+Whoever wants it as in version 0.3 sets `decides` to `"ai_only_as_before"` in the [settings file](../reference/settings-file.md#how-openctrl-decides).
+Then the two sentences are missing. Whoever changes a sentence in `RULES` that stands in `SAVE_TIME` or `WORDED_ANEW`, changes it
+there as well. The tests in `task/rules.rs` fail otherwise.
+
 Some steps exist because they save a request:
 
 | Step | What it saves |

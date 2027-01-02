@@ -22,6 +22,7 @@ use openctrl_bench::tasks::TASKS;
 use openctrl_bench::world::World;
 use openctrl_core::action::Action;
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Thought, Usage};
+use openctrl_core::decisions::Deciding;
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
 use openctrl_core::learned::Task as Saved;
@@ -556,6 +557,10 @@ impl Tools for Stage {
 
     fn thinks(&self) -> Option<Thought> {
         None
+    }
+
+    fn decides(&self) -> Deciding {
+        Deciding::default()
     }
 
     fn think(&self, _: Option<Thought>) -> Result<String, Problem> {

@@ -26,6 +26,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::executor::block_on;
 use openctrl_core::ai::Thought;
+use openctrl_core::decisions::Deciding;
 use openctrl_core::hands::{FOR_THEIR_HANDS, PersonDid};
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
@@ -535,6 +536,11 @@ impl<T: Tools> Tools for Measured<T> {
     /// Whoever compares two results wants them to have been made in the same way.
     fn thinks(&self) -> Option<Thought> {
         None
+    }
+
+    /// As with the effort, whatever the person chose.
+    fn decides(&self) -> Deciding {
+        Deciding::default()
     }
 
     fn think(&self, _: Option<Thought>) -> Result<String, Problem> {

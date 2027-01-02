@@ -11,6 +11,7 @@ use crate::pictures::Store;
 use crate::purse::Purse;
 use crate::services;
 use openctrl_core::ai::{AiTrouble, Thought};
+use openctrl_core::decisions::Deciding;
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
 use openctrl_core::learned::Task;
@@ -201,6 +202,10 @@ impl Tools for RealTools {
 
     fn thinks(&self) -> Option<Thought> {
         self.settings()?.thinks
+    }
+
+    fn decides(&self) -> Deciding {
+        self.settings().unwrap_or_default().decides
     }
 
     fn think(&self, effort: Option<Thought>) -> Result<String, Problem> {
@@ -580,6 +585,21 @@ mod tests {
         let kept = tools.thinks();
         let _ = std::fs::remove_dir_all(&folder);
         assert_eq!(kept, Some(Thought::Most));
+    }
+
+    /// The same tools, so nobody has to start openctrl again.
+    #[test]
+    fn the_way_to_decide_that_was_chosen_counts_from_the_next_task_on() {
+        let own = format!("openctrl-test-{}-tools-decides", std::process::id());
+        let folder = std::env::temp_dir().join(own);
+        let tools = RealTools::new(folder.clone());
+        let first = crate::job::computer(&tools).decides;
+        std::fs::create_dir_all(&folder).unwrap();
+        let chosen = r#"{"decides": "ai_only_as_before"}"#;
+        std::fs::write(folder.join("settings.json"), chosen).unwrap();
+        let then = crate::job::computer(&tools).decides;
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!((first, then), (Deciding::AiOnly, Deciding::AiOnlyAsBefore));
     }
 
     /// Only looks at what is there.

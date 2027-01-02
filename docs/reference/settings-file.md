@@ -71,7 +71,7 @@ Plain orders such as "open the calculator" need no AI, whatever stands here. For
 | `"together"` | AI and decisions together | Both begin at the same moment. The first sure answer counts |
 | `"sort_first"` | Sort first | The decision model says who gets the order, and then that one does it |
 
-**Only the first one is built yet.** openctrl keeps the others in the file, but works as with `"ai_only"` and asks no decision model.
+**The last three are not built yet.** openctrl keeps them in the file, but works as with `"ai_only"` and asks no decision model.
 
 They need a key for a decision model. `decisions_from` says from where:
 

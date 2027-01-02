@@ -176,7 +176,7 @@ fn with_ai(
             system: Some(system),
             today: "Thursday, 31 December 2026, 10:00 (UTC+05:30)".into(),
             itself: "You are the model of the agent that the person chose.".into(),
-            thinks: None,
+            ..Computer::default()
         },
         workshop: None,
         hears: None,

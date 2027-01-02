@@ -14,6 +14,7 @@ use crate::face::{Face, Meant};
 use crate::services::AboutAi;
 use openctrl_core::action::{Action, Dial};
 use openctrl_core::ai::{Ai, Thought};
+use openctrl_core::decisions::Deciding;
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
 use openctrl_core::learned::{Played, Player, Task};
@@ -57,6 +58,7 @@ pub fn computer(tools: &dyn Tools) -> Computer {
         today,
         itself: tools.about_itself(),
         thinks: tools.thinks(),
+        decides: tools.decides(),
     }
 }
 
@@ -100,6 +102,8 @@ pub trait Tools: Send + Sync + 'static {
     fn which_ai(&self) -> String;
     /// How long the AI thinks for each request, if the person wants to decide that.
     fn thinks(&self) -> Option<Thought>;
+    /// Who decides what comes next, as the person chose it.
+    fn decides(&self) -> Deciding;
     /// So long from now on. Says how that went.
     fn think(&self, effort: Option<Thought>) -> Result<String, Problem>;
     /// Uses this AI from now on, by its name. Says how that went. Blocks for a moment, because the AI has to answer first.
@@ -1125,6 +1129,8 @@ pub mod tests {
         pub thinks_with: Mutex<Vec<String>>,
         /// How long the AI should think.
         pub thinks: Mutex<Option<Thought>>,
+        /// Who decides what comes next.
+        pub decides: Mutex<Deciding>,
         /// How long it could think for each request.
         pub thought: Mutex<Vec<Thought>>,
         /// The apps that use a microphone.
@@ -1328,6 +1334,10 @@ pub mod tests {
 
         fn thinks(&self) -> Option<Thought> {
             *self.0.thinks.lock().unwrap()
+        }
+
+        fn decides(&self) -> Deciding {
+            *self.0.decides.lock().unwrap()
         }
 
         fn think(&self, effort: Option<Thought>) -> Result<String, Problem> {

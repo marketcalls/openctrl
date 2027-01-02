@@ -357,8 +357,10 @@ control has not appeared by then fails.
 **The AI is told so** (decided on 2027-01-02). It is told that openctrl waits after each step by itself, so it waits only for what an
 app loads late, for a few seconds, and after a link or a search for something that only the new page has. It is also told that
 openctrl checks the last step, so "done" belongs into the same reply as the step that finishes the task. This is for every AI that
-openctrl asks, always, and there is no setting. Coding agents have a text of their own, and it stays as it is. On a pretend computer,
-orders with several steps ended about 12 to 15 percent sooner. In the real app it is not measured.
+openctrl asks, unless the person wants it as in version 0.3: with "AI only, as before" these two sentences are missing, and three
+older ones are worded as they were. What was added for safety stays in the text, and every check below counts in that way, too.
+Coding agents have a text of their own, and it stays as it is. On a pretend computer, orders with several steps ended about 12 to
+15 percent sooner with the two sentences. In the real app it is not measured.
 
 **At the end,** the AI has to look at the screen once more if there is a sign that something was missed: the last step failed or
 changed nothing, a dialog came up, also one inside a page, the page was still loading after a button that finishes something, or

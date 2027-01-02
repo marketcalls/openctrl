@@ -5,6 +5,7 @@ use crate::Wish;
 use crate::action::{Dial, Keys};
 use crate::address::Address;
 use crate::ai::Step;
+use crate::decisions::Deciding;
 use crate::learned::Memory;
 use crate::safety::{Canvas, Painted, Rules};
 use crate::scene::{Scene, State};
@@ -113,6 +114,18 @@ fn the_ai_knows_the_computer_and_the_day() {
     );
     let later = stage.told_ai(1) + &stage.told_ai(2);
     assert!(!later.contains("Today is"), "{later}");
+}
+
+/// What the person chose gets to the AI with every request, and not only into the file with the settings.
+#[test]
+fn only_as_before_the_ai_is_not_told_that_openctrl_waits_by_itself() {
+    for decides in Deciding::ALL {
+        let mut stage = stage(page(), [says([press("Light"), done("On.")])]);
+        stage.computer.decides = decides;
+        assert_eq!(stage.play("light").outcome, done_with("On."));
+        let is_told = stage.told_ai(0).contains("openctrl waits by itself");
+        assert_eq!(is_told, decides != Deciding::AiOnlyAsBefore, "{decides:?}");
+    }
 }
 
 #[test]
