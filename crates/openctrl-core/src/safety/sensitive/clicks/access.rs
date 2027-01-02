@@ -283,3 +283,19 @@ fn what_gives_nobody_more_rights_is_not_asked_about() {
     ];
     are_not_asked(clicks);
 }
+
+/// Nothing is gone afterwards, but somebody can get in.
+#[test]
+fn what_opens_a_door_changes_access() {
+    for name in [
+        "Open garage",
+        "Open the garage door",
+        "Open gate",
+        "Unlock the front door",
+        "Disarm alarm",
+    ] {
+        let case = button(name).app("Home", "com.apple.Home");
+        let question = asked(&case).unwrap_or_else(|| panic!("{name}"));
+        assert_eq!(question.sensitive(), Some(ChangesAccess), "{name}");
+    }
+}

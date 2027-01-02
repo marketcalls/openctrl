@@ -141,6 +141,8 @@ impl Judge<'_> {
             Kind::Discard if self.leaves_a_call(words) => None,
             // "Remove access" shuts somebody out.
             Kind::Delete if has(words, "access permission permissions") => Some(ChangesAccess),
+            // "Open garage" lets somebody in, and nothing is gone.
+            Kind::Final if has(words, "garage gate door doors alarm") => Some(ChangesAccess),
             Kind::Delete | Kind::Uninstall | Kind::Discard | Kind::Cancel | Kind::Final => {
                 Some(Deletes)
             }
