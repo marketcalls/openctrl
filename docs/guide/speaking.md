@@ -366,7 +366,7 @@ you have just said, too.
 
 | | If your computer knows the language that you speak | If it does not |
 |---|---|---|
-| Commands | All of them | "Stop", "wait", "pause", "go on", "never mind", "stop recording" and a yes with the number on the card. If nothing runs, also short commands in English that need no AI, such as "open the calculator", "scroll down" or "open your settings" |
+| Commands | All of them | "Stop", "wait", "pause", "go on", "never mind", "stop recording" and a yes with the number on the card, all of them in English. If nothing runs, also short commands in English that need no AI, such as "open the calculator", "scroll down" or "open your settings" |
 | Dictation | As always | Nothing is typed, because it would be wrong. The words that Sarvam had understood before are kept for you to copy |
 | What the bar says | Once, why, and what you can do about it | The same, for as long as it lasts |
 
