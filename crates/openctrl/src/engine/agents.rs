@@ -1322,33 +1322,19 @@ mod tests {
         }
     }
 
-    /// "Go on" is a new beginning. A single no is then only about that step.
+    /// The same is not asked twice, and a no ends nothing but this one step.
     #[test]
-    fn whoever_lets_an_agent_go_on_can_say_no_once_more() {
+    fn a_no_to_a_step_of_an_agent_counts_from_then_on_and_the_agent_goes_on() {
         let mut desk = Desk::allowed();
-        let delete = || steps([json!({ "do": "press", "control": 4 })]);
-        assert!(
-            !desk
-                .call(Wants::See { picture: false })
-                .join()
-                .unwrap()
-                .failed
-        );
-        desk.next();
-        for _ in 0..2 {
-            let call = desk.call(delete());
-            assert!(desk.asks().contains("Delete"));
-            desk.engine.press(Action::Choose(1));
-            assert!(call.join().unwrap().failed);
-            desk.next();
-        }
-        let call = desk.call(delete());
-        assert_eq!(desk.asks(), "Let “A coding agent” go on?");
-        desk.engine.press(Action::Choose(0));
+        let call = desk.call(steps([delete()]));
         assert!(desk.asks().contains("Delete"));
         desk.engine.press(Action::Choose(1));
         assert!(call.join().unwrap().failed);
         desk.next();
+        for _ in 0..2 {
+            assert!(desk.call(steps([delete()])).join().unwrap().failed);
+            assert!(matches!(desk.next(), Scene::Done { .. }), "nobody is asked");
+        }
         desk.presses_once();
         assert_eq!(desk.pressed(), 1);
     }

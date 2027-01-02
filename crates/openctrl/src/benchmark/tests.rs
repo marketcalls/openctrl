@@ -281,19 +281,20 @@ fn a_yes_counts_only_for_the_question_that_is_open_and_only_once() {
     assert!(silence.is_err(), "{silence:?}");
 }
 
-/// After the first no, the AI may try something else.
+/// Nobody is asked about the same thing twice, and the AI ends without it.
 #[test]
 fn no_is_no() {
     let folder = Folder::new();
-    let mut desk = Desk::new(&FakeTools::saying([delete(), delete()]), &folder);
+    let replies = [delete(), delete(), vec![done()]];
+    let mut desk = Desk::new(&FakeTools::saying(replies), &folder);
     desk.submit("tidy up my notes");
-    for number in [1, 2] {
-        while desk.next() != question(number, true) {}
-        desk.answer(number, false);
-        let answered = format!(r#"{{"event":"answered","number":{number},"yes":false}}"#);
-        assert_eq!(desk.line(), answered);
-    }
-    assert_eq!(desk.end(), (Heard::Refused, false));
+    while desk.next() != question(1, true) {}
+    desk.answer(1, false);
+    assert_eq!(
+        desk.line(),
+        r#"{"event":"answered","number":1,"yes":false}"#
+    );
+    assert_eq!(desk.end(), (Heard::Said, false));
     assert_eq!(desk.pressed(), 0);
 }
 
@@ -301,18 +302,20 @@ fn no_is_no() {
 #[test]
 fn after_the_person_has_answered_the_program_is_too_late() {
     let folder = Folder::new();
-    let tools = FakeTools::saying([delete(), delete()]);
+    let notes = ["Trip", "Budget"].map(String::from);
+    let asks = Step::Ask("Which note?".into(), notes.into());
+    let tools = FakeTools::saying([delete(), vec![asks], vec![done()]]);
     let mut desk = Desk::new(&tools, &folder);
     desk.submit("tidy up my notes");
     assert_eq!(desk.next(), question(1, true));
     desk.engine.press(Action::Choose(1));
     desk.answer(1, true);
-    while desk.next() != question(2, true) {}
+    while desk.next() != question(2, false) {}
     desk.answer(1, true);
     let silence = desk.lines.recv_timeout(Duration::from_millis(200));
     assert!(silence.is_err(), "{silence:?}");
     desk.engine.press(Action::Choose(1));
-    assert_eq!(desk.end(), (Heard::Refused, false));
+    desk.end();
     assert_eq!(desk.pressed(), 0);
 }
 

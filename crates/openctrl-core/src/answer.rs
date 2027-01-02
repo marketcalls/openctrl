@@ -15,8 +15,6 @@ pub enum ByVoice {
     WithNumber,
     /// It decides nothing that saying it as a command would not do as well.
     Plainly,
-    /// The same, between two sentences of a text. Whoever goes on speaking has not seen the question yet, and wants to be heard.
-    WhileDictating,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,12 +106,8 @@ pub fn answer(words: &str, choices: &[Choice], yes: ByVoice, number: u8) -> Said
         }
         yes_or_no(&words, choices).unwrap_or_else(|| for_a_button(&words, choices, yes, number))
     };
-    let said = match judge(&words) {
+    match judge(&words) {
         Said::Other => in_english(&words).map_or(Said::Other, |words| judge(&words)),
-        said => said,
-    };
-    match said {
-        Said::Other => write_or_do(&words, choices).map_or(said, Said::Choice),
         said => said,
     }
 }
@@ -127,24 +121,6 @@ pub fn answer_about_going_on(words: &str, choices: &[Choice], yes: ByVoice, numb
         _ => None,
     };
     in_its_words.map_or(said, |words| answer(&words.join(" "), choices, yes, number))
-}
-
-/// "Type this" and "लिखो" choose "Write it", and "कर दो" chooses "Do it". Only if an answer is called exactly that.
-fn write_or_do(words: &[String], choices: &[Choice]) -> Option<usize> {
-    const AROUND: [&str; 6] = ["it", "this", "that", "please", "just", "yes"];
-    let words: Vec<_> = words
-        .iter()
-        .map(String::as_str)
-        .filter(|word| !AROUND.contains(word))
-        .collect();
-    let verb = match words[..] {
-        ["write" | "type"] => "write",
-        ["do"] => "do",
-        _ => indian::write_or_do(&words)?,
-    };
-    let mut choices = quiet(choices);
-    let found = choices.find(|(_, choice)| plain_words(&choice.label) == [verb, "it"])?;
-    Some(found.0)
 }
 
 /// "Yes 47" for "हाँ 47". Nothing if there is more in the words than a yes or a no and numbers. The words count only as a whole,
@@ -227,8 +203,7 @@ fn for_a_button(words: &[&str], choices: &[Choice], yes: ByVoice, number: u8) ->
     }
     // "No, don't save" agrees with "Don't save", and "Cancel it" is no way out of "Cancel booking?".
     let agrees = is_named && yes_label.iter().any(|word| TURNS.contains(&word.as_str()));
-    let cancels = !matches!(yes, ByVoice::Plainly | ByVoice::WhileDictating)
-        && yes_label.first().is_some_and(|it| it == "cancel");
+    let cancels = yes != ByVoice::Plainly && yes_label.first().is_some_and(|it| it == "cancel");
     let refuses = |word: &&str| match *word {
         "no" | "nope" => !agrees,
         "cancel" => !cancels,
@@ -254,7 +229,7 @@ fn for_a_button(words: &[&str], choices: &[Choice], yes: ByVoice, number: u8) ->
         (ByVoice::WithNumber, [_, ..]) => Said::NumberWrong,
         (_, [_, ..]) => Said::Other,
         _ if !means_yes => Said::Other,
-        (ByVoice::Plainly | ByVoice::WhileDictating, []) => Said::Choice(main),
+        (ByVoice::Plainly, []) => Said::Choice(main),
         (ByVoice::WithNumber | ByVoice::Never, []) => Said::NumberMissing,
     }
 }
@@ -928,73 +903,6 @@ mod tests {
     }
 
     /// If "three" counted as a place here, the meeting would be at four.
-    /// "Write this, or do it?"
-    #[test]
-    fn whoever_goes_on_with_a_text_says_what_the_words_are() {
-        let labels = [
-            ("Write it", Weight::Quiet),
-            ("Do it", Weight::Quiet),
-            ("Neither", Weight::No),
-        ];
-        let said = |words: &str| answer(words, &choices(&labels), ByVoice::Plainly, 47);
-        for words in [
-            "Write it.",
-            "write",
-            "Write this",
-            "yes, write it",
-            "type it",
-            "Type this, please.",
-            "the first one",
-            "लिखो",
-            "लिख दो।",
-            "यह लिखो",
-            "likho",
-            "எழுது",
-            "ezhuthu",
-            "రాయి",
-            "ಬರೆ",
-            "എഴുതൂ",
-            "লেখো",
-            "लिहा",
-            "લખો",
-            "ਲਿਖੋ",
-            "لکھو",
-        ] {
-            assert_eq!(said(words), Said::Choice(0), "{words}");
-        }
-        for words in [
-            "Do it.",
-            "do this",
-            "yes, do it",
-            "please do it",
-            "करो",
-            "कर दो",
-            "karo",
-            "பண்ணு",
-            "the second one",
-        ] {
-            assert_eq!(said(words), Said::Choice(1), "{words}");
-        }
-        for words in ["Neither.", "No.", "नहीं", "cancel"] {
-            assert_eq!(said(words), Said::Choice(2), "{words}");
-        }
-        // A plain yes says nothing, and the rest is one more sentence.
-        for words in [
-            "Yes.",
-            "हाँ",
-            "ok",
-            "Write to me soon.",
-            "Do bring the tickets",
-            "मुझे कल लिखो",
-            "don't write it",
-        ] {
-            assert_eq!(said(words), Said::Other, "{words}");
-        }
-        // Elsewhere these words mean what they meant before.
-        assert_eq!(answer("लिखो", &send(), ByVoice::Plainly, 47), Said::Other);
-        assert_eq!(answer("करो", &send(), ByVoice::Plainly, 47), Said::Other);
-    }
-
     #[test]
     fn a_number_in_the_answers_counts_more_than_a_place() {
         let said = |words: &str, labels: &[&str]| {

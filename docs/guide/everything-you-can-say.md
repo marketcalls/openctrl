@@ -207,8 +207,8 @@ openctrl:  clicks there
 - openctrl only types. It sends nothing until you say "press enter" or "click send", or tell your AI to send it.
 - Signs that you can say while you type: comma, full stop, question mark, exclamation mark, open bracket, close bracket, open
   quote, close quote, new line, new paragraph. Only when you speak.
-- For a minute, your next sentences can go on with the same text. openctrl asks "Write it", "Do it" or "Neither" if it cannot know
-  which you mean.
+- For a minute, your next sentences go on with the same text. Only a sentence that sounds like an order is done: "open …", "search
+  for …", "tell me …". Say "scratch that" if openctrl wrote a sentence that was meant as an order.
 - "Type a reply to Sam" is for the AI, because somebody has to think of the words. "Type" and just your words needs none.
 - To speak a longer text into any field, hold the key for dictation instead: [Speaking](speaking.md#dictate-into-any-field).
 

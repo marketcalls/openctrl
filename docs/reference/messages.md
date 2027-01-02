@@ -258,7 +258,6 @@ Claude Code, Codex, Antigravity or OpenCode think for openctrl. `{name}` is one 
 | `Windows waits for you` | `While it asks for a permission or a password, it keeps all keys to itself, so pressing Esc twice could not stop me. Answer it and ask me again.` | Windows |
 | `I could not notice when you press Esc` | `Pressing it twice has to stop me at any moment, so I do not start without that. Allow openctrl to notice the keyboard, or start it again if that is on already.` | Mac. The permission `Notice Esc and the mouse` is missing. In the system it is called Input Monitoring |
 | `I could not notice when you press Esc` | `Pressing it twice has to stop me at any moment, so I do not start without that. An app that runs as administrator may be in front. Short commands still work: say or type “open Calculator” to leave it, and ask me again.` | Windows |
-| `Write this, or do it?` | Your words. Buttons `Write it`, `Do it`, `Neither` | You spoke right after a dictated text, and both could be meant |
 
 Answers about the AI itself. They come at once and cost nothing:
 

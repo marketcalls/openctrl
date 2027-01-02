@@ -640,8 +640,8 @@ With "click" or "tap", while the caret is in a text, and in a sheet it is taken 
     "Type my name is Sam" is not: with is, are, was, were, has, have, will or can behind it, `my` and `the` say it themselves.
   - "Type in the search field hello", with the field first.
   - A text that ends with an order that can be nothing else: "type hello and press enter", "type hello and send it".
-- "Type I will sign it and send it back" can be a text or an order. openctrl asks "Write it", "Do it" or "Neither". If you have
-  switched the questions off, it is written, unless the end says press, hit, click or submit, or "send it to" somebody.
+- "Type I will sign it and send it back" can be a text or an order. It is written, unless the end says press, hit, click or submit,
+  or "send it to" somebody.
 
 ### Signs by name
 
@@ -670,12 +670,8 @@ Only in a **spoken** text.
 
 ### Going on with a text
 
-For 60 seconds after `type`, with the caret still there, the next **spoken** sentences can belong to the text.
-
-| Setting "Ask before paying, deleting and sending" | What happens with the next sentence |
-|---|---|
-| On | openctrl asks: "Write it", "Do it" or "Neither" |
-| Off (as it comes) | It is written, unless it sounds like an order |
+For 60 seconds after `type`, with the caret still there, the next **spoken** sentences belong to the text. They are written, unless
+they sound like an order. openctrl does not ask which of the two you mean.
 
 It sounds like an order if, after "please", "now", "then", "and", "ok", "okay", "so", "also" or "hey", it begins with:
 
@@ -806,7 +802,7 @@ immediately, quickly, the, task, working, that's, I said, sorry. "Okay, can you 
 | Who asks | A yes by voice |
 |---|---|
 | openctrl, about something that sends, pays, deletes or the like | Only with the number on the card: "yes 47" |
-| openctrl, about something harmless, or while you dictate | "Yes" is enough. While the computer plays sound it needs the number |
+| openctrl, about something harmless | "Yes" is enough. While the computer plays sound it needs the number |
 | openctrl, whether a coding agent may go on after you [stopped it](../guide/mcp.md#after-a-stop) | If you want no questions, as at first: "yes" is enough. While the computer plays sound it needs the number |
 | A program on this computer that uses openctrl, such as a coding agent, if you switched the questions on | Never, also not whether it may go on. It takes a click or a key |
 | Anybody, after 2 wrong numbers | Never any more for this question |
@@ -820,7 +816,6 @@ A "no" always works by voice.
 | No | no, nope, not, don't, never, cancel, skip, neither, none, and the name on the other button |
 | The number | "yes 47", "yes forty seven", "yes four seven", "47th" |
 | One of several | Its name or a part of it, "the first", "the second" up to "the fifth", "the last one", "number two", "option 3" |
-| "Write it" or "Do it" | write, type, write it, type this / do, do it |
 
 - The number has two different digits from 2 to 9. No loudspeaker in the room can know it. A wrong one gives a new number.
 - "One second" is no choice. It waits.
@@ -1221,21 +1216,6 @@ What can play (`MUSIC`), besides music, song, video, film and movie:
 | Odia | ଗୀତ |
 | Urdu | گانا, ویڈیو |
 | Latin letters | gaana, gana, gaane, paattu, paatu, pattu |
-
-"Write", as an answer to "Write it" or "Do it":
-
-| Letters | Words |
-|---|---|
-| Devanagari (Hindi, Marathi, Nepali) | लिखो, लिखें, लिखिए, लिख, लिहा |
-| Tamil | எழுது, எழுதுங்க, எழுதுங்கள் |
-| Telugu | రాయి, రాయండి |
-| Kannada | ಬರೆ, ಬರೆಯಿರಿ |
-| Malayalam | എഴുതൂ, എഴുതുക |
-| Bengali, Assamese | লেখো, লিখো, লিখুন |
-| Gujarati | લખો |
-| Punjabi | ਲਿਖੋ |
-| Urdu | لکھو |
-| Latin letters | likho, likh, ezhuthu, eluthu |
 
 ## Suggestions while you type
 

@@ -5,7 +5,6 @@ use crate::voice::{Listening, Moment, PLAYS_BUT_STOP, THE_KEYS};
 use gpui::{Context, Window};
 use openctrl_core::answer::{ByVoice, Said, answer, answer_about_going_on};
 use openctrl_core::short::Short;
-use openctrl_core::touch::says_thanks;
 use openctrl_core::{Choice, Scene, Weight, Wish};
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
@@ -45,7 +44,7 @@ impl Asked {
     fn takes(&self, by_voice: ByVoice, beside: bool) -> ByVoice {
         match (self.wrong, by_voice) {
             (TRIES.., _) => ByVoice::Never,
-            (_, ByVoice::Plainly | ByVoice::WhileDictating) if beside => ByVoice::WithNumber,
+            (_, ByVoice::Plainly) if beside => ByVoice::WithNumber,
             _ => by_voice,
         }
     }
@@ -64,11 +63,6 @@ impl Asked {
             (said, _) => said,
         }
     }
-}
-
-/// Whether this can be the next sentence of a text.
-fn goes_on(wish: &Wish) -> bool {
-    wish.short().is_none() || says_thanks(wish)
 }
 
 /// Two different digits from 2 to 9. A one and a zero sound like too many other words.
@@ -158,9 +152,6 @@ impl Bar {
             }
             Said::NumberWrong => self.number_was_wrong(),
             Said::HandMissing => self.asked.hint = Some(Hint::Hand),
-            Said::Other if *by_voice == ByVoice::WhileDictating && goes_on(&wish) => {
-                self.start(wish, window, cx);
-            }
             Said::Other if matches!(wish.short(), Some(Short::Wait | Short::Kind)) => {} // it waits anyway
             Said::Other => {
                 // They want something else than what they were asked about.
@@ -174,24 +165,6 @@ impl Bar {
                 }
             }
         }
-    }
-
-    /// The words began before the question was there, so they are no answer to it. Gives back whether they went on with a text.
-    pub(super) fn goes_on_dictating(
-        &mut self,
-        wish: &Wish,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let by_voice = match &self.scene {
-            Some(Scene::Question { by_voice, .. }) => *by_voice,
-            _ => return false,
-        };
-        let is_next = by_voice == ByVoice::WhileDictating && !wish.is_empty() && goes_on(wish);
-        if is_next {
-            self.start(wish.clone(), window, cx);
-        }
-        is_next
     }
 
     fn number_was_wrong(&mut self) {
@@ -272,12 +245,8 @@ impl Bar {
         }
         Some(match takes {
             _ if *write => "Say it or type it".into(),
-            ByVoice::Plainly | ByVoice::WhileDictating if !is_yes_or_no => {
-                "Say which one, or something else".into()
-            }
-            ByVoice::Plainly | ByVoice::WhileDictating => {
-                "Say “yes”, “no”, or what to do instead".into()
-            }
+            ByVoice::Plainly if !is_yes_or_no => "Say which one, or something else".into(),
+            ByVoice::Plainly => "Say “yes”, “no”, or what to do instead".into(),
             ByVoice::WithNumber => format!("Say {}, “no”, or what to do instead", self.yes()),
             ByVoice::Never => format!("You can say “no”. A yes needs {needs}"),
         })
@@ -455,11 +424,7 @@ mod tests {
     /// Only somebody who sees the bar knows the number, also for a question that takes a plain yes in silence.
     #[gpui::test]
     fn beside_a_film_every_yes_needs_the_number(cx: &mut TestAppContext) {
-        for by_voice in [
-            ByVoice::WithNumber,
-            ByVoice::Plainly,
-            ByVoice::WhileDictating,
-        ] {
+        for by_voice in [ByVoice::WithNumber, ByVoice::Plainly] {
             let desk = asks(by_voice, cx);
             let shown = number(&desk, cx);
             beside(&desk, yes(if shown == 23 { 24 } else { 23 }), cx);
@@ -527,15 +492,6 @@ mod tests {
         assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(0)]);
     }
 
-    /// Words after a dictated text can be its next sentence, but a "stop" is none.
-    #[gpui::test]
-    fn a_stop_to_a_question_about_a_text_stops_it(cx: &mut TestAppContext) {
-        let desk = asks(ByVoice::WhileDictating, cx);
-        say(&desk, "Stop.", cx);
-        assert_eq!(*desk.engine.added.borrow(), ["Stop."]);
-        assert_eq!(submitted(&desk).len(), 1);
-    }
-
     #[gpui::test]
     fn the_line_below_says_how_to_answer(cx: &mut TestAppContext) {
         let which = [("Photo Studio", Weight::Quiet), ("Cancel", Weight::No)];
@@ -556,23 +512,23 @@ mod tests {
         assert_eq!(line(&desk, cx), "Say it or type it");
     }
 
-    /// To "Write this, or do it?" a yes says nothing. As a new command it would end the question.
+    /// There a yes says nothing. As a new command it would end the question.
     #[gpui::test]
     fn a_yes_to_one_of_two_is_asked_for_again(cx: &mut TestAppContext) {
         let desk = at_work(cx);
         let either = [
-            ("Write it", Weight::Quiet),
-            ("Do it", Weight::Quiet),
-            ("Neither", Weight::No),
+            ("Budget", Weight::Quiet),
+            ("Recipes", Weight::Quiet),
+            ("Skip", Weight::No),
         ];
         desk.show(asked(ByVoice::Plainly, &either), cx);
         desk.engine.works.set(false); // it takes in no words
         let before = submitted(&desk).len();
         say(&desk, "Yes.", cx);
-        assert_eq!(line(&desk, cx), "Say which one: “Write it” or “Do it”");
+        assert_eq!(line(&desk, cx), "Say which one: “Budget” or “Recipes”");
         assert_eq!(submitted(&desk).len(), before);
         assert!(desk.engine.pressed.borrow().is_empty());
-        say(&desk, "Write it.", cx);
+        say(&desk, "Budget.", cx);
         assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(0)]);
     }
 

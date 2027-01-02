@@ -943,17 +943,16 @@ fn verbs(words: &[&str]) -> Option<usize> {
     last.map(|last| last + 1)
 }
 
-/// "Write" for "यह लिखो" and "do" for "कर दो". Nothing if there is more in the words.
-pub fn write_or_do(words: &[&str]) -> Option<&'static str> {
+/// "यह लिखो", with nothing more in the words.
+fn only_says_write(words: &[&str]) -> bool {
     let words = match words {
         [this, rest @ ..] if is(THIS, this) => rest,
         words => words,
     };
     match words {
-        [write] if is(WRITE, write) => Some("write"),
-        [write, give] if is(WRITE, write) && does(give) => Some("write"),
-        [_, ..] if words.iter().all(|word| does(word)) => Some("do"),
-        _ => None,
+        [write] => is(WRITE, write),
+        [write, give] => is(WRITE, write) && does(give),
+        _ => false,
     }
 }
 

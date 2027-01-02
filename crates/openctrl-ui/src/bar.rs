@@ -357,7 +357,6 @@ impl Bar {
             To::Nobody => {
                 if let Moment::Over(wish) = &moment
                     && !wish.is_empty()
-                    && !self.goes_on_dictating(wish, window, cx)
                 {
                     self.asked.say_again();
                 }
@@ -2953,57 +2952,6 @@ pub mod tests {
         // The next time they know what they are asked.
         hear(&desk, [Moment::Starting, over("Shopping")], cx);
         assert_eq!(*desk.engine.answered.borrow(), ["Shopping"]);
-    }
-
-    /// The question about the second sentence comes while they say the third one.
-    #[gpui::test]
-    fn who_goes_on_dictating_loses_no_sentence(cx: &mut TestAppContext) {
-        let asked = || Scene::Question {
-            progress: Progress::default(),
-            title: "Write this, or do it?".into(),
-            about: "I need the new one.".into(),
-            choices: ["Write it", "Do it"]
-                .map(|label| Choice {
-                    label: label.into(),
-                    weight: Weight::Quiet,
-                })
-                .into(),
-            write: false,
-            by_voice: ByVoice::WhileDictating,
-        };
-        for (words, is_kept) in [
-            ("Please send it to Kim.", true),
-            ("Thank you.", true),
-            ("Write it", true),
-            // They answer nothing that the person has seen.
-            ("Yes.", false),
-            ("Good night.", false),
-        ] {
-            let desk = Desk::new(cx);
-            hear(&desk, [open(), over("I need the new one.")], cx);
-            hear(&desk, [Moment::Starting], cx);
-            desk.show(asked(), cx);
-            hear(&desk, [says(words), over(words)], cx);
-            assert_eq!(
-                submitted(&desk).len(),
-                if is_kept { 2 } else { 1 },
-                "{words}"
-            );
-            assert!(desk.engine.pressed.borrow().is_empty(), "{words}");
-            assert!(!desk.has_said(BarEvent::Dismissed), "{words}");
-            // From now on they have seen it.
-            desk.show(asked(), cx);
-            hear(&desk, [over("Thank you very much.")], cx);
-            assert_eq!(submitted(&desk).last().unwrap(), "Thank you very much.");
-            hear(&desk, [], cx);
-            desk.show(asked(), cx);
-            hear(&desk, [over("Write it.")], cx);
-            assert_eq!(
-                *desk.engine.pressed.borrow(),
-                [Action::Choose(0)],
-                "{words}"
-            );
-        }
     }
 
     #[gpui::test]

@@ -5,7 +5,6 @@ use openctrl_core::answer::ByVoice;
 use openctrl_core::safety::Question;
 use openctrl_core::screen::{Signal, Trouble};
 use openctrl_core::task::{Consent, Person};
-use openctrl_core::touch::sounds_like_an_order;
 use openctrl_core::{Action, Choice, Progress, Scene, Weight, Wish};
 use openctrl_desktop::Press;
 use openctrl_ui::Show;
@@ -87,13 +86,6 @@ enum Takes {
     /// They are a new command, and that ends whatever waits here.
     Commands,
     Nothing,
-}
-
-/// What the person meant with words that they said after a text.
-pub enum Meant {
-    Text,
-    Order,
-    Neither,
 }
 
 enum Answer {
@@ -276,36 +268,6 @@ impl Face {
     /// Whether the person wants to be asked before something is sent, deleted or bought.
     pub fn asks(&mut self, asks: bool) {
         self.asks = asks;
-    }
-
-    /// Whether the words belong to the text that was typed before them. Nothing if the person has not said it.
-    pub fn text_or_order(&mut self, wish: &Wish, signal: &Signal) -> Option<Meant> {
-        if !self.asks {
-            return Some(match sounds_like_an_order(wish) {
-                true => Meant::Order,
-                false => Meant::Text,
-            });
-        }
-        let choices = vec![
-            choice("Write it", Weight::Quiet),
-            choice("Do it", Weight::Quiet),
-            choice("Neither", Weight::No),
-        ];
-        let asked = Asked {
-            title: "Write this, or do it?".into(),
-            about: wish.words.clone(),
-            choices,
-            write: false,
-            by_voice: ByVoice::WhileDictating,
-            takes: Takes::Nothing,
-            is_a_yes: true,
-        };
-        match self.ask(asked, signal)? {
-            Answer::Choice(0) => Some(Meant::Text),
-            Answer::Choice(1) => Some(Meant::Order),
-            Answer::Choice(_) => Some(Meant::Neither),
-            Answer::Aloud(_) | Answer::Words(_) | Answer::Wish => None,
-        }
     }
 
     /// For someone who could press the buttons of openctrl as well, because they run on the same computer.

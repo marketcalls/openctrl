@@ -10,7 +10,7 @@ use crate::ending::{self, Problem, problem};
 use crate::engine::numbers::Numbers;
 use crate::engine::taking::Command;
 use crate::engine::taking::sending::{self, OnClipboard};
-use crate::face::{Face, Meant};
+use crate::face::Face;
 use crate::services::AboutAi;
 use crate::slides::{Deed, OneCommand, OnlyTells, presenter};
 use openctrl_core::action::{Action, Dial};
@@ -25,9 +25,7 @@ use openctrl_core::slides::Presenter;
 use openctrl_core::task::{
     Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Worker,
 };
-use openctrl_core::touch::{
-    self, INTO_A_FIELD, Touch, Touched, Typed, Waiting, may_go_on, says_thanks,
-};
+use openctrl_core::touch::{self, INTO_A_FIELD, Touch, Touched, Typed, may_go_on, says_thanks};
 use openctrl_core::{It, Part, Progress, Scene, Way, Wish};
 use openctrl_ui::Finished;
 use std::time::Duration;
@@ -308,12 +306,7 @@ impl Job {
         if let Some((AtOnce::Picture(command), told)) = &self.local {
             return command.run(told, tools, face, signal, begins);
         }
-        if let Some(ended) = self.what_waits(tools, face, signal, begins, typed)? {
-            return Ok(ended);
-        }
-        if let Some(ended) = self.text_or_more(tools, face, signal, begins, typed)? {
-            return Ok(ended);
-        }
+        self.may_be_more_than_text(tools)?;
         // "Unmute me" is about nothing else, but only a call makes it something that openctrl can do at once.
         if self.local.is_none()
             && let Some(touch) = self.own_microphone(tools)
@@ -543,7 +536,6 @@ impl Job {
                 return Ok(None);
             }
             Touched::Which(numbered) => {
-                forget_the_question(typed);
                 let places = numbered.places();
                 tools.ended(&Outcome::Done(String::new()), false);
                 return Ok(Some(Ended {
@@ -561,7 +553,6 @@ impl Job {
         {
             return Ok(None);
         }
-        forget_the_question(typed);
         Ok(Some(Ended {
             in_part,
             entered,
@@ -569,124 +560,23 @@ impl Job {
         }))
     }
 
-    /// The person said this instead of an answer to "Write this, or do it?". Whoever goes on writing means the sentences that
-    /// wait, too, so these come first. Nothing if the command itself is still to be done.
-    fn what_waits(
-        &mut self,
-        tools: &dyn Tools,
-        face: &mut Face,
-        signal: &Signal,
-        begins: &dyn Fn(bool),
-        typed: &mut Option<Typed>,
-    ) -> Result<Option<Ended>, Problem> {
-        let Some(wish) = self.fresh.clone() else {
-            return Ok(None);
-        };
-        let touch = match &self.local {
-            Some((AtOnce::Touch(touch), _)) => Some(touch),
-            _ => None,
-        };
-        if typed.as_ref().is_none_or(|it| it.unanswered.is_none()) {
-            return Ok(None);
-        }
-        let mut desktop = tools.desktop()?;
-        let Ok(look) = desktop.look_at_front(false) else {
-            return Ok(None);
-        };
-        let Some(mut last) = typed.take() else {
-            return Ok(None);
-        };
-        let (waiting, is_clear) = match last.what_waits(touch, &wish, &look) {
-            Waiting::Kept => {
-                *typed = Some(last);
-                return Ok(None);
-            }
-            Waiting::LeftOut => {
-                begins(false);
-                last.answered();
-                *typed = Some(last);
-                return Ok(Some(self.over(Outcome::Done("Left out".into()), tools)));
-            }
-            Waiting::Asked(waiting) => (waiting, false),
-            Waiting::Written(waiting) => (waiting, true),
-        };
-        begins(false);
-        last.answered();
-        if !is_clear {
-            match face.text_or_order(&waiting, signal) {
-                Some(Meant::Text) => {}
-                Some(Meant::Order) => {
-                    let mut all = waiting;
-                    all.add(&wish);
-                    self.is_for_the_ai(all);
-                    return Ok(None);
-                }
-                Some(Meant::Neither) => {
-                    *typed = Some(last);
-                    return Ok(None);
-                }
-                None => {
-                    last.is_unanswered(waiting);
-                    *typed = Some(last);
-                    return Ok(Some(self.over(Outcome::Stopped, tools)));
-                }
-            }
-        }
-        let (ended, now) = self.write(last, &waiting, &mut *desktop, tools, face, signal);
-        *typed = now;
-        Ok(ended.err())
-    }
-
-    /// "Type I will sign it and send it back": only the person knows where this text ends. Nothing if the command is still to be
-    /// done, here or by the AI.
-    fn text_or_more(
-        &mut self,
-        tools: &dyn Tools,
-        face: &mut Face,
-        signal: &Signal,
-        begins: &dyn Fn(bool),
-        typed: &mut Option<Typed>,
-    ) -> Result<Option<Ended>, Problem> {
-        let (Some((AtOnce::Touch(touch @ Touch::Type(..)), _)), Some(wish)) =
+    /// "Type I will sign it and send it back" is a text. "Type it and then open the calendar" is more than that, and the AI can do all
+    /// of it.
+    fn may_be_more_than_text(&mut self, tools: &dyn Tools) -> Result<(), Problem> {
+        let (Some((AtOnce::Touch(touch @ Touch::Type(..)), _)), Some(_)) =
             (&self.local, &self.fresh)
         else {
-            return Ok(None);
+            return Ok(());
         };
         let Ok(look) = tools.desktop()?.look_at_front(false) else {
-            return Ok(None);
+            return Ok(());
         };
-        let Some(text) = touch.text_with_an_order(&look) else {
-            return Ok(None);
-        };
-        let text = Wish {
-            words: text.into(),
-            ..wish.clone()
-        };
-        begins(false);
-        // Without one, nobody could do the rest of it.
         let has_ai = || matches!(tools.ai(), Ok(Some(_)));
-        let meant = match tools.asks() {
-            true => face.text_or_order(&text, signal),
-            false if touch::is_for_the_ai(&text.words) && has_ai() => Some(Meant::Order),
-            false => Some(Meant::Text),
-        };
-        let outcome = match meant {
-            Some(Meant::Text) => return Ok(None),
-            Some(Meant::Order) => {
-                self.local = None;
-                return Ok(None);
-            }
-            Some(Meant::Neither) => Outcome::Refused,
-            None => {
-                let last = typed.take().filter(|it| it.field(&look).is_some());
-                *typed = last.or_else(|| Typed::not_begun(&look));
-                if let Some(last) = typed {
-                    last.is_unanswered(text);
-                }
-                Outcome::Stopped
-            }
-        };
-        Ok(Some(self.over(outcome, tools)))
+        let text = touch.text_with_an_order(&look);
+        if text.is_some_and(touch::is_for_the_ai) && has_ai() {
+            self.local = None;
+        }
+        Ok(())
     }
 
     fn is_for_the_ai(&mut self, wish: Wish) {
@@ -777,11 +667,12 @@ impl Job {
         touch::in_a_call(words, tools.call()?)
     }
 
-    /// Whoever has just let openctrl type something may only have taken a breath. Then "delete the old version" is a sentence for
-    /// Sam and no order, and nobody but the person can tell. Nothing if it is an order.
+    /// Whoever has just let openctrl type something may only have taken a breath. Then "I will delete the old version" is the next
+    /// sentence for Sam and no order. Nobody is asked about it: what is wrong there is taken back with "undo". Nothing if it is an
+    /// order.
     fn perhaps_text(
         &mut self,
-        mut last: Typed,
+        last: Typed,
         tools: &dyn Tools,
         face: &mut Face,
         signal: &Signal,
@@ -807,51 +698,24 @@ impl Job {
                 "I only caught a translation of that.\nPlease say it once more in your own words.";
             return Ok(Some(self.over(Outcome::Said(again.into()), tools)));
         }
-        let all = match last.unanswered.take() {
-            Some(mut before) => {
-                before.add(&wish);
-                before
-            }
-            None => wish,
-        };
         begins(false);
-        let mut wrote = false;
-        let meant = match !tools.asks() && last.is_corrected_by(&all) {
-            true => Some(Meant::Order),
-            false => face.text_or_order(&all, signal),
-        };
-        let outcome = match meant {
-            Some(Meant::Order) => {
-                // Without an AI, openctrl can still say that it does not find the words.
-                let is_edit = |it: &(AtOnce, _)| matches!(it.0, AtOnce::Touch(Touch::Edit(_)));
-                let edit = self.local.take().filter(is_edit);
-                self.is_for_the_ai(all);
-                self.local = edit;
-                return Ok(None);
-            }
-            Some(Meant::Text) => {
-                let (done, now) = self.write(last, &all, &mut *desktop, tools, face, signal);
-                *typed = now;
-                match done {
-                    Ok(outcome) => {
-                        wrote = true;
-                        outcome
-                    }
-                    Err(ended) => return Ok(Some(ended)),
-                }
-            }
-            Some(Meant::Neither) => {
-                *typed = Some(last);
-                Outcome::Refused
-            }
-            None => {
-                last.is_unanswered(all);
-                *typed = Some(last);
-                Outcome::Stopped
-            }
-        };
-        let ended = self.over(outcome, tools);
-        Ok(Some(Ended { wrote, ..ended }))
+        if last.is_corrected_by(&wish) || touch::sounds_like_an_order(&wish) {
+            // Without an AI, openctrl can still say that it does not find the words.
+            let is_edit = |it: &(AtOnce, _)| matches!(it.0, AtOnce::Touch(Touch::Edit(_)));
+            let edit = self.local.take().filter(is_edit);
+            self.is_for_the_ai(wish);
+            self.local = edit;
+            return Ok(None);
+        }
+        let (done, now) = self.write(last, &wish, &mut *desktop, tools, face, signal);
+        *typed = now;
+        Ok(Some(match done {
+            Ok(outcome) => Ended {
+                wrote: true,
+                ..self.over(outcome, tools)
+            },
+            Err(ended) => ended,
+        }))
     }
 
     /// Without the AI.
@@ -864,13 +728,6 @@ impl Job {
         };
         let scene = ending::scene(outcome, None, self.progress(), "");
         Ended::with(ending::hint(scene, &end), end)
-    }
-}
-
-/// After a clear command, nobody means the sentence before it any more.
-fn forget_the_question(typed: &mut Option<Typed>) {
-    if let Some(typed) = typed {
-        typed.unanswered = None;
     }
 }
 
@@ -1714,10 +1571,10 @@ pub mod tests {
     /// openctrl can quit in the middle of a task, and the money is gone all the same.
     #[test]
     fn what_a_reply_has_cost_counts_before_the_next_one() {
-        let done = vec![Step::Done("Two new notes are open.".into())];
+        let done = vec![Step::Done("Both are open.".into())];
         let tools = FakeTools::saying([vec![press()], vec![press()], done]);
         *tools.0.price.lock().unwrap() = 0.125;
-        let (scene, _) = run(Job::new("make two new notes"), &tools);
+        let (scene, _) = run(Job::new("open it twice"), &tools);
         assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
         assert_eq!(*tools.0.day.lock().unwrap(), [0.0, 0.125, 0.25]);
         assert_eq!(tools.day(), 0.375);
