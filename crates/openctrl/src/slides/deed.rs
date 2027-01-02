@@ -5,7 +5,7 @@ use super::kept::Version;
 use super::{Slides, called};
 use crate::ending;
 use openctrl_core::screen::{Signal, Trouble};
-use openctrl_core::slides::{Closed, NotWritten};
+use openctrl_core::slides::{self, Closed, NotWritten};
 use openctrl_core::task::Outcome;
 use openctrl_desktop::keep::{NotTrashed, Trashed};
 use std::fmt;
@@ -59,6 +59,11 @@ impl Deed {
         changes.iter().any(|it| it.back.is_none() && it.now.goes_on)
     }
 
+    /// All of it, or what is left of it.
+    pub fn is_there(&self) -> bool {
+        self.changes().iter().any(|it| it.back.is_none())
+    }
+
     /// Or a part of it.
     pub fn is_taken_back(&self) -> bool {
         self.changes().iter().any(|it| it.back.is_some())
@@ -67,14 +72,35 @@ impl Deed {
     /// `before` is what this file held until now.
     pub(super) fn wrote(&self, before: Option<Version>, now: Version) {
         let mut changes = self.changes();
-        match changes.iter_mut().find(|it| it.now.file == now.file) {
-            Some(change) => change.now = now,
-            None => changes.push(Change {
-                before,
-                now,
-                back: None,
-            }),
+        let of_this_file = changes.iter().position(|it| it.now.file == now.file);
+        match of_this_file.map(|at| &mut changes[at]) {
+            Some(change) if change.back.is_none() => change.now = now,
+            // Or it was taken back, and the command went on after that. So it begins anew.
+            other => {
+                let new = Change {
+                    before,
+                    now,
+                    back: None,
+                };
+                match other {
+                    Some(change) => *change = new,
+                    None => changes.push(new),
+                }
+            }
         }
+    }
+}
+
+impl Slides {
+    /// For the person, if nobody has opened it.
+    pub fn where_it_is(&self, deed: &Deed) -> String {
+        let changes = deed.changes();
+        let there = changes.iter().filter(|it| it.back.is_none());
+        let all = there.map(|it| {
+            let many = it.now.presentation.slides.len();
+            slides::where_it_is(&it.now.file, self.folder_of(&it.now.file), many)
+        });
+        all.collect::<Vec<_>>().join(" ")
     }
 }
 
@@ -117,6 +143,8 @@ impl Slides {
         signal: &Signal,
     ) -> Result<String, Outcome> {
         let was_shown = self.is_free(&change.now, close, signal)?;
+        // Closing the window can take seconds.
+        signal.check().map_err(halted)?;
         let Some(before) = &change.before else {
             let trashed = Some(self.puts_away(&change.now)?);
             change.back = Some(Back { trashed, was_shown });
@@ -202,6 +230,7 @@ impl Slides {
         signal: &Signal,
     ) -> Result<Version, Outcome> {
         let made = self.make(&version.presentation, signal).map_err(why_not)?;
+        signal.check().map_err(halted)?;
         let put = self.put(&version.presentation.name, &made.bytes, over);
         let file = put.map_err(Outcome::Stuck)?;
         Ok(self.keeps(file, made, version.goes_on))
@@ -228,6 +257,7 @@ impl Slides {
         trashed: Option<&Trashed>,
         signal: &Signal,
     ) -> Result<Version, Outcome> {
+        signal.check().map_err(halted)?;
         let Some(Ok(saved)) = trashed.map(Trashed::back) else {
             return self.write_anew(version, None, signal);
         };
@@ -254,13 +284,20 @@ fn told(before: &Version, now: &Version, what: &str) -> String {
     }
 }
 
-fn why_not(why: NotWritten) -> Outcome {
-    match why {
-        NotWritten::Trouble(Trouble::Stopped) => Outcome::Stopped,
-        NotWritten::Trouble(Trouble::Paused) => Outcome::Said(
+/// Before anything was done.
+fn halted(trouble: Trouble) -> Outcome {
+    match trouble {
+        Trouble::Stopped => Outcome::Stopped,
+        Trouble::Paused => Outcome::Said(
             "You said “wait”, so it stays as it is.\nSay it again when you are ready.".into(),
         ),
-        NotWritten::Trouble(trouble) => Outcome::Stuck(trouble),
+        trouble => Outcome::Stuck(trouble),
+    }
+}
+
+fn why_not(why: NotWritten) -> Outcome {
+    match why {
+        NotWritten::Trouble(trouble) => halted(trouble),
         NotWritten::Refused(why) => Outcome::Said(why),
         NotWritten::TooMany(_) => {
             Outcome::Said("It would have too many slides, so it stays as it is.".into())

@@ -237,6 +237,9 @@ impl Run<'_, '_> {
             return Ok(Err(IS_THERE.into()));
         }
         let begun = known.map(|work| work.file.clone());
+        if begun.is_none() && self.memory.shelf.goes_on_with_nothing(&portion) {
+            return Ok(Err(IS_GONE.into()));
+        }
         let before = presenter.kept();
         let before = before
             .into_iter()
@@ -699,6 +702,8 @@ const NONE: &str = "openctrl has made no presentation that is still there. Make 
     be changed in its app.";
 const NOT_THIS_NAME: &str = "openctrl has made none with this name. One that somebody else made can only be changed in its app. Those of \
     openctrl, the newest first:";
+const IS_GONE: &str = "Nothing was written. The slides that you sent before are not there any more: the person has taken them back or put the \
+    file away. If it is still to be made, send all of it once more, from slide 1.";
 const IS_THERE: &str = "You have already made one with this name in this task. Change it with change_slides. For another one, take another \
     name.";
 const NEXT_ONES: &str = "Send the next ones with the same name.";

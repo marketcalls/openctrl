@@ -89,8 +89,8 @@ it is open.
       internet first does not count. The file goes to exactly the chosen app. Without any app the folder opens, with the file selected.
       A file that an app shows at this moment stays as it is, and the new one comes beside it. Not tried on Windows yet.
 - [x] **5. Wiring.** The app writes the file, keeps the content of the last 20 and gives the steps to every task and every coding agent.
-      "Undo that" and "do it again" take one whole command back and do it again, also after a coding agent did it. They leave a file
-      alone that somebody has worked on. Switched on since 2027-01-02, and tried with pretend apps only.
+      "Undo that" and "do it again" take one whole command back and do it again, also after a coding agent did it, and one more each
+      time. They leave a file alone that somebody has worked on. Switched on since 2027-01-02, and tried with pretend apps only.
 - [x] **6. No questions.** How many slides, which style and "does this look good?" stay with the AI, in both modes. An outline in
       the answer is not the work, and neither are ten slides of sixty. The AI is sent back like for a story, twice at most for each
       portion.

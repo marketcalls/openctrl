@@ -4,7 +4,7 @@ use crate::Wish;
 use crate::folder::Folder;
 use crate::safety::Slides;
 use crate::slides::saved::name_of;
-use crate::slides::{Kept, Order, Presentation, Slide, where_it_is};
+use crate::slides::{Kept, Order, Portion, Presentation, Slide, where_it_is};
 use crate::spoken::plain_words;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -37,6 +37,8 @@ pub(super) struct Work {
 #[derive(Default)]
 pub(in crate::task) struct Shelf {
     works: Vec<Work>,
+    /// Those that were to get more slides when the person took them back, or put their files away.
+    gone: Vec<Presentation>,
     /// What was carried out last, as the AI sent it.
     last: Option<Order>,
     /// The reply of the AI broke off after that.
@@ -124,12 +126,25 @@ impl Shelf {
 
     /// The person may have taken one back, or put its file away. Then nobody has made it.
     pub(super) fn only_keeps(&mut self, kept: &[Kept]) {
-        let known = self.works.len();
-        self.works
-            .retain(|work| kept.iter().any(|it| it.file == work.file));
-        if self.works.len() < known {
+        let is_there = |work: &Work| kept.iter().any(|it| it.file == work.file);
+        let (there, gone): (Vec<_>, Vec<_>) = self.works.drain(..).partition(is_there);
+        self.works = there;
+        if !gone.is_empty() {
             self.last = None;
         }
+        let unfinished = gone.into_iter().filter(|it| it.grows);
+        self.gone.extend(unfinished.map(|it| it.presentation));
+    }
+
+    /// Whether these slides are to go behind others that are not there any more. The AI hears it once, and then it begins anew.
+    pub(super) fn goes_on_with_nothing(&mut self, portion: &Portion) -> bool {
+        let name = plain_words(&portion.name);
+        let gone = self
+            .gone
+            .iter()
+            .position(|it| plain_words(&it.name) == name);
+        let gone = gone.map(|at| self.gone.remove(at));
+        gone.is_some_and(|gone| gone.slides.first() != portion.slides.first())
     }
 
     /// The newest stands at the end.

@@ -146,6 +146,12 @@ impl Slides {
         Ok(())
     }
 
+    fn folder_of(&self, file: &Path) -> Option<Folder> {
+        let mut folders = self.desk.folders().into_iter();
+        let is_in = |(_, place): &(Folder, PathBuf)| file.parent() == Some(place);
+        folders.find(is_in).map(|(folder, _)| folder)
+    }
+
     fn last_app(&self) -> Option<Running> {
         let app = self.app.lock();
         app.unwrap_or_else(PoisonError::into_inner).clone()
@@ -230,9 +236,7 @@ impl Presenter for OneCommand {
     }
 
     fn folder_of(&self, file: &Path) -> Option<Folder> {
-        let mut folders = self.slides.desk.folders().into_iter();
-        let is_in = |(_, place): &(Folder, PathBuf)| file.parent() == Some(place);
-        folders.find(is_in).map(|(folder, _)| folder)
+        self.slides.folder_of(file)
     }
 
     fn newest_picture(&self) -> Option<String> {

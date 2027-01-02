@@ -960,12 +960,14 @@ Every part of a slide can be left out, but one without anything on it is refused
   slides, the look and what stands on them is up to you.
 - **More than 10 slides** come in portions, up to 200. Give each portion the same `name`, and every one except the last
   `"more": true`. They can stand in one call or in several. It opens once, after the last one. **Without that last portion it is saved,
-  and nothing opens.**
+  and nothing opens.** If you send nothing for 2 minutes, the bar tells the person where it is. You can still go on after that.
 - **At most one** of `points`, `columns`, `number` and `table` fits on a slide.
 - **A slide with too much on it** becomes two: `Slide 2 was too long and became slides 2 and 3.` All numbers behind it are higher then.
 - **No file is written over** that somebody else made: `There was a file with this name already, and it stays as it is.` The answer
   has the new name.
-- **"Undo that"** from the person takes back everything that you sent of it, also in several calls.
+- **"Undo that"** from the person takes back everything that you sent of it, also in several calls and if you did something else in
+  between. If you had announced more slides, your next portion is refused once: `Nothing was written. The slides that you sent before are
+  not there any more …`. Then begin with slide 1, if the person still wants it.
 - Every answer stands under [Presentations](messages.md#presentations).
 
 | Fails with | |

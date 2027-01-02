@@ -112,7 +112,7 @@ More can stand on the same card. The first six come when the AI says that it is 
 | `The last step was: {step}.`, `The last steps were: {steps}.` | At most the last three, so that you can see where it ended |
 | `The presentation could not be opened in {app}. It is in Documents as “{name}”.` | The app is out of reach for openctrl, or the system did not open it. Open the file yourself. If the system keeps openctrl out of Documents, it is `in Downloads` or `in the home folder` |
 | `No app on this computer shows presentations. It is in Documents as “{name}”.` | The folder is open, and the file is selected in it. Install such an app, or send the file to a computer that has one |
-| `“{name}” is in Documents, with {n} slides.` | The task ended before openctrl saw it open, for example because you said "stop" |
+| `“{name}” is in Documents, with {n} slides.` | The task ended before openctrl saw it open, for example because you said "stop". Or a coding agent announced more slides and sent none for 2 minutes |
 | `I have not done “{words}” yet. Say it once more.` | You asked for this while the task ran, and it did not come to it. With several: `Say them once more.` |
 
 After "undo that" and "do it again" for a presentation:
@@ -121,12 +121,13 @@ After "undo that" and "do it again" for a presentation:
 |---|---|
 | `“{name}” is in the trash`, `“{name}” is in the recycle bin` | It was new. Say "do it again" to get it back |
 | `“{name}” is as it was before` | It was changed |
+| `What else {agent} did stays. Ask it to take that back` | Behind the first two, if a coding agent did something else after that |
 | `“{name}” is back` | After "do it again" |
 | `“{name}” is back. “{other}” stays, because somebody uses it` | An app had the file open, so this one is beside it |
 | `Somebody has worked on “{name}” since then, so it stays as it is. Say “undo” to take back the last change in the app.` | Nothing has changed |
 | `“{name}” is not where I saved it. Somebody moved or deleted it.` | The same |
 | `“{name}” is still there, because the trash does not take it.` | The disk has no trash. Delete the file yourself |
-| `That is taken back already.`, `That is back already.` | You said it twice |
+| `That is taken back already.`, `That is back already.` | You said it twice, and there is nothing older to take back |
 | `It would have too many slides, so it stays as it is.` | Nothing has changed. Rare, because it had room enough before |
 | `You said “wait”, so it stays as it is. Say it again when you are ready.` | Nothing has changed |
 
@@ -1158,6 +1159,7 @@ What it can do in place of a step that was left out:
 | `openctrl has made no presentation that is still there. Make one with make_slides. One that somebody else made can only be changed in its app.` | |
 | `openctrl has made none with this name. One that somebody else made can only be changed in its app. Those of openctrl, the newest first: {names}.` | |
 | `You have already made one with this name in this task. Change it with change_slides. For another one, take another name.` | |
+| `Nothing was written. The slides that you sent before are not there any more: the person has taken them back or put the file away. If it is still to be made, send all of it once more, from slide 1.` | Instead of the next portion, once |
 | `There is an unfinished one with this name, with {n} slides. To go on with it, use change_slides and add_after {n}. For a new one, take another name.` | An earlier task did not end it |
 
 ### Files of a project

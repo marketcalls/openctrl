@@ -40,7 +40,8 @@ This page says for each one which tests hold it, so that no release loses it aga
 | The bar can be moved | By voice to an edge, a corner or another display, and back | `what_is_about_openctrl_itself_begins_no_task`, `the_bar_goes_to_an_edge_and_opens_there_again`, `the_bar_stays_on_the_display_that_they_sent_it_to`, `the_bar_goes_back_to_where_it_was` |
 | The bar can be moved | With the mouse, and openctrl moves it itself where the system does not, as on Windows. It goes along until the button is let go, is always whole on the display with the pointer, and opens there again | `the_bar_goes_with_the_mouse_until_it_is_let_go`, `the_bar_is_let_go_also_if_nobody_heard_of_it`, `a_pull_with_the_mouse_gives_the_window_another_place`, `a_pulled_bar_stays_where_the_person_holds_it`, `a_pulled_bar_is_always_whole_on_the_display_with_the_pointer`, `the_bar_opens_again_where_the_person_pulled_it` |
 | The bar can be moved | The same tried on a real Windows, with one display and with two | open |
-| Everything can be taken back and done again | Several steps back and forward, by voice, by mouse and over MCP | open |
+| Everything can be taken back and done again | Presentations, one command after the other, back and forward, by voice in English, Hindi and Tamil. Also what a coding agent made | `undo_that_goes_back_one_command_each_time`, `both_work_in_whatever_words`, `after_a_question_it_still_comes_again`, `an_agent_that_only_reads_leaves_undo_that_as_it_was`, `what_an_agent_does_between_two_portions_does_not_cut_the_deed` |
+| Everything can be taken back and done again | Several steps back and forward for everything else, by voice, by mouse and over MCP | open |
 | Both systems do the same | What was not tried on Windows is named | open |
 | Simple orders at once | Plain and named orders run without an AI | open |
 | Simple orders at once | Everything complex goes to the AI, and so does whatever is in doubt | open |

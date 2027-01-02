@@ -1,6 +1,7 @@
 //! Presentations that openctrl makes: what stands on their slides, how much fits, and how they change. Here is only plain content, and
 //! the numbers of the look. Who writes the file, and which app shows it, is the work of a [`Presenter`].
 
+mod back;
 mod change;
 mod closing;
 pub mod look;
@@ -18,6 +19,7 @@ use std::fmt;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
+pub use back::{comes_back, goes_back};
 pub use change::Change;
 pub(crate) use closing::{Apps, is_title_of};
 pub use closing::{Closed, close};

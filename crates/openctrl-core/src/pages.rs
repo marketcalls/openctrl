@@ -1,8 +1,10 @@
 //! Tests that the pages in `docs` say what the code does. People and coding agents work with them without looking at the code.
 
+use crate::Wish;
 use crate::preset::Way;
 use crate::safety::{Slides, slides_ordered};
 use crate::settings::Settings;
+use crate::slides;
 use crate::steps;
 use serde_json::{Value, json};
 use std::fs;
@@ -123,6 +125,28 @@ fn every_sentence_of_the_page_about_presentations_orders_slides() {
         assert!(sentences.len() > 6, "{heading}");
         for said in sentences {
             assert_eq!(slides_ordered(&said), ordered, "{said}");
+        }
+    }
+}
+
+#[test]
+fn every_sentence_of_that_page_takes_back_or_brings_back() {
+    let text = page("guide/presentations.md");
+    let start = text.find("\n## Take it back\n").unwrap();
+    let rows = text[start..].lines().filter(|it| it.starts_with("| \""));
+    let rows: Vec<_> = rows.take(2).collect();
+    for (row, is_meant) in rows.iter().zip([slides::goes_back, slides::comes_back]) {
+        let said = row
+            .split(" | ")
+            .next()
+            .unwrap()
+            .split('"')
+            .skip(1)
+            .step_by(2);
+        let said: Vec<_> = said.collect();
+        assert!(said.len() > 3, "{row}");
+        for said in said {
+            assert!(is_meant(&Wish::spoken(said, None)), "{said}");
         }
     }
 }

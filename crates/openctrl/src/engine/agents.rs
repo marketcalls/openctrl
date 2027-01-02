@@ -1,6 +1,8 @@
 //! Lets coding agents work through openctrl. Their helper calls here, once for every tool that the agent uses. The agent thinks,
 //! openctrl judges and acts, and the person sees it in the bar.
 
+mod rest;
+
 use super::{AGENT_THINKS, LastCall, Now, Task, Unseen, Visits, Worker, lock};
 use crate::ending::Problem;
 use crate::face::{Face, face};
@@ -18,6 +20,7 @@ use openctrl_core::task::{Done, Hands, Heard, Limit, Person, Visit};
 use openctrl_core::touch::Typed;
 use openctrl_desktop::link::{Line, Listener};
 use openctrl_ui::Show;
+use rest::Rest;
 use serde_json::Value;
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
@@ -75,6 +78,8 @@ pub struct Agents {
     show: Box<dyn Fn() + Send + Sync>,
     longest: Duration,
     forgotten: Duration,
+    /// So long openctrl waits for more slides of an agent that has announced them.
+    thinks: Duration,
 }
 
 struct Guest {
@@ -117,6 +122,16 @@ enum Work {
     Ask(String, Vec<String>),
 }
 
+impl Work {
+    /// Then "undo that" goes on being about what the agent did before.
+    fn only_looks(&self) -> bool {
+        match self {
+            Work::Steps(steps) => steps.iter().all(Step::only_looks),
+            Work::Ask(..) => true,
+        }
+    }
+}
+
 impl Agents {
     pub(super) fn new(
         task: Arc<Mutex<Task>>,
@@ -138,6 +153,7 @@ impl Agents {
             show,
             longest: LONGEST,
             forgotten: FORGOTTEN,
+            thinks: AGENT_THINKS,
         }
     }
 
@@ -192,6 +208,7 @@ impl Agents {
         }
         let process = line.process().ok_or(NO_PROCESS)?;
         let work = understand(call.wants)?;
+        let only_looks = work.only_looks();
         let _turn = match self.worker.turn.try_lock() {
             Ok(turn) => turn,
             Err(TryLockError::Poisoned(turn)) => turn.into_inner(),
@@ -249,7 +266,7 @@ impl Agents {
             true => done(&face, "Stopped".into()),
             false => scene,
         };
-        let did = (face.progress().finished() > 0 || slides.is_some()).then_some(slides);
+        let did = (face.progress().finished() > 0 && !only_looks).then_some(slides);
         self.end(number, scene, process, &guest, did);
         if is_off {
             self.between.let_go();
@@ -365,14 +382,14 @@ impl Agents {
         let mut task = lock(&self.task);
         let call = LastCall {
             name: guest.name.clone(),
-            slides: None,
             since: SystemTime::now(),
         };
         if let Some(slides) = did {
-            task.agent_did = Some(LastCall {
-                slides,
-                ..call.clone()
-            });
+            task.agent_did = Some(call.clone());
+            if let Some(slides) = slides {
+                task.agent_has_presented(&guest.name, slides);
+                self.waits_for_the_rest(&task, &guest.name);
+            }
         }
         // Only this one. Another one may be thinking right now, and "stop" has to reach it.
         task.agents.retain(|_, call| call.is_within(self.forgotten));
@@ -447,12 +464,21 @@ impl Agents {
         })
     }
 
-    /// An agent sends a long presentation in several calls, and "undo that" takes all of it back.
+    /// An agent sends a long presentation in several calls, and "undo that" takes all of it back. Between two of them it can do something
+    /// else.
     fn growing(&self, guest: &Guest) -> Option<Deed> {
-        let task = lock(&self.task);
-        let last = task.agent_did.as_ref();
-        let last = last.filter(|it| it.name == guest.name)?;
-        last.slides.clone().filter(Deed::still_grows)
+        let (deed, _) = lock(&self.task).lately.growing(&guest.name)?;
+        Some(deed)
+    }
+
+    fn waits_for_the_rest(&self, task: &Task, agent: &str) {
+        if let Some((deed, since)) = task.lately.growing(agent)
+            && let Some(slides) = self.worker.tools.slides()
+        {
+            let agent = agent.into();
+            let rest = Rest { agent, deed, since };
+            rest.wait(self.thinks, slides, self.task.clone(), self.visits.clone());
+        }
     }
 
     /// The first time, if the person wants to be asked, and whenever they have stopped it. The second question stays for everybody:

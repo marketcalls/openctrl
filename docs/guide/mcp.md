@@ -366,8 +366,9 @@ With each of these, the agent hears the reason. All texts are in [Tools](../refe
   that takes too long, the agent hears why and can try it again.
 - **A key press that is on its way** when another window jumps to the front cannot be called back. openctrl checks the window before
   each one, so it is one at most.
-- **"Undo that"** takes back a presentation that an agent made or changed last. Anything else that an agent did it cannot take back, and
-  openctrl tells you so: "claude-code did that. Ask it to take it back, or say “undo” for the window in front".
+- **"Undo that"** takes back a presentation that an agent made or changed last, also if it did something else after that. Anything else
+  that an agent did it cannot take back, and openctrl tells you so: "claude-code did that. Ask it to take it back, or say “undo” for
+  the window in front".
 
 ### After a stop
 

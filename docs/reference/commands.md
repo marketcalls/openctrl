@@ -740,13 +740,17 @@ For the AI, because somebody has to think of the words or something else is mean
 | `undo` | Presses the undo keys in the front window |
 | `undo it \| this \| that` | Takes back what openctrl did last, up to 5 minutes ago. After a typed text it presses undo. After "close tab" it opens the tab again. For anything that no key takes back, the AI does it. If openctrl did nothing in that time, it is the same as `undo` |
 | `put \| take it \| this \| that back` | The AI puts it back |
-| `do it \| this \| that again`, `redo it \| this \| that`, `put \| bring \| get \| take it \| this \| that back`, "try again" | Only right after "undo that", and only for a presentation: does it again. Up to 5 minutes later |
+| "take that back", "revert the last change", "go back to the old version", "undo करो", "इसे वापस लो", "அதை திரும்ப எடு", and the like | Only if a presentation was made or changed last: the same as `undo that` |
+| "do it again", "redo that", "bring it back", "I want it back", "इसे वापस लाओ", "திரும்ப கொண்டு வா", and the like | Only after "undo that", and only for a presentation: does it again. Up to 5 minutes later, until something else is done |
+| "try again", `redo` | The same, but only right after "undo that" |
 
 - Without an AI, for something that no key takes back: "I cannot take that back without an AI.\nSay “undo”, and I press the undo
   keys in the window in front."
 - After a [coding agent](../guide/mcp.md) did it: "NAME did that. Ask it to take it back, or say “undo” for the window in front".
 - After openctrl or a coding agent made or changed a presentation, no AI is needed. A new one goes into the trash, and a changed one gets
-  back what stood in it before. If somebody has worked on it since then, it stays as it is, and you hear that.
+  back what stood in it before. If somebody has worked on it since then, it stays as it is, and you hear that. The next "undo that" takes
+  back the presentation or the change before it, until something else was done before.
+- All words of such a sentence have to belong to it. "Undo the change on slide 3" goes to the AI.
 - "That's not what I meant", "that was the wrong one", "wrong one", "I meant Kim", "start over" and "forget that" also make
   openctrl forget a [remembered task](../guide/saved-tasks.md) that it has just repeated.
 

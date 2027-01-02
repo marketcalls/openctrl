@@ -26,6 +26,8 @@ pub struct Ended {
     pub must_be_read: bool,
     /// The presentations that it has made or changed.
     pub slides: Option<Deed>,
+    /// It has done nothing new with them: it took them back, or brought them back after that.
+    pub only_moved: bool,
 }
 
 impl Ended {
@@ -41,6 +43,7 @@ impl Ended {
             entered: false,
             must_be_read: false,
             slides: None,
+            only_moved: false,
         }
     }
 

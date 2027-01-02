@@ -341,3 +341,113 @@ fn a_coding_agent_makes_the_same_file_in_portions() {
         holds(&file, name, &before);
     }
 }
+
+/// Slides of an agent, one call after the other.
+struct Calls {
+    desk: Desk,
+    computer: Computer,
+}
+
+impl Calls {
+    fn new() -> Calls {
+        let (desk, computer) = with_app("Slide Studio", false);
+        Calls { desk, computer }
+    }
+
+    fn sends(&mut self, step: Value) {
+        self.desk.does(steps([step]));
+    }
+
+    fn portion(&mut self, titles: [&str; 2], more: bool) {
+        let slides = titles.map(|it| json!({ "title": it }));
+        if !more {
+            self.computer.shows_what_opens(&self.desk.tools);
+        }
+        self.sends(json!({ "do": "make_slides", "name": "Maps", "slides": slides, "more": more }));
+        *self.desk.tools.0.front_id.lock().unwrap() = None;
+    }
+
+    fn reads(&mut self) {
+        self.sends(json!({ "do": "read_slides" }));
+    }
+}
+
+#[test]
+fn an_agent_that_only_reads_leaves_undo_that_as_it_was() {
+    let mut calls = Calls::new();
+    calls.portion(["Rivers", "Lakes"], false);
+    calls.reads();
+    calls.desk.does(see());
+    assert!(calls.desk.says("undo that").starts_with("“Maps” is in the"));
+    assert!(calls.computer.files("documents").is_empty());
+    assert_eq!(calls.desk.says("do it again"), "“Maps” is back");
+}
+
+/// One presentation stays one deed, whatever the agent does between its portions.
+#[test]
+fn what_an_agent_does_between_two_portions_does_not_cut_the_deed() {
+    let mut calls = Calls::new();
+    calls.portion(["Rivers", "Lakes"], true);
+    calls.reads();
+    calls.sends(press());
+    calls.portion(["Seas", "Ice"], false);
+    assert!(calls.desk.says("undo that").starts_with("“Maps” is in the"));
+    assert!(calls.computer.files("documents").is_empty());
+}
+
+/// The slides are what can be taken back, and the person hears what stays.
+#[test]
+fn what_else_an_agent_did_is_told_after_undo_that() {
+    let mut calls = Calls::new();
+    calls.portion(["Rivers", "Lakes"], false);
+    calls.sends(press());
+    let (show, mut scenes) = Show::new();
+    calls.desk.engine.submit(&"undo that".into(), show);
+    let told = loop {
+        match block_on(scenes.next()) {
+            Some(Scene::Working(_)) => {}
+            Some(Scene::Answer { title, text, .. }) => break format!("{title}\n{text}"),
+            other => panic!("{other:?}"),
+        }
+    };
+    assert!(told.starts_with("“Maps” is in the"), "{told}");
+    assert!(
+        told.contains("What else A coding agent did stays"),
+        "{told}"
+    );
+    assert!(calls.computer.files("documents").is_empty());
+}
+
+/// Nobody else says it: the agent has gone, or has forgotten it.
+#[test]
+fn the_person_hears_where_slides_are_whose_last_portion_never_comes() {
+    let mut calls = Calls::new();
+    let (desk, computer) = (
+        Desk::made(|it| it.thinks = Duration::from_millis(400)),
+        &calls.computer,
+    );
+    *desk.tools.0.no_questions.lock().unwrap() = true;
+    *desk.tools.0.slides.lock().unwrap() = Some(computer.slides());
+    calls.desk = desk;
+    calls.portion(["Rivers", "Lakes"], true);
+    // No longer than that, or the test would wait forever for a bar that says nothing.
+    let until = Instant::now() + Duration::from_secs(60);
+    let mut scenes = loop {
+        match calls.desk.visits.try_recv() {
+            Ok(scenes) => break scenes,
+            Err(_) => assert!(Instant::now() < until, "nobody says anything"),
+        }
+        thread::sleep(Duration::from_millis(5));
+    };
+    let Some(Scene::Done { text, undo, .. }) = block_on(scenes.next()) else {
+        panic!("nobody says anything");
+    };
+    assert_eq!(text, "“Maps” is in Documents, with 2 slides.");
+    assert!(undo.is_some() && calls.computer.opened().is_empty());
+    // And only once. The agent can still go on.
+    calls.portion(["Seas", "Ice"], false);
+    assert_eq!(calls.computer.opened(), ["Maps in Slide Studio"]);
+    thread::sleep(Duration::from_millis(900));
+    assert!(calls.desk.visits.try_recv().is_err());
+    assert!(calls.desk.says("undo that").starts_with("“Maps” is in the"));
+}

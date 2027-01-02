@@ -62,11 +62,15 @@ openctrl tells you that. What you changed by hand is only in your own file then.
 
 | You say | What happens |
 |---|---|
-| "Undo that" | A new presentation goes into the trash. A changed one is as it was before |
-| "Do it again", "bring it back" | Right after that, it is there again |
+| "Undo that", "take that back", "इसे वापस लो", "அதை திரும்ப எடு" | A new presentation goes into the trash. A changed one is as it was before |
+| "Do it again", "I want it back", "इसे वापस लाओ", "திரும்ப கொண்டு வா" | It is there again |
 
-Both need no AI, and count for the last thing that openctrl did, up to 5 minutes ago. What a coding agent made can be taken back in
-the same way.
+- **Both need no AI,** and count for what openctrl did up to 5 minutes ago. "Undo" alone is the key of the app in front.
+- **Say "undo that" once more,** and the command before it is taken back as well. It goes back one presentation or change each time, until
+  something else was done before. "Do it again" brings them back one by one.
+- **You can ask something in between.** "Do it again" counts until something else is done.
+- **What a coding agent made** can be taken back in the same way. If it did something else after that, such as clicking somewhere, that
+  stays, and openctrl tells you so.
 
 ## Where the file is
 
@@ -110,6 +114,7 @@ title, and nothing is lost.
 | "The system does not let me write into your documents" | Mac: allow it under Privacy & Security, "Files and Folders". Windows: "Controlled folder access" in Windows Security |
 | A window for signing in or about news of the app lies on it | Say "close this window". openctrl signs in nowhere |
 | The AI did something else in the app | Say "stop", and then "make a presentation about …" with the word "presentation" in it |
+| "… is in Documents, with 10 slides", and nothing opened | A coding agent announced more slides and sent none for 2 minutes. Ask it to go on, or open the file yourself |
 | "Add a slide" changed another presentation | Bring the right one to the front, or say its name: "add a slide about wells to Clean water" |
 
 All sentences of openctrl stand in [Messages](../reference/messages.md).

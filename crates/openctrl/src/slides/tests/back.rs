@@ -238,3 +238,59 @@ fn after_stop_nothing_is_taken_back() {
     assert_eq!(stopped, Err(Outcome::Stopped));
     assert_eq!(newest(&command).presentation.slides.len(), 2);
 }
+
+/// Right before the file goes, because closing the window can take seconds.
+#[test]
+fn whoever_says_stop_while_the_window_closes_keeps_the_file() {
+    let computer = Computer::default();
+    let slides = computer.slides();
+    let command = slides.begins(None);
+    write(&command, &about("Water", 1));
+    let (_, second) = change(&slides, 2);
+    for deed in [second.did().unwrap(), command.did().unwrap()] {
+        let signal = Signal::default();
+        let mut stops = |_: &Path| {
+            signal.stop();
+            Ok(Closed::Gone)
+        };
+        let before = newest(&command).presentation.slides.len();
+        let stopped = slides.take_back(&deed, &mut stops, &signal);
+        assert_eq!(stopped, Err(Outcome::Stopped));
+        assert_eq!(newest(&command).presentation.slides.len(), before);
+        assert!(computer.files("trash").is_empty());
+        take_back(&slides, &deed).unwrap();
+    }
+    // And the same on the way back.
+    let deed = command.did().unwrap();
+    let signal = Signal::default();
+    signal.stop();
+    let stopped = slides.do_again(&deed, &mut no_window, &signal);
+    assert_eq!(stopped, Err(Outcome::Stopped));
+    assert!(computer.files("documents").is_empty());
+}
+
+/// A task goes on after "undo that" and writes the presentation once more.
+#[test]
+fn what_is_written_after_undo_that_can_be_taken_back_as_well() {
+    let computer = Computer::default();
+    let slides = computer.slides();
+    let command = slides.begins(None);
+    write(&command, &about("Water", 1));
+    let deed = command.did().unwrap();
+    take_back(&slides, &deed).unwrap();
+    write(&command, &about("Water", 2));
+    assert!(!deed.is_taken_back());
+    assert!(take_back(&slides, &deed).unwrap()[0].starts_with("“Water” is in the"));
+    assert!(computer.files("documents").is_empty());
+
+    // Also if it was a change of one that stays.
+    write(&slides.begins(None), &about("Tea", 1));
+    let (_, command) = change(&slides, 2);
+    let deed = command.did().unwrap();
+    take_back(&slides, &deed).unwrap();
+    let before = newest(&command);
+    let more = command.write(&about("Tea", 3), Some(&before), false, &Signal::default());
+    assert!(more.is_ok());
+    take_back(&slides, &deed).unwrap();
+    assert_eq!(newest(&command).presentation.slides.len(), 1);
+}

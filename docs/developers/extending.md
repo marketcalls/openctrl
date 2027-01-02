@@ -544,11 +544,14 @@ coding agents is made in another program, so it has a switch of its own, `PRESEN
 | `slides/kept.rs` | The content of the last 20 in `slides` in the folder of openctrl, a file for each. Every one has the SHA-256 sum of the presentation, and only that decides whether somebody has worked on it. The content goes when the presentation is deleted |
 | `slides/deed.rs` | What "undo that" takes back. A new file goes into the trash, and a changed one gets what stood in it before |
 | `slides/desk.rs` | The computer around it: folders, app, trash, fonts, library. `slides/fake.rs` is the one for tests |
-| `engine/taking/presented.rs` | What the person says for it. It closes the window first, with `slides::close` of the core |
+| `engine/taking/lately.rs` | Which deed "undo that" and "do it again" are about, of the person and of coding agents. The words are in `slides/back.rs` and `indian/slides/back.rs` of the core |
+| `engine/taking/presented.rs` | Carries that out. It closes the window first, with `slides::close` of the core |
+| `engine/agents/rest.rs` | Tells the person where a presentation is whose last portion never came |
 
-**One command is one deed,** however many slides and files it wrote. `Last` in `engine/taking/last.rs` holds it beside the deeds with
-pictures, and `LastCall` the one of a coding agent. Portions that an agent sends in several calls are one deed, too, as long as more
-slides were announced. "Do it again" counts only right after "undo that", and after that "undo that" works once more.
+**One command is one deed,** however many slides and files it wrote. `Lately` holds the last 12. Portions that an agent sends in several
+calls are one deed, too, as long as more slides were announced, whatever it does in between. Each "undo that" goes back one deed and ends
+where something else was done before. "Do it again" brings back the one that went last, as long as nothing else was done since. Questions,
+and calls that only look or read (`Step::only_looks`), are nothing that was done.
 
 **Nothing is taken back that is not openctrl's any more.** If somebody has worked on the file, if its window does not close, or if the
 app saved something while it closed, the file stays as it is, and the person hears that.

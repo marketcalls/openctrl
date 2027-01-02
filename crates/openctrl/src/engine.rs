@@ -11,7 +11,6 @@ use crate::ending::{answer, hint, problem, with_what_waits};
 use crate::face::{Buttons, PATIENCE, face};
 use crate::job::{Ended, Job, Tools};
 use crate::services::{LastAgent, about_ai};
-use crate::slides;
 use agents::Agents;
 use early::Early;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
@@ -133,6 +132,7 @@ struct Task {
     agents: HashMap<u32, LastCall>,
     /// The last one that changed something.
     agent_did: Option<LastCall>,
+    lately: taking::Lately,
     /// When the person stopped the agents between two calls. Each one that worked before has to be allowed again.
     agents_stopped: Option<Instant>,
 }
@@ -141,8 +141,6 @@ struct Task {
 #[derive(Clone)]
 struct LastCall {
     name: String,
-    /// The presentations that it has made or changed in this call.
-    slides: Option<slides::Deed>,
     /// By the clock, because no other time goes on while the computer sleeps.
     since: SystemTime,
 }
@@ -164,6 +162,8 @@ struct Before {
     wrote: bool,
     /// The Return key did something that the undo keys cannot take back.
     entered: bool,
+    /// As `Ended` has it.
+    only_moved: bool,
 }
 
 impl Before {
@@ -865,7 +865,7 @@ impl Worker {
             task.typed = typed;
             if task.number != number {
                 task.ended_late(number, ended.end);
-                task.has_presented(number, ended.slides, &worker.last);
+                task.has_presented(number, ended.slides, ended.only_moved);
             } else {
                 let needed_no_ai = matches!(&task.now, Now::Working(buttons) if !buttons.hears);
                 let worked = taking::has_worked(&ended);
@@ -886,7 +886,7 @@ impl Worker {
                     last.wrote = ended.wrote;
                     last.entered = ended.entered;
                 }
-                task.has_presented(number, ended.slides, &worker.last);
+                task.has_presented(number, ended.slides, ended.only_moved);
                 let next = task.next.front();
                 let is_chosen = next.is_some_and(|it| task.has_the_number(&it.wish).is_some());
                 match () {
@@ -1079,13 +1079,6 @@ impl Task {
         })
     }
 
-    /// If the last thing that was done is something that a coding agent did.
-    fn agent_did_it(&self) -> Option<&LastCall> {
-        let agent = self.agent_did.as_ref()?;
-        let is_newest = self.last_done().is_none_or(|own| own.since < agent.since);
-        (is_newest && agent.is_within(JUST_DONE)).then_some(agent)
-    }
-
     /// "Pause the music", and then "continue". A task that stopped long before stays as it is.
     fn is_about_what_plays(&self, wish: &Wish) -> bool {
         let pauses = |last: &Before| {
@@ -1129,6 +1122,7 @@ impl Task {
         self.next.clear();
         self.left = None;
         self.typed = None;
+        self.lately.forget();
     }
 
     /// Whether the last thing that the person was told is a question.
@@ -1163,15 +1157,11 @@ impl Task {
         Some(self.before.pop()?.earlier.wish)
     }
 
-    /// The command that openctrl has just done something for. An answer changed nothing, and whoever says "undo that" twice still
-    /// means the same.
+    /// The command that openctrl has just done something for.
     fn last_done(&self) -> Option<&Before> {
         let just_now = self.before.iter().rev();
         let mut just_now = just_now.take_while(|it| it.is_within(JUST_DONE));
-        just_now.find(|it| {
-            let wish = &it.earlier.wish;
-            !it.did_nothing() && !touch::takes_back(wish.in_english())
-        })
+        just_now.find(|it| it.has_done_something())
     }
 
     /// What "undo that" is about, if openctrl has just done something. Otherwise they mean what they did themselves.
@@ -1214,6 +1204,7 @@ impl Task {
             worked,
             wrote: false,
             entered: false,
+            only_moved: false,
         });
         let old = self.before.len().saturating_sub(MOST_BEFORE);
         self.before.drain(..old);
@@ -1310,7 +1301,7 @@ fn start<S: System>(
             let is_about_the_last = touch::takes_back(wish.in_english());
             let (agent, last, before) = match lock(task) {
                 now if is_about_the_last => (
-                    now.agent_did_it().map(|it| it.name.clone()),
+                    now.agent_did_it().map(str::to_owned),
                     now.what_was_done(apps),
                     now.is_to_be_taken_back(),
                 ),
