@@ -1095,11 +1095,14 @@ impl Task {
         just_now.find(|it| it.has_done_something())
     }
 
-    /// Whether they said right before how openctrl shall decide. In the apps, nothing was done then.
+    /// Whether they said right before how openctrl shall decide. In the apps, nothing was done then. What a coding agent has done since is
+    /// newer.
     fn chose_a_way_last(&self) -> bool {
-        let last = self.before.last().filter(|it| it.is_within(JUST_DONE));
-        let about = last.and_then(|last| about_deciding(&last.earlier.wish));
-        about.is_some_and(AboutDeciding::is_a_choice)
+        let Some(last) = self.before.last().filter(|it| it.is_within(JUST_DONE)) else {
+            return false;
+        };
+        let about = about_deciding(&last.earlier.wish);
+        about.is_some_and(AboutDeciding::is_a_choice) && !self.agent_did_after(last.since)
     }
 
     /// What "undo that" is about, if openctrl has just done something. Otherwise they mean what they did themselves.

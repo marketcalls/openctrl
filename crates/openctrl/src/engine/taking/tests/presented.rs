@@ -3,6 +3,7 @@
 use super::*;
 use crate::slides::Deed;
 use crate::slides::fake::Computer;
+use openctrl_core::AboutDeciding;
 use openctrl_core::ai::AiTrouble;
 use openctrl_core::slides::{Change, Changes, Order, Portion, Presentation, Presenter, Slide};
 
@@ -209,6 +210,34 @@ fn whoever_takes_it_back_and_goes_on_gets_all_of_it() {
     let (text, _) = done(desk.says("undo that"));
     assert!(text.starts_with("“Maps” is in the"), "{text}");
     assert!(computer.files("documents").is_empty());
+}
+
+/// "Undo that" right after "decisions first" is about the way to decide. The slides from before are what the next one is about.
+#[test]
+fn a_way_that_was_chosen_after_the_slides_goes_back_first() {
+    let (mut desk, computer) = (Desk::new(), Computer::default());
+    makes(&mut desk, &computer, "Water");
+    answer(desk.says("decisions first"));
+    answer(desk.says("undo that"));
+    let about = desk.tools.0.about_deciding.lock().unwrap().clone();
+    assert_eq!(about.last(), Some(&AboutDeciding::AsBefore));
+    assert_eq!(computer.files("documents"), ["Water.pptx"]);
+    let (text, _) = done(desk.says("undo that"));
+    assert!(text.starts_with("“Water” is in the"), "{text}");
+    assert_eq!(desk.asked_the_ai(), 0);
+}
+
+/// A coding agent works on while the person chooses, and then its slides are the last thing that was done.
+#[test]
+fn slides_that_an_agent_makes_after_the_choice_go_back_first() {
+    let (mut desk, computer) = (Desk::new(), Computer::default());
+    let deed = makes(&mut desk, &computer, "Water");
+    answer(desk.says("decisions first"));
+    lock(&desk.engine.task).agent_has_presented("A coding agent", deed);
+    let (text, _) = done(desk.says("undo that"));
+    assert!(text.starts_with("“Water” is in the"), "{text}");
+    let about = desk.tools.0.about_deciding.lock().unwrap().clone();
+    assert!(!about.contains(&AboutDeciding::AsBefore), "{about:?}");
 }
 
 /// By then, "it" is something else.

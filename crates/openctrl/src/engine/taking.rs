@@ -114,6 +114,8 @@ pub(super) fn comes_first(
     task: &Mutex<Task>,
 ) -> Option<Job> {
     let wanted = match touch::takes_back(wish.in_english()) {
+        // That is about how openctrl decides, and not about what was made before.
+        true if lock(task).chose_a_way_last() => None,
         true => lock(task).to_take_back(&worker.last).map(Wanted::from),
         false => goes_back_or_again(wish, &lock(task), &worker.last)
             .or_else(|| inserts_again(wish, &worker.last).then_some(Wanted::InsertAgain))

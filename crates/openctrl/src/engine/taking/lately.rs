@@ -192,6 +192,13 @@ impl Task {
         (says_so && is_newest && is_recent(moved)).then_some(again)
     }
 
+    pub(in crate::engine) fn agent_did_after(&self, since: SystemTime) -> bool {
+        let agents = |it: &&Presented| matches!(it.by, By::Agent(_));
+        let slides = self.lately.0.iter().filter(agents).map(|it| it.since);
+        let call = self.agent_did.iter().map(|it| it.since);
+        slides.chain(call).any(|it| it > since)
+    }
+
     /// If the last thing that was done is something that a coding agent did.
     pub(in crate::engine) fn agent_did_it(&self) -> Option<&str> {
         let agent = self.agent_did.as_ref()?;
