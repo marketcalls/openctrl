@@ -72,11 +72,13 @@ jobs:
       - name: Ask
         if: "!cancelled() && steps.build.outcome == 'success'"
         timeout-minutes: 20
-        run: cargo test --locked -p openctrl-desktop --lib --no-fail-fast ::ask:: -- --ignored --test-threads 1 --show-output
+        run: |
+          cargo test --locked -p openctrl-desktop --lib --no-fail-fast ::ask:: -- --ignored --test-threads 1 --show-output
       - name: Videos and recordings
         if: "!cancelled() && steps.build.outcome == 'success'"
         timeout-minutes: 30
-        run: cargo test --locked -p openctrl-desktop --lib --no-fail-fast -- film:: video:: --show-output
+        run: |
+          cargo test --locked -p openctrl-desktop --lib --no-fail-fast -- film:: video:: --show-output
       - name: On the screen
         if: "!cancelled() && steps.build.outcome == 'success'"
         timeout-minutes: 30
