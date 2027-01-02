@@ -289,6 +289,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **openctrl no longer waits two seconds after many Tamil sentences.** Words such as இருக்கு, நீக்கு and உருவாக்கு end like "to Sam" in
   Tamil, so it took the sentence for cut off.
 - **"Use Gemini" works,** and not only the whole name of the service.
+- **On Windows, choosing from a list that has just opened no longer fails once a minute.** While such a list is open, Windows says that
+  the taskbar and the windows of all other apps are in it. openctrl judged each entry together with their texts and stopped when the
+  clock in the taskbar went on. Now only the entries count.
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 
 ## 0.3.0 (2027-01-01)
