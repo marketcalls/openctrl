@@ -606,7 +606,8 @@ macOS the signals come from an `AXObserver`, on Windows from window events and U
 
 What ticks is known by its times: it has changed again and again, over half a second or more. macOS hands changes over only while
 somebody listens, and does not say how old they are. So listening has a thread of its own, or everything that had changed while an AI
-was thinking would seem to have changed at once. On Windows, the window events still arrive that way.
+was thinking would seem to have changed at once. On Windows, the thread that works the apps also listens while nobody asks it
+anything, every 50 ms (`windows/worker.rs`), so these times are right there, too.
 
 ## The threads
 
