@@ -939,6 +939,9 @@ pub mod tests {
     #[derive(Clone, Default)]
     pub struct FakeTools(pub Arc<Inside>);
 
+    /// For an AI that reads: what it says to the last thing that it was told.
+    pub type Reads = fn(&str) -> Step;
+
     #[derive(Default)]
     pub struct Inside {
         /// The threads on which the line to the AI was opened.
@@ -948,6 +951,8 @@ pub mod tests {
         /// How often it was asked for all windows.
         pub looked_around: Mutex<usize>,
         pub replies: Mutex<VecDeque<Result<Vec<Step>, AiTrouble>>>,
+        /// Instead of `replies`.
+        pub reads: Mutex<Option<Reads>>,
         /// What one reply costs.
         pub price: Mutex<f64>,
         /// What all replies have cost.
@@ -1438,6 +1443,10 @@ pub mod tests {
             });
             let all: Vec<_> = all.collect();
             let first = all[..all.len().min(2)].join("\n\n");
+            let reads = *self.0.reads.lock().unwrap();
+            let read = reads
+                .zip(all.last())
+                .map(|(says, last)| Ok(vec![says(last)]));
             self.0.told.lock().unwrap().push(first);
             let mut heard = self.0.heard.lock().unwrap();
             heard.extend(request.rules.iter().map(|it| it.as_str().to_owned()));
@@ -1466,7 +1475,7 @@ pub mod tests {
                 }
                 thread::sleep(left.min(Duration::from_millis(5)));
             }
-            let reply = self.0.replies.lock().unwrap().pop_front();
+            let reply = read.or_else(|| self.0.replies.lock().unwrap().pop_front());
             for step in reply.unwrap_or(Err(AiTrouble::Other("Nothing prepared".into())))? {
                 if each(step).is_break() {
                     break;
