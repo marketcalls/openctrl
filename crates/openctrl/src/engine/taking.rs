@@ -16,6 +16,7 @@
 //! computer is masked. No Return and no button is pressed when a picture is inserted. Nothing here is ever learned, and "again"
 //! repeats only what came to nothing. A coding agent has no way to get here, because its steps are carried out elsewhere.
 
+pub(super) mod beside;
 pub(super) mod inserting;
 mod last;
 mod lately;
@@ -44,7 +45,7 @@ use openctrl_core::film::Record;
 use openctrl_core::preset::{self, SavedAs};
 use openctrl_core::safety::Told;
 use openctrl_core::screen::{Place, Signal};
-use openctrl_core::slides::goes_back;
+use openctrl_core::slides::{goes_back, surely_goes_back};
 use openctrl_core::taking::{self, NotTaken, Take, Taken, Then, What};
 use openctrl_core::task::{End, Hands, Outcome};
 use openctrl_core::{Action, ForStudio, Meaning, Progress, Scene, Wish, touch};
@@ -112,20 +113,33 @@ pub(super) fn comes_first(
     worker: &Worker,
     task: &Mutex<Task>,
 ) -> Option<Job> {
-    let wanted = match touch::takes_back(wish.in_english()) {
-        true => lock(task).to_take_back(&worker.last).map(Wanted::from),
-        false => goes_back_or_again(wish, &lock(task), &worker.last)
-            .or_else(|| inserts_again(wish, &worker.last).then_some(Wanted::InsertAgain))
-            .or_else(|| preset_or_picture(wish, meaning, worker)),
-    };
+    let wanted = wanted(wish, meaning, worker, &lock(task));
     if wanted.is_none() && !matches!(meaning, Meaning::Take(_) | Meaning::Find(_)) {
         worker.last.is_about_something_else();
     }
     Some(worker.about_pictures(wish.clone(), wanted?))
 }
 
-/// The same in words that are only certain right after slides were made or changed. Some can say both, such as "put it back". After "undo
-/// that", they say "do it again".
+fn wanted(wish: &Wish, meaning: &Meaning, worker: &Worker, task: &Task) -> Option<Wanted> {
+    if task.takes_choice_back(wish) {
+        return None; // about how openctrl decides, and not about what was made before
+    }
+    match touch::takes_back(wish.in_english()) {
+        true => task.to_take_back(&worker.last).map(Wanted::from),
+        false => goes_back_or_again(wish, task, &worker.last)
+            .or_else(|| inserts_again(wish, &worker.last).then_some(Wanted::InsertAgain))
+            .or_else(|| preset_or_picture(wish, meaning, worker)),
+    }
+}
+
+/// Whether these words come here although they say nothing that openctrl knows without what was done before. Then no AI has to think about
+/// them while the person still speaks.
+pub(super) fn needs_no_ai(wish: &Wish, worker: &Worker, task: &Task) -> bool {
+    task.takes_choice_back(wish) || wanted(wish, &Meaning::Unknown, worker, task).is_some()
+}
+
+/// The same in words that are only certain right after slides were made or changed, or a picture was saved. Some can say both, such as
+/// "put it back". After "undo that", they say "do it again", and for a picture they say nothing.
 fn goes_back_or_again(wish: &Wish, task: &Task, last: &Last) -> Option<Wanted> {
     if let Some(again) = task.to_do_again(wish, last) {
         return Some(match again {
@@ -133,10 +147,11 @@ fn goes_back_or_again(wish: &Wish, task: &Task, last: &Last) -> Option<Wanted> {
             Again::Picture(went) => Wanted::BringBack(went),
         });
     }
-    let wanted = task.to_take_back(last).filter(|_| goes_back(wish));
-    wanted
-        .map(Wanted::from)
-        .filter(|it| matches!(it, Wanted::Slides(_)))
+    let wanted = task.to_take_back(last).filter(|undo| match undo {
+        Undo::Slides(_) => goes_back(wish),
+        Undo::Picture(_) => surely_goes_back(wish),
+    });
+    wanted.map(Wanted::from)
 }
 
 impl From<Undo> for Wanted {
@@ -567,6 +582,7 @@ impl Task {
         }
         self.next.clear();
         self.instead = None;
+        self.chose_beside = None;
         self.number += 1;
         self.wish = Some(wish.clone());
         self.show = Some(show);

@@ -1,7 +1,8 @@
 # Pictures and videos: take, edit, find again
 
-Date: 2027-01-01. Status: steps 2 to 7 are built for 0.4.0 and tested with made-up pictures and sound. Nothing was tried with a real
-screen, microphone or camera yet, and on Windows it has only been compiled. What is missing stands in [Still open](#still-open). The
+Date: 2027-01-01. Status: steps 2 to 7 are built for 0.4.0 and tested with made-up pictures and sound. On one Mac, tests have recorded
+the real screen and the sound of the computer, and have cut and saved that. On Windows, recording, cutting and saving videos pass their
+tests on two servers. Nothing was tried with a real microphone or camera yet. What is missing stands in [Still open](#still-open). The
 owner asked for the complete set, with videos and their sound in the same version, and builds it on a Mac. Every tool, its settings
 and the screens stand in [the design](../design/pictures-and-videos.md).
 
@@ -119,14 +120,17 @@ The lessons of 0.3.0 stand in [Windows from a Mac](../developers/building-and-te
 | A yellow frame | Before build 20348, so on every Windows 10, the system draws one around what is recorded, and no app can switch it off | Say so in the guide. Look whether it gets into the video | [Manual](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.graphicscapturesession.isborderrequired) |
 | openctrl's own windows | They can be left out since Windows 10 version 2004. Before, a black area stays | The sign of the recording uses what `Hidden` in `picture.rs` does | Here, and [manual](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity) |
 | MP4 | The part for it, Media Foundation, is missing on the N editions until the person installs a package | Load it only when a video is wanted, or openctrl may not even start there. Say in words what is missing | [Manual](https://support.microsoft.com/en-us/topic/78cfeea5-c7d9-4aa8-b38f-ee4df1392009), the start is to try |
-| Size of a video | By its manual Windows reads at most 4096 x 2304, and 3840 x 2160 with 30 pictures a second. A Mac takes an upright screen, too | On Windows a larger or a higher screen is recorded smaller, so 1440 x 2560 becomes 1296 x 2304. An ignored test says what a computer really takes | [Manual](https://learn.microsoft.com/en-us/windows/win32/medfound/h-264-video-decoder), more is to try |
+| Size of a video | By its manual Windows reads at most 4096 x 2304, and 3840 x 2160 with 30 pictures a second. A Mac takes an upright screen, too | On Windows a larger or a higher screen is recorded smaller, so 1440 x 2560 becomes 1296 x 2304. An ignored test says what a computer really takes | [Manual](https://learn.microsoft.com/en-us/windows/win32/medfound/h-264-video-decoder). Both servers also write and read upright ones, up to 2304 x 4096. More is to try |
+| Order of the pictures | By its manual the encoder does not look at later pictures by itself. In truth every second one waits for the next, and all times are one picture too late | Tell it not to, and ask whether it has heard that. Otherwise take the simple profile, which has no such pictures. A picture out of order ends the file with an error | Here |
+| Several sounds in one MP4 | Windows lists the tracks in an order of its own, the last one first, and the manual promises none. It names them only by counting | Each track says something in the file that no other one says. It is looked for there, and never by its place in the list | Here |
+| A recorded window that becomes larger | One more picture of the old size comes after Windows was told the new one. Whoever copies more than it has loses the graphics card, and then a thread of Windows ends the whole app | Ask each picture for its own size before copying. Close the old way to the screen before a new one is opened | Here, and [manual](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-copysubresourceregion) |
 | MP4 on the computer of the checks | A Windows server normally comes without that part | Ask it with `Get-WindowsFeature Server-Media-Foundation`. If it is missing, the job installs it first. Look whether that needs a new start | [Manual](https://learn.microsoft.com/en-us/windows-server/administration/server-core/server-core-roles-and-services) |
 | Sound of the computer | While nothing plays, nothing arrives, not even silence | Fill the gap by the clock, or the sound runs ahead of the picture. A test records a silent part in the middle | Reports, and here for one app |
 | Sound of one app | Promised only from Windows 11 on | On Windows 10 offer the sound of the whole computer, and say why | Here |
 | Words in a picture | Only in languages that are installed, and there may be none | The library says that it cannot search in pictures, instead of finding nothing | Here |
 | Clipboard | Apps take different formats of a picture, and some lose what is see-through | Put PNG and a bitmap there, and try mail, a text program and a chat app | To try |
 | Names of files | `: ? * < > \| " / \` are forbidden, and so are a few names and a dot at the end | One function for both systems makes the name out of spoken words | Manual |
-| A file that is open elsewhere | It cannot be replaced | Write a new file beside it, then change places. If that fails, keep the new one and say so | To try |
+| A file that is open elsewhere | It cannot be replaced, and a video that somebody still writes cannot be read | Write a new file beside it, then change places. If that fails, keep the new one and say so. Finishing a video waits until its file is closed | Here for reading, the rest is to try |
 | Fonts | The font of a Mac is not there | Keep the name of the font and a second choice in the mark. Tests draw with a font that they bring along | To try |
 | Colors | A Mac screen shows more colors than most others | Change to sRGB when the picture is taken, or the same red differs. Look at a Windows screen with HDR, too | To try |
 | Camera and microphone | One switch in the settings of Windows, and no question appears | If nothing comes, name that switch in words | Here for the microphone |
@@ -174,13 +178,13 @@ Each row goes away in the commit that does it. What changes the look needs a dra
 
 | What | How it is today |
 |---|---|
-| Trying all of it | On a real screen with a real microphone and camera, on a Mac and on Windows 10 and 11: [what to try](../audit/windows/tests-for-0.4.0.md) |
+| Trying all of it | By voice and by hand, with a real microphone and camera, on a Mac and on Windows 10 and 11: [what to try](../audit/windows/tests-for-0.4.0.md) |
 | The window for cutting | It has more in it than its drawing. The owner sees both side by side and decides which one changes |
 | An area while a task runs | "Record the screen" and "record this window" begin beside a task, "record an area" does not: the darker screen would stand in the way of the task. openctrl says what to say instead |
-| Recording only sound with the mouse | Only by voice. It needs a place in the bar for taking, for example beside "Whole screen" when "Video" is chosen |
+| A hidden app in the Dock of a Mac | A window that is minimized shows a small picture of itself there, also one of an app that has to stay out. In a video of the whole screen one sees that small picture, and probably in a picture, too. To cover it, openctrl has to find out where it is in the Dock |
 | A file for each picture | Decided was the library and a file in the folder for screenshots. Today, "take a picture" puts it only into the library, and "save it" makes the file. "Take a screenshot" does both. The owner decides whether that may stay |
 | Hindi and Tamil | Nobody who speaks them has checked the words |
-| Opening a file by its name | "Open a file" shows the dialog of the system. openctrl does not look for a file by the name that somebody says |
+| Opening a file by its name | "Open a file" and adding a picture from a file show the dialog of the system, and openctrl does not look for a file by the name that somebody says. The dialog belongs to openctrl, and every look of it goes past its own windows. So nobody can choose a file there by voice, which breaks the rule that everything can be done without hands. It needs a list of files that fit what somebody says, such as "open the photo of the cabin from my downloads", and a drawing of that. The owner decides whether it comes before 0.4.0 |
 | Saving as JPEG or PDF with the mouse | Only by voice. The button saves a PNG. It needs a place in the editor and in the menu of the library |
 | Presets with the mouse | They are kept, renamed and forgotten by voice only. It needs a drawing |
 | A shortcut for a preset | It has a name and no keys yet |

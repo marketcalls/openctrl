@@ -3,6 +3,7 @@
 use crate::percentile;
 use crate::runner::{Kind, Run, Verdict};
 use crate::task::{Group, Task};
+use crate::{quick, spent};
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -128,6 +129,12 @@ pub fn summary(setup: &Setup, tasks: &[&Task], runs: &[Run]) -> String {
         let runs = runs.iter().filter(|run| run.kind == kind);
         text += &costs(title, &runs.collect::<Vec<_>>());
     }
+    let kinds = KINDS.map(|(kind, title)| {
+        let runs = runs.iter().filter(|run| run.kind == kind);
+        (title, runs.collect())
+    });
+    text += &spent::section(&kinds);
+    text += &quick::section(&kinds);
     text += &each_task(tasks, runs);
     text += &failures(runs);
     text
@@ -158,6 +165,7 @@ fn about(setup: &Setup, runs: &[Run]) -> String {
     } else {
         models.join(", ")
     };
+    let ways = quick::ways(runs).unwrap_or("not reported".into());
     let rest = setup.rest.map_or("not measured".into(), |rest| {
         format!(
             "{:.1} MB of memory at most, {:.3}% of one core, over {} minutes",
@@ -170,7 +178,7 @@ fn about(setup: &Setup, runs: &[Run]) -> String {
     };
     format!(
         "| | |\n|---|---|\n| Computer | {} |\n| System | {} |\n| openctrl | {}, {:.1} MB on the disk |\n\
-         | AI model | {models} |\n| Questions | {questions} |\n\
+         | AI model | {models} |\n| Who decides | {ways} |\n| Questions | {questions} |\n\
          | At rest | {rest} |\n| Runs | {} per task for the first time, and as many repeated |\n\n",
         setup.hardware, setup.system, setup.version, setup.app_mb, setup.runs_per_task
     )
@@ -286,6 +294,8 @@ fn costs(title: &str, runs: &[&Run]) -> String {
     let runs: Vec<_> = measured(runs).collect();
     let sum = |value: fn(&Run) -> u64| runs.iter().map(|run| value(run)).sum::<u64>();
     let calls = sum(|run| run.ai_calls.into());
+    // A decision model tells its cost once for each run.
+    let bills = calls + sum(|run| (run.quick.questions > 0).into());
     let without_price = sum(|run| run.calls_without_price.into());
     // Without an end nobody knows whether everything was reported.
     let all_reported = runs
@@ -294,9 +304,9 @@ fn costs(title: &str, runs: &[&Run]) -> String {
     let at_least = |all: bool| if all { "" } else { "at least " };
     let calls_known = at_least(all_reported);
     let dollars: f64 = runs.iter().map(|run| run.dollars).sum();
-    let cost = match calls {
+    let cost = match bills {
         0 if all_reported => "$0".into(),
-        calls if calls == without_price => "not reported".into(),
+        bills if bills == without_price => "not reported".into(),
         _ => format!(
             "{}${dollars:.4}",
             at_least(all_reported && without_price == 0)
@@ -677,6 +687,23 @@ mod tests {
         two.claimed = None;
         let text = summary_of(&[one, two]);
         assert_eq!(row(&text, 0, "First time")[3], "at least 4");
+    }
+
+    /// An order that a decision model did alone needed no AI, and was not free.
+    #[test]
+    fn a_decision_model_is_part_of_the_cost_and_has_a_table_of_its_own() {
+        let mut run = correct("rename-file", Kind::First, 1, 1000);
+        (run.quick.questions, run.quick.pressed) = (2, 1);
+        (run.sent_tokens, run.dollars) = (900, 0.0002);
+        run.way = Some("decisions_first/gemini".into());
+        let text = summary_of(std::slice::from_ref(&run));
+        let costs = row(&text, 0, "First time");
+        assert_eq!((&*costs[3], &*costs[6]), ("0", "$0.0002"));
+        assert!(text.contains("## Quick decisions"), "{text}");
+        let decides = "| Who decides | decisions_first/gemini |";
+        assert!(text.contains(decides), "{text}");
+        (run.dollars, run.calls_without_price) = (0.0, 1);
+        assert_eq!(row(&summary_of(&[run]), 0, "First time")[6], "not reported");
     }
 
     #[test]

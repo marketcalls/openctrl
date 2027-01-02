@@ -8,6 +8,7 @@ mod act;
 mod arrange;
 mod ax;
 mod clipboard;
+pub(crate) mod closed;
 mod dates;
 mod dials;
 #[cfg(test)]
@@ -20,6 +21,7 @@ pub(crate) mod keep;
 mod keys;
 mod kind;
 mod layout;
+pub(crate) mod listener;
 mod menu;
 mod more;
 #[cfg(test)]
@@ -279,7 +281,8 @@ impl Mac {
         look.before_caret = focus.and_then(before_caret);
         if others {
             let front_window = front.window.as_ref().map(|it| &it.0);
-            let others = self.windows.others(front_window, self.only);
+            let app = front.app.pid;
+            let others = self.windows.others(app, front_window, self.only);
             (look.others, look.silent_browsers) = (others.windows, others.silent_browsers);
             if let (Some(window), false) = (&look.window, look.others.is_empty()) {
                 arrange::say_where(window, &mut look.others, &arrange::whole_displays());

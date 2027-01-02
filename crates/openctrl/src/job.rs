@@ -1,27 +1,27 @@
 //! One task with the AI, from the person's words to the last scene.
 
+mod call;
+mod early;
 mod ended;
 mod meter;
 mod needs;
+mod or_text;
 
-use crate::clip::NotYet;
-use crate::draft::{Ahead, Draft, OnlyLooks, StillSpeaks};
+use crate::draft::{Ahead, Draft};
 use crate::ending::{self, Problem, problem};
 use crate::engine::numbers::Numbers;
 use crate::engine::taking::Command;
 use crate::engine::taking::sending::{Handed, OnClipboard};
 use crate::face::{Face, Meant};
 use crate::services::AboutAi;
-use crate::slides::{Deed, OneCommand, OnlyTells, presenter};
+use crate::slides::{Deed, OneCommand, presenter};
 use openctrl_core::action::{Action, Dial};
-use openctrl_core::ai::Ai;
-use openctrl_core::hearing::Hears;
+use openctrl_core::decisions::DecisionsFrom;
 use openctrl_core::learned::{Played, Player};
 use openctrl_core::local::{Local, says_it_is_brighter, speaks_of_a_photo};
 use openctrl_core::privacy::Mark;
-use openctrl_core::safety::Told;
-use openctrl_core::screen::{Desktop, InFront, Look, Signal, Trouble};
-use openctrl_core::slides::Presenter;
+use openctrl_core::safety::{Told, Verdict};
+use openctrl_core::screen::{Desktop, InFront, Look, Signal, Target, Trouble};
 use openctrl_core::task::{
     Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Worker,
 };
@@ -53,6 +53,7 @@ pub fn computer(tools: &dyn Tools) -> Computer {
         today,
         itself: tools.about_itself(),
         thinks: tools.thinks(),
+        decides: tools.decides(),
     }
 }
 
@@ -97,6 +98,19 @@ enum AtOnce {
     Ai(AboutAi),
     /// A picture of the screen, or what becomes of it.
     Picture(Command),
+    /// What comes out of a sum.
+    Sum(String),
+}
+
+/// What came of it by the AI.
+struct Worked {
+    report: Report,
+    /// What could be spent when it began.
+    first: Budget,
+    /// Dollars of this task that are added to the day by now.
+    counted: f64,
+    /// Which decision model took part.
+    decides: Option<DecisionsFrom>,
 }
 
 impl Job {
@@ -202,40 +216,6 @@ impl Job {
         self.draft = draft;
     }
 
-    /// Asks the AI what it would ask it first, as long as nothing else could come before that. Changes nothing.
-    pub fn think_ahead(
-        mut self,
-        tools: &dyn Tools,
-        ai: &dyn Ai,
-        signal: &Signal,
-        computer: Computer,
-    ) {
-        let Some(wish) = &self.fresh else { return };
-        let needs_no_ai = self.local.is_some()
-            || self.own_microphone(tools).is_some()
-            || tools.learned(&wish.words).is_some();
-        let (false, Ok(desktop), Ok(rules)) = (needs_no_ai, tools.desktop(), tools.rules()) else {
-            return;
-        };
-        self.rest.has_opened(self.opened);
-        // The AI hears of it now as well, or it would be asked something else later. Nothing is recorded yet.
-        let hears = tools.hears().map(|_| &NotYet as &dyn Hears);
-        let slides = tools.slides().map(|it| OnlyTells(it.begins(None)));
-        let mut worker = Worker {
-            desktop: &mut OnlyLooks(desktop),
-            ai,
-            person: &mut StillSpeaks { asks: tools.asks() },
-            judge: &|action, target, told| rules.judge(action, target, told),
-            signal,
-            budget: tools.budget(),
-            computer,
-            workshop: None, // what the AI writes waits until they have finished speaking
-            hears,
-            presenter: slides.as_ref().map(|it| it as &dyn Presenter),
-        };
-        worker.go_on(self.rest);
-    }
-
     /// These commands wait until it is done.
     pub fn comes_before(&mut self, next: Vec<String>) {
         self.next = next;
@@ -329,6 +309,9 @@ impl Job {
         if let Some(ended) = self.at_once(tools, face, signal, begins, typed)? {
             return Ok(Some(ended));
         }
+        if let Some(ended) = self.names_a_way(tools, face, signal, begins, typed)? {
+            return Ok(Some(ended));
+        }
         if let Some(last) = typed.take()
             && let Some(ended) = self.perhaps_text(last, tools, face, signal, begins, typed)?
         {
@@ -364,6 +347,17 @@ impl Job {
             return Ok(ended);
         }
         self.local = None; // from here on, it is a task like any other
+        self.as_a_task(tools, face, signal, begins)
+    }
+
+    /// As it was done before, if there is something for exactly these words. Otherwise, or if that does not work any more, by the AI.
+    fn as_a_task(
+        &mut self,
+        tools: &dyn Tools,
+        face: &mut Face,
+        signal: &Signal,
+        begins: &dyn Fn(bool),
+    ) -> Result<Ended, Problem> {
         let known = self.fresh.as_ref();
         // The person did not say these words themselves, and in English they may have meant something else.
         let known = known.filter(|wish| wish.translated_from.is_none());
@@ -381,7 +375,6 @@ impl Job {
         let judge = |action: &_, target: &_, told: &_| {
             lent.judge(action, target, || rules.judge(action, target, told))
         };
-        let first = tools.budget();
         if let Some(task) = known {
             let mut player = Player {
                 desktop: &mut *desktop,
@@ -395,22 +388,45 @@ impl Job {
             }
         }
         let ai = ready.map_or_else(ai, Ok)?;
+        let worked = self.by_the_ai(ai, &mut *desktop, &judge, tools, face, signal);
+        if let Some(why) = lent.why_not() {
+            let ended = self.over(Outcome::Said(why.into()), tools);
+            return Ok(ended.with_slides(self.slides.clone()));
+        }
+        Ok(self.came_to(worked, face.progress().clone(), tools))
+    }
+
+    fn by_the_ai(
+        &mut self,
+        ai: Service,
+        desktop: &mut dyn Desktop,
+        judge: &dyn Fn(&Action, &Target, &Told) -> Verdict,
+        tools: &dyn Tools,
+        face: &mut Face,
+        signal: &Signal,
+    ) -> Worked {
+        let first = tools.budget();
         let draft = self.draft.take();
         if let Some(draft) = &draft {
             self.rest.hides_like(draft.mark.clone());
         }
+        let wish = self.fresh.clone().unwrap_or_default();
+        let decisions = tools.decisions().map(|it| match &draft {
+            Some(draft) => draft.decides(it, &wish),
+            None => it,
+        });
+        let decides = decisions.as_ref().map(|it| it.from());
         let known = draft.as_ref().and_then(Draft::computer);
         let computer = known.unwrap_or_else(|| computer(&*tools));
-        let words = self.fresh.as_ref().map(|wish| wish.words.as_str());
-        let ai = Ahead::new(ai, draft, words.unwrap_or_default());
-        let meter = Meter::new(&ai, tools, self.counted);
+        let ai = Ahead::new(ai, draft, wish);
+        let meter = Meter::new(&ai, decisions.clone(), tools, self.counted);
         let (workshop, hears) = (tools.workshop(), tools.hears());
         let slides = self.presents(tools);
         let mut worker = Worker {
-            desktop: &mut *desktop,
+            desktop,
             ai: &meter,
             person: face,
-            judge: &judge,
+            judge,
             signal,
             budget: Budget {
                 per_day: first.per_day + self.more,
@@ -421,20 +437,21 @@ impl Job {
             workshop: workshop.as_deref(),
             hears: hears.as_deref(),
             presenter: presenter(slides.as_ref()),
+            decisions,
         };
         let mut rest = std::mem::replace(&mut self.rest, Rest::new(Told::default()));
         rest.comes_before(std::mem::take(&mut self.next));
         rest.has_opened(std::mem::take(&mut self.opened));
         let report = worker.go_on(rest);
         meter.count(); // the service may have told more by now
-        let counted = meter.counted.get();
         let did = slides.and_then(|it| it.did());
         self.slides = did.or(self.slides.take());
-        if let Some(why) = lent.why_not() {
-            let ended = self.over(Outcome::Said(why.into()), tools);
-            return Ok(ended.with_slides(self.slides.clone()));
+        Worked {
+            report,
+            first,
+            counted: meter.counted.get(),
+            decides,
         }
-        Ok(self.came_to(report, face.progress().clone(), counted, first, tools))
     }
 
     /// Writes presentations for this task, and the newest picture is the one that goes along with it.
@@ -469,15 +486,13 @@ impl Job {
         }
     }
 
-    /// What the AI came to. `first` is what it could spend when it began, and `counted` what it has spent.
-    fn came_to(
-        &mut self,
-        report: Report,
-        progress: Progress,
-        counted: f64,
-        first: Budget,
-        tools: &dyn Tools,
-    ) -> Ended {
+    fn came_to(&mut self, worked: Worked, progress: Progress, tools: &dyn Tools) -> Ended {
+        let Worked {
+            report,
+            first,
+            counted,
+            decides,
+        } = worked;
         // The day may be far over its limit, and then a little more than the limit would still be nothing.
         let over_the_limits = || {
             let day = tools.budget().spent_today - first.per_day;
@@ -485,6 +500,7 @@ impl Job {
         };
         let end = End::from(&report);
         tools.learn(&report);
+        tools.decided(decides, &report.decided);
         tools.ended(&report.outcome, false);
         let more = format!("${:.2}", first.per_command);
         let more = report.rest.is_some().then_some(&*more);
@@ -510,6 +526,7 @@ impl Job {
             slides: self.slides.clone(),
         });
         let scene = with_what_was_found(scene, report.so_far.found_out);
+        let scene = ending::with_news(scene, |has_room| tools.news_of_decisions(has_room));
         Ended {
             job,
             must_be_read: report.must_be_read,
@@ -530,16 +547,26 @@ impl Job {
         let Some((local, told)) = &self.local else {
             return Ok(None);
         };
+        if let AtOnce::Ai(AboutAi::Decide(about)) = local {
+            return self.decides(*about, tools, face, signal, begins, typed);
+        }
         if let AtOnce::Ai(about) = local {
             begins(false);
             let outcome = match about {
                 AboutAi::Use(name) => Outcome::Done(tools.think_with(name)?),
                 AboutAi::Which => Outcome::Said(tools.which_ai()),
                 AboutAi::Think(effort) => Outcome::Done(tools.think(*effort)?),
+                AboutAi::Decide(_) => return Ok(None), // done above
             };
             return Ok(Some(self.over(outcome, tools)));
         }
-        if self.is_about_a_photo(local) && matches!(tools.ai(), Ok(Some(_))) {
+        if let AtOnce::Sum(answer) = local {
+            let answer = answer.clone();
+            let says = || Ok(Outcome::Said(answer.clone()));
+            return self.or_text(&says, tools, face, signal, begins, typed);
+        }
+        let is_for_the_ai = self.is_about_a_photo(local) && matches!(tools.ai(), Ok(Some(_)));
+        if is_for_the_ai || self.is_about_everybody_in_a_call(tools) {
             return Ok(None);
         }
         let mut desktop = tools.desktop()?;
@@ -561,7 +588,7 @@ impl Job {
                 None => Touched::Over(local.carry_out(told, &mut hands)),
             },
             AtOnce::Touch(touch) => touch.carry_out(told, system(), &mut hands, typed),
-            AtOnce::Ai(_) | AtOnce::Picture(_) => return Ok(None), // done above
+            AtOnce::Ai(_) | AtOnce::Picture(_) | AtOnce::Sum(_) => return Ok(None), // done above
         };
         let outcome = match touched {
             Touched::Over(outcome) => outcome,
@@ -790,21 +817,6 @@ impl Job {
         spoken_of.is_some_and(speaks_of_a_photo)
     }
 
-    /// Whoever says "mute" while others hear them does not mean the loudspeaker.
-    fn about_a_call(&self, local: &Local, tools: &dyn Tools) -> Option<Touch> {
-        let is_mute = matches!(local, Local::Adjust(Dial::SoundOff | Dial::SoundOn));
-        is_mute.then(|| self.own_microphone(tools))?
-    }
-
-    fn own_microphone(&self, tools: &dyn Tools) -> Option<Touch> {
-        let wish = self.fresh.as_ref()?;
-        let is_meant = |text: &str| touch::in_a_call(text, vec![]).is_some();
-        let words = [wish.in_english(), &wish.words]
-            .into_iter()
-            .find(|it| is_meant(it))?;
-        touch::in_a_call(words, tools.call()?)
-    }
-
     /// Whoever has just let openctrl type something may only have taken a breath. Then "delete the old version" is a sentence for
     /// Sam and no order, and nobody but the person can tell. Nothing if it is an order.
     fn perhaps_text(
@@ -948,7 +960,7 @@ fn with_what_was_found(scene: Scene, found_out: Option<String>) -> Scene {
     }
 }
 
-fn told(wish: &Wish) -> Told {
+pub fn told(wish: &Wish) -> Told {
     Told {
         words: Some(wish.words.clone()),
         english: wish.english.clone(),
@@ -1003,12 +1015,21 @@ pub fn no_ai() -> Problem {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::decisions::{self, Health};
+    use crate::draft::fake::{Decisions, FakeModel};
     use crate::engine::taking::tests::fake::{Board, Library};
     use crate::face::{PATIENCE, face};
     use crate::films::tests::Recorder;
+    use crate::home;
+    use crate::services::tests::FakeStore;
     use crate::slides::Slides;
-    use openctrl_core::ai::{AiTrouble, Reply, Request, Step, Thought, Turn, Usage};
-    use openctrl_core::hearing::{self, Heard};
+    use openctrl_core::AboutDeciding;
+    use openctrl_core::ai::{
+        Ai, AiTrouble, DecisionModel, DecisionRequest, Goal, Picked, Reply, Request, Sorted, Step,
+        Thought, Turn, Usage,
+    };
+    use openctrl_core::decisions::{Deciding, DecisionsFrom, KeyOf};
+    use openctrl_core::hearing::{self, Heard, Hears};
     use openctrl_core::insert::Loan;
     use openctrl_core::learned::{Memory, Record, Task};
     use openctrl_core::passage;
@@ -1019,8 +1040,9 @@ pub mod tests {
         Control, ControlId, InFront, Picture, Place, Role, Running, Settled, Target, Trouble,
         Window, WindowId, Word,
     };
+    use openctrl_core::settings::Settings;
     use openctrl_core::taking::{NotTaken, Take, Taken};
-    use openctrl_core::task::{ForGood, SoFar};
+    use openctrl_core::task::{Decided, ForGood, Report, SoFar};
     use openctrl_desktop::Press;
     use openctrl_ui::{Films, Pictures, Show};
     use std::any::Any;
@@ -1028,6 +1050,7 @@ pub mod tests {
     use std::ops::ControlFlow;
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
+    use std::thread;
     use std::time::{Instant, SystemTime};
 
     /// A notes app with one button, an AI that says what the test wrote down, and a purse.
@@ -1037,7 +1060,7 @@ pub mod tests {
     #[derive(Default)]
     pub struct Inside {
         /// The threads on which the line to the AI was opened.
-        pub warmed: Mutex<Vec<std::thread::ThreadId>>,
+        pub warmed: Mutex<Vec<thread::ThreadId>>,
         /// How often somebody wanted the AI, which needs its key.
         pub connected: Mutex<usize>,
         /// How often it was asked for all windows.
@@ -1048,6 +1071,8 @@ pub mod tests {
         /// What all replies have cost.
         pub paid: Mutex<Option<f64>>,
         pub asked: Mutex<usize>,
+        /// How often a task went on with a reply from before it.
+        pub taken_over: Mutex<usize>,
         pub pressed: Mutex<usize>,
         /// The apps that a task has opened.
         pub opened: Mutex<Vec<String>>,
@@ -1066,6 +1091,21 @@ pub mod tests {
         pub thinks_with: Mutex<Vec<String>>,
         /// How long the AI should think.
         pub thinks: Mutex<Option<Thought>>,
+        /// Who decides what comes next.
+        pub decides: Mutex<Deciding>,
+        /// Where decisions come from, if the person chose that.
+        pub decisions_from: Mutex<Option<DecisionsFrom>>,
+        /// What a decision model says, wherever it is. Without it, there is none.
+        pub decisions: Mutex<Option<Arc<Decisions>>>,
+        pub keys: FakeStore,
+        pub health: Arc<Health>,
+        pub undo: decisions::Undo,
+        /// Where the settings are. Only how it decides is read from there. Without it, that is in the fields here.
+        pub folder: Mutex<Option<PathBuf>>,
+        /// What the person copied.
+        pub copied: Mutex<String>,
+        /// What they said about that.
+        pub about_deciding: Mutex<Vec<AboutDeciding>>,
         /// How long it could think for each request.
         pub thought: Mutex<Vec<Thought>>,
         /// The apps that use a microphone.
@@ -1089,6 +1129,8 @@ pub mod tests {
         pub no_questions: Mutex<bool>,
         /// There is something to pay in the window, and nothing to delete.
         pub has_a_bill: Mutex<bool>,
+        /// The next press brings up another page, with that on it.
+        pub leads_to_a_bill: Mutex<bool>,
         /// Otherwise it is a person.
         pub a_program_presses: Mutex<bool>,
         /// The person presses Stop as soon as something was pressed.
@@ -1133,6 +1175,9 @@ pub mod tests {
         pub unreadable: Mutex<bool>,
         /// The app in front does not answer.
         pub cannot_look: Mutex<bool>,
+        /// How long each look takes, and how long the AI thinks before its first step, if nobody stops it.
+        pub looks_for: Mutex<Duration>,
+        pub thinks_for: Mutex<Duration>,
         /// Where software is written. Without it, nobody can.
         pub projects: Mutex<Option<PathBuf>>,
         /// What is said in the clip. Without it, nobody can listen. And how often somebody did.
@@ -1241,6 +1286,25 @@ pub mod tests {
         fn day(&self) -> f64 {
             self.0.spent.lock().unwrap().iter().sum()
         }
+
+        /// Only how it decides.
+        fn settings(&self) -> Settings {
+            if let Some(folder) = &*self.0.folder.lock().unwrap() {
+                return home::look(folder).unwrap();
+            }
+            Settings {
+                decides: *self.0.decides.lock().unwrap(),
+                decisions_from: *self.0.decisions_from.lock().unwrap(),
+                ..Settings::default()
+            }
+        }
+
+        /// A decision model that says this, for somebody with a key for it.
+        pub fn with_decisions(&self, way: Deciding, decisions: &Arc<Decisions>) {
+            *self.0.decides.lock().unwrap() = way;
+            *self.0.decisions.lock().unwrap() = Some(decisions.clone());
+            decisions::tests::has_key_of(&self.0.keys, KeyOf::Google);
+        }
     }
 
     pub fn press() -> Step {
@@ -1281,6 +1345,49 @@ pub mod tests {
 
         fn thinks(&self) -> Option<Thought> {
             *self.0.thinks.lock().unwrap()
+        }
+
+        fn decides(&self) -> Deciding {
+            self.settings().decides
+        }
+
+        fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
+            let says = self.0.decisions.lock().unwrap().clone()?;
+            let makes = |from, key: &str| {
+                Arc::new(FakeModel::new(from, key, says.clone())) as Arc<dyn DecisionModel>
+            };
+            let (keys, health) = (&self.0.keys, &self.0.health);
+            decisions::model(&self.settings(), self.day(), keys, health, &makes)
+        }
+
+        fn news_of_decisions(&self, has_room: bool) -> Option<String> {
+            decisions::news(&self.settings(), &self.0.keys, &self.0.health, has_room)
+        }
+
+        fn may_mean(&self, about: AboutDeciding) -> bool {
+            decisions::may_mean(about, &self.settings(), &self.0.keys)
+        }
+
+        fn decide(&self, about: AboutDeciding, _: &Signal) -> Result<Outcome, Problem> {
+            self.0.about_deciding.lock().unwrap().push(about);
+            let folder = self.0.folder.lock().unwrap().clone();
+            if let Some(folder) = &folder {
+                let service = self.0.decisions.lock().unwrap().clone().unwrap();
+                let speaks = decisions::tests::Speaks {
+                    folder,
+                    spent_today: self.day(),
+                    keys: &self.0.keys,
+                    health: &self.0.health,
+                    tries: &|_, key| service.lets_in(key),
+                    copied: &self.0.copied,
+                    undo: &self.0.undo,
+                };
+                return speaks.about(about);
+            }
+            if let AboutDeciding::Way(way) = about {
+                *self.0.decides.lock().unwrap() = way;
+            }
+            Ok(Outcome::Said("It is another way now.".into()))
         }
 
         fn think(&self, effort: Option<Thought>) -> Result<String, Problem> {
@@ -1448,8 +1555,16 @@ pub mod tests {
             self.0.presents.lock().unwrap().push(request.presents);
             self.0.day.lock().unwrap().push(self.day());
             drop(self.0.thinking.lock());
-            if signal.check() == Err(Trouble::Stopped) {
-                return Err(AiTrouble::Stopped);
+            let end = Instant::now() + *self.0.thinks_for.lock().unwrap();
+            loop {
+                if signal.check() == Err(Trouble::Stopped) {
+                    return Err(AiTrouble::Stopped);
+                }
+                let left = end.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break;
+                }
+                thread::sleep(left.min(Duration::from_millis(5)));
             }
             let reply = self.0.replies.lock().unwrap().pop_front();
             for step in reply.unwrap_or(Err(AiTrouble::Other("Nothing prepared".into())))? {
@@ -1467,6 +1582,10 @@ pub mod tests {
 
         fn sees(&self) -> bool {
             *self.0.sees.lock().unwrap()
+        }
+
+        fn is_taken_over(&self) {
+            *self.0.taken_over.lock().unwrap() += 1;
         }
 
         fn used(&self) -> Usage {
@@ -1500,6 +1619,7 @@ pub mod tests {
             if *self.0.cannot_look.lock().unwrap() {
                 return Err(Trouble::NoAnswer);
             }
+            thread::sleep(*self.0.looks_for.lock().unwrap());
             let place = |y, width, height| Place {
                 x: 0.0,
                 y,
@@ -1603,7 +1723,7 @@ pub mod tests {
                         ..Target::default()
                     });
                 }
-                Action::Arrange(..) => {
+                Action::Arrange(..) | Action::WaitFor(..) => {
                     return Ok(Target {
                         app: app(),
                         window: look.window.clone(),
@@ -1636,6 +1756,11 @@ pub mod tests {
             if let Action::FocusWindow(WindowId(1)) = it.action() {
                 *self.0.other_window.lock().unwrap() = None;
                 return Ok(None);
+            }
+            // Nothing ever appears here.
+            if let Action::WaitFor(words, limit) = it.action() {
+                thread::sleep(*limit);
+                return Err(Trouble::Failed(format!("{words} did not appear")));
             }
             if let Action::OpenApp(name) = it.action() {
                 self.0.opened.lock().unwrap().push(name.clone());
@@ -1684,6 +1809,10 @@ pub mod tests {
             *self.0.pressed.lock().unwrap() += 1;
             let changes = std::mem::take(&mut *self.0.changes.lock().unwrap());
             *self.0.title.lock().unwrap() += &changes;
+            if std::mem::take(&mut *self.0.leads_to_a_bill.lock().unwrap()) {
+                *self.0.title.lock().unwrap() += " and a bill";
+                *self.0.has_a_bill.lock().unwrap() = true;
+            }
             if *self.0.stops.lock().unwrap() {
                 signal.stop();
             }
@@ -1790,13 +1919,48 @@ pub mod tests {
         let tools = FakeTools::default();
         let bill = |dollars| *tools.0.paid.lock().unwrap() = Some(dollars);
         bill(4.0); // of other tasks
-        let meter = Meter::new(&tools, &tools, 0.25);
+        let meter = Meter::new(&tools, None, &tools, 0.25);
         for (paid, day) in [(4.0, 0.0), (4.5, 0.5), (4.5, 0.5), (4.375, 0.375)] {
             bill(paid);
             meter.count();
             assert_eq!(tools.day(), day);
         }
         assert_eq!(meter.counted.get(), 0.25 + 0.375);
+    }
+
+    /// It has its own bill, and the limit of the day is for everything that openctrl spends.
+    #[test]
+    fn what_the_decisions_cost_counts_for_the_day_too() {
+        struct Costs(Mutex<f64>);
+        impl DecisionModel for Costs {
+            fn from(&self) -> DecisionsFrom {
+                DecisionsFrom::Gemini
+            }
+            fn pick(&self, _: &DecisionRequest, _: Goal, _: &Signal) -> Result<Picked, AiTrouble> {
+                unreachable!()
+            }
+            fn sort(&self, _: &DecisionRequest, _: &Signal) -> Result<Sorted, AiTrouble> {
+                unreachable!()
+            }
+            fn used(&self) -> Usage {
+                Usage {
+                    dollars: Some(*self.0.lock().unwrap()),
+                    ..Usage::default()
+                }
+            }
+        }
+        let tools = FakeTools::default();
+        *tools.0.paid.lock().unwrap() = Some(1.0);
+        let decisions = Arc::new(Costs(Mutex::new(0.25)));
+        let meter = Meter::new(&tools, Some(decisions.clone()), &tools, 0.0);
+        *decisions.0.lock().unwrap() = 0.5;
+        meter.count();
+        assert_eq!(tools.day(), 0.25);
+        *tools.0.paid.lock().unwrap() = Some(1.5);
+        meter.count();
+        assert_eq!(tools.day(), 0.75);
+        // The task itself adds them up, so they must not be in the bill of the AI as well.
+        assert_eq!(meter.used().dollars, Some(1.5));
     }
 
     /// The person can let it go on. That allows one more helping, not everything.
@@ -1918,6 +2082,7 @@ pub mod tests {
             },
             must_be_read: false,
             turns: 0,
+            decided: Decided::default(),
             usage: Usage::default(),
             rest: None,
             record: Record::default(),

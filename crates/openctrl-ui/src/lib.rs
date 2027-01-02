@@ -51,8 +51,8 @@ pub use events::Events;
 pub use film::{Files, Frame, Player, Strip, StripNow, ToCut};
 pub use hint::{Help, Hint, say};
 pub use home::{
-    AboutMicrophone, Agent, Choice, Commands, Connected, Connecting, Connects, Costs, Home,
-    KnownAgent, KnownApp, Model, NotConnected, Permission, SavedTask, Service, ServiceAt,
+    AboutMicrophone, Agent, Choice, Commands, Connected, Connecting, Connects, Costs, DecisionKeys,
+    Home, KnownAgent, KnownApp, Model, NotConnected, Permission, SavedTask, Service, ServiceAt,
     SpeechModel, SpeechNow, SpeechService, Understands,
 };
 pub use overlay::Options;

@@ -1,7 +1,7 @@
 //! Ends a recording when the computer goes to sleep, when somebody locks it, and when what is recorded is not there any more. Nobody
 //! knows what is on the screen of a locked computer, and nobody is there who sees the sign of the recording.
 
-use super::lookout::begin;
+use super::lookout;
 use crate::film::Trouble;
 use crate::film::pieces::{Piece, Pieces};
 use crate::session;
@@ -17,14 +17,15 @@ pub(super) struct Watch {
 }
 
 impl Watch {
-    /// `is_there` says whether what is recorded is still there.
-    pub fn open(
+    /// `begin` is called once on the new thread. What it gives back says whether what is recorded is still there.
+    pub fn open<I: FnMut() -> bool>(
         pieces: &Pieces,
-        is_there: impl Fn() -> bool + Send + 'static,
+        begin: impl FnOnce() -> I + Send + 'static,
     ) -> Result<Watch, Trouble> {
         let (end, ended) = channel::<()>();
         let pieces = pieces.clone();
         let work = move || {
+            let mut is_there = begin();
             let mut sleep = Sleep::new(Clocks::now());
             while ended.recv_timeout(EVERY) == Err(RecvTimeoutError::Timeout) {
                 let why = match () {
@@ -40,7 +41,7 @@ impl Watch {
                 return;
             }
         };
-        begin("recording watch", work)?;
+        lookout::begin("recording watch", work)?;
         Ok(Watch { _end: end })
     }
 }

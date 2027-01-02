@@ -114,6 +114,11 @@ impl Bar {
         cx.notify();
     }
 
+    /// Of the line about that, which nobody says a second time.
+    pub(crate) fn tells_who_recognizes(&self) -> Option<usize> {
+        self.instead.map(|why| why.in_words().chars().count())
+    }
+
     /// The person speaks again, so they have read it.
     pub(super) fn forgets_what_was_told(&mut self) {
         self.about_words = None;

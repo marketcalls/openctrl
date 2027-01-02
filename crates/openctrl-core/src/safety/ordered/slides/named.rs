@@ -137,8 +137,8 @@ impl Request {
             "to" | "or" if at > from && self.is_count(at - 1) && self.is_count(at + 1) => true,
             "to" => leads_on && is_in("easy simple quick hard nice fun how", before),
             "of" => leads_on,
-            // "A made in India presentation", and not "a picture in title slide"
-            "in" => leads_on && self.words[at + 1].is_name,
+            // "A made in India presentation", and not "a picture in title slide". Behind "put the first one back in" there is nothing.
+            "in" => leads_on && self.words.get(at + 1).is_some_and(|it| it.is_name),
             "about" => is_in("us me", next),
             "us" | "me" => is_led && is_in("about contact meet join why", before),
             "you" => before == "thank",

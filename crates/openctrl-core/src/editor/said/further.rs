@@ -5,7 +5,7 @@ use super::reading::without_politeness;
 use super::words::{Mark, Word};
 use super::{Seen, about, amount, slides, understand};
 use crate::editor::{At, Order, Said, Which};
-use crate::indian::{orders, pictures, slides as in_indian, taking};
+use crate::indian::{album, orders, pictures, slides as in_indian, taking};
 use crate::touch::{self, Touch};
 
 /// "Hide the mail address and send it to Mara".
@@ -45,25 +45,15 @@ const PICTURE: Named = Named {
         "ஃபோட்டோ",
     ],
     begins: in_indian::PICTURE,
+    is_only_one: false,
 };
 const VIDEO: Named = Named {
     english: "the video|this video|that video|my video|the recording|this recording|that recording|my recording|the clip|this clip|\
-    that clip|my clip",
-    indian: VIDEO_IN_INDIAN,
-    begins: VIDEO_IN_INDIAN,
+    that clip|my clip|the film|this film|that film|my film",
+    indian: in_indian::VIDEO,
+    begins: in_indian::VIDEO,
+    is_only_one: true,
 };
-const VIDEO_IN_INDIAN: &[&str] = &[
-    "video",
-    "recording",
-    "वीडियो",
-    "विडियो",
-    "रिकॉर्डिंग",
-    "வீடியோ",
-    "வீடியோவை",
-    "ரெக்கார்டிங்",
-    "ரெக்கார்டிங்கை",
-    "பதிவை",
-];
 
 /// How people call what they want to send.
 pub(super) struct Named {
@@ -72,6 +62,8 @@ pub(super) struct Named {
     indian: &'static [&'static str],
     /// How they begin there, because in Tamil they grow at their end.
     pub begins: &'static [&'static str],
+    /// Whether that word alone is the one in front. There are pictures of many things, so "फोटो लगाओ" can be about another one.
+    pub is_only_one: bool,
 }
 
 /// Whether somebody is to get the picture that stands in the editor. Ask [`understand`] first: "send it to the back" is an order.
@@ -103,7 +95,11 @@ fn sends_one<'a>(text: &'a str, of: &Named) -> Option<Sends<'a>> {
         let ends = |word: &&Word| !is_and(word);
         let before = words[..at].iter().rev().find(ends);
         let before_it = before.map_or("", |last| text[..last.place.end].trim());
-        if !for_slides && about::is_for_something_else(before_it) {
+        let is_about_another = match for_slides {
+            true => about::takes_a_new_one(before_it),
+            false => about::is_for_something_else(before_it),
+        };
+        if is_about_another {
             return None;
         }
         let begin = match before {
@@ -202,7 +198,9 @@ fn goes_in_indian(text: &str, words: &[Word], whole: &[&str]) -> Option<bool> {
     }
     let is_it = |word: &Word| pictures::is_it(&word.plain);
     let is_of = |all: &[&str], word: &Word| all.contains(&word.plain.as_str());
-    if words.iter().any(|word| is_of(OTHERS, word)) && !words.iter().any(is_it) {
+    let plain: Vec<_> = words.iter().map(|word| word.plain.as_str()).collect();
+    let are_others = words.iter().any(|word| is_of(OTHERS, word)) || album::are_others(&plain);
+    if are_others && !words.iter().any(is_it) {
         return None;
     }
     // All before the words that send.
@@ -215,7 +213,8 @@ fn goes_in_indian(text: &str, words: &[Word], whole: &[&str]) -> Option<bool> {
     Some(words[..verb].iter().any(is_named))
 }
 
-/// "कीमत छुपाओ और मारा को भेजो", "விலையை மறைச்சு மாராவுக்கு அனுப்பு": something has to be done before, and the picture must not go out without that.
+/// "कीमत छुपाओ और मारा को भेजो", "விலையை மறைச்சு மாராவுக்கு அனுப்பு": something has to be done before, and the picture must not
+/// go out without that.
 fn says_more_first(words: &[Word], whole: &[&str]) -> bool {
     /// How a Hindi verb ends in an order, and after that what means "having done" in both.
     const ORDERS: &[&str] = &["ओ", "ो", "इए", "िए", "iye", "ao"];

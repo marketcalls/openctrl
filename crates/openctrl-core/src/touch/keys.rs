@@ -54,6 +54,10 @@ pub enum Wanted {
     /// With an empty line before it.
     NewParagraph,
     CloseWindow,
+    /// "Close this": the page where there are pages, and not the others beside it. Elsewhere the window.
+    CloseThis,
+    /// The button of a player. There is no key for it that is the same everywhere.
+    FullScreenVideo,
     /// The Windows key alone. Only Windows has it.
     Start,
     /// Of a form or a document, and only without one the page from which they came.
@@ -384,8 +388,19 @@ impl Stroke {
             Stroke::Wanted(Wanted::ZoomOut) if system == Some(System::Windows) => {
                 spelled("main minus")
             }
-            Stroke::Wanted(wanted) => spelled(wanted.keys(is_mac)),
+            Stroke::Wanted(wanted) => spelled(wanted.keys(is_mac)?),
         })
+    }
+
+    /// What "close this" means in this window.
+    pub(super) fn here(&self, has_pages: bool) -> &Stroke {
+        const TAB: &Stroke = &Stroke::Wanted(Wanted::CloseTab);
+        const WINDOW: &Stroke = &Stroke::Wanted(Wanted::CloseWindow);
+        match self {
+            Stroke::Wanted(Wanted::CloseThis) if has_pages => TAB,
+            Stroke::Wanted(Wanted::CloseThis) => WINDOW,
+            stroke => stroke,
+        }
     }
 
     /// The key that deletes, without any other one.
@@ -443,6 +458,11 @@ impl Stroke {
 }
 
 impl Wanted {
+    pub(crate) fn changes_a_text(self) -> bool {
+        use Wanted::*;
+        matches!(self, Cut | DeleteWord | NewLine | NewParagraph)
+    }
+
     #[cfg(test)]
     pub(super) const ALL: [Wanted; 28] = {
         use Wanted::*;
@@ -478,10 +498,10 @@ impl Wanted {
         ]
     };
 
-    /// As in the rules for the AI: `main` is Command on the Mac and Control elsewhere.
-    fn keys(self, is_mac: bool) -> &'static str {
+    /// As in the rules for the AI: `main` is Command on the Mac and Control elsewhere. Nothing if no key does it.
+    fn keys(self, is_mac: bool) -> Option<&'static str> {
         use Wanted::*;
-        match (self, is_mac) {
+        Some(match (self, is_mac) {
             (Back | PreviousPage, true) => "main [",
             (Back | PreviousPage, false) => "alt left",
             (Forward, true) => "main ]",
@@ -525,7 +545,8 @@ impl Wanted {
             (PreviousSlide, _) => "page up",
             (NextPhoto, _) => "right",
             (PreviousPhoto, _) => "left",
-        }
+            (CloseThis | FullScreenVideo, _) => return None,
+        })
     }
 
     pub(super) fn done(self) -> &'static str {
@@ -560,7 +581,8 @@ impl Wanted {
             DeleteWord => "Deleted the word",
             NewLine => "New line",
             NewParagraph => "New paragraph",
-            CloseWindow => "Closed the window",
+            CloseWindow | CloseThis => "Closed the window",
+            FullScreenVideo => "The video is on the whole screen",
             Start => "Opened Start",
             // Nobody knows whether there was another one.
             NextPage | NextSlide => "Pressed Page down",

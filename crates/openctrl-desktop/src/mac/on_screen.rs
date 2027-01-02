@@ -304,12 +304,14 @@ fn an_action_is_judged_by_what_it_would_reach() {
 #[ignore = "needs a screen"]
 fn a_clock_in_the_window_does_not_keep_openctrl_waiting() {
     let mut desk = Desk::new(&["--ticking"]);
-    desk.look();
+    let look = desk.look();
+    let later = id(&look, Role::Button, "Later");
     // As long as an AI thinks. The system keeps all of it back until somebody listens.
     thread::sleep(Duration::from_secs(1));
-    // Two steps of one reply follow each other faster than anybody could see that the clock ticks.
-    for step in 0..2 {
-        assert_eq!(desk.press(Role::Button, "Later"), Ok(None), "step {step}");
+    // The steps of one reply follow each other so fast that the clock often does not tick in between.
+    for step in 0..6 {
+        let pressed = desk.run(&look, Action::Press(later));
+        assert_eq!(pressed, Ok(None), "step {step}");
         let start = Instant::now();
         assert_eq!(desk.mac.settle(LONG), Settled::Quiet, "step {step}");
         println!("quiet after {:?}", start.elapsed());
@@ -605,6 +607,17 @@ fn a_window_of_another_process_to_save_a_file_can_be_used() {
     let cancel = Action::Press(id(&look, Role::Button, "Cancel"));
     assert_eq!(desk.run(&look, cancel), Ok(None));
     desk.expect("closed", "Save panel");
+
+    // A key goes another way than what is set and pressed.
+    assert_eq!(desk.press(Role::Button, "Save as file"), Ok(None));
+    desk.expect("pressed", "Save as file");
+    desk.mac.settle(LONG);
+    let look = desk.look();
+    let field = look.controls.iter().find(|it| it.focused);
+    let field = field.expect("nothing in it has the keyboard").id;
+    let escape = Action::Key(field, keys("escape", false));
+    assert_eq!(desk.run(&look, escape), Ok(None));
+    desk.expect("closed", "Save panel");
 }
 
 #[test]
@@ -723,6 +736,7 @@ fn a_movement_from_point_to_point_arrives_as_it_was_meant() {
 #[ignore = "needs a screen"]
 fn stop_in_the_middle_of_a_line_lets_go_of_the_button() {
     let mut desk = Desk::new(&["--sheet"]);
+    let events = std::mem::replace(&mut desk.events, channel().1);
     let look = desk.look();
     let sheet = look.controls.iter().find(|it| it.free.is_some()).unwrap();
     let line = Drawing::read("M 10 10 H 460 V 300 H 10 Z").unwrap();
@@ -730,17 +744,30 @@ fn stop_in_the_middle_of_a_line_lets_go_of_the_button() {
     let target = desk.mac.find(&line, &look).unwrap();
     let signal = Signal::default();
     let person = signal.clone();
+    // On a busy computer it takes a while until the line begins.
     let stopping = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(400));
+        let mut told = Vec::new();
+        while ways(&told, "sheet_held").len() < 5
+            && let Ok(line) = events.recv_timeout(PATIENCE)
+        {
+            told.push(line);
+        }
         person.stop();
+        (events, told)
     });
     let drawn = desk.mac.act(approve(&line, &target), &signal);
-    stopping.join().unwrap();
-    assert_eq!(drawn, Err(Trouble::Stopped));
-    let told = desk.rest();
+    let (events, mut told) = stopping.join().unwrap();
+    desk.events = events;
+    assert_eq!(drawn, Err(Trouble::Stopped), "{told:?}");
+    told.extend(desk.rest());
     assert_eq!(ways(&told, "sheet_down").len(), 1, "{told:?}");
     assert_eq!(ways(&told, "sheet_up").len(), 1, "{told:?}");
-    assert!(ways(&told, "sheet_held").len() > 3, "{told:?}");
+    let held = ways(&told, "sheet_held");
+    println!("{} movements before the button was let go", held.len());
+    assert!(held.len() >= 5, "{told:?}");
+    // The whole line goes round three corners. It never comes to the last one.
+    let is_last = |it: &(f32, f32)| it.0 < 20.0 && it.1 > 300.0;
+    assert!(!held.iter().any(is_last), "{told:?}");
 }
 
 #[test]

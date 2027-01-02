@@ -6,7 +6,7 @@
 use super::{Said, Seen, during, understand};
 use crate::album::{self, Does, Kind, Search, Which};
 use crate::command::bare;
-use crate::editor;
+use crate::editor::{self, At};
 use crate::film::{During, Format, Order, Size, Stretch, Use};
 use crate::indian;
 use crate::short::short;
@@ -42,7 +42,8 @@ pub fn wanted(text: &str) -> Option<Wanted> {
     let orders = match understand(text, &Seen::default()) {
         Said::Orders(orders) => orders,
         said => {
-            let asks = said == Said::ForTheAi && names(text, NAMES);
+            let asks =
+                said == Said::ForTheAi && names(text, NAMES) || hides_something_of_theirs(text);
             return without_order(text).or_else(|| asks.then_some(Wanted::InItsWindow));
         }
     };
@@ -51,6 +52,17 @@ pub fn wanted(text: &str) -> Option<Wanted> {
     }
     // "Delete it" and "हटाओ" cut something out only where it can be seen what.
     without_order(text).or_else(|| in_its_window(text, &orders))
+}
+
+/// The same in one sentence with the end of the recording. Then "hide the sidebar" is about the video as well, which alone could be for the
+/// app in front.
+pub fn wanted_with_its_end(text: &str) -> Option<Wanted> {
+    let hides = || {
+        let said = understand(text, &Seen::default());
+        let hides = |order: &Order| matches!(order, Order::Hide(..));
+        matches!(said, Said::Orders(orders) if orders.iter().any(hides))
+    };
+    wanted(text).or_else(|| hides().then_some(Wanted::InItsWindow))
 }
 
 fn in_its_window(text: &str, orders: &[Order]) -> Option<Wanted> {
@@ -73,9 +85,109 @@ fn in_its_window(text: &str, orders: &[Order]) -> Option<Wanted> {
             // "Go back" and "louder" are for the app in front, as always.
             let is_named = names(text, IT) || indian::film::names_it(text);
             let is_picture = |order: &Order| matches!(order, Order::Picture(_));
-            let counts = orders.iter().any(cuts) || is_named && !orders.iter().any(is_picture);
+            let counts = orders.iter().any(cuts)
+                || is_named && !orders.iter().any(is_picture)
+                || orders.iter().any(hides_for_others);
             counts.then_some(Wanted::InItsWindow)
         }
+    }
+}
+
+/// An app hides its bar or its bookmarks. A time, or what strangers may not read, is only in the video. If it counted for the app in front,
+/// the video would go out with it.
+fn hides_for_others(order: &Order) -> bool {
+    match order {
+        Order::Hide(_, Stretch::Between(..)) => true,
+        Order::Hide(at, _) => names_something_private(at),
+        _ => false,
+    }
+}
+
+/// Which name "my name" is, only an AI finds out. That one sits in the window as well.
+fn hides_something_of_theirs(text: &str) -> bool {
+    const WHOSE: &[&str] = &[
+        "my",
+        "our",
+        "his",
+        "her",
+        "their",
+        "मेरा",
+        "मेरी",
+        "मेरे",
+        "हमारा",
+        "हमारी",
+        "हमारे",
+        "mera",
+        "meri",
+        "mere",
+        "என்",
+        "என்னோட",
+        "எங்க",
+        "எங்கள்",
+    ];
+    let is_whose = |word: &&str| WHOSE.contains(&word.to_lowercase().as_str());
+    let (whose, rest): (Vec<&str>, Vec<&str>) = text.split_whitespace().partition(is_whose);
+    let said = || understand(&rest.join(" "), &Seen::default());
+    !whose.is_empty()
+        && matches!(said(), Said::Orders(orders) if orders.iter().any(hides_for_others))
+}
+
+fn names_something_private(at: &At) -> bool {
+    const PRIVATE: &[&str] = &[
+        "address",
+        "addresses",
+        "name",
+        "names",
+        "password",
+        "passwords",
+        "phone",
+        "number",
+        "numbers",
+        "account",
+        "price",
+        "prices",
+        "amount",
+        "amounts",
+        "balance",
+        "face",
+        "faces",
+        "key",
+        "keys",
+        "पता",
+        "पते",
+        "एड्रेस",
+        "नाम",
+        "पासवर्ड",
+        "नंबर",
+        "कीमत",
+        "दाम",
+        "चेहरा",
+        "முகவரி",
+        "முகவரியை",
+        "அட்ரஸ்",
+        "அட்ரஸை",
+        "பெயர்",
+        "பெயரை",
+        "பேர்",
+        "பேரை",
+        "பாஸ்வேர்ட்",
+        "பாஸ்வேர்டை",
+        "நம்பர்",
+        "நம்பரை",
+        "எண்",
+        "எண்ணை",
+        "விலை",
+        "விலையை",
+        "முகம்",
+        "முகத்தை",
+    ];
+    match at {
+        At::Private => true,
+        At::Named(name) => name
+            .split_whitespace()
+            .any(|word| PRIVATE.contains(&word.to_lowercase().as_str())),
+        At::Each(all) => all.iter().any(names_something_private),
+        _ => false,
     }
 }
 

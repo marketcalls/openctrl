@@ -47,9 +47,10 @@ pub fn to_trash(file: &Path) -> Result<Trashed, NotTrashed> {
 /// The window was closed a moment ago, and the app still has to tidy up.
 const CLOSES: Duration = Duration::from_secs(1);
 
-/// Whether no app shows the file. Windows locks one that is open, and a Mac does not. But the apps for presentations put a small file
-/// beside it as long as they have it open, so that two people do not work on it at once. After a crash that one can stay, and then the
-/// new presentation comes beside the old one, which costs nobody anything.
+/// Whether no app says that it shows the file. Windows locks one that is open, and a Mac does not. But most apps for presentations put a
+/// small file beside it as long as they have it open, so that two people do not work on it at once. After a crash that one can stay, and
+/// then the new presentation comes beside the old one, which costs nobody anything. The app that comes from the maker of the Mac puts
+/// nothing there. It works on a copy of its own and never writes into the file, so there it can be replaced at any time.
 fn is_closed(file: &Path, patience: Duration) -> bool {
     let end = Instant::now() + patience;
     while is_open(file) {

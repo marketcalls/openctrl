@@ -154,6 +154,37 @@ pub fn with_what_waits(scene: Scene, words: &[String]) -> Scene {
     }
 }
 
+/// What the person has to hear besides. `news` is asked with whether there is room for it. A problem has none: with two at once, nobody
+/// knows which one is theirs.
+pub fn with_news(scene: Scene, news: impl FnOnce(bool) -> Option<String>) -> Scene {
+    let has_room = matches!(scene, Scene::Done { .. } | Scene::Answer { .. });
+    let Some(news) = news(has_room) else {
+        return scene;
+    };
+    let with = |text: String| format!("{text}\n\n{news}").trim_start().into();
+    match scene {
+        // With a text, it stays until somebody has read it.
+        Scene::Done { text, .. } => Scene::Answer {
+            title: text,
+            text: news,
+            about: None,
+            it: It::Hint,
+        },
+        Scene::Answer {
+            title,
+            text,
+            about,
+            it,
+        } => Scene::Answer {
+            title,
+            text: with(text),
+            about,
+            it,
+        },
+        scene => scene,
+    }
+}
+
 fn what_was_sent(so_far: &SoFar) -> Option<String> {
     let messages = so_far.for_good.iter().filter(|it| it.is_message);
     let (sent, perhaps): (Vec<_>, Vec<_>) = messages.partition(|it| it.is_certain);
@@ -361,6 +392,22 @@ pub fn problem(title: &str, text: &str, fix: Option<(&str, Way)>) -> Problem {
 mod tests {
     use super::*;
     use openctrl_core::task::ForGood;
+
+    /// It is told once, so a scene that has no room for it must not take it. Of two troubles at once, nobody knows which one is theirs.
+    #[test]
+    fn news_wait_for_a_scene_that_has_room_for_them() {
+        let news = |has_room: bool| has_room.then(|| "The credit is used up.".to_string());
+        let numbers = Scene::Numbers(vec![]);
+        assert_eq!(with_news(numbers.clone(), news), numbers);
+        let stuck: Scene = problem("I got stuck", "It is gone.", None).into();
+        assert_eq!(with_news(stuck.clone(), news), stuck);
+        let Scene::Answer { title, text, .. } = with_news(answer("Ready.", None), news) else {
+            panic!("another scene")
+        };
+        assert_eq!((&*title, &*text), ("Ready", "The credit is used up."));
+        let same = answer("Ready.", None);
+        assert_eq!(with_news(same.clone(), |_| None), same);
+    }
 
     /// Such as the invitation to a whole list, when the person says "stop".
     #[test]

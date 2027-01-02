@@ -62,7 +62,8 @@ impl Bar {
             (Aside::NeverMind(wish), _) if asks || self.engine.is_working() => {
                 self.engine.add(&wish);
             }
-            (Aside::Stop, To::Bar) if self.engine.has_agent() => {
+            // It thinks between two calls, also if the last one ended while they spoke.
+            (Aside::Stop, _) if self.engine.has_agent() => {
                 self.submit(Wish::spoken("stop", None), window, cx);
             }
             (Aside::Yes(wish), To::Question) => self.answered_beside(&wish),
@@ -105,6 +106,10 @@ impl Bar {
             false => String::new(),
         };
         self.write(&still, cx);
+        let moment = match moment {
+            Moment::Over(wish) => Moment::Over(self.after_recording(wish, cx)),
+            moment => moment,
+        };
         let goes_on = match moment {
             Moment::Over(wish) if wish.is_empty() => {
                 if !paused {

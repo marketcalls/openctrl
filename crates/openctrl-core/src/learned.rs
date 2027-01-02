@@ -19,4 +19,5 @@ use memory::MOST;
 pub use memory::{Memory, Task};
 pub use play::{Played, Player};
 pub use record::Record;
+pub(crate) use spot::is_file;
 pub(crate) use step::Expected;

@@ -2,6 +2,7 @@ use super::*;
 use crate::screen::Running;
 use crate::taking::Shown;
 
+mod sound;
 mod video;
 
 const fn at(x: f32, y: f32, width: f32, height: f32) -> Place {

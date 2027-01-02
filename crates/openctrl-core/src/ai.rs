@@ -1,5 +1,7 @@
 //! The AI, as the task loop sees it. The providers are in `openctrl-drivers`.
 
+mod decision;
+
 use crate::action::Action;
 use crate::privacy::{Masked, MaskedPicture};
 use crate::projects::Work;
@@ -7,8 +9,12 @@ use crate::screen::ControlId;
 use crate::screen::Signal;
 use crate::sketch::{Aim, Sketch};
 use crate::slides::Order;
-use std::ops::ControlFlow;
+use std::ops::{Add, ControlFlow};
 use std::time::Duration;
+
+pub use decision::{
+    DecisionModel, DecisionRequest, Entry, Goal, LONGEST_DECISION, Pick, Picked, Sorted, Sure, Who,
+};
 
 /// Between two tries to reach somebody. A gap in the connection is often over after a few seconds.
 const BETWEEN_TRIES: Duration = Duration::from_secs(1);
@@ -158,6 +164,37 @@ pub struct Usage {
     pub dollars: Option<f64>,
 }
 
+impl Usage {
+    /// What came since then. Never less than nothing, also if an estimate was too high.
+    pub fn since(self, before: Usage) -> Usage {
+        let dollars = self.dollars.map(|now| {
+            let new = now - before.dollars.unwrap_or_default();
+            new.max(0.0)
+        });
+        Usage {
+            sent_tokens: self.sent_tokens.saturating_sub(before.sent_tokens),
+            known_tokens: self.known_tokens.saturating_sub(before.known_tokens),
+            received_tokens: self.received_tokens.saturating_sub(before.received_tokens),
+            dollars,
+        }
+    }
+}
+
+/// A price that one of both does not publish stays out of the sum.
+impl Add for Usage {
+    type Output = Usage;
+
+    fn add(self, more: Usage) -> Usage {
+        let dollars = [self.dollars, more.dollars].into_iter().flatten();
+        Usage {
+            sent_tokens: self.sent_tokens + more.sent_tokens,
+            known_tokens: self.known_tokens + more.known_tokens,
+            received_tokens: self.received_tokens + more.received_tokens,
+            dollars: dollars.reduce(Add::add),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reply {
     /// As it was received. It goes back as `Turn::Ai`, so that the AI finds its own words again.
@@ -244,6 +281,9 @@ pub trait Ai {
     /// Whether it understands pictures. It can turn out later that it does not. Without a default, because whatever stands around an
     /// AI and forgets to pass this on makes it blind, and nobody notices.
     fn sees(&self) -> bool;
+
+    /// It was asked while somebody still spoke, and from now on a task carries out what it replied. Only whoever measures has to know.
+    fn is_taken_over(&self) {}
 }
 
 #[cfg(test)]

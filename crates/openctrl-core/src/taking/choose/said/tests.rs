@@ -1,3 +1,5 @@
+mod sound;
+
 use super::changes::Side;
 use super::*;
 use crate::film::Source;
@@ -218,6 +220,34 @@ fn how_it_is_taken_can_be_said_and_then_that_it_is() {
     );
 }
 
+/// Whoever says both wants nothing to begin, whichever of them comes first.
+#[test]
+fn a_sentence_that_takes_it_back_takes_nothing() {
+    all_mean(
+        &[Order::Leave],
+        "take it, cancel|stop, now|cancel, okay|start and stop",
+    );
+    all_mean(
+        &[Order::Window(3), Order::Leave],
+        "take window three, never mind|take window three, don't take it",
+    );
+    all_mean(
+        &[Order::Video(true), Order::Window(3), Order::Leave],
+        "record window three, cancel|record window three and stop",
+    );
+    all_mean(&[Order::Window(3), Order::Back], "take window three, undo");
+    // These say first what they do not want, and then what they want.
+    all_mean(
+        &[Order::Back, Order::Take],
+        "undo and take it|undo, take it",
+    );
+    all_mean(&[Order::Video(true)], "no picture, a video");
+    all_mean(
+        &[Order::Video(true), Order::Window(3), Order::Take],
+        "no picture, record window three",
+    );
+}
+
 #[test]
 fn the_most_common_sentences_work_in_hindi_and_tamil() {
     all_mean(
@@ -287,6 +317,15 @@ fn the_most_common_sentences_work_in_hindi_and_tamil() {
     );
 }
 
+#[test]
+fn a_size_has_the_same_sign_as_a_sum() {
+    all_mean(
+        &[Order::Size(12.0, 12.0)],
+        "12 by 12|12 x 12|twelve by twelve",
+    );
+    all_mean(&[Order::Window(3)], "3|3.|window 3|number 3");
+}
+
 /// These are for somebody else, and the area stays as it is.
 #[test]
 fn what_means_something_else_is_left_alone() {
@@ -307,6 +346,13 @@ fn what_means_something_else_is_left_alone() {
         "wait 20 minutes",
         "not bigger",
         "take it to the bank",
+        // Sums, and without their signs they would be numbers of windows.
+        "8 + 3",
+        "1+1",
+        "2 * 4",
+        "3.5",
+        "12 times 12",
+        "what is 1 + 1",
         "कैलकुलेटर खोलो",
         "கால்குலேட்டர் திற",
     ] {
@@ -400,6 +446,11 @@ fn what_is_recorded_with_a_video_can_be_said() {
         ],
         "the left half with my voice and the pointer, then save it",
     );
+    all_mean(
+        &[Order::Kind(Kind::Window), with(Source::Voice, true)],
+        "a window with my voice|window with my voice|विंडो एक मेरी आवाज़ के साथ",
+    );
+    all_mean(&[Order::Named("camera".into())], "the camera window");
     for text in [
         "me",
         "everything in order",

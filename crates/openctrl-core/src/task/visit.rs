@@ -162,6 +162,7 @@ impl Hands<'_> {
             workshop: None,
             hears: None,
             presenter: self.presenter,
+            decisions: None, // the agent decides
         };
         // The agent decides for itself how often it tries something.
         visit.rest.failed.clear();

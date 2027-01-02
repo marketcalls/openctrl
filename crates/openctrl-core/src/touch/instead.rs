@@ -58,6 +58,11 @@ pub(super) fn of_keys(
             let names = ["previous photo", "previous picture", "previous image"];
             by_name(&names, look, told, hands).or_else(in_a_text)
         }
+        // Which key does it differs from player to player. Without the button, or with two of them, the AI looks for the way.
+        Wanted::FullScreenVideo => match by_name(&FULL_SCREEN, look, told, hands) {
+            None | Some(Touched::Which(_)) => Some(Touched::Nothing),
+            pressed => pressed,
+        },
         Wanted::NewLine | Wanted::NewParagraph => only_one_line(look),
         Wanted::AddressField if look.front.id == "explorer.exe" => {
             Some(Touched::Over(Outcome::Said(NOT_INTO_A_FOLDER.into())))
@@ -89,6 +94,21 @@ pub(super) fn of_keys(
         _ => None,
     }
 }
+
+/// What the button of a player is called that makes the video as large as the screen. Many name its key as well. The one that
+/// leads back is called otherwise, such as "Exit full screen".
+const FULL_SCREEN: [&str; 10] = [
+    "full screen",
+    "fullscreen",
+    "full screen f",
+    "fullscreen f",
+    "full screen mode",
+    "enter full screen",
+    "enter fullscreen",
+    "enter full screen f",
+    "enter fullscreen f",
+    "go full screen",
+];
 
 /// Whatever is typed there can also start a program.
 const NOT_INTO_A_FOLDER: &str = "I do not type there.\nSay \u{201c}click Downloads\u{201d} for a folder in the list on the left, or \

@@ -654,3 +654,37 @@ fn several_orders_in_one_sentence() {
         ),
     ]);
 }
+
+/// Then it is for the video that is open, although another app is in front of it.
+#[test]
+fn a_length_of_time_is_only_in_a_video() {
+    let cuts = |text: &str| is_only_for_a_video(text, &Seen::default());
+    for text in [
+        "cut the first ten seconds",
+        "remove the last minute",
+        "trim it to 30 seconds",
+        "cut off everything after one minute",
+        "cut the first ten seconds and save it as a gif",
+        "पहले दस सेकंड काटो",
+        "முதல் பத்து நொடி வெட்டு",
+    ] {
+        assert!(cuts(text), "{text}");
+    }
+    for text in [
+        "delete from here to the end",
+        "delete everything after 10:30",
+        "remove everything after 5",
+        "delete the last 5",
+        "delete the first one",
+        "delete the second one",
+        "delete everything after the second",
+        "cut the first line",
+        "cut this out",
+        "cut everything before this",
+        "go back ten seconds",
+        "play the last ten seconds",
+        "undo that",
+    ] {
+        assert!(!cuts(text), "{text}");
+    }
+}

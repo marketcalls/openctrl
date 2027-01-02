@@ -670,6 +670,7 @@ fn name(said: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::draft::fake::{Decisions, Says};
     use crate::engine::LocalEngine;
     use crate::engine::tests::FakeSystem;
     use crate::job::tests::FakeTools;
@@ -679,6 +680,7 @@ mod tests {
     use futures::channel::mpsc::UnboundedReceiver;
     use futures::executor::block_on;
     use openctrl_core::answer::ByVoice;
+    use openctrl_core::decisions::Deciding;
     use openctrl_core::{Action, Scene, Weight, Wish};
     use openctrl_desktop::link::Place;
     use openctrl_ui::Engine;
@@ -903,6 +905,27 @@ mod tests {
     fn steps(steps: impl IntoIterator<Item = Value>) -> Wants {
         Wants::DoSteps {
             steps: steps.into_iter().collect(),
+        }
+    }
+
+    /// The agent has decided already what is pressed. So its orders are the same in every way, and nobody else is asked or paid.
+    #[test]
+    fn how_openctrl_decides_changes_nothing_for_an_agent() {
+        let runs = Deciding::ALL.map(|way| {
+            let service = Decisions::saying([Says::Press("New note"), Says::Done]);
+            let mut desk = Desk::without_questions();
+            desk.tools.with_decisions(way, &service);
+            let seen = desk.call(see()).join().unwrap();
+            assert!(!seen.failed, "{}", seen.text);
+            assert!(matches!(desk.next(), Scene::Done { .. }));
+            let done = desk.does(steps([press()]));
+            let pressed = desk.pressed();
+            let asked = *desk.tools.0.asked.lock().unwrap();
+            assert_eq!((pressed, asked, service.questions()), (1, 0, 0), "{way:?}");
+            (seen.text, done)
+        });
+        for run in &runs {
+            assert_eq!(run, &runs[0]);
         }
     }
 
@@ -1288,6 +1311,63 @@ mod tests {
         last_call(&desk, SystemTime::now());
         let (show, _scenes) = Show::new();
         desk.engine.submit(&"pause it".into(), show);
+        assert!(desk.engine.has_agent());
+    }
+
+    /// The bar showed that the agent works when they began to speak, or while their hand went to the button. Its last step ended meanwhile,
+    /// and then "stop" is still for the agent, which goes on thinking.
+    #[test]
+    fn a_stop_right_after_the_last_step_reaches_the_agent() {
+        let mut desk = Desk::allowed();
+        // Nothing stands for the button.
+        let ways = [None, Some("stop"), Some("रुको"), Some("நிறுத்து")];
+        for (times, word) in ways.into_iter().enumerate() {
+            desk.presses_once();
+            match word {
+                Some(word) => assert!(desk.engine.add(&Wish::spoken(word, None))),
+                None => desk.engine.press(Action::Stop),
+            }
+            assert!(!desk.engine.has_agent(), "the agent goes on");
+            let Scene::Done { text, .. } = desk.next() else {
+                panic!("nobody hears that it has stopped")
+            };
+            let stopped = "Stopped. A coding agent does nothing more until you allow it";
+            assert_eq!(text, stopped);
+            let call = desk.call(steps([press()]));
+            assert_eq!(desk.asks(), GO_ON);
+            assert_eq!(desk.pressed(), 2 * times + 1);
+            desk.engine.press(Action::Choose(0));
+            assert!(!call.join().unwrap().failed);
+            assert!(matches!(desk.next(), Scene::Done { .. }));
+        }
+    }
+
+    /// As people speak of it, and with its name. The general AI would begin to look for an agent on the screen.
+    #[test]
+    fn stop_the_agent_stops_the_agent() {
+        for words in [
+            "stop the agent",
+            "stop the coding agent",
+            "Stop Gamma Two, please.",
+            "please stop gamma",
+            "एजेंट को रोको",
+            "Gamma को रोको",
+            "सब कुछ रोको",
+            "ஏஜென்ட்டை நிறுத்து",
+            "எல்லாத்தையும் நிறுத்து",
+        ] {
+            let mut desk = Desk::without_questions();
+            assert!(!desk.call_as("gamma-two", see()).join().unwrap().failed);
+            desk.next();
+            let stopped = "Stopped. gamma-two does nothing more until you allow it";
+            assert_eq!(desk.says(Wish::spoken(words, None)), stopped, "{words}");
+        }
+        // It has nothing to do with the agent.
+        let mut desk = Desk::without_questions();
+        assert!(!desk.call_as("gamma-two", see()).join().unwrap().failed);
+        desk.next();
+        let (show, _scenes) = Show::new();
+        desk.engine.submit(&"stop the music in Gamma".into(), show);
         assert!(desk.engine.has_agent());
     }
 
@@ -2012,5 +2092,29 @@ mod tests {
         while !matches!(desk.next(), Scene::Question { title, .. } if title == GO_ON) {}
         desk.engine.choose_aloud(0);
         assert!(!call.join().unwrap().failed);
+    }
+
+    /// openctrl could do these without an AI. But they are said to whoever works, and a new command would end its call.
+    #[test]
+    fn plain_words_during_a_call_are_for_the_agent() {
+        for words in ["12 plus 30", "make the page smaller"] {
+            let mut desk = Desk::without_questions();
+            desk.does(see());
+            let waits = json!({ "do": "wait_for", "text": "never", "seconds": 1 });
+            let call = desk.call(steps([press(), waits]));
+            while desk.pressed() == 0 && !call.is_finished() {
+                thread::yield_now();
+            }
+            let wish = openctrl_core::Wish::spoken(words, None);
+            assert!(desk.engine.add(&wish), "{words}");
+            let heard = call.join().unwrap().text;
+            let told = format!("The person said: {words}");
+            assert!(heard.contains(&told), "{heard}");
+            let end = desk.next();
+            assert!(
+                matches!(&end, Scene::Done { text, .. } if text == "A coding agent did 1 step"),
+                "{end:?}"
+            );
+        }
     }
 }

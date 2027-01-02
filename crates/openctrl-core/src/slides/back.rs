@@ -82,7 +82,12 @@ const GOES: &[&str] = &["go", "make", "return", "restore", "use"];
 
 /// Whether they want it as it was before: "revert that", "take the last change back", "इसे वापस लो", "அதை திரும்ப எடு".
 pub fn goes_back(wish: &Wish) -> bool {
-    in_english(wish, says_back) || indian::goes_back(&wish.words)
+    surely_goes_back(wish) || in_english(wish, says_back) || indian::goes_back(&wish.words)
+}
+
+/// The same, only in words that cannot mean "put it back where it was": "take that back", "इसे वापस लो", "அதை திரும்ப எடு".
+pub fn surely_goes_back(wish: &Wish) -> bool {
+    in_english(wish, says_sure_back) || indian::surely_goes_back(&wish.words)
 }
 
 /// Whether they want after all what was just taken back: "I want it back", "इसे वापस लाओ", "திரும்ப கொண்டு வா".
@@ -106,7 +111,7 @@ fn only(words: &[&str], lists: &[&[&str]]) -> bool {
     words.iter().all(is_known)
 }
 
-fn says_back(words: &[&str]) -> bool {
+fn says_sure_back(words: &[&str]) -> bool {
     const UNDO: &[&str] = &["reverse", "revert", "roll", "rollback", "undo"];
     const TAKE: &[&str] = &["take", "back"];
     let has = |list: &[&str]| words.iter().any(|word| list.contains(word));
@@ -115,6 +120,11 @@ fn says_back(words: &[&str]) -> bool {
         && words.len() > 1
         && only(words, &[UNDO, ABOUT_IT, PREVIOUS, VERSIONS, &["back"]]);
     let is_taken = has(&["take"]) && has(&["back"]) && only(words, &[TAKE, ABOUT_IT, PREVIOUS]);
+    undoes || is_taken
+}
+
+fn says_back(words: &[&str]) -> bool {
+    let has = |list: &[&str]| words.iter().any(|word| list.contains(word));
     let changes_it = |two: &[&str]| two[0] == "change" && IT.contains(&two[1]);
     let puts = has(PUTS) || words.windows(2).any(changes_it);
     let is_put_back = puts && has(&["back"]) && only(words, &[PUTS, ABOUT_IT, &["back"]]);
@@ -130,7 +140,7 @@ fn says_back(words: &[&str]) -> bool {
         ABOUT_IT,
         &["back", "again"],
     ];
-    undoes || is_taken || is_put_back || moves && names_the_old && only(words, &lists)
+    is_put_back || moves && names_the_old && only(words, &lists)
 }
 
 fn says_again(words: &[&str]) -> bool {
@@ -160,6 +170,7 @@ fn says_again(words: &[&str]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{editor, film};
 
     fn said(words: &str, english: Option<&str>) -> Wish {
         Wish::spoken(words, english)
@@ -233,6 +244,49 @@ mod tests {
             "எனக்கு அது திரும்ப வேணும்",
         ] {
             assert!(comes_back(&said(words, None)), "{words}");
+        }
+    }
+
+    /// The editor, the window for cutting and the library take back what was done there with the same words as the slides.
+    #[test]
+    fn every_window_takes_back_in_the_same_words() {
+        for words in [
+            "undo that",
+            "take that back",
+            "इसे वापस लो",
+            "उसे वापस ले लो",
+            "वह बदलाव वापस लो",
+            "undo कर दो",
+            "அதை திரும்ப எடு",
+            "இதை வாபஸ் எடுங்க",
+            "அதை undo பண்ணு",
+        ] {
+            let wish = said(words, None);
+            assert!(goes_back(&wish), "slides: {words}");
+            assert!(surely_goes_back(&wish), "{words}");
+            let undo = editor::Said::Orders(vec![editor::Order::Undo(1)]);
+            assert_eq!(
+                editor::understand(words, &editor::Seen::default()),
+                undo,
+                "{words}"
+            );
+            let undo = film::Said::Orders(vec![film::Order::Undo(1)]);
+            assert_eq!(
+                film::understand(words, &film::Seen::default()),
+                undo,
+                "{words}"
+            );
+        }
+        // As it was before, or where it was before.
+        for words in [
+            "put it back",
+            "change it back",
+            "पहले जैसा कर दो",
+            "वापस कर दो",
+            "பழையபடி மாத்து",
+            "இதை திரும்ப கொண்டு வா",
+        ] {
+            assert!(!surely_goes_back(&said(words, None)), "{words}");
         }
     }
 

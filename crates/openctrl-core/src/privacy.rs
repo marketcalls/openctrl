@@ -17,6 +17,7 @@ use crate::screen::{Below, Picture, Place};
 use find::{Found, Kind, Known};
 use placeholder::Lookalike;
 use plain::Plain;
+pub(crate) use plain::digit;
 use reader::Reader;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;

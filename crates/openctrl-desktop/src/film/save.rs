@@ -7,7 +7,7 @@ mod all;
 mod gif;
 mod mp4;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 use super::Trouble;
 use super::disk;

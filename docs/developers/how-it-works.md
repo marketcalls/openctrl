@@ -77,9 +77,10 @@ Three rules keep this picture true:
 
 1. Only `openctrl-desktop` and `openctrl-ui` may depend on one operating system. The app has a few `cfg` lines that choose between
    them.
-2. The core has traits, and the other crates fill them in: `Desktop` (the system), `Ai` (the AI), `Person` (who answers questions),
-   `Workshop` (files of software that the AI writes), `Hears` (what an app plays), `Camera` (pictures of the screen), `Loan` (the
-   clipboard while something is pasted) and `Presenter` (writes and opens presentations, in `openctrl/src/slides.rs`).
+2. The core has traits, and the other crates fill them in: `Desktop` (the system), `Ai` (the AI), `DecisionModel` (picks a press
+   from a list), `Person` (who answers questions), `Workshop` (files of software that the AI writes), `Hears` (what an app plays),
+   `Camera` (pictures of the screen), `Loan` (the clipboard while something is pasted) and `Presenter` (writes and opens
+   presentations, in `openctrl/src/slides.rs`).
 3. The app has more traits for what surrounds a task: `Tools` in `job/needs.rs`, `System` in `engine.rs`, `Body`, `Microphone` and
    `Recognizer` in `voice.rs`. The UI defines `Engine`, `Home`, `Ears`, `Updater`, `Shortcuts`, `Pictures` and `Films`, and the app
    implements them.
@@ -158,6 +159,7 @@ to the AI.
 | `Take(Take)` | "take a picture of this window" | `engine/taking.rs`, see [Pictures and videos](#pictures-and-videos) |
 | `Find(Find)` | "show my pictures" | The library opens, or does it with the one that was meant |
 | `Record(Record)` | "record the screen with my voice" | `engine/filming.rs` |
+| `Sum(Sum)` | "what is 18 percent of 2,450" | `Sum::answer`, as a job without the AI. If a number can be read in two ways, or if the AI has just asked something, it gets the words |
 | `Several` | Several apps fit the name | The bar asks which one |
 | `Refused` | An address that openctrl does not open | The bar says so |
 | `Unknown` | Everything else | `Job::new`, a task for the AI |
@@ -178,13 +180,16 @@ to the AI.
 1. Something waits for an answer or a choice (`what_waits`).
 2. The words go on with a text that was typed a moment ago (`text_or_more`).
 3. "Unmute me" during a call (`own_microphone`).
-4. A local command, a touch command or a question about the AI (`at_once`).
-5. Words that may belong to the text before (`perhaps_text`).
-6. "Thank you" gets `You are welcome`.
-7. A saved task for exactly these words. Never for words that are only a translation.
-8. The AI.
+4. A local command, a touch command, a sum or something about openctrl itself (`at_once`). A sum may be the next piece of a text, and so
+   may "decisions first", so for these point 6 comes first (`job/or_text.rs`). After a question of the AI, "decisions first" is the
+   answer, and only "use decisions first" is not (`Job::decides`).
+5. "Choose decisions first", if nothing in front has that name (`names_a_way`).
+6. Words that may belong to the text before (`perhaps_text`).
+7. "Thank you" gets `You are welcome`.
+8. A saved task for exactly these words. Never for words that are only a translation.
+9. The AI.
 
-Points 7 and 8 need the stop watch, a `Desktop` and the `Rules`. If one of them is missing, the job does not begin, and the card
+Points 8 and 9 need the stop watch, a `Desktop` and the `Rules`. If one of them is missing, the job does not begin, and the card
 says what is missing. As soon as it is there, the task goes on from where it was.
 
 ## The task loop
@@ -203,6 +208,7 @@ let mut worker = Worker {
     workshop: workshop.as_deref(), // Option<&dyn Workshop>: files that the AI writes
     hears: hears.as_deref(),       // Option<&dyn Hears>: what an app plays
     presenter,                     // Option<&dyn Presenter>: writes and opens presentations
+    decisions: tools.decisions(),  // Option<Arc<dyn DecisionModel>>: picks presses, if the person chose that
 };
 let report = worker.go_on(rest);   // or worker.work(told) for a new task
 ```
@@ -216,6 +222,7 @@ turn
  |- check_progress       3 rounds in which nothing changed end the task
  |- tell_what_is_open    what openctrl opened while they were still speaking
  |- look_who_came_up     another window came to the front since they began to speak
+ |- picks                a decision model may press something instead, and then the round is over
  |- tell                 the masked screen becomes a Turn::Screen
  `- ask                  one request; its steps run while the reply arrives
      |- may_ask          limits of money and of requests
@@ -240,9 +247,44 @@ turn
 A task that can go on keeps everything it knows in `Report::rest`. "Go on" or the button on the card continues it with
 `Job::fresh = None`, so nothing begins anew.
 
+### With a decision model
+
+`task/run/picking.rs` holds the three ways in which a decision model takes part (`Computer::decides`). With the AI alone, `picks` does
+nothing. A question runs on a thread of its own (`task/deciding.rs`), so a service that hangs holds up nobody: after 1.1 seconds the AI
+is asked.
+
+| Way | When it is asked | What counts |
+|---|---|---|
+| Decisions first | Before each request to the AI, as long as the order looks like presses. After a reply of the AI only if that were steps that worked. At most 30 times, and not after two answers in a row that were of no use | The next press |
+| AI and decisions together | Once, at the same moment as the first request to the AI | One press that is the whole order. The first step of the AI or the first sure press wins (`First`), and the other side is ended. An AI that failed has not won |
+| Sort first | Once, before the first request | Whether the order is for it, and then the same |
+
+- **What it gets** is made by `page::choices`: the same lines that the AI would get, only those that can be pressed, and masked. It is
+  not asked if the window is private or not in English, if the list was cut, if something in it is missing or if nothing in it may be
+  pressed. `looks_like_clicks` leaves out orders for a text, a picture, a switch or something hard, whatever wants an answer, also
+  without a question mark, what leans on an earlier order, and a picture or a video that goes along with the words
+  (`Rest::with_note`). `is_about_slides` leaves out everything about slides, also what is to be different right after some were made.
+- **Its press is a step** and goes through `carry_out` like every other. Only the answer to a no is another one: the step is forgotten,
+  and the AI gets the order. Which presses are for it at all stands in
+  [safety-rules.md](safety-rules.md#what-a-decision-model-picked).
+- **What it leaves behind:** the list of steps says `Pressing Unread (quick decision)`. An AI that goes on hears
+  `openctrl has already begun with the request, and this was done.` with the steps. They are learned and taken back like those of the
+  AI.
+- **Nothing twice:** it does not press what the AI has pressed in this task, and not the same again in the same list. Of two controls
+  that look the same it presses none.
+- **The end:** `is_done_by_it`. Once the AI did something for the order, only the AI ends it, so the AI is asked right after a press of
+  the decision model. If the page says that something went wrong, the AI looks, too.
+- **While the person still speaks,** it is asked early, like the AI. See [speed.md](speed.md#thinking-early).
+- **A pause** ends a question, and that counts as if it had never been put.
+- **Trouble** with the service ends the questions for this task. `Health` in `openctrl/src/decisions/health.rs` tells the person once, and
+  leaves the service alone: for an hour if its key is refused, has no credit or does not reach the model, for a minute if it stays
+  silent, and for 5 minutes if it does so again, makes no sense or is slow three times in a row. From the next order on, the next source
+  with a key is asked, unless the person chose this one. The trouble also stands in `Report::decided`, with the numbers: questions, time,
+  sure, pressed, held back and wrong. What it cost is in `Report::usage`.
+
 ### One step, from the reply to the input
 
-`Run::carry_out` and `Run::attempt` in `task/step.rs` do this for every `Action`, whoever sent it. The order matters.
+`Run::carry_out` in `task/step.rs` and `Run::attempt` in `task/step/attempt.rs` do this for every `Action`, whoever sent it. The order matters.
 
 1. **Has the person said something?** Then the step is not done, and the AI hears
    `not done, because the person has just added something. Read it first.`
@@ -321,8 +363,9 @@ with a new look at the screen.
 ### Presentations
 
 `task/slides.rs` carries out `make_slides`, `change_slides` and `read_slides`, in a task and for a coding agent. It decides what is
-written and when, and a `Presenter` does it. What is true of every step beside the screen, such as the bar, the answer for the AI
-and waiting until an app is in front, stands in `task/offscreen.rs` and is shared with the files of software.
+written and when, and a `Presenter` does it. What is true of every step beside the screen, such as the bar, the answer for the AI,
+waiting for a gap between the keys of the person before something opens, and waiting until an app is in front, stands in
+`task/offscreen.rs` and is shared with the files of software.
 
 - **The name has to stand there.** `slides/shows.rs` looks at the window in front. Only the name of the file in it counts as open. What
   is in front otherwise, the AI hears, and it has to look.
@@ -594,6 +637,7 @@ control is identified by what it is, and it is searched three times:
 | There were twins, and something around them told them apart | The same text still stands around it |
 | Nothing but the place told them apart | It lies nearly at the same place: closer than half of its shorter side, at least 2 and at most 30 points |
 | A field without a name | It also still holds the same text |
+| The text of a terminal, in which a program goes on writing (`goes_on`) | The line in which the next key lands is the same, and so is what the program asks. Of the text, only the part inside the window has to be at the same place, because every new line moves it up |
 
 If it is gone, the step ends with `Trouble::Gone`. If several could be meant, it ends with `Trouble::Several`. If the app
 answered so slowly this time that a part of the window could not be read, it ends with `Trouble::Slow`. Nothing was done then, so
@@ -622,6 +666,11 @@ as the app has reported no change for 120 ms. Something that moves by itself all
 macOS the signals come from an `AXObserver`, on Windows from window events and UI Automation. All limits are in
 [speed.md](speed.md).
 
+What ticks is known by its times: it has changed again and again, over half a second or more. macOS hands changes over only while
+somebody listens, and does not say how old they are. So listening has a thread of its own, or everything that had changed while an AI
+was thinking would seem to have changed at once. On Windows, the thread that works the apps also listens while nobody asks it
+anything, every 50 ms (`windows/worker.rs`), so these times are right there, too.
+
 ## The threads
 
 Nothing that can block runs on the UI thread.
@@ -631,6 +680,7 @@ Nothing that can block runs on the UI thread.
 | Main | 1 | GPUI: the bar, the settings, the overlay |
 | A thread for each job | 1 for each command | `Worker::work`. A lock (`turn`) lets only one of them use mouse and keyboard |
 | `stop` | 1 for each task and each recording that runs | Watches Esc and sets the `Signal`. For a task it also notes what the hands do with mouse and keyboard |
+| `changes` | 1 for each `Desktop` on a Mac | Hears what changes in the app in front, and notes when (`mac/watch.rs`) |
 | `hold` | 1 | Watches the key that is held to speak |
 | `voice` | 1 | Microphone, sentences, where the words go |
 | `speech` | 1 | Talks to the process with the speech model |
@@ -674,7 +724,7 @@ step](#one-step-from-the-reply-to-the-input), and the inputs that a movement cou
 | Click, double click, wheel | Goes to the process, with its place. The pointer stays where it is, and nobody waits | One `SendInput` holds the movement, the press and the release, and each of them carries the place. It waits for the hand if somebody watches it |
 | Drag, drawn line | Goes to the process, but a page also gets the movements of the real mouse over it. It waits for the hand | Each of its parts is a movement of its own. It waits for the hand before the first one. Before each other one, it asks whether the button is still down |
 | Pointing at something | Moves the real pointer. It waits for the hand | The same |
-| Keys and text | Go to the process | Go to the window in front. They wait for no mouse |
+| Keys and text | Go to the process. For a window to open or save a file that is another one than the app, see `panel_with` in `mac/system.rs` | Go to the window in front. They wait for no mouse |
 
 To wait for the hand means 0.3 seconds without a movement of more than 5 pixels, and 2 seconds at most for the whole step
 (`Patience`). First the person has to let go of what they hold: a button of the mouse, and on Windows also Ctrl, Alt, Shift and the
@@ -682,16 +732,16 @@ Windows key. That takes 4 seconds at most, and then the step ends with `Trouble:
 wait, and if the hand is at it again after that, all of it begins anew. A command that needs no AI has no watcher, so there the place
 of the pointer itself is asked again and again, and clicks do not wait.
 
-Microsoft says that the events of one `SendInput` are not mixed with those of the person. But a program that watches the mouse, as
-openctrl does during a task, is asked about each of them, and the person's own can come in meanwhile. So no event relies on the one
-before it. How far a click can still be off is for a test on a real screen to say, see number 21 in
-[the faults on Windows](../audit/windows/faults.md).
+Microsoft says that the events of one `SendInput` are not mixed with those of the person. On Windows 10 they are, about once in 500
+presses while the mouse moves all the time, also when no program watches the mouse. So no event relies on the one before it, and for
+the moment of a press or a turn of the wheel, `Pinned` in `windows/post.rs` limits the pointer to that one pixel (`ClipCursor`). With
+it, each of 5,940 presses landed at its place. See number 21 in [the faults on Windows](../audit/windows/faults.md).
 
 ## Memory between tasks
 
 | What | Where | How long |
 |---|---|---|
-| The last commands, for "again" and "no, the other one" | `Before` in `engine.rs` | 1 hour, 12 commands. Never on the disk |
+| The last commands, for "again" and "no, the other one" | `Before` in `engine/before.rs` | 1 hour, 12 commands. Never on the disk |
 | Saved tasks | `learned.json` | Until they are deleted. See [../guide/saved-tasks.md](../guide/saved-tasks.md) |
 | What was spent today | `spent-today.json` | Until the next day |
 | Settings | `settings.json` | See [../reference/settings-file.md](../reference/settings-file.md) |
@@ -716,13 +766,15 @@ made-up pictures and sound.
 
 ### How a sentence finds its way
 
-1. **While one of the windows is in use,** the bar gives each sentence to `Studio::hear` first (`openctrl-ui/src/studio.rs`).
-   "Stop" counts first, for everything that goes on. Then it asks the recording, the window in front (the darker screen, the
-   editor, the library or the one for cutting), and the files that are being made. While a task runs, `Studio::hear_beside_task`
-   takes only what the window can do alone, and what is about a recording that has just ended (`studio/filming/kept.rs`). What can
-   be meant with that is decided by `film::wanted` in the core. What the studio has to say itself waits until what the task said
-   is read (`studio/waiting.rs`), and what only the engine can do, such as sending, waits until the task is done
-   (`studio/sending.rs`). A recording and the library do not wait: `Engine::beside` does them on the side (`engine/beside.rs`).
+1. **While one of the windows is in use,** the bar gives each sentence to `Studio::hear` first (`openctrl-ui/src/studio.rs`). "Stop"
+   counts first, for everything that goes on. Then it asks the recording, the window in front (the darker screen, the editor, the
+   library or the one for cutting), and the files that are being made. If another app has come in front of the editor or the window
+   for cutting, words that nothing but a picture or a video can mean bring it back (`studio/behind.rs`). While a task runs,
+   `Studio::hear_beside_task` takes only what the window can do alone, and what is about a recording that has just ended
+   (`studio/filming/kept.rs`). What can be meant with that is decided by `film::wanted` in the core. What the studio has to say
+   itself waits until what the task said is read (`studio/waiting.rs`), and what only the engine can do, such as sending, waits
+   until the task is done (`studio/sending.rs`). Most pictures, a recording and the library do not wait: `Engine::beside` does them
+   on the side (`engine/beside.rs`), with the stop signal of the task.
 2. **Everything else** goes to the engine, and `command::understand` asks one reader after another: `taking::read` for a new
    picture, then all that had a meaning before, then `album::read` for the library, and `film::read` for a recording at the very
    end. So a new sentence about videos never takes one away that meant something else.
@@ -796,9 +848,11 @@ the folder           screen.mp4, camera.mp4, pointer.trail, recording.json
 - **The voice** of the video has a microphone of its own (`openctrl-desktop/src/film/voice.rs`), beside the one that listens for
   commands. `openctrl/src/voice/filming.rs` decides for whom a sentence is, and a command is cut out of the video by its time.
   `voice/alone.rs` listens for the few words while the bar is closed, `voice/after.rs` for a while after the end, and
-  `voice/aside.rs` counts less if something plays. `voice/recognizing.rs` gives each sentence to the speech service or to this computer, and goes on here if the service
-  gives up. `voice/reach.rs` knows when it may be asked again. `voice/unheard.rs` tries a few words if nothing here knows the language.
-- **The sign** is `openctrl-ui/src/studio/filming.rs`. What it says comes from `film::State`.
+  `voice/aside.rs` counts less if something plays. `voice/recognizing.rs` gives each sentence to the speech service or to this
+  computer, and goes on here if the service gives up. `voice/reach.rs` knows when it may be asked again. `voice/unheard.rs` tries
+  a few words if nothing here knows the language.
+- **The sign** is `openctrl-ui/src/studio/filming.rs`. What it says comes from `film::State`. Where the bar goes, by voice and with
+  the mouse, is in `openctrl-ui/src/overlay/moving.rs`, and the words for both are in `openctrl-ui/src/own.rs`.
 - **A crash loses only the last seconds,** because the files only grow. `films/starting.rs` finds the recording at the next start.
 
 ### Cutting and saving a video

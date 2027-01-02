@@ -23,13 +23,16 @@ pub enum What {
     VideoOfArea,
     VideoOfWindow,
     VideoOfScreen,
+    /// A recording without a picture.
+    OnlySound,
 }
 
 impl What {
+    /// Whether it is recorded and not taken.
     pub fn is_video(self) -> bool {
         matches!(
             self,
-            What::VideoOfArea | What::VideoOfWindow | What::VideoOfScreen
+            What::VideoOfArea | What::VideoOfWindow | What::VideoOfScreen | What::OnlySound
         )
     }
 
@@ -43,6 +46,7 @@ impl What {
             What::VideoOfArea => "a video of an area",
             What::VideoOfWindow => "a video of the window",
             What::VideoOfScreen => "a video of the whole screen",
+            What::OnlySound => "only sound",
         }
     }
 }
@@ -99,11 +103,12 @@ impl Way {
     pub fn in_words(&self) -> String {
         let mut with = Vec::new();
         let is_video = self.what.is_video();
+        let has_picture = self.what != What::OnlySound;
         for (is_on, name) in [
-            (self.pointer, "the pointer"),
+            (has_picture && self.pointer, "the pointer"),
             (is_video && self.my_voice, "your voice"),
             (is_video && self.computer_sound, "the sound of the computer"),
-            (is_video && self.camera, "the camera"),
+            (is_video && has_picture && self.camera, "the camera"),
         ] {
             if is_on {
                 with.push(name);
@@ -111,7 +116,10 @@ impl Way {
         }
         let mut words = self.what.in_words().to_owned();
         if let Some((last, others)) = with.split_last() {
-            words += " with ";
+            words = match has_picture {
+                true => words + " with ",
+                false => "only ".into(),
+            };
             if !others.is_empty() {
                 words += &others.join(", ");
                 words += " and ";
@@ -268,13 +276,31 @@ fn checked(name: &str) -> Result<String, String> {
     Ok(name.into())
 }
 
-/// "My report picture", and not "a draft": somebody who says "keep this as" can mean anything, and here only a picture.
-pub fn names_a_picture(name: &str) -> bool {
+/// "My report picture" and "my lesson video", and not "a draft": somebody who says "keep this as" can mean anything, and here only a
+/// way of taking one.
+pub fn names_one(name: &str) -> bool {
+    const KINDS: [&str; 7] = [
+        "picture",
+        "pictures",
+        "screenshot",
+        "photo",
+        "image",
+        "video",
+        "recording",
+    ];
+    ends_with(name, &KINDS)
+}
+
+/// "My lecture sound", for what was recorded without a picture. Only to be asked while a picture or a video is in front, because elsewhere
+/// it can be the sound of an alarm.
+pub fn names_a_sound(name: &str) -> bool {
+    ends_with(name, &["sound", "audio"])
+}
+
+fn ends_with(name: &str, kinds: &[&str]) -> bool {
     let words = bare(name);
-    let is_picture = |word: &String| {
-        ["picture", "pictures", "screenshot", "photo", "image"].contains(&word.as_str())
-    };
-    words.last().is_some_and(is_picture) && !words.iter().all(is_picture)
+    let is_kind = |word: &String| kinds.contains(&word.as_str());
+    words.last().is_some_and(is_kind) && !words.iter().all(is_kind)
 }
 
 /// The words in which any picture is asked for.
@@ -371,6 +397,27 @@ pub fn read(text: &str, presets: &Presets) -> Option<Said> {
     }
 }
 
+/// "Call this my voice note", for what is chosen on the screen now. Only to be asked while something is chosen: elsewhere "this" can be a
+/// file or a person. "My" has to be there, because "call it a day" gives nothing a name.
+pub fn calls_this(text: &str) -> Option<Said> {
+    let words = words_with_places(text);
+    let all: Vec<_> = words.iter().map(|(_, word)| word.as_str()).collect();
+    let start = match all[..] {
+        ["call" | "name", "this" | "that" | "it", "my", _, ..] => 2,
+        [
+            "please",
+            "call" | "name",
+            "this" | "that" | "it",
+            "my",
+            _,
+            ..,
+        ] => 3,
+        _ => return None,
+    };
+    let name = &text[words[start].0.start..words.last()?.0.end];
+    Some(Said::Keep(name.into()))
+}
+
 /// What to say to somebody who wants to forget one that is not there. Nothing if it can be about something else: a picture can be
 /// deleted, but only one of these ways can be forgotten.
 pub fn forgets_an_unknown_one(text: &str, presets: &Presets) -> Option<String> {
@@ -382,7 +429,7 @@ pub fn forgets_an_unknown_one(text: &str, presets: &Presets) -> Option<String> {
         _ => return None,
     };
     let name = &text[words[start].0.start..words.last()?.0.end];
-    let is_unknown = names_a_picture(name) && presets.exactly(name).is_none();
+    let is_unknown = names_one(name) && presets.exactly(name).is_none();
     is_unknown.then(|| presets.unknown(name))
 }
 
@@ -472,18 +519,26 @@ mod tests {
     }
 
     #[test]
-    fn some_names_can_only_be_for_a_picture() {
-        for name in ["my report picture", "weekly screenshot", "The Cabin Photo"] {
-            assert!(names_a_picture(name), "{name}");
+    fn some_names_can_only_be_for_a_picture_or_a_video() {
+        for name in [
+            "my report picture",
+            "weekly screenshot",
+            "The Cabin Photo",
+            "my lesson video",
+        ] {
+            assert!(names_one(name), "{name}");
         }
         for name in [
             "a draft",
             "a picture",
             "picture",
+            "my video",
+            // An app can have one, too. It counts only beside what openctrl recorded.
+            "my alarm sound",
             "picture of the cabin",
             "",
         ] {
-            assert!(!names_a_picture(name), "{name}");
+            assert!(!names_one(name), "{name}");
         }
     }
 
@@ -616,6 +671,27 @@ mod tests {
         assert_eq!(presets.all().len(), MOST);
     }
 
+    /// Elsewhere these can be about a file or a person.
+    #[test]
+    fn what_is_chosen_can_be_called_something() {
+        for (said, expected) in [
+            ("call this my voice note", Some("my voice note")),
+            ("Call it my Voice Note.", Some("my Voice Note")),
+            ("please name this my voice note", Some("my voice note")),
+            ("call that my report picture", Some("my report picture")),
+            ("call this number", None),
+            ("call my mother", None),
+            ("call it a day", None),
+            ("call this my", None),
+            ("call it", None),
+            ("", None),
+        ] {
+            let meant = expected.map(|name| Said::Keep(name.into()));
+            assert_eq!(calls_this(said), meant, "{said}");
+            assert_eq!(read(said, &Presets::default()), None, "{said}");
+        }
+    }
+
     #[test]
     fn two_names_that_sound_alike_are_not_guessed() {
         let mut presets = Presets::default();
@@ -650,6 +726,20 @@ mod tests {
             ..Way::default()
         };
         assert_eq!(opened.in_words(), "a video of the window, opened at once");
+        for (my_voice, computer_sound, words) in [
+            (true, false, "only your voice"),
+            (false, true, "only the sound of the computer"),
+            (true, true, "only your voice and the sound of the computer"),
+            (false, false, "only sound"),
+        ] {
+            let way = Way {
+                what: What::OnlySound,
+                my_voice,
+                computer_sound,
+                ..video.clone()
+            };
+            assert_eq!(way.in_words(), words);
+        }
         let silent = Way {
             what: What::Screen,
             ..video

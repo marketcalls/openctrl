@@ -15,14 +15,14 @@ use crate::studio::InFront;
 use crate::studio::library::{Act, open_one};
 use crate::studio::sending::{ASKS_LATER, Sending};
 use gpui::{App, Context};
-use openctrl_core::Wish;
 use openctrl_core::album::{self, Does, Which};
 use openctrl_core::editor::{
-    At, Order, Said, Seen, Use, answer, answered_number, is_for_others, is_harmless, misses, place,
-    shows_numbers, understand, wants_the_other,
+    At, Order, Said, Seen, Use, Which as Marks, answer, answered_number, is_for_others,
+    is_harmless, is_only_for_a_picture, misses, place, shows_numbers, understand, wants_the_other,
 };
 use openctrl_core::indian::library;
 use openctrl_core::short::Short;
+use openctrl_core::{Meaning, Wish, understand as command};
 use openctrl_picture::{Done, MarkId};
 use std::rc::Rc;
 
@@ -61,9 +61,28 @@ enum Meant {
 /// What of the window is important for a sentence.
 struct Now {
     seen: Seen,
+    /// What can be read on it.
+    things: Vec<String>,
     misses_a_place: bool,
     /// The sentence before this one stopped in the middle.
     half: Option<String>,
+}
+
+impl Now {
+    /// "Add 3 to 5" is the step 3 beside a 5 on the picture, and without one it is a sum.
+    fn has_places_of(&self, orders: &[Order]) -> bool {
+        orders.iter().all(|order| match order {
+            Order::Put {
+                at: At::Named(name),
+                ..
+            } => self.things.contains(name),
+            Order::Put {
+                at: At::Mark(Marks::Numbers(all)),
+                ..
+            } => all.iter().all(|number| *number <= self.seen.marks),
+            _ => true,
+        })
+    }
 }
 
 /// Nothing if it is not about the picture.
@@ -105,8 +124,12 @@ fn meant(wish: &Wish, now: &Now) -> Option<Meant> {
         Said::Orders(orders) => Some(orders),
         Said::ForTheAi | Said::NotForTheEditor => None,
     });
-    if let Some(orders) = orders {
+    let is_sum = texts().any(|text| matches!(command(text, &[]), Meaning::Sum(_)));
+    if let Some(orders) = orders.filter(|it| !is_sum || now.has_places_of(it)) {
         return Some(Meant::Orders(orders));
+    }
+    if is_sum {
+        return None;
     }
     if let Some(sending) = Sending::read(wish) {
         return Some(Meant::Send(sending));
@@ -202,10 +225,18 @@ impl Studio {
         }
     }
 
-    fn meant(&mut self, wish: &Wish, cx: &mut Context<Self>) -> Option<Meant> {
+    /// Whether only a picture can be meant, so that it is for this window although another one is in front.
+    pub(in crate::studio) fn editor_alone_can(&self, wish: &Wish, cx: &mut App) -> bool {
+        let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+        texts.any(|text| is_only_for_a_picture(text))
+            && matches!(self.meant(wish, cx), Some(Meant::Orders(_) | Meant::Ask(_)))
+    }
+
+    fn meant(&self, wish: &Wish, cx: &mut App) -> Option<Meant> {
         let half = self.editor.half.clone();
         let now = self.in_window(cx, |photo, _, _| Now {
             seen: photo.seen(),
+            things: photo.readable().into_iter().map(|it| it.name).collect(),
             misses_a_place: photo.misses_a_place(),
             half,
         })?;
@@ -268,13 +299,13 @@ impl Studio {
             Meant::ShowNumbers => {
                 let done = self.in_window(cx, |photo, _, cx| photo.show_numbers(cx));
                 match done {
-                    Some(Done::Not(why)) => self.says(why),
-                    _ => self.says(NUMBERS),
+                    Some(Done::Not(why)) => self.says(why, cx),
+                    _ => self.says(NUMBERS, cx),
                 }
             }
             Meant::Number(number) => {
                 let done = self.in_window(cx, |photo, window, cx| photo.answer(number, window, cx));
-                self.came_of(&done.unwrap_or_default(), &[]);
+                self.came_of(&done.unwrap_or_default(), &[], cx);
             }
             Meant::NoNumber => {
                 self.in_window(cx, |photo, _, cx| photo.forget_numbers(cx));
@@ -282,7 +313,7 @@ impl Studio {
             Meant::Place(place) => {
                 let done =
                     self.in_window(cx, |photo, window, cx| photo.goes_to(&place, window, cx));
-                self.came_of(&done.flatten().unwrap_or_default(), &[]);
+                self.came_of(&done.flatten().unwrap_or_default(), &[], cx);
             }
             Meant::Orders(orders) => {
                 self.gives(orders, None, Author::Person, cx);
@@ -297,9 +328,9 @@ impl Studio {
                 });
                 let done = done.flatten();
                 let done = done.unwrap_or_else(|| vec![Done::Not(WHICH_OTHER.into())]);
-                self.came_of(&done, &[]);
+                self.came_of(&done, &[], cx);
             }
-            Meant::Half(what) => self.says(what),
+            Meant::Half(what) => self.says(what, cx),
             Meant::Ask(wish) => {
                 let texts = || std::iter::once(&wish.words).chain(&wish.english);
                 let words = wish.words.clone();
@@ -320,7 +351,7 @@ impl Studio {
             return;
         };
         if desk.is_file() {
-            return self.says(NOT_IN_LIBRARY);
+            return self.says(NOT_IN_LIBRARY, cx);
         }
         let left = self.leaves(&desk, sheet, cx);
         cx.spawn(async move |this, cx| {
@@ -348,7 +379,7 @@ impl Studio {
         let done = self.in_window(cx, |photo, window, cx| {
             photo.hear_and_send(orders, to, author, window, cx)
         });
-        self.came_of(&done.unwrap_or_default(), &to_say)
+        self.came_of(&done.unwrap_or_default(), &to_say, cx)
     }
 
     fn does_and_sends(&mut self, mut sending: Sending, cx: &mut Context<Self>) {
@@ -372,7 +403,12 @@ impl Studio {
 
     /// What came of orders, whoever gave the last number for them. `to_say` marks those whose words the person wants to hear also if
     /// nothing went wrong. Returns whether they hear something.
-    pub(super) fn came_of(&mut self, done: &[Done], to_say: &[bool]) -> bool {
+    pub(super) fn came_of(
+        &mut self,
+        done: &[Done],
+        to_say: &[bool],
+        cx: &mut Context<Self>,
+    ) -> bool {
         let words = match done.last() {
             None => None,
             Some(Done::Not(why)) => Some(why.clone()),
@@ -394,7 +430,7 @@ impl Studio {
         let words = words.filter(|words| !words.is_empty());
         let says = words.is_some();
         if let Some(words) = words {
-            self.says(words);
+            self.says(words, cx);
         }
         says
     }
@@ -439,7 +475,7 @@ impl Studio {
         let says = match self.orders_of(text, cx) {
             Ok((orders, sends)) => self.gives(orders, sends, Author::Ai, cx),
             Err(why) => {
-                self.says(why);
+                self.says(why, cx);
                 true
             }
         };
@@ -485,6 +521,7 @@ mod tests {
 
     fn now() -> Now {
         Now {
+            things: Vec::new(),
             seen: Seen::default(),
             misses_a_place: false,
             half: None,

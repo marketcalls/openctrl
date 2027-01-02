@@ -2,7 +2,8 @@
 //! is one place only that understands such a sentence.
 
 use super::{
-    DOES, ENGLISH_OPEN, GO, LEADS, OBJECT, ONLY, OPEN, SCREENSHOT, TAKE, is, without_marks,
+    DOES, ENGLISH_OPEN, GO, LEADS, OBJECT, ONLY, OPEN, SCREENSHOT, TAKE, THAT_ONE, is,
+    without_marks,
 };
 
 const SHOW: &[&str] = &[
@@ -120,9 +121,12 @@ const PICTURE: &[&str] = &[
     "படம்",
     "படத்தை",
     "படத்த",
+    "படத்தில்",
+    "படத்துல",
     "padam",
     "padatha",
     "padathai",
+    "padathula",
 ];
 const PICTURES: &[&str] = &[
     "pictures",
@@ -222,6 +226,33 @@ const THIS: &[&str] = &[
     "idhai",
     "itha",
     "idha",
+];
+/// "All", alone and before what they are.
+const ALL: &[&str] = &[
+    "सब",
+    "सबको",
+    "सभी",
+    "सारा",
+    "सारे",
+    "सारी",
+    "सबकुछ",
+    "sab",
+    "sabko",
+    "sabhi",
+    "saare",
+    "saari",
+    "எல்லா",
+    "எல்லாம்",
+    "எல்லாமே",
+    "எல்லாத்தையும்",
+    "எல்லாவற்றையும்",
+    "அனைத்து",
+    "அனைத்தும்",
+    "அனைத்தையும்",
+    "ella",
+    "ellam",
+    "ellathaiyum",
+    "anaithum",
 ];
 /// "In it" and "to it".
 const IN_IT: &[&str] = &[
@@ -614,6 +645,7 @@ enum Says {
     Only,
     Last,
     This,
+    All,
     InIt,
     With,
     Of,
@@ -622,7 +654,7 @@ enum Says {
     Other,
 }
 
-const MEANINGS: [(Says, &[&str]); 27] = [
+const MEANINGS: [(Says, &[&str]); 29] = [
     (Says::Verb("show"), SHOW),
     (Says::Verb("find"), FIND),
     (Says::Verb("delete"), DELETE),
@@ -644,11 +676,14 @@ const MEANINGS: [(Says, &[&str]); 27] = [
     (Says::Only, ONLY),
     (Says::Last, LAST),
     (Says::This, THIS),
+    (Says::All, ALL),
     (Says::InIt, IN_IT),
     (Says::With, WITH),
     (Says::Of, OF),
     (Says::Word, WORD),
     (Says::Nothing, NOTHING),
+    // Behind those, because in "वो फोटो जो मैंने ली" it says nothing.
+    (Says::This, THAT_ONE),
     (Says::Nothing, OBJECT),
 ];
 
@@ -665,6 +700,8 @@ fn says(word: &str) -> Says {
         .or_else(|| named(&SPANS, Says::Span))
         .or_else(|| named(&PLACES, Says::Place))
         .or_else(|| (is(DOES, word) || is(LEADS, word)).then_some(Says::Nothing))
+        // Behind "all", every word gets one more ending: "எல்லா படத்தையும்".
+        .or_else(|| word.strip_suffix("யும்").map(says))
         .unwrap_or(Says::Other)
 }
 
@@ -695,10 +732,89 @@ pub(crate) fn in_english(text: &str) -> Option<String> {
     });
     let phrase = Parts::read(&words, &said)?;
     match verb {
-        Some("add") => phrase.add(),
+        Some("add") => adds(&words, &said)?.add(phrase),
         Some(verb) => phrase.with(verb),
         None => phrase.only.then(|| phrase.with("show"))?,
     }
+}
+
+/// What somebody adds to a picture.
+enum Adds {
+    /// They call it a word.
+    Word,
+    /// They say that it goes into what is in front of them: "इसमें", "இந்த படத்துல".
+    IntoThis,
+}
+
+/// Most of what people add goes on a list, into a calendar, to a sum or into a document. So the sentence has to say that it is for a
+/// picture, and nothing may come behind the verb: "250 में 75 जोड़ो और फिर 5 से भाग दो".
+fn adds(words: &[&str], said: &[Says]) -> Option<Adds> {
+    const IN: &[&str] = &["में", "मे", "mein", "me"];
+    let end = said.iter().rposition(|says| *says != Says::Nothing)?;
+    let before = &said[..end];
+    let does_more = before.iter().any(|says| matches!(says, Says::Verb(_)));
+    // "In the list", and not "in this picture".
+    let is_elsewhere = (1..end).any(|at| is(IN, words[at]) && said[at - 1] == Says::Other);
+    if said[end] != Says::Verb("add") || does_more || is_elsewhere {
+        return None;
+    }
+    let is_this_one = |two: &[Says]| matches!(two, [Says::This, Says::Noun(_)]);
+    match () {
+        () if before.contains(&Says::Word) => Some(Adds::Word),
+        () if before.contains(&Says::InIt) || before.windows(2).any(is_this_one) => {
+            Some(Adds::IntoThis)
+        }
+        () => None,
+    }
+}
+
+impl Adds {
+    /// Nothing if the sentence says more than that.
+    fn add(self, parts: Parts) -> Option<String> {
+        let only_that = Parts {
+            others: parts.others.clone(),
+            noun: parts.noun.filter(|_| parts.this),
+            place: parts.place,
+            this: parts.this,
+            ..Parts::default()
+        };
+        if parts.others.is_empty() || parts != only_that {
+            return None;
+        }
+        let to = match parts.place {
+            Some(place) => format!("the {place} one"),
+            None => "it".into(),
+        };
+        let words = parts.others.join(" ");
+        Some(match self {
+            Adds::Word => format!("add the word {words} to {to}"),
+            Adds::IntoThis => format!("add {words} to {to}"),
+        })
+    }
+}
+
+/// Whether these words are about other pictures or videos than the one that somebody has in front of them: "photos", "कल की photo",
+/// "நேத்து எடுத்த படம்", "मेरी आखिरी तस्वीर".
+pub(crate) fn are_others(words: &[&str]) -> bool {
+    const SEVERAL: &[&str] = &["photos", "pics", "images", "फोटोज", "போட்டோக்கள்", "போட்டோஸ்"];
+    let said: Vec<_> = words.iter().map(|word| says(word)).collect();
+    let is_noun = |says: Option<&Says>| matches!(says, Some(Says::Noun(_)));
+    let are_several = |says: &Says| {
+        let Says::Noun(noun) = says else { return false };
+        ["pictures", "screenshots", "videos"].contains(noun)
+    };
+    let is_old = |at: usize| {
+        let rest = &said[at + 1..];
+        let small = |says: &&Says| matches!(says, Says::Of | Says::Nothing);
+        let between = rest.iter().take_while(small).count();
+        // "Of yesterday" and "taken yesterday". The day alone can also be when to send it, because Hindi has one word for yesterday and
+        // tomorrow.
+        let is_from_a_day = matches!(said[at], Says::Day(_) | Says::Span(_)) && between > 0;
+        (is_from_a_day || said[at] == Says::Last) && is_noun(rest.get(between))
+    };
+    words.iter().any(|word| is(SEVERAL, word))
+        || said.iter().any(are_several)
+        || (0..said.len()).any(is_old)
 }
 
 /// "My report picture" for "मेरी report picture लो". Nothing if nobody says to take something.
@@ -723,6 +839,7 @@ struct Parts<'a> {
     only: bool,
     last: bool,
     this: bool,
+    all: bool,
     /// In the picture.
     content: Vec<&'a str>,
     app: Vec<&'a str>,
@@ -752,6 +869,10 @@ impl<'a> Parts<'a> {
                 Says::Only => parts.only = true,
                 Says::Last => parts.last = true,
                 Says::This | Says::InIt => parts.this = true,
+                Says::All => parts.all = true,
+                // "सब कुछ" is everything, and "कुछ" alone is something.
+                Says::Other if before == Some(Says::All) && is(&["कुछ", "kuch"], words[at]) =>
+                    {}
                 // "The second one" has the same word behind it.
                 Says::With => parts.content.append(&mut parts.others),
                 Says::Of => parts.app.append(&mut parts.others),
@@ -760,16 +881,6 @@ impl<'a> Parts<'a> {
             }
         }
         Some(parts)
-    }
-
-    fn add(self) -> Option<String> {
-        let to = match self.place {
-            Some(place) => format!("the {place} one"),
-            None => "it".into(),
-        };
-        let words = self.others.join(" ");
-        let is_clear = self.noun.is_none() || self.this;
-        (!words.is_empty() && is_clear).then(|| format!("add the word {words} to {to}"))
     }
 
     /// Nobody can take that back, so there may be nothing in the sentence besides.
@@ -798,6 +909,7 @@ impl<'a> Parts<'a> {
                 _ if says_more => None,
                 Some(place) => Some(format!("{verb} the {place} one")),
                 None if self.last => Some(format!("{verb} the last one")),
+                None if self.all => Some(format!("{verb} all of them")),
                 None => self.this.then(|| format!("{verb} it")),
             };
         };
@@ -811,9 +923,10 @@ impl<'a> Parts<'a> {
             }
         };
         say(self.only, "only");
+        say(self.all, "all");
         say(self.this, "this");
         say(self.my, "my");
-        say(!self.my && !self.only && !self.this, "the");
+        say(!self.my && !self.only && !self.this && !self.all, "the");
         say(self.last, "last");
         say(true, noun);
         if !self.content.is_empty() {
@@ -860,8 +973,19 @@ mod tests {
             ("आखिरी स्क्रीनशॉट खोलो", "open the last screenshot"),
             ("इसमें tax शब्द जोड़ो", "add the word tax to it"),
             ("Mail के screenshots दिखाओ", "show the screenshots from Mail"),
+            ("इस तस्वीर में tax शब्द जोड़ दो", "add the word tax to it"),
+            ("isme tax shabd jodo", "add the word tax to it"),
+            ("tax शब्द जोड़ो", "add the word tax to it"),
+            (
+                "दूसरी वाली में tax शब्द जोड़ो",
+                "add the word tax to the second one",
+            ),
+            ("इसमें tax जोड़ो", "add tax to it"),
             ("original हटा दो", "delete the original"),
             ("ओरिजिनल को डिलीट करो", "delete the original"),
+            ("उसे हटाओ", "delete it"),
+            ("सब कुछ हटाओ", "delete all of them"),
+            ("सारी तस्वीरें दिखाओ", "show all pictures"),
             (
                 "original वाली तस्वीर हटाओ",
                 "delete the picture with original",
@@ -891,9 +1015,38 @@ mod tests {
             ("வீடியோ மட்டும் காட்டு", "show only video"),
             ("கடைசி ஸ்கிரீன்ஷாட்டை காட்டு", "show the last screenshot"),
             ("இதில் tax என்ற வார்த்தையை சேர்", "add the word tax to it"),
+            ("இந்த படத்துல tax வார்த்தையை சேர்", "add the word tax to it"),
+            ("இதுல tax add பண்ணு", "add tax to it"),
             ("ஒரிஜினலை நீக்கு", "delete the original"),
+            ("அதை நீக்கு", "delete it"),
+            ("எல்லாத்தையும் நீக்கு", "delete all of them"),
+            ("எல்லா படங்களையும் காட்டு", "show all pictures"),
         ] {
             assert_eq!(in_english(said).as_deref(), Some(english), "{said}");
+        }
+    }
+
+    /// Most of what people add goes somewhere else: on a list, into a calendar, to a sum or into a document.
+    #[test]
+    fn only_words_for_the_picture_are_added_to_it() {
+        for said in [
+            "शॉपिंग लिस्ट में आलू, प्याज और टमाटर जोड़ दो",
+            "shopping list mein doodh jodo",
+            "इस लिस्ट में दूध जोड़ो",
+            "इस महीने का खर्चा जोड़ के बताओ, दूध 1740, सब्जी 2450, राशन 5200",
+            "कैलकुलेटर खोलो, 250 में 75 जोड़ो और फिर 5 से भाग दो",
+            "12 और 30 जोड़ो",
+            "कल 11 बजे client के साथ meeting है, calendar में add कर दो और 10 मिनट पहले remind करना",
+            "contact में नया number जोड़ो",
+            "शॉपिंग लिस्ट में दूध शब्द जोड़ो",
+            "इसमें tax शब्द जोड़ो और मारा को भेजो",
+            "என் resume-ல last job add பண்ணணும், அப்புறம் PDF-ஆ save பண்ணு",
+            "என் resume-ல last job add பண்ணு",
+            "ஷாப்பிங் லிஸ்ட்ல பால் சேர்",
+            "இந்த லிஸ்ட்ல பால் சேர்",
+            "50 கூட 20 சேர்",
+        ] {
+            assert_eq!(in_english(said), None, "{said}");
         }
     }
 

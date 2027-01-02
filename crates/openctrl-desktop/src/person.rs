@@ -187,6 +187,7 @@ pub(crate) mod tests {
     }
 
     /// The same for a click into this window. See [`pretend`].
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub(crate) fn pretend_click(at: Instant, window: u64) -> impl Drop {
         CLICKED.set(Some((at, window)));
         Pretends
@@ -202,18 +203,22 @@ pub(crate) mod tests {
     }
 
     /// How often somebody on this thread wanted to know what they do, since this was asked last.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub(crate) fn asked() -> usize {
         ASKED.take()
     }
 
     /// Until this is dropped, and only on this thread, the person did that.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub(crate) fn pretend(did: PersonDid) -> impl Drop {
         PRETENDED.set(Some(did));
         Pretends
     }
 
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     struct Pretends;
 
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     impl Drop for Pretends {
         fn drop(&mut self) {
             PRETENDED.set(None);

@@ -151,7 +151,8 @@ The core is tested without a screen, without a network and without an AI. In the
 | Part | Name | What it does |
 |---|---|---|
 | Desktop | `FakeDesktop`, `World`, `Pane`, `Thing` | Windows with controls. Each control has an `Effect`, such as `Send`, `Open` or `Switch` |
-| AI | `FakeAi`, `says([...])` | Gives prepared replies. They can break off, repeat themselves, make no sense or claim what is not true |
+| AI | `FakeAi`, `says([...])` | Gives prepared replies. They can break off, repeat themselves, make no sense or claim what is not true. With `thinks_until_stopped`, it is always slower than a decision model |
+| Decision model | `FakeDecisions`, `decides(from, [...])` | Gives prepared answers, each with how sure it is. It can also be sure of something wrong, or fail |
 | Person | `FakePerson` | Answers questions from a list, and says no when the list is empty. Can say something in between, tell it to wait, or leave |
 | All together | `Stage` | `stage(windows, replies)`, then `play("the words of the person")` |
 
@@ -174,10 +175,15 @@ fn a_request_is_carried_out_with_one_reply() {
 |---|---|
 | `press("Send")`, `fill("Message", "hi")`, `types(...)`, `opens("Notes")`, `done("Sent.")`, `step(...)` | Steps of the AI, found by the name of the control |
 | `says([...])`, `breaks_off([...])`, `makes_no_sense([...], "why")` | One reply: complete, cut off, or useless after these steps |
+| `picks("Unread", 0.99)`, `picks_no_control(...)`, `leaves_it_to_the_ai(0.99)`, `decides_nothing(trouble)` | One answer of the decision model, for `stage.decisions` |
 | `pane(number, app, title, things)`, `dialog(...)`, `chat()` | Windows |
 | `button(name, effect)`, `field(name, value)`, `text(words)` | Controls |
 | `stage.after(1, Moment::Think, \|w\| ...)` | Changes or looks at something at an exact moment |
 | `stage.person.yes`, `stage.person.answers`, `stage.person.questions` | What the person will say, and what they were asked |
+
+The app has its own for what surrounds a task: `FakeTools` in the tests of `openctrl/src/job.rs`, and a decision model in
+`openctrl/src/draft/decided/fake.rs`. A test puts `Decisions::saying([Says::Press("New note")])` into `decisions` of `FakeTools`, and
+the way into `decides`.
 
 **The fake world has rules of its own.** It writes down what must never happen, such as a click after Stop or a step without the
 yes that it needs. Every test fails if there is something on that list, also if it checks something else.
@@ -195,9 +201,11 @@ Run one group of tests: `cargo test -p openctrl-core task::tests`. All of the co
 | `openctrl-desktop/src/film/`, `video/` | Recording, cutting and saving with a made-up screen and a made-up tone. The files are real |
 | `openctrl/src/stories` | From the spoken sentence to the file on the disk, for pictures and videos: the real engine, windows, recorder and library around a made-up computer. One of them takes some seconds, because a recorder needs as long as it records |
 | `openctrl/src/stories/videos/slides.rs` | The same for somebody who makes slides while a video is recorded, or while the editor or the window for cutting is open, by voice and through a coding agent |
+| `openctrl/src/stories/videos/slides/ways.rs` | The same in each of the five ways to decide, with a decision service that answers, that is silent, and that is wrong and sure of it |
 | `openctrl-core/src/pages.rs` | The pages in `docs/`. It reads the examples out of them, such as every sentence about pictures and videos |
 | `openctrl-drivers/src/tests/` | A small web server on this computer that plays every service in its real format, as slowly and as badly as the test wants |
 | `openctrl-drivers/src/own_agent/` | Own agents, with a prepared program in their place |
+| `openctrl-drivers/src/decisions/tests.rs` | The services for decisions, with the same small web server |
 | `openctrl-ui/src/` | Windows and bar, without showing anything |
 | `openctrl-speech/tests/` | The process for speech, also with one that breaks |
 | `openctrl-slides/src/tests.rs` | Finished presentations, read again. `tests/check.rs` holds what the apps are strict about, and `tests/looks.rs` that every text has its place, size, font and color |
@@ -222,7 +230,7 @@ terminal under Privacy & Security in Accessibility, Input Monitoring and Screen 
 | `cargo test -p openctrl-desktop mac::on_screen -- --ignored --test-threads=1` | Opens the test app, and presses and types only in it. No other app is read |
 | `cargo test -p openctrl-desktop stop:: -- --ignored --test-threads=1` | Presses Esc and other keys, to show that Stop is noticed |
 | `cargo test -p openctrl-desktop dials -- --ignored --test-threads=1` | Changes the sound and the look of the Mac for a moment, and takes a picture of the screen |
-| `cargo test -p openctrl slides::on_screen -- --ignored --nocapture --test-threads=1` | Opens your app for presentations with small files of the test, closes their windows with the keys, and puts one into the trash and back |
+| `cargo test -p openctrl slides::on_screen -- --ignored --nocapture --test-threads=1` | Opens your app for presentations with small files of the test, changes one, minimizes a window, closes their windows with the keys, and puts one into the trash and back |
 | `cargo test -p openctrl-acceptance --release -- --ignored --nocapture` | Starts openctrl and presses real keys, only while the test app is in front |
 
 ### Windows
@@ -239,14 +247,17 @@ as above.
 ### Pictures and videos
 
 From 0.4.0. Most of it is tested without any of these: with made-up pictures and a made-up tone that go through the real files. What
-follows needs the real computer, so it is left out. **None of the tests that record had run when this was written,** neither on a
-Mac nor on Windows. So a first run may also find a fault in the test.
+follows needs the real computer, so it is left out. On a Mac, `film::mac::real` has run. On Windows, those for videos and for recording
+the screen have run on two servers, which have no loudspeaker, microphone or camera. **None of those with the camera or the microphone
+had run with a real one when this was written.** So a first run may also find a fault in the test.
 
-What is recorded is thrown away right after each test. Still, close what nobody may see.
+What is recorded is thrown away right after each test. Still, close what nobody may see. Most tests on a Mac record a window of the
+test app that [shows in each picture when it was drawn](../reference/command-line.md#openctrl-test-app), and a display only while that
+window covers it. So they say by themselves whether a video is in step.
 
 | Command | System | What it does to the computer |
 |---|---|---|
-| `cargo test -p openctrl-desktop --lib film::mac::real -- --ignored --nocapture --test-threads 1` | Mac | Records the screen and the sound of the computer, opens a window, plays a quiet tone |
+| `cargo test -p openctrl-desktop --lib film::mac::real -- --ignored --nocapture --test-threads 1` | Mac | Records windows, the screen and the sound of the computer, opens windows of the test app, plays quiet tones, moves the pointer and puts it back. Takes about five minutes |
 | `cargo test -p openctrl-desktop --lib film::mac::camera -- --ignored --nocapture` | Mac | Turns on the camera. The system asks for the permission |
 | `cargo test -p openctrl-desktop --lib mac::taking -- --ignored --nocapture --test-threads 1` | Mac | Takes pictures of the screen. `mac::on_screen::taking` does it with the test app |
 | `cargo test -p openctrl-desktop film::windows -- --ignored --nocapture --test-threads 1` | Windows | Records windows, sound, pointer and camera, plays a quiet tone, moves the pointer and clicks. One test waits 20 seconds for somebody to lock the computer |
@@ -254,16 +265,22 @@ What is recorded is thrown away right after each test. Still, close what nobody 
 | `cargo test -p openctrl-desktop --lib film::voice -- --ignored --nocapture` | Both | Turns on the microphone for a moment |
 | `cargo test -p openctrl-desktop --lib trash -- --ignored --test-threads 1` | Both | Puts a file and a recording into the trash and takes them out again |
 
+`cargo run --release -p openctrl-desktop --example record-screen 5` records the whole screen for five minutes beside a window of its
+own, on both systems. Every minute it says how much memory and processor that takes, and at the end whether that window is in the
+video, which it must not be.
+
 What each of them proves, by its name:
 
 | Where | Tests |
 |---|---|
 | `film::mac::real` | `a_window_that_has_to_go_is_in_no_picture_any_more`, `a_screen_on_which_nothing_moves_gives_pictures_all_the_time`, `the_sound_of_the_computer_arrives_without_a_gap`, `the_sound_of_a_hidden_app_is_not_recorded`, `a_recording_of_the_screen_can_be_opened` |
+| `film::mac::real`, whole recordings | `a_video_of_a_window_is_in_step_and_has_the_pointer`, `a_video_of_a_display_is_in_step_and_has_the_pointer`, `sound_and_picture_stay_together_for_two_minutes`, `nothing_of_a_pause_is_in_the_video`, `what_is_cut_out_is_gone_and_what_is_hidden_is_black`, `a_recording_that_is_killed_is_there_afterwards` |
+| `film::mac::real`, windows that change | `a_window_stays_in_its_video_wherever_it_is`, `a_window_that_its_app_only_hides_ends_the_recording`, `a_window_in_the_dock_does_not_end_the_recording`, `a_hidden_app_is_in_no_picture_of_a_display` |
 | `film::mac::camera`, `film::voice` | `a_real_camera_gives_pictures_with_the_right_times`, `a_real_microphone_gives_its_sound_with_the_right_times` |
 | `mac::taking` | `every_display_is_there_with_all_its_pixels`, `a_display_with_fewer_pixels_is_made_larger`, `a_window_is_the_same_alone_and_on_the_screen_and_can_be_left_out`, `the_pointer_is_drawn_in` |
 | `mac::on_screen::taking` | `a_picture_to_work_on_says_what_is_in_the_window`, `one_control_has_a_little_room_around_it`, `what_is_left_out_of_the_screen_is_not_there` |
 | `windows::on_screen::taking` | `a_picture_to_work_on_says_what_is_in_the_window`, `a_window_looks_the_same_alone_and_on_the_screen`, `a_window_that_must_not_be_in_the_picture_is_painted_over`, `the_whole_screen_has_all_pixels_of_every_display` |
-| `film::windows::on_screen`, recording | `a_window_is_recorded_while_a_clock_runs_in_it`, `a_video_shows_the_same_as_a_picture_in_both_ways`, `a_picture_comes_again_and_again_although_nothing_changes`, `a_window_moves_changes_its_size_and_closes_while_it_is_recorded`, `an_area_is_cut_out_exactly_there` |
+| `film::windows::on_screen`, recording | `a_window_is_recorded_while_a_clock_runs_in_it`, `a_video_shows_the_same_as_a_picture_in_both_ways`, `a_picture_comes_again_and_again_although_nothing_changes`, `a_window_moves_changes_its_size_and_closes_while_it_is_recorded`, `a_window_that_changes_its_size_again_and_again_is_recorded_to_the_end`, `an_area_is_cut_out_exactly_there` |
 | `film::windows::on_screen`, what has to stay out | `a_hidden_app_is_in_no_picture_of_a_video`, `a_hidden_app_is_in_no_picture_behind_a_window_that_lets_it_through`, `a_hidden_app_that_hangs_is_in_no_picture`, `a_hidden_window_that_is_recorded_alone_stays_covered_while_nobody_sees_it`, `a_hidden_dialog_is_in_no_picture_of_a_window_that_moves_below_it`, `a_window_of_openctrl_is_in_no_picture_of_a_video_and_can_be_seen_again_afterwards` |
 | `film::windows::on_screen::devices` | `what_another_app_plays_is_recorded`, `what_openctrl_plays_is_left_out_if_windows_can_do_that`, `what_a_hidden_app_plays_is_left_out_if_windows_can_do_that`, `the_camera_gives_pictures_with_the_right_times`, `the_pointer_is_where_one_sees_it_on_every_display`, `a_click_is_heard`, `a_computer_that_is_locked_ends_the_recording`, `everything_together_becomes_a_recording_that_can_be_opened` |
 | `windows::clipboard` | `everything_that_was_copied_comes_back_in_all_its_forms`, `a_picture_comes_and_goes` |
@@ -317,6 +334,10 @@ write empty files in place of a compiler.
 - The service for sound is off. The job turns it on.
 - Windows 10 lists a program that plays without its name.
 - Another window that comes to the front gets up to three letters that were on their way. On Windows 11 it is none or one.
+- A console of the service that runs the checks is open all the time. A press of the middle button there lets it scroll, and then it
+  takes the front from the next window that opens. So a test presses only in a window of its own.
+- Nobody has used the browser yet. So it first shows a window without a name for its first steps, and hides the one with the page
+  until somebody has gone through them. In a second run, a page therefore never comes to the front there.
 
 **What stopped 0.3.0,** and what to do instead:
 
@@ -429,7 +450,8 @@ cargo run --release -p openctrl-bench -- run target/release/openctrl
 - **`run` takes over the computer** and closes apps without saving. It wants an account of its own with the name `openctrl-bench`.
   How to set it up, and what every number means: [the benchmark](../benchmarks/README.md).
 - **Never give a benchmark build to anybody.** In it, a program can say yes for a person. The scripts for packages refuse it.
-- Whoever changes that feature runs the two lines that CI runs:
+- `scripts/check.sh` compiles the code of this build together with the tests, so it notices if something that it uses has changed.
+  Whoever changes the feature itself also runs the two lines that CI runs:
 
 ```sh
 cargo clippy --locked -p openctrl --features benchmark --all-targets -- -D warnings
@@ -452,6 +474,15 @@ The second line gives the rest to an agent on your computer and asks it at most 
 plan. `computer.json` holds the apps and what they show, `requests.jsonl` one request in each line. The comment at the top of
 `crates/openctrl-drivers/examples/asks.rs` says how both are written. The pretend computer only says that it did something, so this
 tells whether the steps are the right ones, not whether they work.
+
+## One small question to a service for decisions
+
+`decides` asks each source for which a variable holds a key. Two questions each, about a made-up window, for far less than a cent. It
+never prints the key:
+
+```bash
+OPENROUTER_API_KEY=... cargo run -p openctrl-drivers --example decides
+```
 
 ## Before you send a change
 

@@ -35,7 +35,9 @@ pub use meant::asks_for_settings;
 use meant::leaves;
 pub(crate) use meant::{is_still_meant, says_undo};
 use openctrl_core::sketch::OnScreen;
-use openctrl_core::{Action, Fix, ForStudio, Part, Progress, Scene, Way, Weight, Wish};
+use openctrl_core::{
+    AboutDeciding, Action, Fix, ForStudio, Part, Progress, Scene, Way, Weight, Wish, about_deciding,
+};
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime};
 use unicode_segmentation::UnicodeSegmentation;
@@ -83,6 +85,8 @@ pub enum BarEvent {
     Move(Vec<Edge>),
     /// To another display.
     Over(Over),
+    /// To where it does not cover what they want to see.
+    MoveAway,
     /// To where it was before that.
     MoveBack,
     /// What is shown got higher or lower.
@@ -174,6 +178,8 @@ pub struct Bar {
     studio: Option<Entity<Studio>>,
     /// Since when what is shown comes from there.
     for_studio: Option<SystemTime>,
+    /// What is shown answers how openctrl shall decide from now on, and "undo that" can be about it.
+    chooses_way: bool,
 }
 
 /// Between a card that leaves because the person begins to speak, and their first word. The key has to be held for a moment.
@@ -289,6 +295,7 @@ impl Bar {
             is_used: false,
             studio: None,
             for_studio: None,
+            chooses_way: false,
         }
     }
 
@@ -690,7 +697,9 @@ impl Bar {
 
     fn submit(&mut self, wish: Wish, window: &mut Window, cx: &mut Context<Self>) {
         self.leaves = false;
+        let wish = self.after_recording(wish, cx);
         if self.says_what_is_shown(&wish, cx)
+            || self.arranges_openctrl(&wish, cx)
             || self.is_for_studio(&wish, cx)
             || self.is_about_openctrl(&wish, cx)
         {
@@ -719,8 +728,10 @@ impl Bar {
         self.engine.submit(&wish, show);
         self.own = None;
         self.starting = true;
+        self.for_studio = None;
+        self.chooses_way = about_deciding(&wish).is_some_and(AboutDeciding::is_a_choice);
         let text = wish.words;
-        self.follow(text.clone(), scenes, window, cx);
+        self.follows(text.clone(), scenes, window, cx);
         if self.starting {
             // An empty line would look as if the words were lost.
             self.write(&text, cx);
@@ -736,6 +747,7 @@ impl Bar {
         cx: &mut Context<Self>,
     ) {
         self.for_studio = None;
+        self.chooses_way = false;
         self.follows(submitted, scenes, window, cx);
     }
 
@@ -997,7 +1009,7 @@ pub mod tests {
     use openctrl_core::It;
     use openctrl_core::answer::ByVoice;
     use openctrl_core::taking::Take;
-    use openctrl_core::{Choice, State, Step};
+    use openctrl_core::{Choice, Meaning, State, Step, understand};
     use std::cell::RefCell;
 
     /// Knows two apps, and keeps what the bar told it.
@@ -1024,6 +1036,9 @@ pub mod tests {
         pub has_typed: std::cell::Cell<bool>,
         pub unfinished: std::cell::Cell<bool>,
         pub has_agent: std::cell::Cell<bool>,
+        /// It answers these words itself while a task runs, and what it has answered.
+        pub is_about_itself: std::cell::Cell<bool>,
+        pub between: RefCell<Vec<String>>,
         /// How often numbers have left.
         pub forgotten: std::cell::Cell<u32>,
         /// The person types or speaks.
@@ -1058,7 +1073,17 @@ pub mod tests {
                 text: format!("open {app}"),
                 likely: true,
             };
-            begun.map(suggestion).collect()
+            let answer = match understand(text, &[]) {
+                Meaning::Sum(sum) => sum.answer(None),
+                _ => None,
+            };
+            let sum = answer.map(|label| Suggestion {
+                label,
+                note: "Instant".into(),
+                text: text.into(),
+                likely: true,
+            });
+            begun.map(suggestion).chain(sum).collect()
         }
 
         fn submit(&self, wish: &Wish, show: Show) {
@@ -1122,6 +1147,13 @@ pub mod tests {
         fn wait(&self) -> bool {
             self.waits.set(!self.is_deaf.get());
             !self.is_deaf.get()
+        }
+
+        fn answers_between(&self, wish: &Wish) -> bool {
+            if self.is_about_itself.get() {
+                self.between.borrow_mut().push(wish.words.clone());
+            }
+            self.is_about_itself.get()
         }
 
         fn add(&self, wish: &Wish) -> bool {
@@ -1522,6 +1554,29 @@ pub mod tests {
         hear(&desk, [open(), now("close", 0.4, false)], cx);
         let told = desk.engine.so_far.borrow().clone();
         assert_eq!(told, [(String::new(), false), ("close".into(), false)]);
+    }
+
+    /// An AI would think about it, and nobody would need what it says.
+    #[gpui::test]
+    fn what_is_about_openctrl_itself_is_not_told_early(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        for words in [
+            "move the bar down",
+            "बार को नीचे ले जाओ",
+            "you are in the way",
+            "move the bar out of the way",
+            "open your settings",
+        ] {
+            let rests = Moment::Listening(Listening {
+                words: words.into(),
+                rests: true,
+                ..Listening::default()
+            });
+            hear(&desk, [open(), rests], cx);
+            let told = desk.engine.so_far.take();
+            assert_eq!(told, [(String::new(), false)], "{words}");
+            hear(&desk, [over("")], cx);
+        }
     }
 
     /// What they say to a task or to a question begins nothing new.
@@ -2078,6 +2133,24 @@ pub mod tests {
         assert!(desk.has_said(BarEvent::WantsSettings(None)));
     }
 
+    /// Such as "use AI only". A task that waits because they said so waits on.
+    #[gpui::test]
+    fn what_openctrl_answers_between_two_steps_is_nothing_for_the_task(cx: &mut TestAppContext) {
+        for waits in [false, true] {
+            let desk = at_work(cx);
+            desk.engine.is_about_itself.set(true);
+            if waits {
+                desk.show(Scene::Paused(Progress::default()), cx);
+            }
+            hear(&desk, [open(), says("use"), over("Use AI only.")], cx);
+            assert_eq!(*desk.engine.between.borrow(), ["Use AI only."]);
+            assert!(desk.engine.added.borrow().is_empty());
+            let goes_on = !desk.engine.pressed.borrow().is_empty();
+            assert_eq!(goes_on, !waits);
+            assert_eq!(submitted(&desk), ["plan it"], "no new command");
+        }
+    }
+
     /// The engine never hears of it, and would take back something older in another app.
     #[gpui::test]
     fn what_was_said_about_openctrl_can_be_taken_back(cx: &mut TestAppContext) {
@@ -2369,6 +2442,19 @@ pub mod tests {
         assert!(submitted(&desk).is_empty());
         hear(&desk, [Moment::Aside(Aside::Stop)], cx);
         assert_eq!(submitted(&desk), ["stop"]);
+        // Its last step ends while they speak.
+        let desk = at_work(cx);
+        let begins = Open {
+            plays: true,
+            level: 0.5,
+            ..Open::default()
+        };
+        hear(&desk, [Moment::Open(begins)], cx);
+        desk.engine.works.set(false);
+        desk.engine.has_agent.set(true);
+        desk.show(done(), cx);
+        hear(&desk, [Moment::Aside(Aside::Stop)], cx);
+        assert_eq!(submitted(&desk), ["plan it", "stop"]);
         // Something works that the bar does not show. A new command would end it.
         let desk = Desk::new(cx);
         desk.engine.works.set(true);

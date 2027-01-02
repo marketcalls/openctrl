@@ -8,6 +8,8 @@ use crate::settings::SettingsWindow;
 use crate::setup::SetupWindow;
 use crate::studio::{AreaWindow, LibraryWindow};
 use gpui::{AnyWindowHandle, App, Render, WindowHandle};
+use openctrl_core::indian::own::in_english;
+use openctrl_core::{Wish, bare};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Own {
@@ -19,6 +21,40 @@ pub enum Own {
     Move(Vec<Edge>),
     /// The bar goes to another display.
     Over(Over),
+    /// They do not say where to. Whatever is under it has to be seen.
+    Away,
+    /// The sign of a recording goes there. Without one, the words are for an app.
+    Sign(SignGoes),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SignGoes {
+    /// To these edges, or back to where it was at first.
+    To(Vec<Edge>),
+    Away,
+    /// To where it was before that.
+    Back,
+}
+
+/// In their own words, or in their translation.
+pub fn of(wish: &Wish) -> Option<Own> {
+    let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+    texts.find_map(|text| {
+        let said = |text: &str| ways(text).iter().find_map(|words| read(words));
+        said(text).or_else(|| said(&in_english(text)?))
+    })
+}
+
+/// As it was said, and then without what is only polite: "Could you copy that?"
+pub fn ways(text: &str) -> [Vec<String>; 2] {
+    [without_fillers(text), without_fillers(&bare(text))]
+}
+
+pub fn without_fillers(text: &str) -> Vec<String> {
+    let text = text.to_lowercase();
+    let words = text.split(|c: char| !c.is_alphanumeric());
+    let words = words.filter(|word| !["", "please", "the"].contains(word));
+    words.map(String::from).collect()
 }
 
 /// `words` are in small letters, without signs and without "please" and "the".
@@ -37,13 +73,36 @@ pub fn read(words: &[String]) -> Option<Own> {
         {
             Some(Own::Settings)
         }
-        ["move" | "put", "bar", ref to @ ..] => {
+        ["move" | "put", "recording", "sign", ref to @ ..]
+        | ["move" | "put", "sign", ref to @ ..] => {
+            let goes = || leaves_the_way(to).then_some(SignGoes::Away);
+            let goes = edges(to).map(SignGoes::To).or_else(goes);
+            goes.map(Own::Sign)
+        }
+        ["move" | "put", "bar" | "openctrl" | "yourself", ref to @ ..] => {
             let over = over(to).map(Own::Over);
-            over.or_else(|| edges(to).map(Own::Move))
+            let over = over.or_else(|| edges(to).map(Own::Move));
+            over.or_else(|| leaves_the_way(to).then_some(Own::Away))
         }
         ["send" | "bring", "bar", ref to @ ..] => over(to).map(Own::Over),
+        ["move", ref to @ ..] | ["get", ref to @ ..] if !to.is_empty() && leaves_the_way(to) => {
+            Some(Own::Away)
+        }
+        [ref what @ .., "in", "way"] | [ref what @ .., "in", "my", "way"] => match what {
+            ["you", "are" | "re"] | ["youre"] | ["bar" | "openctrl", "is"] => Some(Own::Away),
+            ["sign", "is"] | ["recording", "sign", "is"] => Some(Own::Sign(SignGoes::Away)),
+            _ => None,
+        },
         _ => None,
     }
+}
+
+/// "Move the bar", "… away", "… out of the way"
+fn leaves_the_way(to: &[&str]) -> bool {
+    matches!(
+        to,
+        [] | ["away" | "aside"] | ["out", "of", "way"] | ["out", "of", "my", "way"]
+    )
 }
 
 /// Whether they want to be rid of what openctrl drew on the screen. The same words as for `read`, and only while there is something.
@@ -174,6 +233,7 @@ pub fn bring_to_front<V: Render>(window: WindowHandle<V>, cx: &mut App) {
 mod tests {
     use super::*;
     use crate::place::Edge::{Bottom, Left, Right, Top};
+    use SignGoes::To;
 
     fn own(text: &str) -> Option<Own> {
         let words: Vec<_> = text.split(' ').map(String::from).collect();
@@ -250,6 +310,8 @@ mod tests {
             ("put bar in middle", vec![]),
             ("move bar to right side of screen", vec![Right]),
             ("put bar at left edge of screen", vec![Left]),
+            ("move openctrl to top", vec![Top]),
+            ("move yourself down", vec![Bottom]),
         ] {
             assert_eq!(own(text), Some(Own::Move(edges)), "{text}");
         }
@@ -267,6 +329,22 @@ mod tests {
         }
         for text in [
             "move bar",
+            "move bar away",
+            "move bar out of way",
+            "move openctrl",
+            "move out of way",
+            "move out of my way",
+            "get out of way",
+            "move aside",
+            "you are in way",
+            "you re in way",
+            "you are in my way",
+            "bar is in way",
+            "openctrl is in way",
+        ] {
+            assert_eq!(own(text), Some(Own::Away), "{text}");
+        }
+        for text in [
             "move bar up and down",
             "move bar up down",
             "put bar at left right",
@@ -277,9 +355,56 @@ mod tests {
             "move bar to other page",
             "bring bar down to other side",
             "move bar to screen",
+            "move",
+            "you are in meeting",
+            "car is in way",
+            "move car out of way",
+            "get out",
         ] {
             assert_eq!(own(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn the_sign_of_a_recording_goes_where_they_send_it() {
+        for (text, goes) in [
+            ("move sign to left", To(vec![Left])),
+            ("put sign at top", To(vec![Top])),
+            (
+                "move recording sign to upper right corner",
+                To(vec![Top, Right]),
+            ),
+            ("move sign back", To(vec![])),
+            ("move sign", SignGoes::Away),
+            ("move sign out of way", SignGoes::Away),
+            ("sign is in way", SignGoes::Away),
+        ] {
+            assert_eq!(own(text), Some(Own::Sign(goes)), "{text}");
+        }
+        for text in [
+            "move sign to other page",
+            "put sign on door",
+            "sign contract",
+        ] {
+            assert_eq!(own(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn hindi_and_tamil_mean_the_same() {
+        for (text, means) in [
+            ("बार को ऊपर ले जाओ", Own::Move(vec![Top])),
+            ("பாரை மேலே நகர்த்து", Own::Move(vec![Top])),
+            ("बार को बीच में रखो", Own::Move(vec![])),
+            ("बार को दूसरी स्क्रीन पर ले जाओ", Own::Over(Over::Next)),
+            ("रास्ते से हटो", Own::Away),
+            ("साइन को बाएँ ले जाओ", Own::Sign(To(vec![Left]))),
+            ("अपनी सेटिंग्स खोलो", Own::Settings),
+            ("உன் செட்டிங்ஸ் திற", Own::Settings),
+        ] {
+            assert_eq!(of(&Wish::spoken(text, None)), Some(means), "{text}");
+        }
+        assert_eq!(of(&Wish::spoken("सेटिंग्स खोलो", None)), None);
     }
 
     #[test]

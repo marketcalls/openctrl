@@ -1,5 +1,7 @@
 //! The way of a picture through the UI, with an engine and a library that only write down what they are asked for.
 
+mod deciding;
+mod elsewhere;
 mod fake;
 pub mod films;
 
@@ -75,6 +77,12 @@ impl Desk {
         for moment in [Moment::Starting, Moment::Over(words.into())] {
             self.hear(moment, cx);
         }
+    }
+
+    /// What stands below the task, about the last words.
+    pub fn was_told(&self, cx: &mut TestAppContext) -> Option<String> {
+        let told = self.bar(cx).read_with(cx, |bar, _| bar.was_told());
+        told.unwrap()
     }
 
     /// Without a key, as somebody speaks who keeps the microphone on.
@@ -157,7 +165,7 @@ impl Desk {
     }
 }
 
-fn picture() -> Scene {
+pub fn picture() -> Scene {
     Scene::Studio(ForStudio::Picture {
         taken: Arc::new(taken()),
         more: String::new(),
@@ -218,8 +226,8 @@ fn a_button_takes_back_what_the_studio_did_last(cx: &mut TestAppContext) {
     };
     assert!(!press(&desk, Action::Undo, cx), "there is nothing");
     let offer = |desk: &Desk, cx: &mut TestAppContext| {
-        desk.studio.update(cx, |studio, _| {
-            studio.offers("Deleted", "Undo", Part::Library);
+        desk.studio.update(cx, |studio, cx| {
+            studio.offers("Deleted", "Undo", Part::Library, cx);
         });
         cx.run_until_parked();
     };
@@ -232,7 +240,8 @@ fn a_button_takes_back_what_the_studio_did_last(cx: &mut TestAppContext) {
     assert!(press(&desk, Action::Undo, cx));
     assert!(!press(&desk, Action::Undo, cx), "only once");
     offer(&desk, cx);
-    desk.studio.update(cx, |studio, _| studio.says("Copied"));
+    desk.studio
+        .update(cx, |studio, cx| studio.says("Copied", cx));
     assert!(
         !press(&desk, Action::Undo, cx),
         "it is about something else"
@@ -246,8 +255,8 @@ fn a_button_takes_back_what_the_studio_did_last(cx: &mut TestAppContext) {
     for label in ["Undo", "Open again"] {
         for undo in ["undo", "bring it back", "वापस लाओ", "திரும்ப கொண்டு வா"]
         {
-            desk.studio.update(cx, |studio, _| {
-                studio.offers("Closed", label, Part::Cutting);
+            desk.studio.update(cx, |studio, cx| {
+                studio.offers("Closed", label, Part::Cutting, cx);
             });
             cx.run_until_parked();
             desk.hears(undo, cx);
@@ -326,7 +335,7 @@ fn the_bar_belongs_to_a_task_that_runs(cx: &mut TestAppContext) {
     desk.engine_shows(working.clone(), cx);
     desk.engine.works.set(true);
     desk.studio.update(cx, |studio, cx| {
-        studio.says("Copied");
+        studio.says("Copied", cx);
         studio.regrets("It did not work", "The disk is full.".into(), cx);
     });
     cx.run_until_parked();

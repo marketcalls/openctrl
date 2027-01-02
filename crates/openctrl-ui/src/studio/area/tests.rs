@@ -1,5 +1,6 @@
 //! An area from the first word to the order for the picture, without a real screen.
 
+mod sound;
 mod stays;
 mod video;
 
@@ -279,9 +280,17 @@ fn everything_can_be_said(cx: &mut TestAppContext) {
 fn every_way_to_leave_takes_no_picture_and_says_nothing(cx: &mut TestAppContext) {
     let desk = desk(cx);
     type Way = fn(&Desk, &mut TestAppContext);
-    let ways: [(&str, Way); 7] = [
+    let ways: [(&str, Way); 11] = [
         ("cancel", |desk, cx| desk.hears("cancel", cx)),
         ("stop", |desk, cx| desk.hears("stop", cx)),
+        ("everything", |desk, cx| desk.hears("stop everything", cx)),
+        ("everything, in Hindi", |desk, cx| {
+            desk.hears("सब कुछ रोको", cx);
+        }),
+        ("closed, in Hindi", |desk, cx| desk.hears("बंद करो", cx)),
+        ("everything, in Tamil", |desk, cx| {
+            desk.hears("எல்லாத்தையும் நிறுத்து", cx);
+        }),
         ("the word on the button", |desk, cx| {
             desk.hears("window one", cx);
             desk.hears("stop", cx);
@@ -609,6 +618,26 @@ fn other_words_go_on_to_the_engine_only_if_they_mean_something(cx: &mut TestAppC
         assert_eq!(*desk.engine.submitted.borrow(), [words]);
         assert!(took(&desk).is_empty());
     }
+}
+
+/// What comes out stands in the bar, which lies above the dark window.
+#[gpui::test]
+fn a_sum_is_answered_and_the_area_stays(cx: &mut TestAppContext) {
+    let desk = chooses(cx);
+    desk.hears("window one", cx);
+    desk.engine.submitted.take();
+    // None of them is a window or a size.
+    for (sum, answer) in [
+        ("1 + 1", "1 + 1 = 2"),
+        ("12 times 12", "12 × 12 = 144"),
+        ("12 plus 30", "12 + 30 = 42"),
+    ] {
+        desk.hears(sum, cx);
+        assert_eq!(desk.line(cx), answer);
+    }
+    assert!(is_open(&desk, cx));
+    assert!(area(&desk, cx).is_some());
+    assert!(desk.engine.submitted.borrow().is_empty());
 }
 
 #[gpui::test]

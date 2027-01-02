@@ -31,7 +31,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Draw in drawing apps and on drawing sites, with the tools and colors that are there: lines, areas filled with color, and names in the boxes of a diagram, in Latin letters | 1 |
 | See what no list of controls says, such as a photo, a drawing, a game or a timeline, and click, double-click, right-click or drag in it; keep a photo in view to draw it. Built with a fake desktop, never tried with a real AI | 1 |
 | Write a program, a page or a small game in a folder of its own, open it in the code editor and in the browser, look at it and repair it; go on with it later; save a part of the picture of the screen into it. Built with a fake desktop, never tried with a real AI | 1 |
-| Make a presentation of up to 200 slides from one sentence, as a file that opens in the presentation app; add, change, move and take out slides later; "undo that" and "do it again". By voice and over MCP, without a question. Built with a pretend computer, never tried in a real presentation app | 1 |
+| Make a presentation of up to 200 slides from one sentence, as a file that opens in the presentation app; add, change, move and take out slides later; "undo that" and "do it again". By voice and over MCP, without a question. Tried in the presentation app of a Mac with a played AI, in no other one and not on Windows yet | 1 |
 | Set fields, checkboxes, dropdowns; replace the selected text. Notices when a field cuts or changes the text, also later, and fills in codes with one box for each digit. Sets the date and time fields of a Mac (built with a fake desktop, never tried on a real page) | 1 |
 | List, focus, tile, minimize and hide windows; full screen on and off (built); show the desktop; switch back; list, switch and close tabs | 1 |
 | Volume, brightness, media keys, dark mode, open system settings. The volume also takes a number, the brightness only on Windows (built) | 1 |
@@ -43,7 +43,8 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Chat with somebody until something is agreed: wait for each answer without AI cost, answer it, stop after ten messages (built, not tried in a real chat app) | 1 |
 | Code of several lines arrives in an editor as it was written, over the clipboard, which gets back what was there (built, not tried in a real editor) | 1 |
 | Undo, several steps back. Today "undo that" goes to the AI, which takes back what the command before has made; a button and more than one command are not built yet | 1 |
-| Everyday commands run at once on the computer, with no AI, key or cost | 1 |
+| Everyday commands run at once on the computer, with no AI, key or cost (built, also in the words that people use, in English and nine languages of India; not tried on Windows yet) | 1 |
+| Works out plain sums at once and exactly, without an AI, also in Hindi and Tamil with digits (built) | 1 |
 | Browser commands: back, forward, reload, reopen tab, page zoom, private window, copy link | 1 |
 | When several controls match, numbers them on screen and asks which one | 1 |
 | Its own pointer on screen shows where it is about to press | 1 |
@@ -65,9 +66,10 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 
 ## Pictures, videos and sound
 
-Built for 0.4.0 on macOS and Windows, and tested with made-up pictures and sound. Not tried with a real screen, microphone or camera
-yet, and on Windows it has only been compiled. Linux follows with its own stage. Every tool and setting stands in [the
-design](pictures-and-videos.md), and what is missing in [the plan](../plans/pictures-and-videos.md#still-open).
+Built for 0.4.0 on macOS and Windows, and tested with made-up pictures and sound. On one Mac, tests have recorded the real screen and
+the sound of the computer. On Windows, recording, cutting and saving videos pass their tests on two servers. Not tried with a real
+microphone or camera yet. Linux follows with its own stage. Every tool and setting stands in [the design](pictures-and-videos.md), and
+what is missing in [the plan](../plans/pictures-and-videos.md#still-open).
 
 | Feature | Stage |
 |---|---|
@@ -77,7 +79,7 @@ design](pictures-and-videos.md), and what is missing in [the plan](../plans/pict
 | 12 effects for the whole picture; size, turning, order, lining up and groups; own styles with a name (built) | 5 |
 | Copy, print, and save as PNG, JPEG or PDF. What was blacked out is in no byte of it (built, JPEG and PDF by voice only) | 5 |
 | Find pictures and videos again by day, by app, by own words and by the words in the picture (built) | 5 |
-| Record the screen, a window or an area with the own voice, the sound of the computer, the camera and the pointer; countdown, pause, and a sign all the time; hidden apps left out. Also only sound (built, only sound by voice only) | 5 |
+| Record the screen, a window or an area with the own voice, the sound of the computer, the camera and the pointer; countdown, pause, and a sign all the time; hidden apps left out. Also only sound (built) | 5 |
 | Edit videos and their sound: trim, cut out, loudness of each sound, one moment as a picture, save as MP4 or moving GIF (built) | 5 |
 
 ## Teaching, watching, repeating
@@ -139,6 +141,8 @@ design](pictures-and-videos.md), and what is missing in [the plan](../plans/pict
 | Thinks with the user's own Claude Code or Codex, on the plan they have, without a key or a tool server: finds it by itself, says what is missing, and keeps its own tools off (built; Claude Code did a whole task on a real screen, Codex only simple requests) | 1 |
 | Lets the user's own Antigravity or OpenCode carry out a task, with openctrl as its only tool (built; Antigravity did made-up tasks correctly and needs 2 to 16 seconds for a reply, mostly more than 8, OpenCode was tried only with a made-up AI) | 1 |
 | Changes the AI by voice: "use Claude Code", "use Codex" or any other service in the list, and "which AI are you using?" gets an answer (built; not tried with a real voice) | 1 |
+| Decides in one of five ways that the person chooses, in the settings or by voice, with any AI: "AI only" (the standard), "AI only, as before", and with a key for a decision model "Decisions first", "AI and decisions together" and "Sort first". A change counts from the next order on, also in the middle of a task (built, played as whole stories with a pretend AI and a pretend service; not tried in the real app or on Windows yet) | 1 |
+| Takes the decisions from Gemini, OpenAI, or Gemini, OpenAI and Jev over OpenRouter, whichever there is a key for: "take the decisions from Jev", "use the key I copied", "what are you using?"; goes on to the next source or to the AI alone if one fails or nobody can reach it, and says so once (built with pretend services; the sources themselves were tried over OpenRouter only; a Mac asks before openctrl reads the clipboard, and whether "click Allow Paste" answers that without a hand is not tried) | 1 |
 | Any model at any provider with the user's own key: 12 services in the menu, about 80 more by typing a part of the name, with some 3,000 models and their prices, the newest first; any other service or local model server by its address; quick pick that keeps no data, where the provider offers it | 1 |
 | Checks whether the chosen model can see pictures and use tools, and says so if not | 1 |
 | Searchable model list with prices | 1 |

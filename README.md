@@ -33,7 +33,7 @@
 - **Listen to you:** just talk. Your voice becomes text on your own computer, unless you choose a cloud service
 - **Come when you call:** switch on its name in the settings, and say "Hey openctrl". You need no key and no mouse
 - **Start early:** it opens the app that you name while you are still speaking. It presses and sends nothing before you finish
-- **Do simple things at once:** "open calculator" or "dark mode" need no AI and cost nothing
+- **Do simple things at once:** "open calculator", "dark mode" or "18 percent of 2,450" need no AI and cost nothing
 - **Answer questions** about what is on your screen, and draw on the screen to show you what it means
 - **Write messages,** or chat with somebody until something is agreed, if you ask for exactly that
 - **Make presentations:** "make a presentation with eight slides about water". [New after 0.3.0](docs/guide/presentations.md)
@@ -81,6 +81,9 @@ The first start helps you with the rest. [Help with installing](docs/guide/insta
 - **Any service with your own key:** openctrl knows about 90 of them by name
 - **A model on your own computer:** then nothing goes out to an AI
 - **None at all:** the simple commands work without one
+
+Your AI can decide everything alone, and that is the standard. With a key from Google, OpenAI or OpenRouter, a small and quick model
+can help it to pick buttons, so that clicks begin sooner. [Who decides](docs/guide/choosing-your-ai.md#who-decides)
 
 It also works the other way round. Your coding agent can use openctrl to work the apps on your screen, through
 [MCP](docs/guide/mcp.md). openctrl then does what the agent sends, without asking you, unless you switch the questions on.

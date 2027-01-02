@@ -5,8 +5,9 @@ the first five seconds" and "save it". All of it works without a hand and withou
 
 This comes with 0.4.0. For still pictures see [Pictures](pictures.md).
 
-**How far it is tried:** from start to end with made-up pictures and made-up sound only. Not yet with a real screen, microphone or
-camera, and nothing of it on Windows. Begin with a short video and look at it before you rely on it.
+**How far it is tried:** on one Mac, tests have recorded a real window, the whole screen and the sound of the computer, and have cut
+and saved that. Your voice, the camera and the sentences were tried with made-up pictures and sound only. For Windows see
+[below](#on-windows). Begin with a short video and look at it before you rely on it.
 
 ## Start a recording
 
@@ -17,7 +18,8 @@ camera, and nothing of it on Windows. Begin with a short video and look at it be
 | "record the second display" | That display |
 | "record the notes app", "record the browser window" | The window of that app. If several fit, each gets a number, and you say one |
 | "record an area" | The area that you [choose](pictures.md#choose-an-area) on the darker screen. Then say "start" |
-| "record only my voice" | Only sound |
+| "record only sound" | Only sound, without a picture: your voice and what the computer plays. It begins at once |
+| "record only my voice" | Only sound, of you |
 | "record only the sound of the computer" | Only sound, of what plays |
 
 | You add | What it does |
@@ -36,15 +38,26 @@ camera, and nothing of it on Windows. Begin with a short video and look at it be
   you said, it is the one in front.
 - **Only you can begin a recording.** No AI can, no saved task and no coding agent. "Try again" does not do it either: say the whole
   sentence once more.
-- **With the mouse:** "Record a video" in the menu of openctrl. Choose Area, Window or Whole screen, then My voice, Sound of the
-  computer, Camera and Pointer, and press Start. A recording of only sound can be started only by voice so far.
+- **With the mouse:** "Record a video" in the menu of openctrl. Choose Area, Window, Whole screen or Only sound, then My voice, Sound
+  of the computer, Camera and Pointer, and press Start.
+- **Only sound, without a picture:** press Only sound there, or say "only sound". What was on for the video stays on. If neither sound
+  was on, both go on. Say "only my voice" or "only the sound of the computer" for one of them. The screen is not dark then, because
+  nothing on it is recorded, and there is no camera and no pointer. "Window one", "the whole screen" or a click on a window brings the
+  picture back. A double click begins nothing there: look first at what it has chosen.
+- **"Record only sound" begins at once,** so you do not see the switches. It records both sounds. If you have turned one of them off
+  in the bar before, that one stays off. "Undo" does not turn your voice on again either.
+- **If you change your mind in the middle of the sentence,** say "cancel" or "stop". "Record only my voice, cancel" closes the bar and
+  records nothing. So does "take it, cancel" for a picture.
+- **Keep it for the next time:** with the bar open, say "call this my voice note". After that, "record my voice note" begins it at
+  once, also without the bar.
 - **What your system wants to know.** On a Mac, Screen Recording has to be allowed, and macOS asks for the microphone and the camera
   when you first want them. If openctrl may not use one of the two, it records without it, and the sign says why.
 
 ## While it records
 
 A sign stands on the screen as long as it records: the length, how loud it is, what is recorded, and Pause and Stop. First it counts
-down. Drag it wherever you like. It is never in the video. If openctrl cannot show it, it does not record.
+down. Say "move the sign to the left" or "the sign is in the way", or drag it wherever you like. It is never in the video. If openctrl
+cannot show it, it does not record.
 
 | You say | What happens |
 |---|---|
@@ -53,10 +66,17 @@ down. Drag it wherever you like. It is never in the video. If openctrl cannot sh
 | "remember this place", "mark this" | A marker, so that you find the place later |
 | "stop", "that is all" | It ends, and the video is kept. During the countdown nothing is left of it |
 | "stop recording and save it" | It ends, and then the second half happens. Also "and open it", "and copy it", "and send it to Mara" |
+| "stop recording and make a presentation about water" | It ends, and your AI begins with the presentation. The same with "open the calculator", "take a picture" and another recording |
 | "throw it away" | It ends, and the video is deleted. "Undo that" brings it back |
+
+In Hindi and Tamil it is the same: "रिकॉर्डिंग बंद करो", "ரெக்கார்டிங்கை நிறுத்து". The others are in
+[While a recording runs](../reference/commands.md#while-a-recording-runs).
 
 **If your voice is in the video, everything else you say is for the video.** openctrl does nothing of it. Only these words count,
 and only if you are silent for a moment before and after them: "Wait, this one is wrong" pauses nothing.
+
+After "stop recording and", only an order that nobody gives to those who watch counts. "Stop recording and then you look at the list"
+stays in the video. With "openctrl" before it, or if your voice is not in the video, any order can follow.
 
 **If your voice is not in the video, nothing is different while the bar is open.** With the bar closed, only what names the
 recording or openctrl counts: "stop recording", "pause the recording", "stop recording and save it", or "openctrl" and what you
@@ -93,7 +113,7 @@ buttons of the sign. You can also let openctrl work on something while you recor
 | After an hour | No recording is longer. The sign warns you ten minutes before |
 | After an hour in one pause | The same warning. After ten minutes in a pause, microphone and camera go off. They come back with "go on" |
 | The disk is almost full | 1 GB always stays free. The sign warns you before |
-| The window was closed, the computer was locked or went to sleep | The bar says why |
+| The window was closed, the computer was locked or went to sleep | The bar says why. A window that is only minimized does not end it: the video shows its last picture until it is back, and the sign says so |
 | openctrl was quit, or it broke down | The next start puts the video into your library and says so |
 
 **What was recorded until then is always kept.** If a recording with your voice ends by itself, openctrl carries out nothing for 20
@@ -107,13 +127,15 @@ by itself.
 
 "It" is now the video, and openctrl does with it whatever you would say in the [window for cutting](#cut-it) or in the library:
 "send it to Mara", "insert it", "save it as a gif", "delete it". If that needs the window, such as "cut it" or "cut off the first
-second", openctrl opens it and does it there. "Hide it" and "close it" only take the line away. "Undo" has nothing to take back at
-this moment, and openctrl says so.
+second", openctrl opens it and does it there. So it is with what strangers may not read: "hide the address" and "blur my name" are
+about the video. "Hide it" and "close it" only take the line away. "Undo" has nothing to take back at this moment, and openctrl says
+so.
 
 If openctrl still works on a task, this line comes after it, and not before you could read what the task found. A question or a fault
 stays until you have done something about it. You need not wait for the line: as soon as the recording is over, "copy it", "save it",
 "open it" and "throw it away" count beside the task, too, and "undo that" brings back what you threw away. Only the clipboard belongs
-to the task until it is done, so a copy gets there after it.
+to the task until it is done, so a copy gets there after it. "Send it to Mara" begins when the task is done, also if that ended with
+a fault.
 
 Later you find it like your pictures: "show my videos", "open my last video", "find the video called Summer Holiday", "cut my last
 video". All sentences of the [library](pictures.md#find-it-again) work with videos, too. Only the words that can be read in a video
@@ -150,6 +172,10 @@ recording, as the timeline shows them, and they do not move when you cut somethi
 | "bring it back", "bring back number 3", "bring everything back" | What was cut out. Each part has a number |
 | "undo", "undo the last three things", "redo", "do it again" | The last 50 steps, also after you closed the window or updated openctrl |
 | "back to the original" | As it was recorded. "Undo" works after that, too |
+
+**If another app has come in front of the window,** such as a presentation that openctrl made for you, "cut the first ten seconds"
+brings the window back and cuts. That works for 5 minutes after you spoke to the window last, and only if you cut a time in seconds
+or minutes, because "cut this" can mean the app in front. For everything else say "open my last video" first.
 
 ### Sound, camera and pointer
 
@@ -225,7 +251,9 @@ back or show again what was hidden.
 - The bar, the sign and all other windows of openctrl
 - Password managers, wallets, banks and brokers as far as openctrl [knows them](safety.md), and the apps and sites that you hid in
   the [settings](settings.md). They are covered or missing from the first picture on, also if they come up in the middle. If
-  openctrl cannot tell quickly enough what is there, it leaves out that picture, and the sign says so if it takes longer
+  openctrl cannot tell quickly enough what is there, it leaves out that picture, and the sign says so if it takes longer. **One thing
+  of them can still be seen:** on a Mac, a window that is minimized has a small picture of itself in the Dock, and that is in a video
+  of the whole screen. So close such a window before, or record only one window
 - The sound of an app that you hid. Windows 10 cannot leave out the sound of a single app, and then the sign says that one can hear
   it
 - What you said to openctrl, as far as you do not bring it back
@@ -274,7 +302,8 @@ common sentences in Latin letters, too. People who speak these languages have no
 
 ## On Windows
 
-Nothing here was tried on Windows yet. What is known from its manuals:
+The tests for recording the screen, for cutting and for saving pass on two servers, with Windows Server 2022 and 2025. They have no
+loudspeaker, microphone or camera, and nobody has recorded anything on a real Windows computer yet. What is good to know there:
 
 - On Windows 10, the system draws a yellow frame around what is recorded, and no app can switch it off.
 - An edition of Windows with an N in its name needs the "Media Feature Pack" for videos. openctrl says so.

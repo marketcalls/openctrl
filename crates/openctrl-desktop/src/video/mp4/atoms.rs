@@ -70,10 +70,10 @@ pub fn list<W>(all: &Mp4<W>, is_beginning: bool, into: &mut Vec<u8>) {
             put(it, [0; 6]);
             put(it, [next]);
         });
-        for (index, track) in all.tracks.iter().enumerate() {
+        for track in &all.tracks {
             atom(it, b"trak", |it| {
                 let length = moments(track) as u32;
-                track_header(it, all, track, index as u32 + 1, length);
+                track_header(it, all, track, length);
                 // Said also if nothing comes before the sound.
                 atom(it, b"edts", |it| {
                     let from = track.channels.map_or(0, |_| all.before_sound);
@@ -86,17 +86,18 @@ pub fn list<W>(all: &Mp4<W>, is_beginning: bool, into: &mut Vec<u8>) {
         }
         if is_beginning {
             atom(it, b"mvex", |it| {
-                for track in 1..next {
-                    full(it, b"trex", (0, 0), |it| put(it, [track, 1, 0, 0, 0]));
+                for track in &all.tracks {
+                    let about = [track.number, 1, 0, 0, 0];
+                    full(it, b"trex", (0, 0), |it| put(it, about));
                 }
             });
         }
     });
 }
 
-fn track_header<W>(into: &mut Vec<u8>, all: &Mp4<W>, track: &Track, id: u32, length: u32) {
+fn track_header<W>(into: &mut Vec<u8>, all: &Mp4<W>, track: &Track, length: u32) {
     full(into, b"tkhd", (0, 3), |it| {
-        put(it, [0, 0, id, 0, length, 0, 0, 0]);
+        put(it, [0, 0, track.number, 0, length, 0, 0, 0]);
         put_short(it, [if track.channels.is_some() { 0x100 } else { 0 }, 0]);
         put(it, AS_IT_IS);
         match track.channels {
@@ -142,7 +143,7 @@ fn table<W>(into: &mut Vec<u8>, all: &Mp4<W>, track: &Track, is_beginning: bool)
     full(into, b"stsd", (0, 0), |it| {
         put(it, [1]);
         match (track.channels, &all.sets) {
-            (Some(channels), _) => sound(it, channels),
+            (Some(channels), _) => sound(it, channels, track.number),
             (None, Some(sets)) => picture(it, all, sets),
             (None, None) => {}
         }
@@ -245,7 +246,9 @@ fn picture<W>(into: &mut Vec<u8>, all: &Mp4<W>, sets: &Sets) {
     });
 }
 
-fn sound(into: &mut Vec<u8>, channels: u16) {
+/// No player needs the number. It is there so that no two tracks say the same about themselves, because on Windows they can only be
+/// told apart by that.
+fn sound(into: &mut Vec<u8>, channels: u16, number: u32) {
     /// 48,000 samples a second and the simple kind of AAC that every player knows.
     const KIND: u16 = 2 << 11 | 3 << 7;
     let bits = 96_000 * u32::from(channels);
@@ -255,7 +258,9 @@ fn sound(into: &mut Vec<u8>, channels: u16) {
         put_short(it, [channels, 16, 0, 0]);
         put(it, [RATE << 16]);
         full(it, b"esds", (0, 0), |it| {
-            it.extend([3, 25, 0, 0, 0]);
+            it.extend([3, 25]);
+            put_short(it, [number as u16]);
+            it.push(0);
             it.extend([4, 17, 0x40, 0x15, 0, 0, 0]);
             put(it, [bits, bits]);
             it.extend([5, 2]);
@@ -274,7 +279,7 @@ pub fn piece(tracks: &[Track], number: u32, end: u64) -> (Vec<u8>, Vec<usize>) {
         for (index, track) in tracks.iter().enumerate() {
             if !track.waiting.is_empty() {
                 atom(it, b"traf", |it| {
-                    places[index] = fragment(it, track, index as u32 + 1, end);
+                    places[index] = fragment(it, track, end);
                 });
             }
         }
@@ -304,10 +309,10 @@ pub fn piece(tracks: &[Track], number: u32, end: u64) -> (Vec<u8>, Vec<usize>) {
 }
 
 /// Returns where it has to be said where the data begins, which nobody knows yet.
-fn fragment(into: &mut Vec<u8>, track: &Track, id: u32, end: u64) -> usize {
+fn fragment(into: &mut Vec<u8>, track: &Track, end: u64) -> usize {
     const FROM_HERE: u32 = 0x2_0000;
     const ALL_FOUR: u32 = 0x701;
-    full(into, b"tfhd", (0, FROM_HERE), |it| put(it, [id]));
+    full(into, b"tfhd", (0, FROM_HERE), |it| put(it, [track.number]));
     full(into, b"tfdt", (1, 0), |it| put_long(it, track.start));
     let mut place = 0;
     full(into, b"trun", (0, ALL_FOUR), |it| {

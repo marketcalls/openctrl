@@ -133,15 +133,14 @@ impl Studio {
             let starts = is_over && std::mem::take(&mut devices.starts);
             (is_over, starts)
         });
-        let screen = chooser.read(cx).devices.refusal(Source::Screen);
-        let screen = screen.map(str::to_owned);
-        match (starts, screen, chooser.read(cx).wanted()) {
-            (true, Some(why), _) | (true, None, Err(why)) => self.says(why),
+        let refusal = chooser.read(cx).refusal();
+        match (starts, refusal, chooser.read(cx).wanted()) {
+            (true, Some(why), _) | (true, None, Err(why)) => self.says(why, cx),
             // What does not work then stands on the sign.
             (true, None, Ok(wanted)) => self.area_closes(Some(wanted), cx),
             (false, ..) => {
                 if let Some(why) = why {
-                    self.says(why);
+                    self.says(why, cx);
                 }
             }
         }

@@ -593,6 +593,22 @@ impl Judge<'_> {
 
     /// Something that changes how an app or an account works, after a text was read that may have asked for it.
     pub fn setting(&self, control: &Control) -> Decision {
+        // Following a link changes nothing.
+        let there = self.in_settings() || (control.role != Role::Link && self.is_about_settings());
+        if there && self.told.read_foreign_text && !self.told.names(&control.name) {
+            led(ask(
+                format!("Change \u{201c}{}\u{201d}?", shown(&control.name, 40)),
+                self.place("openctrl read a text that may have asked for this."),
+                "Change",
+                false,
+            ))
+        } else {
+            Decision::Go
+        }
+    }
+
+    /// Whether the window or the page is one for settings or for an account, as far as its title and its address tell.
+    pub fn is_about_settings(&self) -> bool {
         let window = self.target.window.as_ref();
         let title = window.map(|window| window.title.as_str());
         let address = window.and_then(|window| window.address.as_ref()?.as_ref().ok());
@@ -608,19 +624,7 @@ impl Judge<'_> {
         ];
         let about =
             |text: Option<&str>| text.is_some_and(|text| says(&names::read(text).words, &settings));
-        // Following a link changes nothing.
-        let there =
-            self.in_settings() || (control.role != Role::Link && (about(title) || about(address)));
-        if there && self.told.read_foreign_text && !self.told.names(&control.name) {
-            led(ask(
-                format!("Change \u{201c}{}\u{201d}?", shown(&control.name, 40)),
-                self.place("openctrl read a text that may have asked for this."),
-                "Change",
-                false,
-            ))
-        } else {
-            Decision::Go
-        }
+        self.in_settings() || about(title) || about(address)
     }
 
     /// Whether a risky name means anything on this kind of control.

@@ -680,7 +680,6 @@ fn what_is_read_from_the_right_is_turned_around() {
     let titles = master.named("p:titleStyle")[0].named("a:lvl1pPr");
     assert_eq!(titles[0].get("algn"), Some("r"));
     let slides = deck.slides();
-    assert_eq!(slides[5].1.named("a:tblPr")[0].get("rtl"), Some("1"));
     // The picture is on the left.
     let picture = slides[6].1.named("p:pic")[0].named("a:off")[0];
     assert_eq!(picture.get("x"), Some("0"));

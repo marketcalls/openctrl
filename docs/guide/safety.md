@@ -37,8 +37,8 @@ by accident. Your hand shall not lead a click of openctrl to a wrong place eithe
 
 - **Each click and each turn of the wheel carries its own place.** On a Mac they go to the app itself and leave your pointer where
   it is. Windows has only one pointer, and it jumps to that place. So there openctrl first waits until the mouse has been still for
-  0.3 seconds, but never longer than 2 seconds for one step. Whether a mouse that moves on even then can shift a click by a little
-  has not been tried on Windows yet.
+  0.3 seconds, but never longer than 2 seconds for one step. If your mouse moves on even then, Windows holds the pointer at the place
+  of the click for that one moment, so that your hand cannot take it along.
 - **Drags, drawn lines and pointing at something** wait for your hand in the same way on both systems, a whole drawing not longer
   than one line. If you move the mouse in the middle of a line, the line can get a bend. If you click in the middle of a drag on
   Windows, that ends it there. Then openctrl looks where the thing is now, and does not say that it is done.
@@ -280,8 +280,12 @@ left out, and the card tells you why and what to say:
 prompt there and sends it. The same goes if you were on its page when you spoke. "Write a prompt, but don't send it" leaves it in
 the field.
 
-Two more are for your protection:
+Three more are for your protection:
 
+- "Left out, because you named the kitchen, and “Air conditioner” is in the living room. If you mean this one, name it, and openctrl
+  does it." The same goes for a button that deletes or sends and that belongs to another person or file than you said. openctrl
+  does this only if it is certain, and also if you have the questions on. It knows rooms in English, Hindi and Tamil. In another
+  language this helps only if openctrl also gets a translation of what you said, as from a cloud service for speech.
 - "Left out, because openctrl has just done exactly this, and nothing has changed since. If it is to be done twice, say it once
   more."
 - "Left out, because it may have been paid already. Look at your payments, and say it once more if not."
@@ -426,10 +430,11 @@ asked it for, but it cannot check that. It can also start programs, and what suc
 - **You and openctrl share one screen.** If you click into another window while it works, it does not go on there. It waits until
   your hands have rested for a second and hold nothing down, and then puts the window back in front that it works in. After 5
   seconds half a second without a key or a click is enough. If there is none for another 5 seconds, it leaves your window where it
-  is, and the AI decides how to go on. It cannot take the window from you in the middle of a word either. If you answer a question
-  from another window, openctrl also brings its own back. If you begin to write again just when the window comes back, your
-  letters land there. So say "wait" before you write something yourself. A short command such as "press tab 10 times" and
-  dictation do not bring the window back. They stop there and say so.
+  is, and the AI decides how to go on. It cannot take the window from you in the middle of a word either. What openctrl has made,
+  such as a presentation or the page of a game, waits for such a moment before it opens. Without one it stays closed, and you hear
+  where it is. If you answer a question from another window, openctrl also brings its own back. If you begin to write again just
+  when the window comes back, your letters land there. So say "wait" before you write something yourself. A short command such as
+  "press tab 10 times" and dictation do not bring the window back. They stop there and say so.
 - **openctrl's own windows get in its way, too.** If you cut a video in openctrl while it sends a mail for you, both need the keyboard.
   It waits for half a second without a key or a click, and then puts the mail in front. Click into your window again to go on there.
 - **If you click or type in the window that openctrl works in,** it looks again before it writes, pastes or sends anything there. So

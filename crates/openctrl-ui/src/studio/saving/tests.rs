@@ -88,7 +88,7 @@ fn it_does_not_take_the_bar_from_something_else(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);
     saves(&desk, cx);
     desk.studio
-        .update(cx, |studio, _| studio.says("Something else"));
+        .update(cx, |studio, cx| studio.says("Something else", cx));
     *now(&desk).1.lock().unwrap() = 0.6;
     goes_on(cx);
     assert_eq!(desk.line(cx), "Something else");

@@ -1,10 +1,12 @@
 //! From the words of the person to the recorder, and who never gets there.
 
+use crate::draft::fake::{Decisions, Says};
 use crate::engine::taking::tests::Desk;
 use crate::films::tests::Running;
 use crate::job::tests::FakeTools;
 use openctrl_core::action::Action;
 use openctrl_core::ai::Step;
+use openctrl_core::decisions::{Deciding, DecidingWith};
 use openctrl_core::film::{Record, Then, What, With};
 use openctrl_core::preset::{self, Way};
 use openctrl_core::screen::{self, ControlId, Place};
@@ -12,6 +14,7 @@ use openctrl_core::taking::{Display, Shown, ShownWindow};
 use openctrl_core::{ForStudio, Scene, Wish};
 use openctrl_ui::{AboutVideo, Engine, Show};
 use std::sync::Arc;
+use std::time::Duration;
 
 impl Desk {
     /// What the recorder was asked for since the last time.
@@ -122,28 +125,57 @@ fn the_last_recording_gives_its_way_a_name() {
     assert!(text.contains("“record my lesson video” records"), "{text}");
     desk.says("record my lesson video");
     assert_eq!(desk.recorded(), [first]);
-    desk.says("record only my voice");
+    desk.shows(&["Notes"]);
+    desk.says("record the notes app");
     let Scene::Answer { title, text, .. } = desk.says("keep this as my diary video") else {
         panic!("nothing could be recorded in that way");
     };
     assert!((title + &text).contains("the whole screen"));
 }
 
+/// "Record my voice note" is the same again, and the sentence says which sounds it has.
+#[test]
+fn a_recording_of_only_sound_gives_its_way_a_name_too() {
+    let mut desk = Desk::new();
+    desk.says("record only my voice");
+    let first = desk.recorded().remove(0);
+    assert_eq!(first.what, What::OnlySound);
+    let Scene::Done { text, .. } = desk.says("keep this as my voice note") else {
+        panic!("it has no name");
+    };
+    assert!(
+        text.contains("“record my voice note” records only your voice"),
+        "{text}"
+    );
+    assert_eq!(desk.says("record my voice note"), records());
+    assert_eq!(desk.recorded(), [first]);
+    assert!(desk.took().is_empty());
+}
+
 /// A button and what was said end in the same place.
 #[test]
 fn a_window_records_as_well() {
-    let mut desk = Desk::new();
-    let record = Record {
-        with: With {
-            my_voice: true,
-            ..With::default()
-        },
-        ..Record::of(What::Screen)
+    let with_voice = With {
+        my_voice: true,
+        ..With::default()
     };
-    let about = AboutVideo::Record(record.clone());
-    desk.asks(|engine, show| engine.video(about, show));
-    assert_eq!(desk.next(), records());
-    assert_eq!(desk.recorded(), [record]);
+    let only_voice = With {
+        my_voice: true,
+        computer: false,
+        camera: false,
+        pointer: false,
+    };
+    for (what, with) in [(What::Screen, with_voice), (What::OnlySound, only_voice)] {
+        let mut desk = Desk::new();
+        let record = Record {
+            with,
+            ..Record::of(what)
+        };
+        let about = AboutVideo::Record(record.clone());
+        desk.asks(|engine, show| engine.video(about, show));
+        assert_eq!(desk.next(), records());
+        assert_eq!(desk.recorded(), [record]);
+    }
 }
 
 #[test]
@@ -238,7 +270,7 @@ fn a_recording_begins_beside_a_task() {
     let mut desk = Desk::with(tools.clone());
     desk.shows(&["Notes", "Notes"]);
     let thinks = tools.0.thinking.lock().unwrap();
-    desk.asks(|engine, show| engine.submit(&"what is 18 - 13".into(), show));
+    desk.asks(|engine, show| engine.submit(&"how old is this house".into(), show));
     while desk.asked_the_ai() == 0 {
         std::thread::yield_now();
     }
@@ -295,7 +327,7 @@ fn an_ai_does_not_finish_what_openctrl_does_itself() {
         let tools = FakeTools::saying([vec![Step::Say("It is 5".into())]]);
         let mut desk = Desk::with(tools);
         desk.says(words);
-        desk.says("what is 18 - 13");
+        desk.says("how old is this house");
         let told = desk.tools.0.told.lock().unwrap().concat();
         assert!(
             told.contains(&format!("\"{words}\": your answer was")),
@@ -344,4 +376,29 @@ fn no_saved_task_begins_one() {
     assert_eq!(desk.asked_the_ai(), 2, "it was done from memory");
     assert_eq!(*desk.tools.0.pressed.lock().unwrap(), 1);
     assert!(desk.recorded().is_empty() && desk.film().is_none());
+}
+
+/// Whoever shows on a recording how something is done gives orders all the time.
+#[test]
+fn a_recording_goes_on_while_a_decision_model_picks() {
+    for way in Deciding::ALL {
+        if way.group() == DecidingWith::AiOnly {
+            continue;
+        }
+        let mut desk = Desk::new();
+        *desk.tools.0.no_questions.lock().unwrap() = true;
+        let film = Arc::new(Running::new(Record::of(What::Screen)));
+        *desk.tools.0.films.running.lock().unwrap() = Some(film.clone());
+        // With "AI and decisions together" the AI is asked, too, and says nothing in time.
+        *desk.tools.0.thinks_for.lock().unwrap() = Duration::from_secs(5);
+        let service = Decisions::saying([Says::Press("New note"), Says::Done]);
+        desk.tools.with_decisions(way, &service);
+        let Scene::Done { text, .. } = desk.says("make a new note") else {
+            panic!("{way:?}")
+        };
+        assert_eq!(text, "Done", "{way:?}");
+        assert_eq!(*desk.tools.0.pressed.lock().unwrap(), 1, "{way:?}");
+        assert!(desk.recorded().is_empty(), "no second one begins");
+        assert!(film.told().is_empty(), "{way:?}");
+    }
 }

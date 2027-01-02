@@ -52,9 +52,9 @@ impl Studio {
             }
             // Those beside them can, so this is only worth a word if there are none.
             _ if !others.is_empty() => {}
-            Act::Save(_) => self.says(NOT_AS_PICTURE),
-            Act::Print => self.says(NOT_PRINTED),
-            _ => self.says(NO_ORIGINAL),
+            Act::Save(_) => self.says(NOT_AS_PICTURE, cx),
+            Act::Print => self.says(NOT_PRINTED, cx),
+            _ => self.says(NO_ORIGINAL, cx),
         }
         others
     }

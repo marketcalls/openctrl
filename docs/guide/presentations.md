@@ -4,8 +4,9 @@ Say what the presentation is about. openctrl writes the slides, saves them as a 
 are asked nothing on the way, and you can change every word afterwards, by voice or in the app.
 
 **Please read this first.** This is new after 0.3.0. It was tested with made-up apps and recorded answers of an AI, and what stands in
-the files was read and compared. **In a real presentation app, nobody has tried it yet.** So look at the first ones with care, and
-[tell us](https://github.com/marketcalls/openctrl/issues) what went wrong.
+the files was read and compared. On one Mac it was also tried in the presentation app of the Mac, without a real AI: slides of every
+kind in English, Hindi, Tamil and Arabic, a change, and "undo that". **In any other presentation app, and on Windows, nobody has tried it
+yet.** So look at the first ones with care, and [tell us](https://github.com/marketcalls/openctrl/issues) what went wrong.
 
 You need an AI for it: your own agent or a key, see [Choosing your AI](choosing-your-ai.md). Any presentation app will do that opens
 files with the ending `.pptx`.
@@ -49,6 +50,7 @@ Say it as it comes: "slide 3 is too long", "more pictures, please" and "इस�
 | "Make the title on slide 3 shorter" | Only this title changes |
 | "Make the text on slide 5 larger" | There are three sizes: smaller, normal and larger |
 | "Put this picture on slide 2", "add a slide with my last picture" | The picture that you made or opened last in openctrl, with everything that you have put on it or hidden in it. It is cut to fit and never stretched |
+| "इसे प्रेजेंटेशन में डालो", "இந்த படத்தை ப்ரெசென்டேஷன்ல போடு" | The same picture or video that is in front of you, on a slide of its own. Also in Hindi and Tamil with "slide 2" |
 | "Take a picture of this window and put it on slide 2" | Both in one go |
 | "Translate the presentation into Tamil" | The AI writes every slide anew |
 | "Shorten the presentation, and don't save over the old one", "keep the old one", "save it under a new name" | You have two files then |
@@ -62,6 +64,11 @@ once you save that in the app, and then the file counts as one that you have wor
 **If you have worked on it yourself in the meantime,** your file stays as it is, and the new one comes beside it under another name.
 openctrl tells you that. What you changed by hand is only in your own file then. If your app or your cloud has only saved the same slides
 once more, that counts as no work of yours. When openctrl is not sure, it takes it for yours.
+
+**The presentation app of the Mac never writes into this file.** It keeps what you change in a document of its own, and asks you about
+that when you close the window. As long as the window is open, openctrl notices your work, leaves it there and puts the new presentation
+beside it. Once the window is closed, openctrl only knows its own file, and the next change goes into that, without your work. So if you
+have changed slides by hand there, go on in that app, or tell openctrl what you have changed.
 
 ## Take it back
 
@@ -87,6 +94,8 @@ In **Documents**, under the name of the presentation. If there is a file with th
   while you are there. If you do not allow it, the file goes into Downloads or your home folder.
 - **Without a presentation app** the folder opens with the file selected, and openctrl tells you where it is. You can send the file to
   a computer that has one.
+- **If you type at the moment when it is finished,** it opens at your next pause of half a second. If you make none for 5 seconds, it
+  stays closed, and openctrl tells you where it is. So your sentence does not land on a slide. It is the same after "undo that".
 - **For a PDF,** say "save it as a PDF". The AI uses the window of your app for that.
 - **You can give the file another name.** openctrl still knows it, as long as it stays in the same folder. In another folder it does not.
 - **openctrl keeps the content of the last 20** in its own folder on this computer, so that it can change them later. If you delete the
@@ -120,6 +129,7 @@ title, and nothing is lost.
 |---|---|
 | "No app on this computer shows presentations" | Install one, or open the file somewhere else |
 | "The presentation could not be opened in …" | Open the file yourself. Perhaps you told openctrl to stay out of this app |
+| "You were typing, so I left the presentation closed" | It is finished. Ask your AI to open it, or open the file that openctrl names |
 | "The system does not let me write into your documents" | Mac: allow it under Privacy & Security, "Files and Folders". Windows: "Controlled folder access" in Windows Security |
 | openctrl can change a presentation "only until openctrl ends" | Its own folder took nothing, mostly because the disk is full. Make room. The file itself is complete |
 | A window for signing in or about news of the app lies on it | Say "close this window". openctrl signs in nowhere |
@@ -132,4 +142,5 @@ All sentences of openctrl stand in [Messages](../reference/messages.md).
 ## For coding agents
 
 A coding agent can do the same through [MCP](mcp.md): `make_slides`, `change_slides` and `read_slides` are steps of the tool
-`do_steps`. What it has to send stands in [Steps](../reference/steps.md#make_slides).
+`do_steps`. What it has to send stands in [Steps](../reference/steps.md#make_slides). It gets none of your pictures, so "put this
+picture on slide 2" works only for what you say to openctrl.

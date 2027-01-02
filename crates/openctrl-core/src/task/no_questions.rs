@@ -24,6 +24,9 @@ pub(super) const ONLY_ASKED: &str =
 /// After the reason why a step was left out, which is meant for the person.
 pub(super) const STAYS_UNDONE: &str =
     "It stays undone, so do not try it again. Do the rest, and say at the end what was left out.";
+/// The same after a step that was meant for another room, person or file.
+pub(super) const NOT_THIS_ONE: &str = "Do not use this one. If the one that they named stands somewhere else, take that one. If it is not \
+    there, do the rest, and say at the end that it is not there.";
 /// What whoever thinks hears about a step that is not done a second time, and about a question that was not shown.
 pub(super) struct Hints {
     pub not_shown: &'static str,
@@ -97,11 +100,9 @@ impl Run<'_, '_> {
         target: &Target,
     ) -> Option<Fate> {
         if let Unasked::LeftOut(why) = answer {
-            self.memory.left_out = Some(why.clone());
-            let known = self.for_the_ai(&why, target);
             let instead = question.instead(&self.memory.told).map(Cow::from);
             let what_now = instead.unwrap_or(STAYS_UNDONE.into());
-            return Some(Fate::LeftOut(Trouble::Failed(why), known, what_now));
+            return Some(self.leaves_out(why, target, what_now));
         }
         if !question.counts() {
             return None;
@@ -121,8 +122,20 @@ impl Run<'_, '_> {
         Some(Fate::LeftOut(trouble, known.into(), what_now.into()))
     }
 
+    /// The person hears why at the end, if nothing else was done after it.
+    pub(super) fn leaves_out(
+        &mut self,
+        why: String,
+        target: &Target,
+        what_now: Cow<'static, str>,
+    ) -> Fate {
+        self.memory.left_out = Some(why.clone());
+        let known = self.for_the_ai(&why, target);
+        Fate::LeftOut(Trouble::Failed(why), known, what_now)
+    }
+
     /// Nobody knows then what the person asked for.
-    fn is_for_an_agent(&self) -> bool {
+    pub(super) fn is_for_an_agent(&self) -> bool {
         self.memory.told.words.is_none()
     }
 

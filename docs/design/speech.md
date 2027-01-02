@@ -95,8 +95,8 @@ All of this is a [Call].
   one takes about 40 MB.
 - **Language.** One at a time, first the one of the system. The model is told which, because guessing made more mistakes. Each
   model knows only a few languages, so Settings shows the language above "Download" and says there what gets loaded. It also
-  says that short commands without AI work in English only, and in Hindi, Marathi, Bengali, Gujarati and Punjabi just open, close
-  and stop.
+  says that short commands without AI work in English only, and in Hindi, Marathi, Bengali, Gujarati and Punjabi just open, close,
+  stop and everyday ones such as louder.
 - **Memory.** The model runs in a helper process: the same program with a hidden start argument, connected by a private pipe. It
   starts when listening starts and ends 60 s after the last use. Then all its memory is back, and a crash stays in there.
 - **Key for the bar.** Hold Option + Space (Windows: the shortcut of the bar there) and speak. A tap opens the bar as before.

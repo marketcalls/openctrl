@@ -125,7 +125,8 @@ pub enum Aside {
     Sound(&'static str),
     /// For the recording that runs, in words that name it.
     Recording(During),
-    /// That it ends, and what they want with the video: "stop recording and save it". Here is the second half.
+    /// That it ends, and what they want then, with the video or otherwise: "stop recording and save it", "stop recording and open the
+    /// calculator". Here is the second half.
     EndsAnd(Wish),
     /// Somebody began to speak then, and openctrl's own player plays. It becomes silent at once, or nobody would understand the rest.
     Speaks(Instant),

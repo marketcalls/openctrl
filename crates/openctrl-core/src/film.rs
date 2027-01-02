@@ -60,11 +60,12 @@ pub use limit::{
 };
 pub use millis::{BLINK, Millis, Part};
 pub use order::{Back, During, Format, GIF_WIDE, Grow, Moment, Order, Size, Speed, Stretch, Use};
-pub(crate) use said::named_sources;
 pub use said::{
-    EndsAnd, Said, Seen, Wanted, answer, during, ends_and, makes_silent, names_the_recording, read,
-    request, understand, wanted,
+    EndsAnd, EndsBefore, Said, Seen, Wanted, answer, during, ends_and, ends_before,
+    is_only_for_a_video, makes_silent, names_the_recording, read, request, understand, wanted,
+    wanted_with_its_end,
 };
+pub(crate) use said::{named_sources, records_sounds_alone, sounds_alone};
 pub use sample::{RATE, frames, time};
 pub use state::{End, Note, Over, Phase, State, Warning};
 pub use steps::Steps;
@@ -233,13 +234,16 @@ impl Record {
             preset::What::VideoOfArea => What::AreaByHand,
             preset::What::VideoOfWindow => What::Front,
             preset::What::VideoOfScreen => What::Screen,
+            preset::What::OnlySound => What::OnlySound,
             _ => return None,
         };
+        // Whoever writes only this into the settings wants to hear something.
+        let both = what == What::OnlySound && !way.my_voice && !way.computer_sound;
         Some(Record {
             what,
             with: With {
-                my_voice: way.my_voice,
-                computer: way.computer_sound,
+                my_voice: way.my_voice || both,
+                computer: way.computer_sound || both,
                 camera: way.camera,
                 pointer: way.pointer,
             },
@@ -253,22 +257,23 @@ impl Record {
         })
     }
 
-    /// The other way round, to give this one a name. Nothing if it shows something that is there only this once, or that has no
-    /// picture at all.
+    /// The other way round, to give this one a name. Nothing if it shows something that is there only this once.
     pub fn way(&self) -> Option<Way> {
         let what = match self.what {
             What::Area(_) | What::AreaByHand => preset::What::VideoOfArea,
             What::Front => preset::What::VideoOfWindow,
             What::Screen => preset::What::VideoOfScreen,
-            What::App(_) | What::Window(_) | What::Display(_) | What::OnlySound => return None,
+            What::OnlySound => preset::What::OnlySound,
+            What::App(_) | What::Window(_) | What::Display(_) => return None,
         };
+        let has_picture = self.what != What::OnlySound;
         let seconds = match self.wait {
             wait if wait <= COUNTDOWN => 0,
             wait => wait.as_secs().try_into().unwrap_or(u32::MAX),
         };
         Some(Way {
             what,
-            pointer: self.with.pointer,
+            pointer: has_picture && self.with.pointer,
             wait_seconds: seconds,
             then: match self.then {
                 Then::Keep => preset::Then::Keep,
@@ -279,7 +284,7 @@ impl Record {
             saved_as: None,
             my_voice: self.with.my_voice,
             computer_sound: self.with.computer,
-            camera: self.with.camera,
+            camera: has_picture && self.with.camera,
         })
     }
 }
@@ -325,6 +330,39 @@ mod tests {
         assert_eq!((way.wait_seconds, way.then), (0, preset::Then::Keep));
         assert_eq!(Record::in_this_way(&way), Some(simple));
         assert_eq!(Record::of(What::App("Notes".into())).way(), None);
-        assert_eq!(Record::of(What::OnlySound).way(), None);
+    }
+
+    /// It has neither camera nor pointer, whatever the switches said before.
+    #[test]
+    fn a_way_to_record_only_sound_is_kept_and_used() {
+        let note = Record {
+            with: With {
+                my_voice: true,
+                computer: false,
+                camera: false,
+                pointer: false,
+            },
+            ..Record::of(What::OnlySound)
+        };
+        let way = note.way().unwrap();
+        assert_eq!(way.what, preset::What::OnlySound);
+        assert!(way.what.is_video(), "it stands among those for videos");
+        assert_eq!(Record::in_this_way(&way), Some(note.clone()));
+        let with_more = Record {
+            with: With {
+                camera: true,
+                pointer: true,
+                ..note.with
+            },
+            ..note
+        };
+        assert_eq!(with_more.way(), Some(way.clone()));
+        // Somebody has written it into the settings themselves, and named no sound.
+        let bare = Way {
+            my_voice: false,
+            ..way
+        };
+        let with = Record::in_this_way(&bare).unwrap().with;
+        assert!(with.my_voice && with.computer, "never a silent hour");
     }
 }

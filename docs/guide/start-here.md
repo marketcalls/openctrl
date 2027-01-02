@@ -76,8 +76,8 @@ download. A speech service on the internet, Sarvam, is a choice in the settings 
 
 **Hardly tried yet.** Conversations, writing software, long waits, drawings and video editing are built and tested with made-up
 apps. Few or none of them were tried with a real AI on a real screen before 0.3.0. The same is true for OpenCode, and for most
-services that need a key. Watch openctrl when you use them. Pictures and videos are new in 0.4.0, and so far they were tried with
-made-up windows and sound only.
+services that need a key. Watch openctrl when you use them. Pictures and videos are new in 0.4.0, and so far they were tried
+[with little that is real](videos.md).
 
 **Not measured yet.** 0.3.0 came out without the full benchmark, so nobody knows yet how often it does the right thing and how
 long that takes. What was measured, with all failures, is in [Benchmark of 0.3.0](../benchmarks/0.3.0.md). Anyone can run it, see

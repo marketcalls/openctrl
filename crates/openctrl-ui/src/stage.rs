@@ -15,7 +15,7 @@ use crate::overlay::{Options, Overlay};
 use crate::photo::PhotoWindow;
 use crate::quit;
 use crate::studio::{Films, Finished, LibraryWindow, Pictures, Studio};
-use crate::voice::Moment;
+use crate::voice::{Moment, NoService};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gpui::{
     AnyWindowHandle, AppContext, Context, Entity, MouseDownEvent, MouseUpEvent, Render,
@@ -87,6 +87,12 @@ impl Stage {
 
     /// Said aloud. If one of its windows is in front, that one hears it first.
     pub fn hears(&mut self, words: &str) {
+        self.hears_words(words);
+        self.goes_on();
+    }
+
+    /// Nothing that the engine shows has arrived yet.
+    fn hears_words(&mut self, words: &str) {
         let front = self.cx.update(|cx| cx.active_window());
         self.hear(Moment::Starting);
         // The bar only floats above the others, but here every new window is the active one.
@@ -95,7 +101,6 @@ impl Stage {
             self.cx.run_until_parked();
         }
         self.hear(Moment::Over(words.into()));
-        self.goes_on();
     }
 
     fn hear(&mut self, moment: Moment) {
@@ -103,6 +108,25 @@ impl Stage {
             assert!(overlay.hear(moment, cx), "nobody listens");
         });
         self.cx.run_until_parked();
+    }
+
+    /// Said with the keys held. The speech service does not take its key any more, and this computer has understood the words.
+    pub fn hears_without_the_service(&mut self, words: &str) {
+        self.hears_words(words);
+        self.hear(Moment::Instead(NoService::KeyRefused));
+        self.goes_on();
+    }
+
+    /// Whether the person can read that the speech service does not work.
+    pub fn tells_of_the_service(&mut self) -> bool {
+        self.goes_on();
+        let Some(bar) = self.bar() else {
+            return false;
+        };
+        let mut view = VisualTestContext::from_window(bar.into(), &self.cx);
+        let mut stands = |name| view.debug_bounds(name).is_some();
+        // While a task runs, it is the line below that.
+        stands("about the words") || stands("why it does not listen")
     }
 
     /// Presses what has this name in the window in front, such as "Copy".
@@ -205,6 +229,7 @@ impl Stage {
             Some(Scene::Answer { title, text, .. } | Scene::Problem { title, text, .. }) => {
                 format!("{title}: {text}")
             }
+            Some(Scene::Question { title, .. }) => title,
             _ => String::new(),
         }
     }
@@ -242,6 +267,15 @@ impl Stage {
     pub fn library_is_in_front(&mut self) -> bool {
         let window = self.window::<LibraryWindow>().map(Into::into);
         self.is_in_front(window)
+    }
+
+    /// The person goes to another app, or one comes to the front by itself. Every window stays open behind it.
+    pub fn another_app_comes_to_the_front(&mut self) {
+        let front = self.cx.update(|cx| cx.active_window());
+        if let Some(front) = front {
+            VisualTestContext::from_window(front, &self.cx).deactivate_window();
+        }
+        self.goes_on();
     }
 
     fn in_editor<R>(&mut self, read: impl FnOnce(&PhotoWindow) -> R) -> R {
@@ -391,6 +425,10 @@ impl Engine for Bridge {
 
     fn wait(&self) -> bool {
         self.engine.wait()
+    }
+
+    fn answers_between(&self, wish: &Wish) -> bool {
+        self.engine.answers_between(wish)
     }
 
     fn add(&self, wish: &Wish) -> bool {

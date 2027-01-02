@@ -6,11 +6,12 @@
 
 use super::seen::{Mark, NOTE_STAYS, Seen, Sees, of_its_end};
 use super::sign::{SMALLEST, Sign};
-use super::spot::{Recorded, display_with, grows_up};
+use super::spot::{Recorded, display_with, grows_up, sent};
 use crate::home::Preferences;
 use crate::note::{close, hidden_window};
+use crate::own::SignGoes;
 use crate::panel::{self, Panel};
-use crate::place::{self, Display};
+use crate::place::{self, Display, Edge};
 use crate::studio::{Became, RunningFilm, Studio};
 use futures::future::{Either, select};
 use gpui::{
@@ -55,6 +56,9 @@ struct Standing {
     displays: Vec<Display>,
     /// Where it was put, or where the person has dragged it.
     at: Bounds<Pixels>,
+    /// Where it was put at first, and where it was before they sent it elsewhere.
+    first: Bounds<Pixels>,
+    before: Option<Bounds<Pixels>>,
     looks: u32,
 }
 
@@ -151,6 +155,8 @@ async fn comes(
         sign,
         displays,
         at,
+        first: at,
+        before: None,
         looks: 0,
     })
 }
@@ -223,14 +229,19 @@ impl Standing {
             self.at.origin = corner; // the person has dragged it there
         }
         self.looks += 1;
-        let mut at = resized(&self.displays, self.at, size);
+        let goes = studio.update(cx, |studio, _| studio.filming.sign_goes.take());
+        let wanted = match goes {
+            Ok(Some(goes)) => self.sent(&goes, size),
+            _ => self.at,
+        };
+        let mut at = resized(&self.displays, wanted, size);
         if self.looks.is_multiple_of(LOOKS_FOR_THE_REST) {
             let displays = studio.update(cx, |studio, _| (studio.filming.system.displays)());
             let displays = displays.unwrap_or_default();
             // For a moment there can be none, for example while the computer wakes up.
             if displays != self.displays && !displays.is_empty() {
                 self.displays = displays;
-                at = moved(&self.displays, self.at, size);
+                at = moved(&self.displays, wanted, size);
             }
             if let Some(panel) = &panel {
                 panel.stays_above_cover(); // and above everything else that came to the front meanwhile
@@ -246,6 +257,27 @@ impl Standing {
             }
         }
         true
+    }
+}
+
+impl Standing {
+    /// Where they want it, and "undo that" brings it back from there.
+    fn sent(&mut self, goes: &SignGoes, size: Size<Pixels>) -> Bounds<Pixels> {
+        let there = |at| moved(&self.displays, at, size); // that display can be gone by now
+        let to = match goes {
+            SignGoes::Back => return self.before.take().map_or(self.at, there),
+            SignGoes::To(edges) if edges.is_empty() => there(self.first),
+            SignGoes::To(edges) => sent(&self.displays, self.at, edges),
+            SignGoes::Away => {
+                let away = match grows_up(&self.displays, self.at) {
+                    true => Edge::Top,
+                    false => Edge::Bottom,
+                };
+                sent(&self.displays, self.at, &[away])
+            }
+        };
+        self.before = Some(self.at);
+        to
     }
 }
 

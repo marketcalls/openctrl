@@ -3,7 +3,7 @@
 //! While a task runs, the line waits until the bar is free. What can be said about the video counts at once, because nobody waits for a
 //! line that they do not know of.
 
-use super::{COPY, OPEN, names_what_to_do};
+use super::{COPY, OPEN, is_for_recording, names_what_to_do};
 use crate::bar::{is_still_meant, says_undo};
 use crate::studio::library::{Act, open_one};
 use crate::studio::sending::Sending;
@@ -12,7 +12,8 @@ use crate::studio::{Deletion, Part, Studio};
 use gpui::Context;
 use openctrl_core::Wish;
 use openctrl_core::album::{Does, Id};
-use openctrl_core::film::{During, Wanted, ends_and, wanted};
+use openctrl_core::film::{During, Wanted, ends_and, ends_before, wanted, wanted_with_its_end};
+use openctrl_core::slides::surely_goes_back;
 use openctrl_core::touch::takes_back;
 use std::time::{Instant, SystemTime};
 
@@ -44,10 +45,10 @@ impl Studio {
     /// The bar belongs to a task while that runs, and nobody may miss that their video is there. So it waits.
     pub(super) fn filming_offers(&mut self, id: Id, text: String, cx: &mut Context<Self>) {
         self.filming.last.kept = Some(id.clone());
-        let line = self.when_no_task_runs(cx, move |this, _| {
+        let line = self.when_no_task_runs(cx, move |this, cx| {
             this.filming.last.kept = Some(id);
             this.filming.last.is_alone();
-            this.offers_one_of(text, &[COPY, OPEN], Part::Filming);
+            this.offers_one_of(text, &[COPY, OPEN], Part::Filming, cx);
         });
         self.last_one_ended(line);
     }
@@ -95,7 +96,8 @@ impl Studio {
             return false;
         }
         let mut texts = std::iter::once(&wish.words).chain(&wish.english);
-        let is_undo = says_undo(wish) || texts.any(|text| takes_back(text));
+        let is_undo =
+            says_undo(wish) || surely_goes_back(wish) || texts.any(|text| takes_back(text));
         if is_undo && self.filming.last.thrown_away.is_some() {
             self.filming_takes_back(cx);
             return true;
@@ -109,10 +111,7 @@ impl Studio {
             During::ThrowAway => self.throws_kept_away(cx),
             During::Stop if self.is_offered() => {
                 self.knows_that_it_is_over();
-                match self.engine.is_working() {
-                    true => self.says_beside_task(IS_OVER, cx),
-                    false => self.offers_one_of(IS_OVER, &[COPY, OPEN], Part::Filming),
-                }
+                self.offers_one_of(IS_OVER, &[COPY, OPEN], Part::Filming, cx);
                 true
             }
             _ => false,
@@ -133,10 +132,10 @@ impl Studio {
         self.pictures_have_changed(None, cx);
         let Deletion { number, told } = deletion;
         (self.filming.last.kept, self.filming.last.thrown_away) = (None, Some(number));
-        let line = self.when_no_task_runs(cx, move |this, _| {
+        let line = self.when_no_task_runs(cx, move |this, cx| {
             this.filming.last.thrown_away = Some(number);
             this.filming.last.is_alone();
-            this.offers(told, "Undo", Part::Filming);
+            this.offers(told, "Undo", Part::Filming, cx);
         });
         self.last_one_ended(line);
     }
@@ -147,14 +146,15 @@ impl Studio {
         if wish.short().is_none() && names_what_to_do(wish) == Some(During::Stop) {
             return self.hears_about_the_last(During::Stop, cx);
         }
-        let Some(wanted) = wants(wish) else {
-            return false;
-        };
+        wants(wish).is_some_and(|wanted| self.does_if_offered(wanted, wish, cx))
+    }
+
+    fn does_if_offered(&mut self, wanted: Wanted, wish: &Wish, cx: &mut Context<Self>) -> bool {
         if wanted == Wanted::Undo {
             // Beside a task, it is about what that has done.
             let is_shown = self.chooses == Some(Part::Filming) && self.in_use(cx).is_none();
             if is_shown {
-                self.offers_one_of(NOTHING_TO_UNDO, &[COPY, OPEN], Part::Filming);
+                self.offers_one_of(NOTHING_TO_UNDO, &[COPY, OPEN], Part::Filming, cx);
             }
             return is_shown;
         }
@@ -209,23 +209,60 @@ impl Studio {
         if !is_meant || !self.is_recording() && !self.is_offered() {
             return false;
         }
-        self.ends_recording_and(Wish::spoken(ends.then, None), cx);
-        true
+        self.ends_recording_and(Wish::spoken(ends.then, None), cx)
     }
 
-    /// What they want with it waits until it is there.
-    pub fn ends_recording_and(&mut self, then: Wish, cx: &mut Context<Self>) {
+    /// Whether these words, or the first of them, are for a recording that runs.
+    pub fn recording_is_meant(&self, wish: &Wish) -> bool {
+        let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+        let ends = |text: &String| ends_and(text).is_some() || ends_before(text).is_some();
+        self.is_recording() && (is_for_recording(wish).is_some() || texts.any(ends))
+    }
+
+    /// What they want with the video waits until it is there. Anything else has nothing to do with it and begins at once, and for that
+    /// this returns false.
+    pub fn ends_recording_and(&mut self, then: Wish, cx: &mut Context<Self>) -> bool {
+        let wanted = wants_with_its_end(&then);
+        let is_for_it = wanted.is_some();
         if let Some(film) = &self.filming.film {
             film.stop();
-            self.filming.then = Some((then, self.leaving.begins()));
+            if is_for_it {
+                self.filming.then = Some((then, self.leaving.begins()));
+            }
             cx.notify();
-        } else {
-            self.offer_hears(&then, cx);
+        } else if let Some(wanted) = wanted {
+            self.does_if_offered(wanted, &then, cx);
         }
+        is_for_it
+    }
+
+    /// "Stop recording and open the calculator": it ends, and the second half comes back. Only to be asked for words that are surely for
+    /// openctrl and not for the video.
+    pub fn ends_recording_before(&mut self, wish: &Wish, cx: &mut Context<Self>) -> Option<Wish> {
+        if !self.is_recording() && !self.is_offered() {
+            return None;
+        }
+        // What has to stop is the task if they do not name the recording.
+        let is_clear = self.is_recording() && !self.engine.is_working();
+        let rest = |text| {
+            let ends = ends_before(text).filter(|it| it.is_named || is_clear)?;
+            Some(ends.then.to_owned())
+        };
+        let (own, english) = (rest(&wish.words), wish.english.as_deref().and_then(rest));
+        let then = match own {
+            Some(words) => Wish {
+                words,
+                english,
+                ..wish.clone()
+            },
+            None => Wish::spoken(&english?, None),
+        };
+        self.ends_recording_and(then.clone(), cx);
+        Some(then)
     }
 
     pub(super) fn does_what_they_said(&mut self, wish: &Wish, id: &Id, cx: &mut Context<Self>) {
-        if let Some(wanted) = wants(wish) {
+        if let Some(wanted) = wants_with_its_end(wish) {
             self.does_with_video(wanted, wish, id.clone(), cx);
         }
     }
@@ -295,7 +332,7 @@ impl Studio {
             let back = back.await;
             let _ = this.update(cx, |this, cx| {
                 match back {
-                    Ok(told) => this.says(told),
+                    Ok(told) => this.says(told, cx),
                     Err(why) => this.regrets("I could not take it back", why, cx),
                 }
                 this.pictures_have_changed(None, cx);
@@ -309,4 +346,10 @@ impl Studio {
 fn wants(wish: &Wish) -> Option<Wanted> {
     let mut texts = std::iter::once(&wish.words).chain(&wish.english);
     texts.find_map(|text| wanted(text))
+}
+
+/// The same of what stood in one sentence with the end.
+fn wants_with_its_end(wish: &Wish) -> Option<Wanted> {
+    let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+    texts.find_map(|text| wanted_with_its_end(text))
 }

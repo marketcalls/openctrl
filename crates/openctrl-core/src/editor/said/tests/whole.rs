@@ -1,7 +1,7 @@
 //! The size of the picture, turning it, zooming, taking back, and what happens with the finished one.
 
 use super::*;
-use crate::editor::{Format, OwnStyle, Turn, Use};
+use crate::editor::{Format, OwnStyle, Turn, Use, is_only_for_a_picture};
 
 #[test]
 fn size_and_canvas() {
@@ -111,6 +111,11 @@ fn seeing_and_taking_back() {
             ("zoom in a lot", zoom(Some(Steps(2.0)))),
             ("zoom to 200 percent", zoom(Some(To(2.0)))),
             ("actual size", zoom(Some(To(1.0)))),
+            ("normal size", zoom(Some(To(1.0)))),
+            ("back to normal size", zoom(Some(To(1.0)))),
+            ("go back to the normal size", zoom(Some(To(1.0)))),
+            ("normal size again", zoom(Some(To(1.0)))),
+            ("reset the zoom", zoom(Some(To(1.0)))),
             ("show the whole picture", zoom(None)),
             ("fit it to the window", zoom(None)),
             ("show the grid", vec![Order::Grid(true)]),
@@ -250,4 +255,28 @@ fn own_styles() {
             ),
         ],
     );
+}
+
+/// Then it is for the picture that is open, although another app is in front of it.
+#[test]
+fn only_a_picture_is_made_blurry() {
+    for text in [
+        "blur my name",
+        "please blur the mail address and the phone number",
+        "pixelate the face",
+        "मेरा नाम ब्लर करो",
+    ] {
+        assert!(is_only_for_a_picture(text), "{text}");
+    }
+    for text in [
+        "hide my name",
+        "crop it",
+        "write that it is a blur",
+        "why is it a blur",
+        "delete the first line",
+        "make the title bigger",
+        "मेरा नाम मिटाओ",
+    ] {
+        assert!(!is_only_for_a_picture(text), "{text}");
+    }
 }

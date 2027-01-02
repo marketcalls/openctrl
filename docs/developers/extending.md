@@ -49,6 +49,7 @@ fit. An Indian word for "do" may stand behind them, such as "scroll down कर�
 | Opening an app or a site | `command.rs` | `Meaning::Open`, `Meaning::Visit` |
 | Short words while something runs: stop, wait, again | `short.rs` | `Short` |
 | Questions about openctrl: which AI, think longer | `itself.rs` | `Itself` |
+| How it decides, from where, and with which key. `can_only_be_about_deciding` is for where something else can be meant | `itself/deciding/`, `indian/deciding.rs` | `AboutDeciding` |
 
 ### Other words for a command that exists
 
@@ -183,8 +184,8 @@ Say you add a click with the middle button, `middle_click`.
 | `safety/reach.rs` | `only_looks`, only if it never changes anything | no |
 | `safety/typing.rs` | `selects_much`: whether it can select a lot of text | no |
 | `early.rs` | `Moved::touches`: which control it names | yes |
-| `task/step.rs`, `can_commit` | Whether a second time could be too much | yes |
-| `task/step.rs`, the others | `commits_late`, `finishes`, `only_looks`, `as_shown` | **no** |
+| `task/step/kinds.rs`, `can_commit` | Whether a second time could be too much | yes |
+| `task/step/kinds.rs`, the others | `commits_late`, `finishes`, `only_looks`, and `as_shown` in `task/step.rs` | **no** |
 | `task/conversation.rs` | `has_done`: whether it can open another chat | no |
 | `task/words.rs` | `doing`: what the bar shows, such as `Pointing at …` | yes |
 | `task/memory.rs` | `controls_of`: which controls it names | yes |
@@ -402,6 +403,32 @@ are needed.
 
 Then update [../guide/choosing-your-ai.md](../guide/choosing-your-ai.md).
 
+## A decision model
+
+It picks one entry of a list and says how sure it is, and it writes nothing. The trait is `DecisionModel` in
+`openctrl-core/src/ai/decision.rs`, and `DecisionService` in `openctrl-drivers` is the one for OpenRouter, OpenAI and Google. To add
+a source:
+
+| File | What |
+|---|---|
+| `openctrl-core/src/decisions.rs` | The variant of `DecisionsFrom`, its name, its key, how sure it has to be, and its place in the order |
+| `openctrl-drivers/src/decisions/service.rs` | The name of the model, its price, and the form of a request and an answer |
+| `openctrl-drivers/src/decisions/question.rs` | The questions. They are the same for all, and the limits of certainty were measured with these words |
+| `openctrl-drivers/src/decisions/tests.rs` | The new source in the tests. They go through `DecisionsFrom::ALL` |
+
+- A new model needs a limit of its own. Take it from a test with made-up windows, never from another model.
+- A request is sent once. After a second it is too late, and after a stop it ends at once. `used` also counts answers that came too late.
+- What the service writes is never passed on. It could repeat what was sent.
+
+Try it once with a real key. The window in it is made up, and it prints what was picked, how sure that is, the time and the cost:
+
+```bash
+GEMINI_API_KEY=... cargo run -p openctrl-drivers --example decides -- gemini
+```
+
+*State: OpenRouter was tried with a real key in an earlier test, but without the wish for hosts that keep nothing. OpenAI and Google
+themselves were never tried with one.*
+
 ## An agent
 
 Two directions are easy to mix up:
@@ -486,24 +513,34 @@ Tests: `every_language_has_a_model_and_every_model_only_languages_that_we_know`,
 
 ### Commands without an AI
 
-For Indian languages, all words are in `indian.rs`, in their own letters and in Latin ones, so that people who speak them can
-correct them:
+For Indian languages, all words are in `indian.rs` and the files in `indian/`, in their own letters and in Latin ones, so that
+people who speak them can correct them:
 
 | List | Meaning |
 |---|---|
-| `STOP`, `ENOUGH`, `CLOSED`, `DO`, `AROUND_STOP` | Ending what runs |
-| `WAIT`, `ONE`, `MOMENT`, `AGAIN` | "One moment", "again" |
-| `SHORT` | Whole short answers |
-| `POLITE`, `LEADS`, `NO` | Words that change nothing, and a no |
+| `STOP`, `ENOUGH`, `CLOSED`, `AROUND_STOP`, `WHAT_STOPS` in `indian/ending.rs`, `DO` | Ending what runs |
+| `WAIT` in `indian/ending.rs`, `ONE`, `MOMENT`, `AGAIN` in `indian/answers.rs` | "One moment", "again" |
+| `SHORT` in `indian/answers.rs` | Whole short answers |
+| `POLITE` in `indian/answers.rs`, `LEADS`, `NO` | Words that change nothing, and a no |
+| `indian/everyday/words.rs` | Sound, light, music, pages, tabs and windows. One row for each meaning, one line for each script |
+| `indian/sums.rs` | Asking for a sum. Hindi and Tamil so far |
+| `indian/itself.rs` | "From now on", and the question which AI it is |
+| `indian/deciding/words.rs` | How openctrl decides, from where, and "use the key I copied". One row for each meaning |
 | `indian/orders.rs` | What a request orders, for the safety rules when questions are off |
 | `indian/asks.rs`, `indian/hearing.rs` | Not to ask, and listening to what plays |
 | `indian/slides.rs` | Ordering a presentation or a change of its slides |
+| `indian/own.rs`, `indian/spots.rs` | What is said about openctrl itself, such as "बार को ऊपर ले जाओ", and places on a picture |
+| `indian/film/steering.rs` | Steering a recording: what is named, and what is done with it |
 | `indian/unfinished.rs` | The speaker goes on after this word: "and", "to", "after that" |
 | `indian/sounds.rs` | No words, but how the letters sound: so the name of an installed app is known in every script |
 
 **A stop word is a promise.** Add one only if you speak the language. It has to stop also when it is said twice, politely or with
 a word in front, and it must not stop anything when it is only a part of another sentence. In `indian/orders.rs` the opposite
 counts: if in doubt, a word is no order.
+
+In `indian/everyday/words.rs` a word may stand in one row only, and a sentence counts only if every word of it is in a row. So a
+new word makes more sentences known, and the tests show whether it changes one that was known before. Write a sentence that must not count into
+`indian/everyday/tests.rs`, too.
 
 For any other language there is no such file yet. Make one like `indian.rs`, and use it in the same places: `rg "indian::"` shows
 them.
@@ -531,6 +568,7 @@ pub fn make(
 |---|---|
 | `clean.rs` | Takes out the signs that the format forbids, and what nobody would see |
 | `script.rs`, `writing.rs` | Which script, which language, which font, and from which side it is read |
+| `fonts.rs` | Of the fonts for a script, the first one that this computer has |
 | `role.rs` | What a text on a slide is, and how it looks because of that |
 | `layout.rs` | The eight layouts and their places |
 | `measure.rs`, `divide.rs` | How much room a text needs, and on how many slides it goes |
@@ -554,6 +592,12 @@ are tried before the word is torn, and a table becomes up to five sizes smaller.
 of a width is used that another font may be 5 % wider, and 10 % for Indian scripts, Arabic and others, because each system has its own
 fonts for them. A line counts as 1.21 times as high as its letters, because the app makes it about that high in every font. Measuring is
 what takes the time, so `measure.rs` asks the fonts once for each text and only counts the lines again.
+
+**The file names fonts that this computer has.** For a script that Georgia and Arial do not have, `script.rs` lists one that comes with
+Windows and one that comes with a Mac, each with the height of its lines. The first one that is here goes into the file. With one that
+is missing, the app of a Mac shows a message on every slide, and its lines were up to a tenth higher than drawn. Whoever adds a font
+measures it in the app: the distance between two lines, divided by the size and by the share in `a:lnSpc`. That app first rounds the
+size to whole points.
 
 **Every change writes the whole file again,** from the slides as they stand in it, and the others have to look the same then. So a part
 of a longer slide notes in `Slide::taken` how large its texts became together with the others, and how wide the columns of its table
@@ -579,9 +623,17 @@ cargo run -p openctrl-slides --example samples -- FOLDER
 ```
 
 On a Mac, `qlmanage -t -s 1280 -o FOLDER FILE` draws the first slide as a picture and opens no window. That preview is no proof for
-the app. In Arabic it puts the dash at the wrong end, and it does not turn the columns of a table around. A word that is longer than
-its line runs out of the box, unless the text stands at the top. It also ignores a map of colors that exchanges dark and light,
-which is why the theme for the look "night" calls a light color dark.
+the app. In Arabic it puts the dash at the wrong end. A word that is longer than its line runs out of the box, unless the text stands
+at the top. It also ignores a map of colors that exchanges dark and light, which is why the theme for the look "night" calls a light
+color dark.
+
+**The app of a Mac reads three things in its own way,** seen on 2 January 2027 in the real one. Who changes a table or a font looks at
+it there:
+
+- It leaves out the room above and below the text of a cell. So the text stands in the middle of its row and not at the top.
+- It puts a table that is marked as read from the right outside the slide. So the columns of an Arabic table are written in the order in
+  which they are seen, without that mark.
+- It names a font that this Mac does not have in a message on every slide.
 
 ### The app that shows them
 
@@ -599,8 +651,10 @@ A Mac is asked by the kind of file, in `mac/system.rs`. Windows is asked in `win
 the way that the app has told Windows. Only that reaches an app from the store. Windows says that a file is open as soon as the program
 runs. So `windows/show.rs` waits until a window has the name of the file in its title.
 
-Windows locks a file that is open, and a Mac does not. On both, the apps put a small file beside it as long as they show it, and
-`write_over` looks for that one.
+Windows locks a file that is open, and a Mac does not. On both, most apps put a small file beside it as long as they show it, and
+`write_over` looks for that one. The app that comes from the maker of the Mac does not: it works on a copy of its own and never writes
+into the file. So only its window tells that somebody works there. `slides::close` of the core closes that first, and if the app asks
+whether to save, it stays open.
 
 ### Writing, keeping and taking back
 

@@ -4,6 +4,7 @@
 //! sends itself a harmless key event with a marker, and looks whether the watcher sees it.
 
 use crate::apps;
+use crate::mac::listener::{Listener, Ready};
 use crate::mac::marker;
 use crate::mac::person::{leads_elsewhere, reached};
 use crate::person::{self, Hand, Watched};
@@ -25,7 +26,6 @@ use std::fmt;
 use std::ptr::{self, NonNull};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 /// F20. No keyboard sold today has it, and only its release is sent, so no app reacts.
@@ -60,15 +60,9 @@ impl std::error::Error for StopError {}
 pub struct StopWatch {
     marker: i64,
     seen: Receiver<()>,
-    run_loop: LoopHandle,
-    thread: Option<JoinHandle<()>>,
+    /// Ends with this.
+    _listener: Listener,
 }
-
-/// The event loop of the watcher's thread, kept to end it from outside.
-struct LoopHandle(CFRetained<CFRunLoop>);
-
-// SAFETY: used only for `CFRunLoopStop`, which Apple documents as safe to call from other threads.
-unsafe impl Send for LoopHandle {}
 
 /// What the watcher needs while it runs.
 struct Watcher {
@@ -121,17 +115,13 @@ impl StopWatch {
         // The same as on every key and click of a task, or those would look like the person's.
         let marker = marker();
         let (send_seen, seen) = channel();
-        let (send_started, started) = channel();
-        let thread = thread::Builder::new()
-            .name("stop".into())
-            .spawn(move || watch(marker, send_seen, &send_started, &watched))
-            .map_err(|_| StopError)?;
-        let run_loop = started.recv().ok().flatten().ok_or(StopError)?;
+        let listener = Listener::begin("stop", move |ready| {
+            watch(marker, send_seen, ready, &watched)
+        });
         Ok(StopWatch {
             marker,
             seen,
-            run_loop,
-            thread: Some(thread),
+            _listener: listener.ok_or(StopError)?,
         })
     }
 
@@ -140,20 +130,6 @@ impl StopWatch {
         proof(&self.seen, secure_input(), limit, || {
             send_test_event(self.marker);
         })
-    }
-}
-
-impl Drop for StopWatch {
-    fn drop(&mut self) {
-        let Some(thread) = self.thread.take() else {
-            return;
-        };
-        // Stopping does nothing if the loop has not begun yet, so ask until it has ended.
-        while !thread.is_finished() {
-            self.run_loop.0.stop();
-            thread::sleep(Duration::from_millis(1));
-        }
-        let _ = thread.join();
     }
 }
 
@@ -248,7 +224,7 @@ fn hand(kind: CGEventType, event: &CGEvent) -> Option<Hand> {
     })
 }
 
-fn watch(marker: i64, seen: Sender<()>, started: &Sender<Option<LoopHandle>>, watched: &Watched) {
+fn watch(marker: i64, seen: Sender<()>, ready: &Ready, watched: &Watched) {
     let notes_hands = watched.notes_hands();
     let mut kinds = vec![CGEventType::KeyDown, CGEventType::KeyUp];
     if notes_hands {
@@ -291,13 +267,12 @@ fn watch(marker: i64, seen: Sender<()>, started: &Sender<Option<LoopHandle>>, wa
         .as_deref()
         .and_then(|tap| CFMachPort::new_run_loop_source(None, Some(tap), 0));
     let (Some(tap), Some(source), Some(run_loop)) = (tap, source, CFRunLoop::current()) else {
-        let _ = started.send(None);
         return;
     };
     // SAFETY: a constant of the system.
     run_loop.add_source(Some(&source), unsafe { kCFRunLoopCommonModes });
     let tap = watcher.tap.get_or_init(|| tap);
-    if started.send(Some(LoopHandle(run_loop))).is_ok() {
+    if ready.say() {
         listen(watched.signal());
     }
     // After this the system cannot call `on_event` any more.
@@ -439,6 +414,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
     use std::sync::mpsc::{RecvTimeoutError, channel};
+    use std::thread;
     use std::time::{Duration, Instant};
 
     #[test]

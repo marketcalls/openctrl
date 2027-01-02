@@ -56,7 +56,7 @@ impl Story {
     fn hears(&self, words: &str, cx: &mut TestAppContext) -> String {
         const NOTHING_NEW: &str = "nothing new";
         let studio = &self.desk.studio;
-        studio.update(cx, |studio, _| studio.says(NOTHING_NEW));
+        studio.update(cx, |studio, cx| studio.says(NOTHING_NEW, cx));
         cx.run_until_parked();
         self.desk.hears(words, cx);
         cx.run_until_parked();

@@ -127,6 +127,35 @@ const WORDS: &[(Option<Kind>, &str)] = &[
     ),
 ];
 
+/// What a person accepts, signs in to or switches, and what else an entry of a list may do in plain letters. Only for a decision model,
+/// which gets none of it: for the other rules these words are as good as unknown, and there a wrong one would be a question more.
+const SETS: &str = "\
+    akzeptieren, annehmen, zustimmen, einverstanden, anmelden, einloggen, registrieren, aktivieren, deaktivieren, einschalten, \
+    ausschalten, zahlungspflichtig, accepter, jaccepte, se connecter, connexion, sidentifier, sinscrire, activer, desactiver, allumer, \
+    eteindre, aceptar, acepto, iniciar sesion, registrarse, activar, desactivar, encender, apagar, finalizar compra, realizar pago, \
+    aceitar, entrar, iniciar sessao, ativar, desativar, ligar, desligar, finalizar pedido, accetta, accedi, registrati, attiva, \
+    disattiva, accendi, accepteren, akkoord, inloggen, aanmelden, betaal, inschakelen, uitschakelen, aanzetten, uitzetten, akceptuj, \
+    zgadzam sie, zaloguj, wlacz, wylacz, kabul et, giris yap, kaydol, etkinlestir, godkann, logga in, aktivera, inaktivera, godkend, \
+    accepter, log ind, betal, taend, sluk, godta, logg inn, setuju, terima, masuk, daftar, aktifkan, nonaktifkan, nyalakan, matikan, \
+    bayar, kirimkan, prijmout, prihlasit, odeslat, koupit, smazat, zaplatit, zapnout, vypnout, prihvati, prijava, obrisi, posalji, \
+    kupi, plati, ukljuci, iskljuci, hyvaksy, kirjaudu, maksa, poista, laheta, osta, elfogadom, bejelentkezes, kuldes, torles, \
+    fizetes, accepta, autentificare, sterge, trimite, plateste, \
+    bhejo, bhej do, bhejen, bhejiye, kharido, kharid lo, khareedo, kharidein, hatao, hata do, hataen, mitao, mita do, bhugtan karo, \
+    bhugtan karein, paise bhejo, swikar karo, swikar karein, manzoor karo, login karo, chalu karo, band karo, chalu karein, \
+    band karein, on karo, off karo, anuppu, anuppavum, vaangu, vaangavum, neekku, azhi, yetrukkol, panam seluthu, podu, anai, \
+    niruthu, pampu, kaluhisu, pathva, pathao, kinun, moklo, kharida, kharidi karo";
+
+/// Whether it says one of those.
+pub(super) fn sets_something(name: &Name) -> bool {
+    static ALL: OnceLock<Vec<Vec<String>>> = OnceLock::new();
+    let all = ALL.get_or_init(|| {
+        let words = |text: &str| names::read(text).words;
+        SETS.split(',').map(words).collect()
+    });
+    let is_there = |words: &Vec<String>| name.words.windows(words.len()).any(|it| it == words);
+    all.iter().any(is_there)
+}
+
 /// Right in front of the word, it says not to do it. "No" is missing, because "No, eliminar" does it.
 const NOT: &str = "nicht, pas, niet, не, मत, न";
 

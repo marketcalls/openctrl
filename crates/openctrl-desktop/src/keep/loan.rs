@@ -45,10 +45,16 @@ impl Stays {
 
 /// What the clipboard of each system knows about something that was lent to it.
 pub(crate) trait Lease: Send + 'static {
+    /// Another one as soon as anybody copies something.
+    type Number: Copy + PartialEq + Send;
     /// Nobody has copied anything else since.
     fn is_there(&self) -> bool;
-    /// What somebody has copied since stays.
-    fn give_back(self);
+    /// The number with what the person had there.
+    fn before(&self) -> Self::Number;
+    /// What the person had there does not come back. It is empty then.
+    fn forget(&mut self);
+    /// What somebody has copied since stays. Otherwise the number with what is back there.
+    fn give_back(self) -> Option<Self::Number>;
 }
 
 pub(super) fn pastes(keys: &Keys) -> bool {
@@ -58,17 +64,32 @@ pub(super) fn pastes(keys: &Keys) -> bool {
 
 /// The one thing that lies there, in use or only until an app has fetched it. Whoever lends the next one takes it from here, because
 /// only it knows what the person had copied before.
-pub(super) struct Slot<L>(Arc<Mutex<Held<L>>>);
+pub(super) struct Slot<L: Lease>(Arc<Mutex<Held<L>>>);
 
-struct Held<L> {
+struct Held<L: Lease> {
     /// Of the last one. Whoever has another number has lost it to the next one.
     number: u64,
     lease: Option<L>,
     /// Somebody is going to paste it, so nothing else may lie over it.
     in_use: bool,
+    /// What the person had copied under the first number lies there under the second one since it came back.
+    came_back: Option<(L::Number, L::Number)>,
 }
 
-impl<L> Clone for Slot<L> {
+impl<L: Lease> Held<L> {
+    fn give_back(&mut self) {
+        let Some(lease) = self.lease.take().filter(L::is_there) else {
+            return;
+        };
+        let before = lease.before();
+        if let Some(now) = lease.give_back() {
+            let first = self.came_back.filter(|(_, last)| *last == before);
+            self.came_back = Some((first.map_or(before, |(first, _)| first), now));
+        }
+    }
+}
+
+impl<L: Lease> Clone for Slot<L> {
     /// The same one.
     fn clone(&self) -> Slot<L> {
         Slot(self.0.clone())
@@ -81,6 +102,7 @@ impl<L: Lease> Slot<L> {
             number: 0,
             lease: None,
             in_use: false,
+            came_back: None,
         })))
     }
 
@@ -107,11 +129,10 @@ impl<L: Lease> Slot<L> {
     }
 
     pub fn give_back(&self, number: u64) {
+        let mut held = self.held();
         // Another one may lie there now, and its time is not up.
-        let lease = Some(self.held()).filter(|held| held.number == number);
-        let lease = lease.and_then(|mut held| held.lease.take());
-        if let Some(lease) = lease {
-            lease.give_back();
+        if held.number == number {
+            held.give_back();
         }
     }
 
@@ -161,15 +182,37 @@ impl<L: Lease> Slot<L> {
     /// Before a text goes there for a moment. It brings back what lay there before, and if that came from openctrl, nobody could bring
     /// back any more what the person had copied. `false` if it is still needed. Otherwise the app has had its time.
     pub fn makes_room(&self) -> bool {
-        let held = self.held();
-        if held.in_use && held.lease.as_ref().is_some_and(L::is_there) {
-            return false;
+        let mut held = self.held();
+        let is_needed = held.in_use && held.lease.as_ref().is_some_and(L::is_there);
+        if !is_needed {
+            held.give_back();
         }
-        drop(held);
-        if let Some(lease) = self.take() {
-            lease.give_back();
+        !is_needed
+    }
+
+    /// The same for somebody who can wait. `goes_on` is asked again and again.
+    pub fn makes_room_soon(&self, goes_on: impl Fn() -> bool) -> bool {
+        while goes_on() {
+            if self.makes_room() {
+                return true;
+            }
+            thread::sleep(LOOK_AGAIN);
         }
-        true
+        false
+    }
+
+    /// What the person copied under this number is to go. Gives the number under which it lies there now. Nothing if something from
+    /// openctrl lies over it: it does not come back after that.
+    pub fn let_go(&self, number: L::Number) -> Option<L::Number> {
+        let mut held = self.held();
+        let back = held.came_back.filter(|(first, _)| *first == number);
+        let number = back.map_or(number, |(_, now)| now);
+        let over_it = held.lease.as_mut().filter(|it| it.before() == number);
+        match over_it {
+            Some(lease) => lease.forget(),
+            None => return Some(number),
+        }
+        None
     }
 }
 
@@ -186,13 +229,152 @@ mod tests {
     }
 
     impl Lease for Fake {
+        type Number = u32;
+
         fn is_there(&self) -> bool {
             self.is_there.load(Ordering::SeqCst)
         }
 
-        fn give_back(self) {
-            self.back.send(self.name).unwrap();
+        fn before(&self) -> u32 {
+            0
         }
+
+        fn forget(&mut self) {}
+
+        fn give_back(self) -> Option<u32> {
+            self.back.send(self.name).unwrap();
+            None
+        }
+    }
+
+    /// What lies on the clipboard, and its number.
+    #[derive(Clone, Default)]
+    struct Board(Arc<Mutex<(String, u32)>>);
+
+    impl Board {
+        /// Gives the number of it.
+        fn copies(&self, words: &str) -> u32 {
+            let mut board = self.0.lock().unwrap();
+            *board = (words.into(), board.1 + 1);
+            board.1
+        }
+
+        fn there(&self) -> (String, u32) {
+            self.0.lock().unwrap().clone()
+        }
+
+        fn lends(&self, words: &str) -> OnBoard {
+            let (old, before) = self.there();
+            OnBoard {
+                old,
+                before,
+                number: self.copies(words),
+                board: self.clone(),
+            }
+        }
+
+        /// As each system does it.
+        fn takes_away(&self, slot: &Slot<OnBoard>, number: u32) {
+            if slot.let_go(number) == Some(self.there().1) {
+                self.copies("");
+            }
+        }
+    }
+
+    struct OnBoard {
+        old: String,
+        before: u32,
+        number: u32,
+        board: Board,
+    }
+
+    impl Lease for OnBoard {
+        type Number = u32;
+
+        fn is_there(&self) -> bool {
+            self.board.there().1 == self.number
+        }
+
+        fn before(&self) -> u32 {
+            self.before
+        }
+
+        fn forget(&mut self) {
+            self.old.clear();
+        }
+
+        fn give_back(self) -> Option<u32> {
+            self.is_there().then(|| self.board.copies(&self.old))
+        }
+    }
+
+    /// A task types on while openctrl tries a key that the person copied, and borrows the clipboard for a long text.
+    #[test]
+    fn a_key_that_was_taken_away_does_not_come_back_after_a_paste() {
+        let (board, slot) = (Board::default(), Slot::new());
+        let key = board.copies("the key");
+        // The text still lies over it.
+        let text = slot.keep(board.lends("a long text"));
+        board.takes_away(&slot, key);
+        assert_eq!(board.there().0, "a long text", "the app still needs it");
+        slot.give_back(text);
+        assert_eq!(board.there().0, "");
+
+        // It has come back twice meanwhile.
+        let key = board.copies("the key");
+        for _ in 0..2 {
+            let text = slot.keep(board.lends("a long text"));
+            slot.give_back(text);
+            assert_eq!(board.there().0, "the key");
+        }
+        board.takes_away(&slot, key);
+        assert_eq!(board.there().0, "");
+
+        // And then a third one lies there.
+        let key = board.copies("the key");
+        for _ in 0..2 {
+            let text = slot.keep(board.lends("a long text"));
+            slot.give_back(text);
+        }
+        let text = slot.keep(board.lends("a long text"));
+        board.takes_away(&slot, key);
+        slot.give_back(text);
+        assert_eq!(board.there().0, "");
+    }
+
+    #[test]
+    fn what_the_person_copied_since_then_stays() {
+        let (board, slot) = (Board::default(), Slot::new());
+        let key = board.copies("the key");
+        let text = slot.keep(board.lends("a long text"));
+        slot.give_back(text);
+        board.copies("an address");
+        board.takes_away(&slot, key);
+        assert_eq!(board.there().0, "an address");
+        let text = slot.keep(board.lends("a long text"));
+        board.takes_away(&slot, key);
+        slot.give_back(text);
+        assert_eq!(board.there().0, "an address");
+    }
+
+    /// Before, "use the key I copied" found the picture that a task was pasting at that moment.
+    #[test]
+    fn who_reads_what_was_copied_waits_for_a_paste() {
+        let (board, slot) = (Board::default(), Slot::new());
+        board.copies("the key");
+        let text = slot.keep(board.lends("a long text"));
+        let app = slot.clone();
+        let pasted = thread::spawn(move || {
+            thread::sleep(LOOK_AGAIN);
+            app.give_back(text);
+        });
+        assert!(slot.makes_room_soon(|| true));
+        assert_eq!(board.there().0, "the key");
+        pasted.join().unwrap();
+
+        slot.keep(board.lends("a long text"));
+        assert!(!slot.makes_room_soon(|| false), "they said stop");
+        assert_eq!(board.there().0, "a long text");
     }
 
     fn give_back_after(slot: &Slot<Fake>, time: Duration, number: u64) {

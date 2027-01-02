@@ -1,8 +1,13 @@
 //! The AI begins to think while the person still speaks. As long as it is not certain that the sentence is over, nobody carries out
 //! its steps: they wait here. If the words or the screen have become others, its reply is thrown away, and what it cost is paid.
 
+mod decided;
+
+#[cfg(test)]
+pub use self::decided::fake;
+use self::decided::{Early, Known};
 use crate::job::{Job, Service, Tools, computer};
-use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
+use openctrl_core::ai::{Ai, AiTrouble, DecisionModel, Reply, Request, Step, Usage};
 use openctrl_core::early::{Moved, are_the_same_words, is_as_good};
 use openctrl_core::hands::PersonDid;
 use openctrl_core::privacy::Mark;
@@ -35,6 +40,8 @@ pub struct Draft {
     /// What came of the newest step.
     goes_on: Sender<ControlFlow<()>>,
     signal: Signal,
+    /// The decision model was asked as well, if the person wants one.
+    decided: Arc<Early>,
     /// What is hidden from the AI has to be called the same in the request of the task.
     pub mark: Mark,
     /// Somebody pays for it: the task that goes on with it, or its own thread.
@@ -59,32 +66,52 @@ impl Draft {
             news,
             goes_on,
             signal: Signal::default(),
+            decided: Arc::default(),
             mark: job.mark(),
             is_paid: Arc::default(),
             has_task: Cell::default(),
         };
         let (signal, is_paid) = (draft.signal.clone(), draft.is_paid.clone());
-        let known = draft.computer.clone();
+        let (known, decided) = (draft.computer.clone(), draft.decided.clone());
         // Without a thread, the AI is asked after the sentence.
         let _ = std::thread::Builder::new().spawn(move || {
             let Ok(Some(ai)) = tools.ai() else { return };
-            let paid = |ai: &Service| ai.used().dollars.unwrap_or_default();
-            let before = paid(&ai);
+            let model = tools.decisions();
+            let paid = |used: Usage| used.dollars.unwrap_or_default();
+            let (before, asked_before) = (paid(ai.used()), model.as_ref().map(|it| it.used()));
             let aside = Aside {
                 ai: ai.clone(),
                 asked: OnceCell::new(),
                 tell,
                 next,
+                signal: signal.clone(),
             };
+            let decides = model.clone().map(|model| {
+                let (early, signal) = (decided.clone(), signal.clone());
+                Arc::new(decided::Aside {
+                    model,
+                    early,
+                    signal,
+                }) as Arc<dyn DecisionModel>
+            });
             let computer = known.get_or_init(|| computer(&*tools));
-            job.think_ahead(&*tools, &aside, &signal, computer.clone());
-            if aside.asked.get().is_none() {
-                return;
-            }
+            job.think_ahead(&*tools, &aside, decides, &signal, computer.clone());
+            let Aside {
+                asked, tell, next, ..
+            } = aside;
+            drop(tell); // whoever waits for a request learns that none comes any more
             // Until somebody takes the end of it or drops all of it.
-            let _ = aside.next.recv_timeout(LONGEST);
-            let cost = paid(&ai) - before;
-            if !is_paid.swap(true, Ordering::SeqCst) && cost > 0.0 {
+            let _ = next.recv_timeout(LONGEST);
+            let mut cost = 0.0;
+            if asked.get().is_some() && !is_paid.swap(true, Ordering::SeqCst) {
+                cost += paid(ai.used()) - before;
+            }
+            if let Some(model) = model
+                && !decided.is_over()
+            {
+                cost += paid(model.used()) - asked_before.map_or(0.0, paid);
+            }
+            if cost > 0.0 {
                 tools.spent(cost);
             }
         });
@@ -95,15 +122,23 @@ impl Draft {
         are_the_same_words(&self.words, words)
     }
 
+    /// The decision model of the task. It may have answered the first question already.
+    pub fn decides(&self, model: Arc<dyn DecisionModel>, wish: &Wish) -> Arc<dyn DecisionModel> {
+        match self.is_about(&wish.words) {
+            true => Arc::new(Known::new(model, self.decided.clone())),
+            false => model,
+        }
+    }
+
     pub fn computer(&self) -> Option<Computer> {
         self.computer.get().cloned()
     }
 
     /// The one that thinks already, if it was asked the same, and what has moved since then.
-    fn fits(&self, request: &Request, words: &str) -> Option<(Service, Moved)> {
+    fn fits(&self, request: &Request, wish: &Wish) -> Option<(Service, Moved)> {
         match self.news.recv_timeout(MOST) {
             Ok(News::Asked(sent, ai)) => {
-                is_as_good(&sent, &self.words, request, words).map(|moved| (ai, moved))
+                is_as_good(&sent, &self.words, request, wish).map(|moved| (ai, moved))
             }
             _ => None,
         }
@@ -177,16 +212,16 @@ pub struct Ahead {
     draft: RefCell<Option<Draft>>,
     /// The one that has. It knows what it thought, so it is asked from then on.
     thinks: OnceCell<Service>,
-    words: String,
+    wish: Wish,
 }
 
 impl Ahead {
-    pub fn new(ai: Service, draft: Option<Draft>, words: &str) -> Ahead {
+    pub fn new(ai: Service, draft: Option<Draft>, wish: Wish) -> Ahead {
         Ahead {
             ai,
             draft: RefCell::new(draft),
             thinks: OnceCell::new(),
-            words: words.into(),
+            wish,
         }
     }
 
@@ -204,9 +239,12 @@ impl Ai for Ahead {
     ) -> Result<Reply, AiTrouble> {
         let draft = self.draft.take();
         if let Some(draft) = draft
-            && let Some((ai, moved)) = draft.fits(request, &self.words)
+            && let Some((ai, moved)) = draft.fits(request, &self.wish)
         {
-            let takes = || drop(self.thinks.set(ai.clone()));
+            let takes = || {
+                ai.is_taken_over();
+                let _ = self.thinks.set(ai.clone());
+            };
             if let Some(end) = draft.follow(&moved, signal, takes, each) {
                 return end;
             }
@@ -230,6 +268,8 @@ struct Aside {
     asked: OnceCell<()>,
     tell: Sender<News>,
     next: Receiver<ControlFlow<()>>,
+    /// Of the early look, which ends after the request.
+    signal: Signal,
 }
 
 impl Ai for Aside {
@@ -242,6 +282,7 @@ impl Ai for Aside {
         // A picture is never the same twice.
         let has_picture = request.picture.is_some() || request.kept.is_some();
         if has_picture || self.asked.set(()).is_err() {
+            self.signal.stop();
             return Err(AiTrouble::Stopped);
         }
         let asked = News::Asked(Box::new(request.clone()), self.ai.clone());
@@ -252,7 +293,7 @@ impl Ai for Aside {
             next.unwrap_or(ControlFlow::Break(()))
         });
         let _ = self.tell.send(News::Over(end));
-        signal.stop(); // that was all of it
+        self.signal.stop(); // that was all of it
         Err(AiTrouble::Stopped)
     }
 
@@ -452,7 +493,7 @@ mod tests {
         let ai = Ahead::new(
             Arc::new(other.clone()),
             Some(begin(&early)),
-            "make a new note",
+            "make a new note".into(),
         );
         assert!(!ai.sees());
         let mut steps = Vec::new();
@@ -465,6 +506,7 @@ mod tests {
         }
         assert_eq!(steps, [press(), Step::Done("Made it".into())]);
         assert_eq!(*other.0.asked.lock().unwrap(), 0);
+        assert_eq!(*early.0.taken_over.lock().unwrap(), 1, "only once");
         assert!(ai.sees());
         assert_eq!(ai.used().dollars, Some(0.02));
         drop(ai);
@@ -490,7 +532,7 @@ mod tests {
         let ai = Ahead::new(
             Arc::new(other.clone()),
             Some(begin(&early)),
-            "make a new note",
+            "make a new note".into(),
         );
         let mut steps = Vec::new();
         let mut ask = || {
@@ -512,7 +554,7 @@ mod tests {
         let ai = Ahead::new(
             Arc::new(other.clone()),
             Some(begin(&early)),
-            "make a new note",
+            "make a new note".into(),
         );
         let mut steps = Vec::new();
         let end = ai.ask(&request, &Signal::default(), &mut |step| {
@@ -522,6 +564,7 @@ mod tests {
         assert!(end.is_ok());
         assert_eq!(steps, [press()]);
         assert_eq!(*other.0.asked.lock().unwrap(), 1);
+        assert_eq!(*early.0.taken_over.lock().unwrap(), 0);
         assert_eq!(ends(&early), [0.01]);
     }
 
@@ -584,6 +627,7 @@ mod tests {
                 workshop: None,
                 hears: None,
                 presenter: None,
+                decisions: None,
             };
             let told = openctrl_core::safety::Told {
                 words: Some(words.into()),
@@ -600,7 +644,7 @@ mod tests {
             let (one, first) = ask();
             std::thread::sleep(Duration::from_millis(600));
             let (other, second) = ask();
-            let same = is_as_good(&one, words, &other, words).is_some();
+            let same = is_as_good(&one, words, &other, &words.into()).is_some();
             as_good += usize::from(same);
             println!(
                 "{same}, {} ms and {} ms",

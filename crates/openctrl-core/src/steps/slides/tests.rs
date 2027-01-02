@@ -447,7 +447,7 @@ fn every_limit_stands_in_the_description() {
     println!("{} letters with every request", told.chars().count());
     println!(
         "{} letters for one slide",
-        slide(true).to_string().chars().count()
+        slide(true, true).to_string().chars().count()
     );
 }
 

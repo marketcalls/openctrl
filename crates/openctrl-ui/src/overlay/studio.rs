@@ -1,6 +1,6 @@
 //! Brings the bar and the windows for pictures together.
 
-use super::{Overlay, Slot};
+use super::{Overlay, Slot, State};
 use crate::bar::Bar;
 use crate::place::{self, Display};
 use crate::studio::{InFront, SaysBeside, Studio};
@@ -34,7 +34,7 @@ impl Overlay {
         self.tell_bar_about_studio(cx);
     }
 
-    pub(super) fn tell_bar_about_studio(&self, cx: &mut Context<Self>) {
+    pub(super) fn tell_bar_about_studio(&mut self, cx: &mut Context<Self>) {
         if let (Slot::Open { window, .. }, Some(studio)) = (&self.slot, self.studio.clone()) {
             // Not before, or what it has to say at the start would find nobody who looks.
             if let Some(lines) = studio.update(cx, |studio, _| studio.lines()) {
@@ -45,6 +45,7 @@ impl Overlay {
                 lets_studio_wait_for(&bar, &studio, cx);
             }
         }
+        self.goes_on_after_recording(cx);
     }
 
     /// Nobody may end openctrl by itself meanwhile, or a video would be cut short.
@@ -53,10 +54,30 @@ impl Overlay {
         studio.is_some_and(|studio| studio.read(cx).is_at_work())
     }
 
-    /// A recording can end while the bar is closed, and what they want with the video needs no bar.
-    pub(super) fn studio_hears_aside(&self, moment: &Moment, cx: &mut Context<Self>) {
-        if let (Moment::Aside(Aside::EndsAnd(wish)), Some(studio)) = (moment, &self.studio) {
-            studio.update(cx, |it, cx| it.ends_recording_and(wish.clone(), cx));
+    /// A recording can end while the bar is closed, and what they want with the video needs no bar. For anything else it comes.
+    pub(super) fn studio_hears_aside(&mut self, moment: &Moment, cx: &mut Context<Self>) {
+        let (Moment::Aside(Aside::EndsAnd(wish)), Some(studio)) = (moment, &self.studio) else {
+            return;
+        };
+        if studio.update(cx, |it, cx| it.ends_recording_and(wish.clone(), cx)) {
+            return;
+        }
+        self.after_recording = Some(wish.clone());
+        if self.wanted == State::Hidden {
+            self.want(State::Watching, cx);
+        }
+        self.goes_on_after_recording(cx);
+    }
+
+    /// As soon as there is a bar.
+    fn goes_on_after_recording(&mut self, cx: &mut Context<Self>) {
+        let Slot::Open { window, .. } = self.slot else {
+            return;
+        };
+        if let Some(wish) = self.after_recording.take() {
+            let _ = window.update(cx, |bar, window, cx| {
+                bar.hear(Moment::Over(wish), window, cx);
+            });
         }
     }
 
@@ -185,7 +206,9 @@ fn lets_studio_wait_for(bar: &Entity<Bar>, studio: &Entity<Studio>, cx: &mut Con
 mod tests {
     use super::*;
     use crate::overlay::State;
+    use crate::overlay::reading::DONE_STAYS;
     use crate::studio::tests::Desk;
+    use crate::voice::NoService;
     use gpui::TestAppContext;
     use openctrl_core::Scene;
 
@@ -208,6 +231,30 @@ mod tests {
         desk.overlay
             .update(cx, |it, _| it.asked_for_settings = true);
         comes_to_the_front(cx);
+        assert_eq!(wanted(cx), State::Hidden);
+    }
+
+    /// "Open my pictures", said with the keys held. The reason comes right after the words, the window a moment later, and nobody says
+    /// it a second time.
+    #[gpui::test]
+    fn whoever_opens_a_window_can_read_that_the_service_does_not_work(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let wanted = |cx: &TestAppContext| desk.overlay.read_with(cx, |it, _| it.wanted);
+        desk.says("open my pictures", cx);
+        let orders = Scene::Studio(ForStudio::Orders("nothing".into()));
+        desk.engine_shows(orders, cx);
+        let refused = Moment::Instead(NoService::KeyRefused);
+        assert!(desk.overlay.update(cx, |it, cx| it.hear(refused, cx)));
+        desk.overlay
+            .update(cx, |it, _| it.asked_for_settings = true);
+        desk.studio.update(cx, |_, cx| cx.emit(InFront));
+        cx.run_until_parked();
+        assert_eq!(wanted(cx), State::Watching);
+        cx.executor().advance_clock(DONE_STAYS);
+        cx.run_until_parked();
+        assert_eq!(wanted(cx), State::Watching, "it is a long line");
+        cx.executor().advance_clock(DONE_STAYS * 2);
+        cx.run_until_parked();
         assert_eq!(wanted(cx), State::Hidden);
     }
 }

@@ -11,6 +11,7 @@ use super::read_on::LongText;
 use super::rounds::Rounds;
 use super::same::is_same_title;
 use super::slides::Shelf;
+use super::step::{Page, Pressed};
 use super::thought::thought;
 use super::words::{self, title};
 use crate::action::Action;
@@ -71,6 +72,10 @@ pub struct Rest {
     pub(super) doubted: bool,
     /// The last step should have finished something, but there is a sign that it did not. The AI has not seen the screen since.
     pub(super) unfinished: Option<&'static str>,
+    /// What the AI was shown in this task, so that a page that it knows is not new.
+    pub(super) pages: Vec<Page>,
+    /// What the last step pressed. Nothing if it pressed nothing.
+    pub(super) pressed: Option<Pressed>,
     /// The fields that this task wrote into.
     pub(super) filled: Vec<Filled>,
     /// Those that did not take all of a private value, and whether they were empty before. The AI only knows a word for it and
@@ -114,6 +119,8 @@ pub struct Rest {
     pub(super) opened: Vec<Action>,
     /// Something new for the AI that does not show on the screen.
     pub(super) learned: bool,
+    /// Something goes along with the words, such as a picture on the clipboard, and only the AI has heard of it.
+    pub(super) goes_along: bool,
     /// The AI wants a picture, or has just clicked in one.
     pub(super) look_closer: bool,
     /// It wanted one, and none could be taken.
@@ -256,6 +263,7 @@ impl Rest {
     /// one time, so nobody can do it again without the AI.
     pub fn with_note(mut self, note: &'static str) -> Rest {
         self.notes.push(note.into());
+        self.goes_along = true;
         self.record.spoil();
         self
     }
@@ -307,6 +315,8 @@ impl Rest {
             last: Last::Nothing,
             doubted: false,
             unfinished: None,
+            pages: Vec::new(),
+            pressed: None,
             filled: Vec::new(),
             cut: Vec::new(),
             one_line: Vec::new(),
@@ -330,6 +340,7 @@ impl Rest {
             next: Vec::new(),
             opened: Vec::new(),
             learned: false,
+            goes_along: false,
             look_closer: false,
             sees_none: false,
             kept: None,

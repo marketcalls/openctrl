@@ -4,7 +4,7 @@
 use super::memory::{Key, Rest};
 use super::page;
 use super::run::{Run, SETTLE};
-use super::{Outcome, Report, SoFar, Worker, words};
+use super::{Decided, Outcome, Report, SoFar, Worker, words};
 use crate::action::Action;
 use crate::ai::{Step, Usage};
 use crate::learned::Expected;
@@ -142,6 +142,7 @@ impl<'w, 'a> Replay<'w, 'a> {
             read_in: self.run.memory.told.read_in,
             must_be_read: false,
             turns: 0,
+            decided: Decided::default(),
             usage: Usage::default(),
             rest: None,
             record,

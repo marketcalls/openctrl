@@ -1214,7 +1214,11 @@ fn at_the_end_everything_else_has_to_be_as_it_was_too() {
             vec![pane(2, "Notes", "First", vec![open])]
         }
     };
-    let open = || [says([press("Details"), done("It is on.")])];
+    // The AI looks at what it opened before that counts.
+    let open = || {
+        let is_on = || done("It is on.");
+        [says([press("Details"), is_on()]), says([is_on()])]
+    };
     let task = saved(&after(2, words, world("on"), open), words);
     ended(play(&task, world("on")()).1);
     let (mut stage, played) = play(&task, world("off")());

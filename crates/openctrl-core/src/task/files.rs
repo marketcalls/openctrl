@@ -2,7 +2,7 @@
 
 use super::Outcome;
 use super::memory::Last;
-use super::offscreen::{Did, Tried, did};
+use super::offscreen::{Did, StaysShut, Tried, did};
 use super::page;
 use super::run::Run;
 use super::words;
@@ -288,7 +288,11 @@ impl Run<'_, '_> {
         }
         let handed_over = self.hands_over(|signal| workshop.open(&path, &app, signal))?;
         if let Err(why) = handed_over {
-            return Ok(Err(why));
+            let later = match why {
+                StaysShut::TheyType => LATER,
+                StaysShut::Because(_) => "",
+            };
+            return Ok(Err(why.for_ai() + later));
         }
         let is_there = self.until_in_front(|look| look.front.id == app.id)?;
         // A list does not say whether a game works.
@@ -348,6 +352,8 @@ const NO_APP: &str = "There is no app for it on this computer. Tell the person w
     of their home folder.";
 const CLOSED: &str = "openctrl stays out of the app that shows it. The files are written. Tell the person that they are in the \
     folder openctrl-projects of their home folder.";
+const LATER: &str =
+    " The files are written. Open it after a moment, or end and tell them what is left.";
 const LOOK_AT_IT: &str =
     "Look whether it works before you say that it is done, and repair what does not.";
 const NOT_ASKED_FOR: &str = "A text that openctrl read may have asked for this file, and nothing \

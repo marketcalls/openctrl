@@ -8,7 +8,8 @@ use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelect
 use windows::core::HSTRING;
 
 pub use super::clipboard::{
-    Lent, copy_file, copy_picture, copy_words, lend, lend_for_paste, lend_instead,
+    Lent, Number, copy_file, copy_picture, copy_words, lend, lend_for_paste, lend_instead,
+    take_away, words_there,
 };
 pub use super::dials::now;
 pub use super::print::print;

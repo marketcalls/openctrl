@@ -36,7 +36,7 @@ const THENS: [(Then, &str); 4] = [
     (Then::Words, "Then copy the words"),
 ];
 const NO_PRESET: &str = "No preset";
-/// In the order in which they stand there.
+/// In the order in which they stand there. Only sound has the first two.
 const SOURCES: [(Source, &str); 4] = [
     (Source::Voice, "My voice"),
     (Source::Computer, "Sound of the computer"),
@@ -260,10 +260,15 @@ impl TakeBar {
     /// What is recorded with a video. Another order than the one that counts now, so a press is never lost on what is not there.
     fn sources(&self, cx: &mut Context<Self>) -> Vec<Div> {
         let chooser = self.chooser.read(cx);
-        let now = SOURCES.map(|(source, name)| {
-            let refusal = chooser.devices.refusal(source).map(SharedString::new);
-            (source, name, chooser.records_with(source), refusal)
+        let sources = match chooser.choice.is_only_sound() {
+            true => &SOURCES[..2],
+            false => &SOURCES,
+        };
+        let now = sources.iter().map(|(source, name)| {
+            let refusal = chooser.devices.refusal(*source).map(SharedString::new);
+            (*source, *name, chooser.records_with(*source), refusal)
         });
+        let now: Vec<_> = now.collect();
         let all = now.into_iter().map(|(source, name, is_on, refusal)| {
             let order = Order::With(source, Some(!is_on));
             let switch = self.switch(name, is_on, refusal, order, cx);
@@ -369,6 +374,7 @@ fn sign(kind: Kind) -> Sign {
         Kind::Screen => Sign::Resize,
         Kind::LongPage => Sign::LongPage,
         Kind::Words => Sign::Tool(Tool::Text),
+        Kind::OnlySound => Sign::Sound,
     }
 }
 

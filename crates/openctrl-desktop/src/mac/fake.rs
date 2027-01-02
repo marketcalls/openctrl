@@ -77,6 +77,8 @@ struct Keys {
     questions: usize,
     asked: usize,
     waiting: VecDeque<Event>,
+    /// The process that got each of them.
+    to: Vec<u32>,
     /// What a field makes of what is typed.
     makes: Option<fn(&str) -> String>,
     /// So many texts or movements from now on, and what happens then.
@@ -484,9 +486,14 @@ pub fn lend(words: &str) -> Option<Option<Lent>> {
             "" => Vec::new(),
             text => vec![vec![("text".into(), text.into())]],
         };
-        (there.text, there.times) = (words.into(), there.times + 1);
-        let number = there.times;
-        Some((Lent { old, number }, there.lent.take()))
+        let before = there.times;
+        (there.text, there.times) = (words.into(), before + 1);
+        let lent = Lent {
+            old,
+            before,
+            number: there.times,
+        };
+        Some((lent, there.lent.take()))
     })?;
     Some(lent.map(|(lent, spring)| {
         if let Some(spring) = spring {
@@ -496,14 +503,14 @@ pub fn lend(words: &str) -> Option<Option<Lent>> {
     }))
 }
 
-pub fn give_back(lent: &Lent) -> Option<()> {
+pub fn give_back(lent: &Lent) -> Option<Option<isize>> {
     screen(|it| {
-        let there = it.clipboard.as_mut().filter(|it| it.times == lent.number);
-        if let Some(there) = there {
-            let old = lent.old.first().map(|it| it[0].1.clone());
-            there.text = String::from_utf8(old.unwrap_or_default()).unwrap();
-            there.times += 1;
-        }
+        let there = it.clipboard.as_mut();
+        let there = there.filter(|it| it.times == lent.number)?;
+        let old = lent.old.first().map(|it| it[0].1.clone());
+        there.text = String::from_utf8(old.unwrap_or_default()).unwrap();
+        there.times += 1;
+        Some(there.times)
     })
 }
 
@@ -612,6 +619,13 @@ pub fn running(pid: u32) -> Option<Running> {
 
 pub fn is_called(pid: u32, id: &str) {
     playing(pid, |it| it.id = id.into());
+}
+
+/// The processes that got something from openctrl since the last question.
+pub fn went_to() -> Vec<u32> {
+    let mut to = screen(|it| std::mem::take(&mut it.keys.to)).unwrap_or_default();
+    to.dedup();
+    to
 }
 
 /// The numbers of all apps.
@@ -857,8 +871,11 @@ fn own_text(element: &Element, name: &str) -> Option<String> {
 }
 
 /// Every key first waits until the app takes it.
-pub fn post(event: &Event) -> Option<()> {
-    screen(|it| it.keys.waiting.push_back(event.clone()))?;
+pub fn post(event: &Event, pid: u32) -> Option<()> {
+    screen(|it| {
+        it.keys.waiting.push_back(event.clone());
+        it.keys.to.push(pid);
+    })?;
     if matches!(
         event,
         Event::Drag { .. }

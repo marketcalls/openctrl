@@ -935,13 +935,13 @@ fn tells_a_price(sentence: &str) -> bool {
 }
 
 /// "Order total" and "$12", in one text or in two. "OK" may pay this.
-pub(super) fn names_a_total<'a>(mut texts: impl Iterator<Item = &'a str> + Clone) -> bool {
-    const TOTAL: [&str; 6] = ["total", "subtotal", "amount", "due", "payable", "balance"];
-    let is_total = |text: &str| {
-        let words = read(text).words;
-        words.iter().any(|word| TOTAL.contains(&word.as_str()))
-    };
-    texts.clone().any(costs) && texts.any(is_total)
+pub(super) fn names_a_total<'a>(texts: impl Iterator<Item = &'a str> + Clone) -> bool {
+    texts.clone().any(costs) && speaks_of_a_total(texts)
+}
+
+pub(super) fn speaks_of_a_total<'a>(mut texts: impl Iterator<Item = &'a str>) -> bool {
+    const TOTAL: &str = "total subtotal amount due payable balance";
+    texts.any(|text| has_one_of(text, TOTAL))
 }
 
 pub(super) fn names_a_price(text: &str) -> bool {

@@ -23,7 +23,7 @@ impl Studio {
             return;
         };
         if desk.is_file() {
-            return self.says(IS_A_FILE);
+            return self.says(IS_A_FILE, cx);
         }
         // A new one may be on its way into the library, and has no id before.
         let left = self.leaves(&desk, sheet, cx);
@@ -50,7 +50,7 @@ impl Studio {
             let told = told.await;
             let _ = this.update(cx, |this, cx| {
                 match told {
-                    Ok(told) => this.says(told),
+                    Ok(told) => this.says(told, cx),
                     Err(why) => {
                         if let Some(desk) = &desk {
                             desk.forgets(false);

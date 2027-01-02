@@ -2,6 +2,9 @@
 //! the real library, the real recorder, the real engine and every window. Only the app that shows a presentation is made up, and its
 //! file is a real one.
 
+mod stops;
+mod ways;
+
 use super::*;
 use crate::slides::fake::Computer;
 use openctrl_bench::slides::{pictures, read};
@@ -452,6 +455,12 @@ fn what_is_ordered_elsewhere_has_nothing_to_do_with_what_is_open() {
         "make a presentation about boats and send it to Mara",
         "write a very long story about a boat and let it end when the picture on the wall is gone",
         "what is the weather tomorrow",
+        "एक नाव के बारे में लंबी कहानी लिखो",
+        "मेरी डायरी में एक कविता लिखो",
+        "एक चिट्ठी लिखो",
+        "ஒரு படகு பத்தி நீளமான கதை எழுது",
+        "ஒரு லெட்டர் எழுது",
+        "மீராவுக்கு ஒரு மெயில் எழுது",
     ];
     let goes_past_it = |story: &mut Both| {
         for words in orders {
@@ -481,4 +490,125 @@ fn what_is_ordered_elsewhere_has_nothing_to_do_with_what_is_open() {
     story.stage.hears("open my last video");
     story.stage.until("it opens", Stage::has_cutter);
     goes_past_it(&mut story);
+}
+
+/// Nobody makes a pause between the two. What they say is in the video, and the bar is closed.
+#[test]
+fn a_recording_ends_and_the_slides_begin_in_one_sentence() {
+    if !has_videos() {
+        return;
+    }
+    for records in ["record the screen", "record the screen with my voice"] {
+        let mut story = Both::new(&format!("in-one-{}", records.len()));
+        story.will_make(&["Water", "Rivers"]);
+        story.stage.hears(records);
+        story.stage.until("the sign is there", Stage::has_sign);
+        story.is(Phase::Records);
+        let words = "stop recording and make a presentation about water";
+        match story.film().record().with.my_voice {
+            true => story.says(words),
+            false => story.stage.hears(words),
+        }
+        story.is_line("It is open");
+        // On a busy computer, the files of the recording can take longer than the slides.
+        let has_ended = |stage: &mut Stage| !stage.has_sign();
+        story.stage.until("the sign leaves", has_ended);
+        assert_eq!(story.slides("Water"), ["Water", "Rivers"]);
+        let told = story.tools.0.said.lock().unwrap().clone();
+        assert!(!told.contains("stop recording"), "{told}");
+    }
+}
+
+/// An AI that makes slides cannot take one, and hears nothing of it.
+#[test]
+fn a_picture_is_taken_while_slides_are_made() {
+    let mut story = Both::new("while");
+    story.will_make(&["Water", "Rivers"]);
+    let tools = story.tools.clone();
+    let thinks = tools.0.thinking.lock().unwrap();
+    story.stage.hears(WATER);
+    story.is_asked(1);
+    story.stage.hears("take a picture of this");
+    story.stage.until("the editor opens", Stage::has_editor);
+    story.stage.hears("hide the mail address");
+    assert_eq!(story.stage.marks(), [COVER]);
+    assert!(story.stage.works(), "the AI still thinks");
+    drop(thinks);
+    story.is_line("It is open");
+    let told = tools.0.said.lock().unwrap().clone();
+    assert!(!told.contains("picture"), "{told}");
+    story.will_add(2, json!({ "title": "The cabin", "picture": "newest" }));
+    story.stage.hears("put it into the presentation");
+    story.is_line("That is done");
+    assert_eq!(story.slides("Water"), ["Water", "Rivers", "The cabin"]);
+    let pictures = pictures(&story.file("Water")).unwrap();
+    assert_eq!(pictures.len(), 1);
+    assert!(!shows_ground(&file::read(&pictures[0]).unwrap()));
+}
+
+/// No other app knows these words, so they are for the window that openctrl had in front a moment ago.
+#[test]
+fn what_only_a_video_or_a_picture_can_mean_finds_its_window() {
+    if !has_videos() {
+        return;
+    }
+    let mut story = Both::new("behind");
+    story.records("record the screen", Millis(2_500));
+    story.stage.hears("stop the recording");
+    story.is_kept();
+    story.opens();
+    story.will_make(&["Water", "Rivers"]);
+    story.stage.hears(WATER);
+    story.is_line("It is open");
+    story.stage.another_app_comes_to_the_front();
+    let asked = story.asked();
+    story.stage.hears("cut the first second");
+    assert_eq!(story.stage.changes().start, Millis(1_000));
+
+    story.stage.hears("take a picture of this window");
+    story.stage.until("the editor opens", Stage::has_editor);
+    story.stage.another_app_comes_to_the_front();
+    story.stage.hears("blur the mail address");
+    assert_eq!(story.stage.marks().len(), 1);
+    assert_eq!(story.asked(), asked);
+
+    // An app can have lines that are cut, and a name that is hidden.
+    for words in ["cut the first line", "hide my name"] {
+        story.stage.another_app_comes_to_the_front();
+        story.replies(&[done("That is done.")]);
+        let asked = story.asked();
+        story.stage.hears(words);
+        story.is_asked(asked + 1);
+        story.stage.until("it is over", |stage| !stage.works());
+    }
+    assert_eq!(story.stage.marks().len(), 1);
+}
+
+/// It is told once, right after the words in which it happened, because this computer has understood them. They are done all the same,
+/// also by a window of openctrl, and nobody has to read it faster because of that.
+#[test]
+fn a_refused_key_is_told_in_the_middle_of_everything() {
+    if !has_videos() {
+        return;
+    }
+    let mut story = Both::new("refused");
+    story.records("record the screen", Millis(2_500));
+    story.will_make(&["Water", "Rivers"]);
+    story.stage.hears_without_the_service(WATER);
+    assert!(story.stage.tells_of_the_service(), "slides are made");
+    story.is_line("It is open");
+    story.is(Phase::Records);
+    story.stage.hears_without_the_service("stop the recording");
+    assert!(story.stage.tells_of_the_service(), "a video was made");
+    story.is_kept();
+    story.opens();
+    story
+        .stage
+        .hears_without_the_service("cut the first second");
+    assert!(story.stage.tells_of_the_service(), "a video is cut");
+    assert_eq!(story.stage.changes().start, Millis(1_000));
+    let picture = "take a picture of this window";
+    story.stage.hears_without_the_service(picture);
+    story.stage.until("the editor opens", Stage::has_editor);
+    assert!(story.stage.tells_of_the_service(), "a picture is open");
 }

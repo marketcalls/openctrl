@@ -33,14 +33,15 @@ mod which;
 pub(crate) mod wider;
 pub(crate) mod words;
 
-pub use about::{has_consequences, is_harmless};
+pub(crate) use about::begins_with_a_new_one;
+pub use about::{has_consequences, is_harmless, is_only_for_a_picture};
 pub use ask::{answer, is_for_others, request};
 pub use asked::Asked;
 pub use further::{Sends, answered_number, place, sends, sends_video, shows_numbers};
 pub use half::{misses, wants_the_other};
 
 use super::{Order, Said, Tool};
-use crate::slides::comes_back;
+use crate::slides::{comes_back, surely_goes_back};
 use phrase::Sentence;
 
 /// What the editor knows at the moment when somebody says something.
@@ -73,6 +74,9 @@ pub fn understand(text: &str, seen: &Seen) -> Said {
     if let Some(orders) = (!is_indian).then(|| orders(&sentence)).flatten() {
         return Said::Orders(orders);
     }
+    if about::is_written_elsewhere_in_indian(text, &sentence) {
+        return Said::NotForTheEditor;
+    }
     let translated = indian::in_english(text);
     let orders = translated
         .and_then(|text| orders(&Sentence::new(&text, seen)))
@@ -80,7 +84,9 @@ pub fn understand(text: &str, seen: &Seen) -> Said {
     match orders {
         Some(orders) => Said::Orders(orders),
         None if seen.can_redo && comes_back(&text.into()) => Said::Orders(vec![Order::Redo(1)]),
+        None if surely_goes_back(&text.into()) => Said::Orders(vec![Order::Undo(1)]),
         None if about::is_a_story(&sentence) => Said::NotForTheEditor,
+        None if about::begins_with_a_new_one(text) => Said::NotForTheEditor,
         None if about::is_about_the_picture(&sentence) => Said::ForTheAi,
         None => Said::NotForTheEditor,
     }

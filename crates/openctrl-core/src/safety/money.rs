@@ -231,6 +231,24 @@ pub(super) fn amounts(text: &str) -> Vec<Amount> {
     }
 }
 
+/// Whether an amount with its currency stands there, by a sign, a code or a word: "Rs. 499", "499/-", "12 euros". Also what some apps take
+/// instead of money.
+pub(super) fn names_a_price(text: &str) -> bool {
+    const INSTEAD: &str = "credit credits coin coins token tokens point points gems";
+    let is_number = |word: &str| amount(word).is_some();
+    let words: Vec<_> = text.split_whitespace().collect();
+    let is_instead = |pair: &[&str]| {
+        let counted = names::read(pair[1]).words.concat();
+        is_number(pair[0]) && is_in(INSTEAD, &counted)
+    };
+    let is_in_rupees = |word: &&str| {
+        word.trim_end_matches(is_sign).len() < word.len() && word.contains("/-") && is_number(word)
+    };
+    amounts(text).iter().any(|it| it.currency.is_some())
+        || words.iter().any(is_in_rupees)
+        || words.windows(2).any(is_instead)
+}
+
 /// Neither a letter nor a number. Some letters end with a mark of their own that is none either.
 fn is_sign(letter: char) -> bool {
     !letter.is_alphanumeric()

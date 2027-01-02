@@ -4,6 +4,8 @@
 //! All of this can take a moment, so it never runs on the UI thread. Nothing here presses a key.
 
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+mod copied;
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 mod free;
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 mod loan;
@@ -27,10 +29,16 @@ use std::path::{Path, PathBuf};
 #[cfg(all(any(target_os = "macos", target_os = "windows"), not(test)))]
 use std::sync::LazyLock;
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub use copied::copied_words;
+pub use copied::{Copied, NotCopied};
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) use loan::{Lease, Stays};
 #[cfg(target_os = "windows")]
 pub(crate) use paper::{Laid, Paper, lay};
-pub(crate) use save::{Beside, put_new, put_over, take_half_away, to_disk};
+pub(crate) use save::{Beside, put_new};
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) use save::{put_over, take_half_away, to_disk};
 pub use trash::{NotTrashed, Trashed};
 
 #[cfg(target_os = "macos")]
@@ -107,7 +115,7 @@ pub(crate) fn lend_words(text: &str) -> Option<LentWords> {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn give_back_now() {
     if let Some(lent) = slot().take() {
-        lent.give_back();
+        let _ = lent.give_back();
     }
 }
 
@@ -242,10 +250,12 @@ fn folder_of(place: &Where) -> Result<PathBuf, Trouble> {
         Where::Folder(folder) => system::folder(*folder),
         Where::Path(path) => Some(path.clone()).filter(|it| it.is_absolute()),
     };
-    folder.ok_or_else(|| {
-        Trouble::Failed("I do not know this folder.\nSay “save it in my pictures”.".into())
-    })
+    folder.ok_or_else(|| Trouble::Failed(NO_FOLDER.into()))
 }
+
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+const NO_FOLDER: &str =
+    "The system does not say where this folder is.\nSay “save it” to try again, or “copy it”.";
 
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 fn save_in(

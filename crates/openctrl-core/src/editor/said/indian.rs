@@ -2,6 +2,7 @@
 //! name: "Save पर एक लाल arrow लगाओ".
 
 use super::words::{Mark, Word, words};
+use crate::indian::spots::{spot, spot_behind};
 use crate::indian::{self, pictures, pictures::Verb};
 
 /// All of the sentence in English. Nothing if one of its orders is not known.
@@ -147,6 +148,13 @@ impl<'a> Clause<'a> {
     /// "Save par ek laal arrow lagao", "ek laal arrow Save par lagao".
     fn put(&self) -> Option<String> {
         let words = without_object(self.before);
+        if let Some((spot, length)) = spot(&plain(words))
+            && let thing = &words[length..]
+            && thing.iter().any(|word| is_tool(&self.noun(word)))
+        {
+            let thing: Vec<_> = thing.iter().map(|word| self.noun(word)).collect();
+            return Some(format!("put {} {spot}", thing.join(" ")));
+        }
         let Some((name, place, length)) = place(words) else {
             let all: Vec<_> = words.iter().map(|word| self.noun(word)).collect();
             return (!all.is_empty()).then(|| format!("put {}", all.join(" ")));
@@ -183,11 +191,21 @@ impl<'a> Clause<'a> {
                 .unwrap_or(&text);
             (!text.trim().is_empty()).then(|| format!("write \u{201c}{}\u{201d}", text.trim()))
         };
+        let (spot, words) = match self.behind {
+            [] => at_a_spot(words),
+            _ => (None, words),
+        };
         let first = words.first()?;
-        // "Write this letter more politely" says nothing that could be written.
-        let is_about_it = pictures::is_it(&first.plain) || pictures::is_for_somebody(&plain(words));
+        // "Write this letter more politely" says nothing that could be written. In "notes me neeche likho", the place is in the notes.
+        let all = plain(words);
+        let is_about_it = pictures::is_it(&first.plain)
+            || pictures::is_for_somebody(&all)
+            || pictures::is_in_something(&all);
         if !first.is_quoted() && is_about_it {
             return None;
+        }
+        if let Some(spot) = spot {
+            return Some(format!("{} {spot}", quoted(self.said(words)?)?));
         }
         if !self.behind.is_empty() {
             let (name, place, length) = place(self.behind)?;
@@ -276,6 +294,16 @@ fn without_object(words: &[Word]) -> &[Word] {
     match words {
         [rest @ .., last] if !rest.is_empty() && pictures::is_object(&last.plain) => rest,
         words => words,
+    }
+}
+
+/// "ऊपर नमस्ते लिखो", "வணக்கம் கீழே எழுது": the place needs no name there. Gives back the place and the other words.
+fn at_a_spot(words: &[Word]) -> (Option<&'static str>, &[Word]) {
+    let all = plain(words);
+    match (spot(&all), spot_behind(&all)) {
+        (Some((spot, length)), _) => (Some(spot), &words[length..]),
+        (None, Some((spot, length))) => (Some(spot), &words[..words.len() - length]),
+        (None, None) => (None, words),
     }
 }
 

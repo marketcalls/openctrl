@@ -9,16 +9,16 @@ use super::orders::{DELETE, DO_NOT, GIVE, NOT, NOT_NEEDED, SEND, wants_a_change}
 use super::{DOES, ONE, OPEN, WRITE, is, without_endings};
 use crate::safety::Said;
 use crate::spoken::plain_words;
-pub(crate) use back::{comes_back, goes_back};
+pub(crate) use back::{comes_back, goes_back, surely_goes_back};
 pub(crate) use files::{denies_something, keeps_the_old_one, says_it_is_open, stays_closed};
-pub(crate) use words::PICTURE;
 use words::{
     ABOUT, ADDS, ADDS_BEGUN, ADDS_WITH_DO, AND, ANY, BEGUN, BEGUN_AND_GIVES, DO_IS_MAKE, GIVES,
-    HAS_TO_MAKE, HAVING, HAVING_MADE, HOW, HOW_IT_IS, HOW_MANY, INTO, IS, IS_KNOWN, IS_KNOWN_ENDS,
-    IT, LATER, LATIN_SLIDE, LITTLE, MAKE, MAKES_IT, MAKING, MANY, ME, MORE, NEEDS, NUMBERS,
-    PRESENTATION, READY, SHOWS, SLIDE, SOMETHING_ELSE, TAKES_OUT, TAKES_OUT_BEGUN, TELLS, THAT,
-    THIS, THIS_ONE, TO_MAKE, TURNS, WAS, WHICH, WHICH_ENDS, WHOLE,
+    HAS_TO_MAKE, HAVING, HAVING_MADE, HOW, HOW_IT_IS, HOW_MANY, INTO, INTO_ONE, IS, IS_KNOWN,
+    IS_KNOWN_ENDS, IT, LATER, LATIN_SLIDE, LITTLE, MAKE, MAKES_IT, MAKING, MANY, ME, MORE, NEEDS,
+    NUMBERS, PRESENTATION, READY, SHOWS, SLIDE, SOMETHING_ELSE, TAKES_OUT, TAKES_OUT_BEGUN, TELLS,
+    THAT, THIS, THIS_ONE, TO_MAKE, TURNS, WAS, WHICH, WHICH_ENDS, WHOLE,
 };
+pub(crate) use words::{PICTURE, VIDEO};
 
 /// So many words may stand between the slides and the verb.
 const MOST_BETWEEN: usize = 4;
@@ -44,11 +44,23 @@ pub(crate) fn says_to_make_some(text: &str) -> bool {
 }
 
 /// Whether the picture or the video goes along that the person has in front of them: "इस तस्वीर को", and "இதை" alone, if that is no
-/// presentation. `begins` is how the words for it begin, because in Tamil they grow at their end.
-pub(crate) fn gets_this(words: &[&str], begins: &[&str], may_be_it: bool) -> bool {
+/// presentation. `begins` is how the words for it begin, because in Tamil they grow at their end. If it `is_only_one`, "वीडियो
+/// को … लगाओ" is enough, and only "एक वीडियो" is another one.
+pub(crate) fn gets_this(
+    words: &[&str],
+    begins: &[&str],
+    is_only_one: bool,
+    may_be_it: bool,
+) -> bool {
     let is_named = |word: &str| begins.iter().any(|known| word.starts_with(known));
-    let has_noun = |two: &[&str]| is(THIS, two[0]) && is_named(two[1]);
-    words.windows(2).any(has_noun) || may_be_it && words.iter().any(|word| is(THIS_ONE, word))
+    let is_put = is_only_one && (0..words.len()).any(|at| adds(words, at));
+    let has_noun = |at: usize| {
+        let before = at.checked_sub(1).map(|before| words[before]);
+        let is_this = before.is_some_and(|word| is(THIS, word));
+        let is_another = before.is_some_and(|word| is(ONE, word));
+        is_named(words[at]) && (is_this || is_put && !is_another)
+    };
+    (0..words.len()).any(has_noun) || may_be_it && words.iter().any(|word| is(THIS_ONE, word))
 }
 
 /// "प्रेजेंटेशन बनाओ और मुझे बताओ" says two things. Not in "और एक प्रेजेंटेशन", where no verb stands before the "and", and not in what
@@ -134,6 +146,7 @@ fn says(words: &[&str]) -> Option<Said> {
     }
     let changes = adds_a_slide(words)
         || turns_into_slides(words)
+        || puts_into_one(words)
         || !has(SOMETHING_ELSE) && (changes_one(words) || changes_all(words));
     changes.then_some(Said::Changes)
 }
@@ -351,18 +364,24 @@ fn needs_one(words: &[&str]) -> bool {
     })
 }
 
+/// "जोड़ो", "add பண்ணு", "लगा दो"
+fn adds(words: &[&str], at: usize) -> bool {
+    let behind = &words[at + 1..];
+    is(ADDS, words[at])
+        || is(ADDS_WITH_DO, words[at]) && does(behind).is_some()
+        || is(ADDS_BEGUN, words[at]) && behind.first().is_some_and(|word| is(GIVE, word))
+}
+
 /// "एक स्लाइड और जोड़ो", "ஒரு ஸ்லைடு add பண்ணு"
 fn adds_a_slide(words: &[&str]) -> bool {
     (0..words.len()).any(|at| {
-        let next = words.get(at + 1);
-        let adds = is(ADDS, words[at])
-            || is(ADDS_WITH_DO, words[at]) && does(&words[at + 1..]).is_some()
-            || is(ADDS_BEGUN, words[at]) && next.is_some_and(|word| is(GIVE, word));
         let mut before = words[..at]
             .iter()
             .rev()
             .skip_while(|word| is(LITTLE, word) || is(ONE, word));
-        adds && before.next().is_some_and(|word| is_a_slide(word)) && !denies(words, at, at + 1)
+        adds(words, at)
+            && before.next().is_some_and(|word| is_a_slide(word))
+            && !denies(words, at, at + 1)
     })
 }
 
@@ -370,6 +389,21 @@ fn adds_a_slide(words: &[&str]) -> bool {
 fn turns_into_slides(words: &[&str]) -> bool {
     let turns = |it: &[&str]| is_slides(it[0]) && is(INTO, it[1]) && is(TURNS, it[2]);
     words.windows(3).any(turns)
+}
+
+/// "इसे प्रेजेंटेशन में डालो", "இந்த படத்தை ப்ரெசென்டேஷன்ல போடு": what somebody has in front of them goes into one that is there. Not "इसे
+/// प्रेजेंटेशन फोल्डर में डालो".
+fn puts_into_one(words: &[&str]) -> bool {
+    let is_it = |word: &&str| {
+        let mut nouns = PICTURE.iter().chain(VIDEO);
+        is(THIS_ONE, word) || nouns.any(|begin| word.starts_with(begin))
+    };
+    let goes_there = |at: usize| {
+        let is_whole = is_slides(words[at]) && !is_a_slide(words[at]);
+        let verb = (at + 1..words.len()).find(|at| !is(INTO_ONE, words[*at]));
+        is_whole && words[..at].iter().any(is_it) && verb.is_some_and(|at| adds(words, at))
+    };
+    !words.iter().any(says_no) && (0..words.len()).any(goes_there)
 }
 
 /// "स्लाइड 3 का शीर्षक बड़ा करो", "மூணாவது ஸ்லைடை நீக்கு"

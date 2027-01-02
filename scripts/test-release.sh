@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tries what guards a release, with a key and files that are thrown away afterwards: what has to pass, and above all what has to
 # stop. The job "ready" runs it first. Usage: test-release.sh
-# shellcheck disable=SC2329 # passes and stops call these functions
+# shellcheck disable=SC2329,SC2317 # passes and stops call these functions. The second number is the one of older versions.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 work=$(mktemp -d)

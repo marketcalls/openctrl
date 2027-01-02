@@ -116,7 +116,7 @@ impl Sources for System {
     }
 
     fn watch(&self, pieces: &Pieces) -> Result<Opened, Trouble> {
-        Ok(Box::new(Watch::open(pieces, || true)?))
+        Ok(Box::new(Watch::open(pieces, || || true)?))
     }
 }
 

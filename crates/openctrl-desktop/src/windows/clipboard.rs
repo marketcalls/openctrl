@@ -1,9 +1,11 @@
 //! Puts a text or a picture on the clipboard, for good if the person wants to copy it, or for a moment to paste it. Then it gives back
 //! what the person had there. That is kept in memory as it is. Nobody looks at it, and it is never logged or sent.
+//!
+//! Only if the person says that openctrl is to use what they copied, such as a key, its words are read.
 
 use super::bitmap::Bitmap;
 use super::watch::listen;
-use crate::keep::{Lease, Stays, What};
+use crate::keep::{Lease, NotCopied, Stays, What};
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr::copy_nonoverlapping;
@@ -44,9 +46,14 @@ const PROMISED: &str = "DataObject";
 /// What the person had there. Only given back, never looked at.
 pub struct Lent {
     old: Vec<Form>,
-    /// The number of the clipboard with the text of openctrl on it.
-    number: u32,
+    /// The number of the clipboard with that.
+    before: Number,
+    /// And with the text of openctrl on it.
+    number: Number,
 }
+
+/// Another one as soon as any app copies something.
+pub type Number = u32;
 
 /// One form of what was copied, with the number that Windows has for it.
 type Form = (u32, Vec<u8>);
@@ -68,7 +75,7 @@ pub fn lend_instead(before: Lent, what: What) -> Result<Lent, Stays> {
         before.give_back_later();
         return Err(Stays::Failed);
     };
-    put(open, before.old, forms)
+    put(open, (before.old, before.before), forms)
 }
 
 fn forms(what: What) -> Option<Vec<Form>> {
@@ -104,6 +111,18 @@ fn place(file: &Path) -> Vec<Form> {
     vec![(u32::from(CF_HDROP.0), all)]
 }
 
+/// What the person copied, if it is words.
+pub fn words_there() -> Result<(String, Number), NotCopied> {
+    // While it is open, nobody can copy anything else.
+    let open = Open::new().ok_or(NotCopied::Closed)?;
+    Ok((open.words()?, number()))
+}
+
+/// What somebody has copied since then stays.
+pub fn take_away(copied: Number) -> bool {
+    Open::new().is_some_and(|it| number() != copied || it.write(&[]))
+}
+
 fn words(text: &str) -> Vec<Form> {
     // A classic field knows only this kind of line break.
     let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
@@ -129,34 +148,32 @@ fn picture(png: &[u8]) -> Option<Vec<Form>> {
 fn lend_forms(forms: Vec<Form>, most: usize) -> Result<Lent, Stays> {
     let open = Open::new().ok_or(Stays::Failed)?;
     let old = open.all(most).ok_or(Stays::CannotComeBack)?;
-    put(open, old, forms)
+    // While it is open, nobody can copy anything else.
+    let before = number();
+    put(open, (old, before), forms)
 }
 
-fn put(open: Open, old: Vec<Form>, mut forms: Vec<Form>) -> Result<Lent, Stays> {
+fn put(
+    open: Open,
+    (old, before): (Vec<Form>, Number),
+    mut forms: Vec<Form>,
+) -> Result<Lent, Stays> {
     forms.extend(PASSING.map(|name| (number_of(name), vec![0; 4])));
     let is_there = open.write(&forms);
     drop(open);
     let lent = Lent {
         old,
+        before,
         number: number(),
     };
     if is_there {
         return Ok(lent);
     }
-    lent.give_back();
+    let _ = lent.give_back();
     Err(Stays::Failed)
 }
 
 impl Lent {
-    /// What somebody has copied since then stays.
-    pub fn give_back(self) {
-        if let Some(open) = Open::new()
-            && number() == self.number
-        {
-            open.write(&self.old);
-        }
-    }
-
     /// For an app that may still fetch the picture before.
     fn give_back_later(self) {
         thread::spawn(move || {
@@ -167,17 +184,29 @@ impl Lent {
 }
 
 impl Lease for Lent {
+    type Number = Number;
+
     fn is_there(&self) -> bool {
         number() == self.number
     }
 
-    fn give_back(self) {
-        Lent::give_back(self);
+    fn before(&self) -> Number {
+        self.before
+    }
+
+    fn forget(&mut self) {
+        self.old.clear();
+    }
+
+    fn give_back(self) -> Option<Number> {
+        let open = Open::new().filter(|_| number() == self.number)?;
+        open.write(&self.old);
+        drop(open);
+        Some(number())
     }
 }
 
-/// Another one as soon as any app copies something.
-pub fn number() -> u32 {
+pub fn number() -> Number {
     // SAFETY: it has no conditions.
     unsafe { GetClipboardSequenceNumber() }
 }
@@ -227,10 +256,7 @@ impl Open {
 
     /// Nothing if one form of it cannot be kept.
     fn all(&self, most: usize) -> Option<Vec<Form>> {
-        // An app can make a form only when somebody asks for it, and one that hangs never does.
-        // SAFETY: both only ask.
-        let hangs = unsafe { GetClipboardOwner().is_ok_and(|it| IsHungAppWindow(it).as_bool()) };
-        if hangs {
+        if its_app_hangs() {
             return None;
         }
         let [secret, promised] = [&SECRET[..], &[PROMISED]].map(|names| {
@@ -264,6 +290,29 @@ impl Open {
             }
             forms.push((last, data));
         }
+    }
+
+    fn words(&self) -> Result<String, NotCopied> {
+        let kind = u32::from(CF_UNICODETEXT.0);
+        // SAFETY: only asks.
+        if unsafe { IsClipboardFormatAvailable(kind) }.is_err() {
+            return Err(NotCopied::Nothing);
+        }
+        if its_app_hangs() {
+            return Err(NotCopied::Closed);
+        }
+        // SAFETY: the clipboard is open, and the memory is only read while it is.
+        let data = unsafe {
+            let memory = GetClipboardData(kind).map_err(|_| NotCopied::Closed)?;
+            copy_of(HGLOBAL(memory.0)).ok_or(NotCopied::Closed)?
+        };
+        let units = data.as_chunks::<2>().0.iter();
+        // The memory can be larger than the text, which ends with the first zero.
+        let units: Vec<_> = units
+            .map(|it| u16::from_le_bytes(*it))
+            .take_while(|it| *it != 0)
+            .collect();
+        Ok(String::from_utf16_lossy(&units))
     }
 
     /// Whether all of it is there now, and nothing else.
@@ -305,6 +354,12 @@ impl Drop for Open {
     }
 }
 
+/// An app can make a form only when somebody asks for it, and one that hangs never does.
+fn its_app_hangs() -> bool {
+    // SAFETY: both only ask.
+    unsafe { GetClipboardOwner().is_ok_and(|it| IsHungAppWindow(it).as_bool()) }
+}
+
 /// # Safety
 /// The memory has to stay while this runs.
 unsafe fn copy_of(memory: HGLOBAL) -> Option<Vec<u8>> {
@@ -335,16 +390,16 @@ pub mod tests {
         assert!(Open::new().unwrap().write(&forms));
     }
 
-    /// What is on it now. Without what Windows adds by itself.
+    /// What is on it now in this form. [`Open::all`] would not say it while openctrl lends something: that carries the marks of something
+    /// that passes, and what carries one is never kept.
     pub fn copied(name: &str) -> Option<Vec<u8>> {
         let number = match name {
             "text" => u32::from(CF_UNICODETEXT.0),
             name => number_of(name),
         };
-        let open = Open::new().unwrap();
-        let all = open.all(MOST).expect("something that cannot be kept");
-        let form = all.into_iter().find(|it| it.0 == number);
-        form.map(|it| it.1)
+        let _open = Open::new().unwrap();
+        // SAFETY: the clipboard is open, and the memory is only read while it is.
+        unsafe { copy_of(HGLOBAL(GetClipboardData(number).ok()?.0)) }
     }
 
     pub fn wide(text: &str) -> Vec<u8> {
@@ -382,6 +437,23 @@ pub mod tests {
         copy(&[]);
         lend("f(a)\nb").unwrap().give_back();
         assert_eq!(Open::new().unwrap().all(MOST), Some(vec![]));
+    }
+
+    /// A key that they copied. A password manager marks it, and they said themselves that openctrl is to use it.
+    #[test]
+    #[ignore = "changes the clipboard"]
+    fn words_are_read_and_taken_away_when_the_person_says_so() {
+        copy(&[("text", &wide("first")), (SECRET[2], &[1])]);
+        let (read, first) = words_there().unwrap();
+        assert_eq!(read, "first");
+        assert!(take_away(first));
+        assert_eq!(words_there().err(), Some(NotCopied::Nothing));
+        copy(&[("text", &wide("second"))]);
+        // It is a later one, so it was not about this.
+        assert!(take_away(first));
+        assert_eq!(words_there().unwrap().0, "second");
+        copy(&[(PNG, FOUR)]);
+        assert_eq!(words_there().err(), Some(NotCopied::Nothing));
     }
 
     /// Two red pixels and two that nobody sees.
@@ -432,7 +504,7 @@ pub mod tests {
         assert_eq!(copied(PNG).as_deref(), Some(FOUR));
         let second = lend_instead(first, What::Picture(FOUR)).unwrap();
         assert!(second.is_there());
-        Lent::give_back(second);
+        second.give_back();
         assert_eq!(copied("text"), Some(wide("mine")));
         assert!(copy_picture(FOUR));
         assert_eq!(copied(PNG).as_deref(), Some(FOUR));

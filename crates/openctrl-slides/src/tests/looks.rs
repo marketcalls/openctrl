@@ -144,7 +144,7 @@ fn is_as_placed(text: &Text, words: &Words, name: &str) {
     let lines = ((words.height - gaps * words.between) / words.letters.line).round();
     let mut highest = 0.0f32;
     for (shown, paragraph) in text.paragraphs.iter().zip(&words.paragraphs) {
-        let said: String = shown.runs.iter().map(|it| &*it.text).collect();
+        let said = shown.plain();
         assert_eq!(&said, paragraph, "{name}");
         assert!(is_close(shown.between, words.between), "{name}: {shown:?}");
         assert_eq!(shown.is_from_the_right, shown.side == "r", "{name}");
@@ -169,7 +169,7 @@ fn is_as_placed(text: &Text, words: &Words, name: &str) {
             assert!(is_close(run.spacing, spacing * run.size), "{name}: {run:?}");
         }
         let of_app = match crate::writing::stands_higher(paragraph) {
-            true => crate::writing::line_of_font(paragraph),
+            true => Writing::of(&[paragraph], Fonts::only(&[])).line_of_font(paragraph),
             false => LINE_OF_APP,
         };
         highest = highest.max(shown.line * words.letters.size * of_app);
@@ -259,8 +259,9 @@ fn drawn(role: Role, is_tamil: bool) -> Drawn {
             "b",
         ),
         Role::About => (body, of_text, 0.0, text, false, "b"),
-        Role::TableHead => (body, of_cell, 0.0, strong, true, "t"),
-        Role::Cell => (body, of_cell, 0.0, text, false, "t"),
+        // With as much room above as below, this is the same as at the top. But the app of a Mac leaves that room out.
+        Role::TableHead => (body, of_cell, 0.0, strong, true, "ctr"),
+        Role::Cell => (body, of_cell, 0.0, text, false, "ctr"),
         Role::Name => (
             body,
             pick([11.0, 14.0], [11.0, 16.0]),
@@ -421,7 +422,6 @@ fn a_table_has_a_strong_line_below_its_head_and_thin_ones_between_its_rows() {
                 return;
             };
             assert!(is_same(&table.area, &wanted.area));
-            assert_eq!(table.is_from_the_right, is_arabic);
             let same = |some: &[f32], others: Vec<f32>| {
                 some.len() == others.len()
                     && some
@@ -429,7 +429,6 @@ fn a_table_has_a_strong_line_below_its_head_and_thin_ones_between_its_rows() {
                         .zip(others)
                         .all(|(one, other)| is_close(*one, other))
             };
-            assert!(same(&table.widths, wanted.widths.clone()));
             assert!(same(
                 &table.heights,
                 wanted.rows.iter().map(|it| it.height).collect()
@@ -453,6 +452,34 @@ fn a_table_has_a_strong_line_below_its_head_and_thin_ones_between_its_rows() {
                 }
             }
         });
+    }
+}
+
+/// The app of a Mac puts a table that is marked as one from the right outside the slide, so the file holds the columns as they are seen.
+#[test]
+fn the_first_column_of_an_arabic_table_is_written_as_the_last() {
+    for texts in [ENGLISH, ARABIC] {
+        let seen = |mut of_a_row: Vec<String>| {
+            if texts.language == ARABIC.language {
+                of_a_row.reverse();
+            }
+            of_a_row
+        };
+        let widths = |some: &[f32]| some.iter().map(|it| it.round().to_string()).collect();
+        let mut tables = 0;
+        each(&texts.presentation(Look::Day), &mut |shown, page, _| {
+            let (Some(table), Some(wanted)) = (shown.table(), &page.table) else {
+                return;
+            };
+            tables += 1;
+            assert!(!table.is_from_the_right);
+            assert_eq!(seen(widths(&table.widths)), widths(&wanted.widths));
+            for (cells, wanted) in table.rows.iter().zip(&wanted.rows) {
+                let cells = cells.iter().map(|it| it.text.plain()).collect();
+                assert_eq!(seen(cells), wanted.cells);
+            }
+        });
+        assert_eq!(tables, 1);
     }
 }
 

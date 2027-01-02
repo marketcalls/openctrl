@@ -9,12 +9,14 @@ pub mod answer;
 mod boxes;
 pub mod clock;
 mod command;
+pub mod decisions;
 pub mod dictation;
 pub mod drawing;
 pub mod early;
 pub mod echo;
 pub mod editor;
 pub mod escape;
+mod everyday;
 pub mod film;
 pub mod folder;
 pub mod hands;
@@ -47,6 +49,7 @@ pub mod sketch;
 pub mod slides;
 pub mod spoken;
 pub mod steps;
+mod sum;
 pub mod taking;
 pub mod task;
 pub mod touch;
@@ -56,8 +59,11 @@ pub use address::{Address, Refused};
 pub use command::{
     App, Meaning, asks_for_the_browser, bare, is_the_browser, meant, suggest, understand,
 };
-pub use itself::{Itself, about_itself};
+pub use itself::{
+    AboutDeciding, Itself, Source, about_deciding, about_itself, can_only_be_about_deciding,
+};
 pub use scene::{
     Action, Choice, Fix, ForStudio, It, Part, Progress, Scene, State, Step, Way, Weight,
 };
+pub use sum::Sum;
 pub use wish::Wish;

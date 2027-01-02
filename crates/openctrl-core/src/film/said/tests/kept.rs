@@ -49,6 +49,11 @@ fn it_is_opened_to_be_cut() {
             "கட் பண்ணு",
             "இதை எடிட் பண்ணு",
             "வீடியோவை காட்டு",
+            "उसे खोलो",
+            "उसको काटो",
+            "वो वीडियो खोलो",
+            "அதை திற",
+            "அதை கட் பண்ணு",
         ],
         &Wanted::Open,
     );
@@ -73,6 +78,11 @@ fn it_is_deleted_as_a_whole() {
             "அழி",
             "இதை நீக்கு",
             "வீடியோவை அழி",
+            "उसे मिटा दो",
+            "उसे हटाओ",
+            "उसको डिलीट करो",
+            "அதை நீக்கு",
+            "அத அழி",
         ],
         &Wanted::ThrowAway,
     );
@@ -89,11 +99,21 @@ fn it_is_used_without_being_opened() {
             "इसे कॉपी करो",
             "நகலெடு",
             "இதை காப்பி பண்ணு",
+            "उसे कॉपी करो",
+            "அதை காப்பி பண்ணு",
         ],
         &Wanted::Use(Use::Copy),
     );
     each(
-        &["save it", "save the video", "सेव करो", "इसे सेव करो", "சேமி"],
+        &[
+            "save it",
+            "save the video",
+            "सेव करो",
+            "इसे सेव करो",
+            "उसे सेव करो",
+            "சேமி",
+            "அதை சேவ் பண்ணு",
+        ],
         &Wanted::Use(Use::Save(Format::Mp4, Size::Usual)),
     );
     each(
@@ -118,6 +138,8 @@ fn it_is_used_without_being_opened() {
             "मारा को भेजो",
             "இதை மாராவுக்கு அனுப்பு",
             "மாராவுக்கு அனுப்பு",
+            "उसे मारा को भेजो",
+            "அதை மாராவுக்கு அனுப்பு",
         ],
         &Wanted::Send,
     );
@@ -141,6 +163,16 @@ fn what_only_its_window_can_do_is_done_there() {
             "इसे चलाओ",
             "இதை ப்ளே பண்ணு",
             "पहले 5 सेकंड काटो",
+            "hide the mail address",
+            "hide the address",
+            "blur my name",
+            "hide the password from 0:05 to 0:20",
+            "एड्रेस छुपाओ",
+            "मेरा नाम छुपाओ",
+            "அட்ரஸ் மறை",
+            "என் பெயரை மறை",
+            "पासवर्ड छुपाओ",
+            "விலையை மறை",
         ],
         &Wanted::InItsWindow,
     );
@@ -192,7 +224,8 @@ fn everything_else_has_nothing_to_do_with_it() {
         "the second one",
         "make it shorter",
         "make it louder",
-        "hide the mail address",
+        "hide the sidebar",
+        "hide the bookmarks",
         "close it",
         "hide it",
         "write a letter to Mara",
@@ -220,6 +253,8 @@ fn it_goes_onto_a_slide() {
             "cut off the first second and put it on slide 2",
             "इसे दूसरी स्लाइड पर लगाओ",
             "இதை ரெண்டாவது ஸ்லைடுல போடு",
+            "इसे प्रेजेंटेशन में जोड़ो",
+            "இதை ப்ரெசென்டேஷனில் சேர்",
         ],
         &Wanted::Send,
     );
@@ -230,6 +265,7 @@ fn it_goes_onto_a_slide() {
         "make the title on slide 1 shorter",
         "पानी पर एक प्रेजेंटेशन बनाओ",
         "தண்ணீர் பத்தி ஒரு ppt பண்ணு",
+        "என் கடைசி படத்தோடு ஒரு ஸ்லைடு சேர்",
     ] {
         assert_eq!(wanted(text), None, "{text}");
     }
@@ -267,6 +303,19 @@ fn a_recording_ends_and_something_happens_with_it() {
         ),
         ("रिकॉर्डिंग बंद करो और सेव करो", "सेव करो", true),
         ("रिकॉर्डिंग बंद करके इसे खोलो", "इसे खोलो", true),
+        ("रिकॉर्डिंग रोको और उसे खोलो", "उसे खोलो", true),
+        ("ரெக்கார்டிங்கை நிறுத்தி அதை திற", "அதை திற", true),
+        (
+            "stop recording and hide the address",
+            "hide the address",
+            true,
+        ),
+        (
+            "stop recording and blur the sidebar",
+            "blur the sidebar",
+            true,
+        ),
+        ("रिकॉर्डिंग बंद करो और एड्रेस छुपाओ", "एड्रेस छुपाओ", true),
         ("recording band karo और save करो", "save करो", true),
         ("ரெக்கார்டிங்கை நிறுத்தி சேமி", "சேமி", true),
         (
@@ -296,5 +345,80 @@ fn a_recording_goes_on_if_the_rest_is_about_something_else() {
         "கதவை நிறுத்தி வை",
     ] {
         assert_eq!(ends_and(text), None, "{text}");
+    }
+}
+
+/// Somebody who shows how a thing is done says "stop" as well, so only what nobody can explain is sure.
+#[test]
+fn a_recording_ends_and_something_else_begins() {
+    for (text, then, is_sure) in [
+        (
+            "stop recording and make a presentation about water",
+            "make a presentation about water",
+            true,
+        ),
+        (
+            "Stop recording. Make a presentation about water.",
+            "Make a presentation about water.",
+            true,
+        ),
+        (
+            "stop the recording and open the calculator",
+            "open the calculator",
+            true,
+        ),
+        (
+            "end the recording, then take a picture of this",
+            "take a picture of this",
+            true,
+        ),
+        (
+            "रिकॉर्डिंग बंद करो और पानी पर एक प्रेजेंटेशन बनाओ",
+            "पानी पर एक प्रेजेंटेशन बनाओ",
+            true,
+        ),
+        ("रिकॉर्डिंग बंद करके कैलकुलेटर खोलो", "कैलकुलेटर खोलो", true),
+        (
+            "ரெக்கார்டிங்கை நிறுத்தி கால்குலேட்டரைத் திற",
+            "கால்குலேட்டரைத் திற",
+            true,
+        ),
+        (
+            "stop recording and write to Sam that I am late",
+            "write to Sam that I am late",
+            false,
+        ),
+        (
+            "stop recording and then you look at the list",
+            "you look at the list",
+            false,
+        ),
+        ("stop recording and thank you", "thank you", false),
+    ] {
+        let found = EndsBefore {
+            then,
+            is_named: true,
+            is_sure,
+        };
+        assert_eq!(ends_before(text), Some(found), "{text}");
+    }
+    let found = EndsBefore {
+        then: "open the calculator",
+        is_named: false,
+        is_sure: false,
+    };
+    assert_eq!(
+        ends_before("stop here and open the calculator"),
+        Some(found)
+    );
+    for text in [
+        "stop recording",
+        "stop recording, please",
+        "stop recording and save it",
+        "open the calculator and stop recording",
+        "the music stops and the lights go out",
+        "make a presentation about water",
+    ] {
+        assert_eq!(ends_before(text), None, "{text}");
     }
 }

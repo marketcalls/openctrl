@@ -1,7 +1,9 @@
 //! What people say in Hindi and Tamil to the window with their pictures while it is in front of them, as the English sentence that means
 //! the same. What is about the pictures themselves stands in `album`.
 
-use super::{CLOSE, CLOSED, ENGLISH_CLOSE, OBJECT, album, command, does, is, without_endings};
+use super::{
+    CLOSE, CLOSED, ENGLISH_CLOSE, OBJECT, THAT_ONE, album, command, does, is, without_endings,
+};
 
 /// The whole sentence without "do it" and "this".
 const WHOLE: [(&str, &str); 10] = [
@@ -52,7 +54,7 @@ const WHOLE: [(&str, &str); 10] = [
     ),
 ];
 
-const SAVE: &[&str] = &[
+pub(super) const SAVE: &[&str] = &[
     "save",
     "सेव",
     "सहेजो",
@@ -111,7 +113,7 @@ pub fn in_english(text: &str) -> Option<String> {
         words.pop();
     }
     let is_told_to = words.len() < all;
-    words.retain(|it| !is(THIS, it) && !is(OBJECT, it));
+    words.retain(|it| ![THIS, THAT_ONE, OBJECT].iter().any(|list| is(list, it)));
     let whole = words.join(" ");
     let known = |of: &str| of.split('|').any(|it| it == whole);
     if let Some((english, _)) = WHOLE.iter().find(|(_, of)| known(of)) {
@@ -186,7 +188,7 @@ mod tests {
             "select the text",
             "मारा को भेजो",
             "इसे हटाओ",
-            "chrome बंद करो",
+            "browser बंद करो",
             "நன்றி",
             "the next page of the book",
         ] {

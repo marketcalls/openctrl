@@ -13,7 +13,7 @@ use std::time::Duration;
 /// after one was taken, or if the name says so.
 pub(super) fn is_meant(said: &Said, last: &Last) -> bool {
     match said {
-        Said::Keep(name) => last.way().is_some() || preset::names_a_picture(name),
+        Said::Keep(name) => last.way().is_some() || preset::names_one(name),
         _ => true,
     }
 }
@@ -33,9 +33,10 @@ fn taking(way: &Way) -> Option<Taking> {
         preset::What::Window => What::Front,
         preset::What::Screen => What::Screen,
         preset::What::LongPage => What::LongPage,
-        preset::What::VideoOfArea | preset::What::VideoOfWindow | preset::What::VideoOfScreen => {
-            return None;
-        }
+        preset::What::VideoOfArea
+        | preset::What::VideoOfWindow
+        | preset::What::VideoOfScreen
+        | preset::What::OnlySound => return None,
     };
     let then = match way.then {
         _ if way.what == preset::What::Words => Then::Words,

@@ -24,6 +24,7 @@
 //! - `sending.rs` understands who should get a picture, for the editor and for the library.
 //! - `stopping.rs` holds back what is on its way out of openctrl.
 //! - `engine_did.rs` knows whether "undo that" is about something of the engine, although a window is in front.
+//! - `behind.rs` brings a window back for words that only it can mean, if another app is in front of it by now.
 //! - `as_left.rs` is for a picture that is used without the editor, and lets both windows know what has changed.
 //!
 //! Each of the five is a part of [`Studio`] with an `impl` of its own and a struct for what it remembers. They call each other only
@@ -35,6 +36,7 @@
 
 mod area;
 mod as_left;
+mod behind;
 mod beside;
 mod cutting;
 mod editor;
@@ -52,6 +54,7 @@ pub mod tests;
 mod waiting;
 
 pub use cutting::{Beside, Plays, SAY_AGAIN};
+pub use engine_did::Did;
 pub use waiting::Shows;
 pub(crate) use waiting::Turn;
 
@@ -75,9 +78,10 @@ use futures::future::Shared;
 use gpui::{App, AppContext, Context, DisplayId, Entity, EventEmitter, PathPromptOptions, Task};
 use openctrl_core::album::{Id, Kind};
 use openctrl_core::film::Record;
+use openctrl_core::preset;
 use openctrl_core::short::Short;
 use openctrl_core::taking::Take;
-use openctrl_core::{Action, ForStudio, Progress, Scene, Wish};
+use openctrl_core::{Action, ForStudio, Progress, Scene, Wish, about_deciding};
 use openctrl_picture::Letters;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
@@ -119,6 +123,8 @@ pub struct Studio {
     offered: Option<(Part, SystemTime)>,
     /// Which part gets the button that the person presses below [`Scene::Offer`].
     chooses: Option<Part>,
+    /// Where the person worked last, if it was the editor or the window for cutting.
+    worked_in: Option<behind::WorkedIn>,
     /// The last thing that can be taken back, if it is one of the engine, which the studio did not ask for.
     engine_did: Option<engine_did::EngineDid>,
     /// openctrl is on its way out.
@@ -175,6 +181,7 @@ impl Studio {
             waiting: waiting::Waiting::default(),
             offered: None,
             chooses: None,
+            worked_in: None,
             engine_did: None,
             has_ended: false,
         }
@@ -219,8 +226,9 @@ impl Studio {
         if !self.engine.is_working() {
             self.filming.last.is_alone();
         }
-        let is_heard = match self.in_use(cx) {
+        let is_heard = match self.window_for(wish, cx) {
             _ if self.is_about_the_engine(wish, cx) => false,
+            Some(Part::Editor | Part::Cutting) if self.is_for_openctrl_itself(wish, cx) => false,
             Some(Part::Editor) => self.editor_hears(wish, cx),
             Some(Part::Area) => self.area_hears(wish, cx),
             Some(Part::Library) => self.library_hears(wish, cx),
@@ -232,6 +240,23 @@ impl Studio {
             self.is_for_the_engine(cx);
         }
         is_heard
+    }
+
+    /// How openctrl decides, and the names that the person gave to ways of taking a picture. The engine knows both, and an AI that only
+    /// knows the picture or the video can do nothing with them. The library leaves them alone by itself.
+    fn is_for_openctrl_itself(&self, wish: &Wish, cx: &App) -> bool {
+        let presets = &self.preferences.read(cx).settings().presets;
+        let names_a_way = |text: &String| match preset::read(text, presets) {
+            // Otherwise it is the name of a look: "keep this as my soft style".
+            Some(preset::Said::Keep(name)) => {
+                preset::names_one(&name) || preset::names_a_sound(&name)
+            }
+            said => said.is_some() || preset::forgets_an_unknown_one(text, presets).is_some(),
+        };
+        about_deciding(wish).is_some_and(|about| !about.is_a_guess())
+            || std::iter::once(&wish.words)
+                .chain(&wish.english)
+                .any(names_a_way)
     }
 
     /// It may put the last picture on a slide, and would wait for the next pause of the person.
@@ -273,7 +298,7 @@ impl Studio {
         if self.last_video_hears(wish, cx) {
             return true;
         }
-        let needs_engine = match self.in_use(cx) {
+        let needs_engine = match self.window_for(wish, cx) {
             Some(Part::Editor) => self.editor_needs_engine(wish, cx),
             Some(Part::Library) => self.library_needs_engine(wish),
             Some(Part::Cutting) => self.cutting_needs_engine(wish, cx),
@@ -483,39 +508,53 @@ impl Studio {
         show
     }
 
-    /// One short line, such as "Copied". While a task runs, the bar belongs to that, and this is not worth more than being left out.
-    pub(crate) fn says(&mut self, text: impl Into<String>) {
-        self.line(text.into(), None);
+    /// One short line, such as "Copied". While a task runs, the bar belongs to that, and this stands below it.
+    pub(crate) fn says(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
+        self.line(text.into(), None, cx);
     }
 
     /// The same with a button that takes it back. Then `press` comes to this part.
-    pub(crate) fn offers(&mut self, text: impl Into<String>, undo: &str, part: Part) {
-        self.line(text.into(), Some(undo.into()));
+    pub(crate) fn offers(
+        &mut self,
+        text: impl Into<String>,
+        undo: &str,
+        part: Part,
+        cx: &mut Context<Self>,
+    ) {
+        self.line(text.into(), Some(undo.into()), cx);
         self.offered = Some((part, SystemTime::now()));
     }
 
     /// Something is there now, and these can be done with it. Then `press` comes to this part with the place of the button. Nothing
     /// waits for an answer.
-    pub(crate) fn offers_one_of(&mut self, text: impl Into<String>, buttons: &[&str], part: Part) {
+    pub(crate) fn offers_one_of(
+        &mut self,
+        text: impl Into<String>,
+        buttons: &[&str],
+        part: Part,
+        cx: &mut Context<Self>,
+    ) {
         (self.offered, self.chooses) = (None, None);
-        if !self.engine.is_working() {
-            self.show().scene(Scene::Offer {
-                text: text.into(),
-                buttons: buttons.iter().map(|&label| label.into()).collect(),
-            });
-            self.chooses = Some(part);
+        if self.engine.is_working() {
+            return self.says_beside_task(&text.into(), cx);
         }
+        self.show().scene(Scene::Offer {
+            text: text.into(),
+            buttons: buttons.iter().map(|&label| label.into()).collect(),
+        });
+        self.chooses = Some(part);
     }
 
-    fn line(&mut self, text: String, undo: Option<String>) {
-        (self.offered, self.chooses) = (None, None); // also if it is not shown
-        if !self.engine.is_working() {
-            self.show().scene(Scene::Done {
-                progress: Progress::default(),
-                text,
-                undo,
-            });
+    fn line(&mut self, text: String, undo: Option<String>, cx: &mut Context<Self>) {
+        (self.offered, self.chooses) = (None, None); // also if its button is not shown
+        if self.engine.is_working() {
+            return self.says_beside_task(&text, cx);
         }
+        self.show().scene(Scene::Done {
+            progress: Progress::default(),
+            text,
+            undo,
+        });
     }
 
     /// Something that the person waits for, such as a file that is there now. It waits until no task needs the bar.

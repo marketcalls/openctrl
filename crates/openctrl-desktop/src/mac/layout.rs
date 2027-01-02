@@ -42,7 +42,7 @@ unsafe extern "C" {
 
 /// Some versions of macOS end a program that asks for the keyboard on another thread than the main one, so it is asked there.
 /// Nothing if that thread is busy for too long. Then no shortcut is pressed, because it could be the wrong key.
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-support")))]
 pub fn current() -> Option<Layout> {
     use block2::RcBlock;
     use objc2_foundation::{NSOperationQueue, NSThread};
@@ -61,9 +61,9 @@ pub fn current() -> Option<Layout> {
     receive.recv_timeout(Duration::from_secs(1)).ok().flatten()
 }
 
-/// The main thread of a test does not answer. The version of macOS that this was tried on also answers other threads, but
-/// ends the program if two of them ask at once.
-#[cfg(test)]
+/// The main thread of a test does not answer, also in the tests of other crates. The version of macOS that this was tried on also
+/// answers other threads, but ends the program if two of them ask at once.
+#[cfg(any(test, feature = "test-support"))]
 pub fn current() -> Option<Layout> {
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _turn = ONE_AT_A_TIME.lock();

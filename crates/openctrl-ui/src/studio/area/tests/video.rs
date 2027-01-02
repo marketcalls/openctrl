@@ -9,16 +9,16 @@ use openctrl_core::preset::{self, Way};
 
 const ALL: [&str; 4] = ["My voice", "Sound of the computer", "Camera", "Pointer"];
 
-fn by_hand() -> Record {
+pub(super) fn by_hand() -> Record {
     Record::of(film::What::AreaByHand)
 }
 
-fn wants_video(desk: &Desk, record: Record, cx: &mut TestAppContext) {
+pub(super) fn wants_video(desk: &Desk, record: Record, cx: &mut TestAppContext) {
     desk.says("record an area", cx);
     desk.engine_shows(Scene::Studio(ForStudio::ChooseAreaOfVideo(record)), cx);
 }
 
-fn chooses_video(cx: &mut TestAppContext) -> Desk {
+pub(super) fn chooses_video(cx: &mut TestAppContext) -> Desk {
     let desk = desk(cx);
     wants_video(&desk, by_hand(), cx);
     assert!(is_open(&desk, cx), "{:?}", desk.shown(cx));
@@ -26,7 +26,7 @@ fn chooses_video(cx: &mut TestAppContext) -> Desk {
 }
 
 /// What the engine was asked to record.
-fn recorded(desk: &Desk) -> Vec<Record> {
+pub(super) fn recorded(desk: &Desk) -> Vec<Record> {
     let videos = desk.engine.videos.take().into_iter();
     let records = videos.map(|about| match about {
         AboutVideo::Record(record) => record,
@@ -36,7 +36,7 @@ fn recorded(desk: &Desk) -> Vec<Record> {
 }
 
 /// The switches that are on.
-fn is_on(desk: &Desk, cx: &mut TestAppContext) -> Vec<Source> {
+pub(super) fn is_on(desk: &Desk, cx: &mut TestAppContext) -> Vec<Source> {
     let all = [
         Source::Voice,
         Source::Computer,

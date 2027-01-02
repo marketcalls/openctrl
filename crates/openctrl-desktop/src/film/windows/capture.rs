@@ -179,13 +179,16 @@ impl Capture {
         if !self.memory.as_ref().is_some_and(fits) {
             self.memory = Some(card.memory(wanted.0, wanted.1)?);
         }
+        let mut there = (0, 0);
         if let Some(memory) = self.memory.as_ref().filter(|_| !part.is_empty()) {
-            card.copy(&frame.Surface()?, part, memory)?;
+            there = card.copy(&frame.Surface()?, part, memory)?;
         }
+        // Windows gives one more picture of the old size after it was told the new one. If nothing changes after that, no other comes.
+        self.is_doubtful |= there != wanted;
         self.content = Some(Content {
             width: side(content.Width),
             height: side(content.Height),
-            part: wanted,
+            part: there,
             // The first one can be from long ago if nothing has changed since, and the screen still looked like this when it began.
             stamp: of_system(frame.SystemRelativeTime()?.Duration).max(self.began),
         });

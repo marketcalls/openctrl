@@ -442,7 +442,14 @@ fn a_camera_that_openctrl_may_not_use() {
     let state = story.film().state();
     assert!(!state.with.camera && story.stage.has_sign());
     let note = state.notes.iter().find(|it| it.about == Source::Camera);
-    assert!(note.unwrap().words.contains("Allow it"));
+    let words = &note.unwrap().words;
+    // A Mac has one switch for each app. Windows has none for openctrl, but three that count for all apps like it.
+    let to_do = if cfg!(target_os = "windows") {
+        "switch on the camera for this device, then for apps, and then for desktop apps"
+    } else {
+        "Allow it in the settings"
+    };
+    assert!(words.contains(to_do), "{words}");
 }
 
 #[test]

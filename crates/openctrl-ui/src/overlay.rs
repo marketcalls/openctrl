@@ -1,11 +1,12 @@
 //! Shows and hides the one window, and decides who has the keyboard.
 
+mod moving;
 mod reading;
 mod studio;
 mod visits;
 
 use reading::DONE_STAYS;
-pub use reading::stays;
+pub use reading::{reads, stays};
 
 use crate::bar::{Bar, BarEvent};
 use crate::engine::Engine;
@@ -26,7 +27,7 @@ use gpui::{
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
 };
 use openctrl_core::sketch::OnScreen;
-use openctrl_core::{Part, Scene};
+use openctrl_core::{Part, Scene, Wish};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -94,6 +95,8 @@ pub struct Overlay {
     leaving: Option<Task<()>>,
     /// Stands in the bar when it opens next.
     first_words: Option<String>,
+    /// What they ordered in the sentence that ended a recording.
+    after_recording: Option<Wish>,
     asked_for_settings: bool,
     /// For a bar that is not there yet.
     news: Option<News>,
@@ -210,6 +213,7 @@ impl Overlay {
             was_at: None,
             leaving: None,
             first_words: None,
+            after_recording: None,
             asked_for_settings: false,
             news: None,
             listened: false,
@@ -267,7 +271,7 @@ impl Overlay {
     }
 
     /// If the bar asked for them, it leaves only now. Otherwise the app from before would come back in front of them. Whoever
-    /// speaks without a key is still heard, or they would need a hand from now on.
+    /// speaks without a key is still heard, or they would need a hand from now on. And what is said only once can be read first.
     pub fn settings_are_in_front(&mut self, cx: &mut Context<Self>) {
         if self.scene(cx, |scene| matches!(scene, Scene::Numbers(_))) {
             self.numbers.update(cx, |numbers, cx| numbers.leave(cx));
@@ -280,13 +284,15 @@ impl Overlay {
         let Slot::Open { window, .. } = self.slot else {
             return;
         };
-        if !window.read(cx).is_ok_and(Bar::is_open_soon) {
+        let tells = window.read(cx).ok().and_then(Bar::tells_who_recognizes);
+        if tells.is_none() && !window.read(cx).is_ok_and(Bar::is_open_soon) {
             return self.want(State::Hidden, cx);
         }
         let _ = window.update(cx, |bar, _, cx| bar.answered_elsewhere(cx));
         self.want(State::Watching, cx);
         let keep = self.preferences.read(cx).settings().keep_visible;
-        self.leaving = (!keep).then(|| self.leave_after(DONE_STAYS, cx));
+        let stays = tells.map_or(DONE_STAYS, reads);
+        self.leaving = (!keep).then(|| self.leave_after(stays, cx));
         // They open in the middle.
         let below = |this: &mut Overlay, displays: &[Display], _: &mut Context<Overlay>| {
             this.corner = place::sent(displays, this.corner, &[Edge::Bottom]).0;
@@ -546,6 +552,13 @@ impl Overlay {
                 });
             }
             BarEvent::Studio(what) => self.opens_in_studio(what.clone(), cx),
+            BarEvent::MoveAway => self.place_after(
+                |this, displays, cx| {
+                    let away = place::away(displays, this.corner);
+                    this.send_to(&[away], displays, panel::pointer(), cx);
+                },
+                cx,
+            ),
             BarEvent::MoveBack => self.place_after(|this, _, cx| this.send_back(cx), cx),
             BarEvent::Listen(true) => {
                 self.numbers
@@ -855,115 +868,6 @@ impl Overlay {
                 self.wanted = State::Hidden;
             }
         }
-    }
-
-    /// The bar keeps its corner while what is below it grows and shrinks.
-    fn place_again(&self, cx: &mut Context<Self>) {
-        self.place_after(|_, _, _| {}, cx);
-    }
-
-    /// `change` gets the displays and says where the corner is from now on.
-    fn place_after(
-        &self,
-        change: impl FnOnce(&mut Overlay, &[Display], &mut Context<Self>) + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        cx.spawn(async move |this, cx| {
-            let window = this.update(cx, |this, _| match this.slot {
-                Slot::Open { window, .. } => Some(window),
-                _ => None,
-            });
-            let Ok(Some(window)) = window else { return };
-            let panel = window.update(cx, |bar, window, _| (Panel::of(window), bar.size()));
-            // Without a panel, as in tests, its place is worked out all the same.
-            let Ok((panel, size)) = panel else { return };
-            let place = this.update(cx, |this, cx| {
-                let displays = panel::displays();
-                let now = panel.as_ref().and_then(Panel::corner);
-                this.notice_drag(now, &displays, cx);
-                change(this, &displays, cx);
-                let place = place::fit(&displays, this.corner, size);
-                this.placed = place.origin;
-                place
-            });
-            if let (Ok(place), Some(panel)) = (place, panel) {
-                panel.place(place);
-                panel.renew_shadow();
-            }
-        })
-        .detach();
-    }
-
-    fn send_to(
-        &mut self,
-        edges: &[Edge],
-        displays: &[Display],
-        pointer: Point<Pixels>,
-        cx: &mut Context<Self>,
-    ) {
-        let sent = SentOver::now(cx);
-        self.was_at = Some((self.corner, self.moved, sent));
-        // Its first place is on the display with the pointer.
-        if edges.is_empty() && sent.is_some() {
-            SentOver::set(None, cx);
-            (self.corner, self.moved) = (place::open_at(displays, pointer, None), None);
-            return;
-        }
-        (self.corner, self.moved) = place::sent(displays, self.corner, edges);
-    }
-
-    fn send_over(
-        &mut self,
-        over: Over,
-        displays: &[Display],
-        pointer: Point<Pixels>,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(sent) = SentOver::to(displays, self.corner, over, pointer) else {
-            if let Some(edge) = over.edge() {
-                self.send_to(&[edge], displays, pointer, cx);
-            }
-            return;
-        };
-        self.was_at = Some((self.corner, self.moved, SentOver::now(cx)));
-        SentOver::set(Some(sent), cx);
-        self.corner = place::open_at(displays, sent.pointer(displays, pointer), self.moved);
-    }
-
-    fn send_back(&mut self, cx: &mut Context<Self>) {
-        if let Some((corner, moved, sent)) = self.was_at.take() {
-            (self.corner, self.moved) = (corner, moved);
-            SentOver::set(sent, cx);
-        }
-    }
-
-    fn says_that_there_is_one_display(&self, cx: &mut Context<Self>) {
-        let Slot::Open { window, .. } = self.slot else {
-            return;
-        };
-        cx.spawn(async move |_, cx| {
-            let _ = window.update(cx, |bar, window, cx| bar.has_one_display(window, cx));
-        })
-        .detach();
-    }
-
-    /// Nobody tells when the person has pulled the bar elsewhere, so it is noticed by where the window is now.
-    fn notice_drag(
-        &mut self,
-        now: Option<Point<Pixels>>,
-        displays: &[Display],
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(corner) = now.filter(|now| place::is_elsewhere(*now, self.placed)) {
-            self.was_dragged(corner, displays, cx);
-        }
-    }
-
-    fn was_dragged(&mut self, corner: Point<Pixels>, displays: &[Display], cx: &mut Context<Self>) {
-        (self.corner, self.placed) = (corner, corner);
-        self.moved = place::moved(displays, corner);
-        // Now the pointer is where they want it.
-        SentOver::set(None, cx);
     }
 }
 

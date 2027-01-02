@@ -16,7 +16,9 @@ use crate::studio::{Films, InFront, Part, Studio};
 use gpui::{App, Context};
 use openctrl_core::Wish;
 use openctrl_core::album::{self, Does, Id, Kind, Which};
-use openctrl_core::film::{By, Changes, Millis, Order, Said, Seen, Use, answer, understand};
+use openctrl_core::film::{
+    By, Changes, Millis, Order, Said, Seen, Use, answer, is_only_for_a_video, understand,
+};
 use openctrl_core::indian::library;
 use openctrl_core::short::Short;
 use openctrl_core::spoken::plain_words;
@@ -170,6 +172,13 @@ impl Studio {
             Some(Meant::Orders(orders)) => !orders.contains(&Order::Use(Use::Insert)),
             Some(Meant::Send(_) | Meant::InLibrary(_) | Meant::Ask(_)) | None => false,
         }
+    }
+
+    /// Whether only a video can be meant, so that it is for this window although another one is in front.
+    pub(in crate::studio) fn cutting_alone_can(&self, wish: &Wish, cx: &App) -> bool {
+        let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+        let seen = self.video_seen(cx);
+        seen.is_some_and(|seen| texts.any(|text| is_only_for_a_video(text, &seen)))
     }
 
     /// Something that was said has not happened yet.
@@ -366,8 +375,8 @@ impl Studio {
         let app_tells = |done: &Done| matches!(done, Done::Picture(_) | Done::ForTheApp(_));
         match said {
             _ if done.iter().any(app_tells) => {} // what comes of that says more than what was changed before
-            Some((words, true)) if !takes_back => self.offers(words, "Undo", Part::Cutting),
-            Some((words, _)) => self.says(words),
+            Some((words, true)) if !takes_back => self.offers(words, "Undo", Part::Cutting, cx),
+            Some((words, _)) => self.says(words, cx),
             None => cx.emit(InFront), // the bar leaves, or it would wait for a line
         }
     }
@@ -375,7 +384,7 @@ impl Studio {
     fn cutting_says_no(&mut self, why: &NotDone, cx: &mut Context<Self>) {
         let why = why.to_string();
         if self.cutting.hearing.waits.is_empty() {
-            return self.says(why);
+            return self.says(why, cx);
         }
         self.cutting_regrets(why, cx);
     }

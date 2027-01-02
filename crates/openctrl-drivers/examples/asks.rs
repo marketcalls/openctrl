@@ -101,6 +101,8 @@ fn without_ai(wish: &Wish, shown: &Pretend) -> Value {
         ("Claude Code", 0),
         ("Codex", 1),
         ("ChatGPT", 1),
+        ("Google Gemini", 2),
+        ("Gemini", 2),
     ];
     if let Some(itself) = about_itself(wish, &agents) {
         return format!("{itself:?}").into();
@@ -120,6 +122,8 @@ fn without_ai(wish: &Wish, shown: &Pretend) -> Value {
         Meaning::Touch(Touch::Named(name, _) | Touch::Chosen { name, .. }) if !shown.has(&name) => {
             Value::Null
         }
+        // As on a computer in India. Where nobody knows how to read a number, the AI gets the words.
+        Meaning::Sum(sum) => sum.answer(Some("en-IN")).map_or(Value::Null, Value::from),
         Meaning::Open(app) => format!("Open {}", app.name).into(),
         Meaning::Visit(address) => format!("Visit {}", address.as_str()).into(),
         meaning => format!("{meaning:?}").into(),
@@ -172,11 +176,12 @@ fn with_ai(
             system: Some(system),
             today: "Thursday, 31 December 2026, 10:00 (UTC+05:30)".into(),
             itself: "You are the model of the agent that the person chose.".into(),
-            thinks: None,
+            ..Computer::default()
         },
         workshop: None,
         hears: None,
         presenter: None,
+        decisions: None,
     };
     let report = worker.go_on(Rest::new(told).after(before));
     json!({

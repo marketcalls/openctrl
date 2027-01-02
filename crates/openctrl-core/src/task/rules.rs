@@ -1,12 +1,17 @@
 //! What every AI is told before every task. How exactly it writes its steps is up to the connection to it.
 
 use super::no_questions;
+use crate::decisions::Deciding;
 
 /// For a person who has switched the questions off, two sentences are different. `presents` where openctrl can write presentations.
-pub(super) fn rules_for(asks: bool, presents: bool) -> String {
+pub(super) fn rules_for(deciding: Deciding, asks: bool, presents: bool) -> String {
+    let rules = match deciding {
+        Deciding::AiOnlyAsBefore => as_before(),
+        _ => RULES.into(),
+    };
     let rules = match asks {
-        true => RULES.into(),
-        false => RULES
+        true => rules,
+        false => rules
             .replace(ASKS, no_questions::WANTED)
             .replace(ASK_WHAT_CAME_OF_IT, no_questions::SAY_WHAT_CAME_OF_IT),
     };
@@ -15,6 +20,37 @@ pub(super) fn rules_for(asks: bool, presents: bool) -> String {
         false => rules,
     }
 }
+
+/// As the AI was told in version 0.3, for whoever wants it that way. What was added since then for safety stays.
+fn as_before() -> String {
+    let is_new = |line: &&str| SAVE_TIME.iter().any(|new| line.starts_with(new));
+    let lines: Vec<_> = RULES.lines().filter(|line| !is_new(line)).collect();
+    let text = lines.join("\n");
+    (WORDED_ANEW.iter()).fold(text, |text, (now, before)| text.replace(now, before))
+}
+
+/// How the two lines begin that keep the AI from losing time: openctrl waits by itself, and the last step and "done" belong together.
+const SAVE_TIME: [&str; 2] = [
+    "- After each step, openctrl waits by itself",
+    "- openctrl checks whether the last step did something",
+];
+/// What older lines say now so that they fit these two, and what they said before.
+const WORDED_ANEW: [(&str, &str); 3] = [
+    (
+        "open it or scroll to it.",
+        "open it, scroll, or wait for it.",
+    ),
+    (
+        "After a link or a search, the window can still show the old page, the old results or nothing. If more steps follow, wait for \
+        something that only the new one has. Look once more",
+        "Right after a search, the list can still show the old results or nothing. Wait for something that only the new results \
+        have, and look once more",
+    ),
+    (
+        "Done: right behind the last step",
+        "Done: after the last step",
+    ),
+];
 
 const PRESENTATIONS: &str = "\
 Presentations
@@ -41,16 +77,21 @@ How to work
 - Answer with steps. Each one runs as soon as it arrives. The first one that fails ends your reply, and the rest is not \
 carried out. After that you see what happened and the controls as they are then.
 - Every reply costs time. Send all the steps that you are sure of in one reply. End it where you have to see what comes next.
+- After each step, openctrl waits by itself until the window is quiet, also if the step opens a new one. Use wait_for only for \
+something that an app loads late, with few seconds and with words that are certain to be in it: words that never come cost all \
+the seconds.
+- openctrl checks whether the last step did something, and asks you again if it did not, or if it opened a page that you have not \
+seen and that they did not ask for. So if you are sure which step finishes the task, send done right behind it in the same reply.
 - A control has its number only in the newest list. Never use a number from an older list, and never make one up.
 - Prefer the control that does it directly. Fill in a field rather than typing key by key. Use menus and shortcuts where they \
 are shorter.
-- Name the control for every text and key. If something is not in the list, open it, scroll, or wait for it.
+- Name the control for every text and key. If something is not in the list, open it or scroll to it.
 - Of a page or a list that goes on, you see only what is in view. Before you sum it up, count or compare what is on it, say that \
 something is not there, or do something with all of it, see the rest: use read_text on the page, or scroll the list. Before you copy a table, use read_text on it, which shows its columns.
 - A long text comes in parts, and read_on gives the next one. For a question about one thing in a long document, read_on with about is \
 quicker than all of it. For a summary or a total, read all parts.
-- Right after a search, the list can still show the old results or nothing. Wait for something that only the new results have, \
-and look once more before you say that something is not there.
+- After a link or a search, the window can still show the old page, the old results or nothing. If more steps follow, wait for \
+something that only the new one has. Look once more before you say that something is not there.
 - What takes longer than a minute, such as a download, an export, a test run or an AI that writes: watch it, instead of looking \
 again and again. If they want to hear when it is over, watch it and then tell them.
 - To know what is said in a clip, an episode or a voice message, use listen. Start it first with your usual steps, and from the \
@@ -94,6 +135,9 @@ said what kind, such as a popular song in a language, choose one yourself. It pl
 - Before you ask which one, whose, where or when, look where it stands: the front window for a page or a project, the calendar for \
 a meeting, mails for a ticket, the contacts and chats for a person, the web for a match or a train. If several fit, take the \
 newest or the nearest one, and say which one it was.
+- If what they name is not there, such as a lamp in the kitchen when the list has only one in the hall, press nothing that belongs to \
+another one. Do the rest, and say at the end what is not there. A nickname, another language, or a word that was heard slightly wrong \
+can still mean what you see.
 - For the newest, the latest or the last one of something, sort by date or look it up. The first result need not be it.
 - For a timer, an alarm or a reminder, use the clock or the reminders. Do not wait yourself.
 - A letter, a story, a list or another text that they order goes straight into the app, never first into an answer, where it is only \
@@ -203,8 +247,8 @@ control shows the answer or is what they look for, name it.
 around it, or draw a box or an arrow there with show. To explain something with a drawing or to write lines beside a video, use \
 show with a board. Then answer or end with done in the same reply.
 - Ask: only for something that you cannot find out on the screen and that only the person knows. Offer answers where you can.
-- Done: after the last step, once nothing is left to do. If you are not sure that a step does what the person wants, end your \
-reply after it and look first. Say what is different now in at most eight words, such as \"The page is open\", without a report. If \
+- Done: right behind the last step, once nothing is left to do. If you are not sure that a step does what the person wants, end \
+your reply after it and look first. Say what is different now in at most eight words, such as \"The page is open\", without a report. If \
 something is missing or did not fit, or if they still have to do something themselves, such as type a password, add that \
 in one sentence.";
 
@@ -212,14 +256,121 @@ in one sentence.";
 mod tests {
     use super::*;
 
+    /// For whoever wants questions, and for whoever wants none and can have presentations.
+    fn both(deciding: Deciding) -> [String; 2] {
+        [
+            rules_for(deciding, true, false),
+            rules_for(deciding, false, true),
+        ]
+    }
+
     /// An AI that is not told writes a story into its answer, where it is of no use, or tries to send all of it at once.
     #[test]
     fn a_text_goes_straight_into_the_app_and_a_long_one_in_parts() {
-        for rules in [rules_for(true, false), rules_for(false, true)] {
+        for rules in Deciding::ALL.into_iter().flat_map(both) {
             for rule in [
                 "straight into the app",
                 "never first into an answer",
                 "part by part",
+            ] {
+                assert!(rules.contains(rule), "{rule}");
+            }
+        }
+    }
+
+    /// An AI that is not told waits for words that it has made up, and asks once more only to say that it is done.
+    #[test]
+    fn the_ai_knows_that_openctrl_waits_and_checks_by_itself() {
+        let told = Deciding::ALL.into_iter();
+        let told = told.filter(|it| *it != Deciding::AiOnlyAsBefore);
+        for rules in told.flat_map(both) {
+            for rule in [
+                "waits by itself until the window is quiet",
+                "send done right behind it in the same reply",
+                "After a link or a search",
+                "something that only the new one has",
+            ] {
+                assert_eq!(rules.matches(rule).count(), 1, "{rule}");
+            }
+            // No older sentence says the opposite.
+            for old in ["or wait for it", "Done: after the last step"] {
+                assert!(!rules.contains(old), "{old}");
+            }
+        }
+    }
+
+    /// Somebody can have it as in version 0.3. Then no newer sentence may tell the AI half of it.
+    #[test]
+    fn as_before_the_ai_is_not_told_that_openctrl_waits_and_checks_by_itself() {
+        for rules in both(Deciding::AiOnlyAsBefore) {
+            for old in [
+                "If something is not in the list, open it, scroll, or wait for it.",
+                "- Right after a search, the list can still show the old results or nothing.",
+                "- Done: after the last step, once nothing is left to do.",
+            ] {
+                assert_eq!(rules.matches(old).count(), 1, "{old}");
+            }
+            for new in [
+                "waits by itself",
+                "checks whether the last step",
+                "right behind",
+                "After a link",
+            ] {
+                assert!(!rules.contains(new), "{new}");
+            }
+        }
+    }
+
+    /// What somebody gets who wants version 0.3 back. A sentence that is new since then must not get in by itself: it belongs to
+    /// these here, or to those that save time.
+    #[test]
+    fn as_before_it_is_word_by_word_what_version_0_3_said_but_for_what_was_repaired() {
+        const RELEASED: &str = include_str!("rules/as_in_0.3.txt");
+        // Nothing similar is pressed in place of what is not there.
+        const SAFETY: &str = "- If what they name is not there,";
+        // A story was written into an answer, where nobody can use it.
+        const A_TEXT: [&str; 2] = [
+            "- A letter, a story, a list or another text that they order",
+            "- A letter, a list or another text that they will use",
+        ];
+        let lines = |text: &str, leaves_out: &[&str]| -> Vec<String> {
+            let is_it = |line: &&str| leaves_out.iter().any(|begin| line.starts_with(begin));
+            let (out, rest): (Vec<_>, Vec<_>) = text.lines().partition(is_it);
+            assert_eq!(out.len(), leaves_out.len(), "{leaves_out:?}");
+            rest.into_iter().map(str::to_owned).collect()
+        };
+        let now = rules_for(Deciding::AiOnlyAsBefore, true, false);
+        assert_eq!(
+            lines(&now, &[SAFETY, A_TEXT[0]]),
+            lines(RELEASED, &[A_TEXT[1]])
+        );
+    }
+
+    /// Two lines are not there, three are worded as they were, and whatever else the AI is told is the same.
+    #[test]
+    fn nothing_but_these_five_lines_is_different_as_before() {
+        for (now, before) in both(Deciding::AiOnly)
+            .iter()
+            .zip(&both(Deciding::AiOnlyAsBefore))
+        {
+            let only_in = |one: &str, other: &str| {
+                let other: Vec<_> = other.lines().collect();
+                one.lines().filter(|line| !other.contains(line)).count()
+            };
+            assert_eq!((only_in(now, before), only_in(before, now)), (5, 3));
+        }
+    }
+
+    /// There is no lamp in the kitchen, and an AI that wants to help switches off the one in the hall.
+    #[test]
+    fn what_is_not_there_is_not_replaced_by_something_similar() {
+        for rules in Deciding::ALL.into_iter().flat_map(both) {
+            for rule in [
+                "If what they name is not there",
+                "press nothing that belongs to another one",
+                "say at the end what is not there",
+                // Otherwise nobody with a nickname would get a message.
+                "heard slightly wrong",
             ] {
                 assert!(rules.contains(rule), "{rule}");
             }

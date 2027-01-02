@@ -22,6 +22,7 @@ You can type every sentence on this page into the bar, or say it. How to speak, 
 - [Take something back](#take-something-back)
 - [Be quiet in a call](#be-quiet-in-a-call)
 - [Settings, the bar and the AI](#settings-the-bar-and-the-ai)
+- [Sums](#sums)
 - [What needs an AI](#what-needs-an-ai)
 - [Questions instead of orders](#questions-instead-of-orders)
 - [Tasks of many steps](#tasks-of-many-steps)
@@ -37,13 +38,15 @@ You can type every sentence on this page into the bar, or say it. How to speak, 
 |---|---|---|
 | Example | "mute the sound" | "answer the last mail and say that I come on Friday" |
 | Which words | Only the ones on this page, but with "please", "can you" and the like around them | Any words |
-| Languages | English, and a few commands in [Indian languages](#in-an-indian-language) | Any language that your AI understands |
+| Languages | English, and everyday orders in [Indian languages](#in-an-indian-language) | Any language that your AI understands |
 | Leaves your computer | Nothing | Your words, and what is on the part of the screen that it works with, with private things covered. See [Privacy](privacy.md) |
 | Costs | Nothing | What your AI costs |
 | Works without the internet | Yes | Only with a model on your own computer |
 | Safety rules | The same | The same |
 
 - **All words have to fit.** "Mute the sound" works at once. "Mute the sound in the video of my sister" is a task for the AI.
+- **Say it as you like.** Besides the short forms below, many everyday ones work, also with the reason behind them: "make the page a
+  bit bigger", "switch back to light mode", "louder, I can't hear anything".
 - **One thing per sentence.** "Open mail and mute the sound" is a task for the AI. Say it as two commands, and both work at once.
 - Small and capital letters do not matter. Politeness does not matter either: "Hey, could you please turn it down for me?" works.
 - If you have no AI, the bar says "This needs an AI", with the button "Choose an AI". See [Choosing your AI](choosing-your-ai.md).
@@ -60,11 +63,14 @@ and the grid need "See the screen". Windows has no such permissions.
 | "switch to mail", "bring up mail", "pull up mail" | The same as "open" |
 | "open the browser" | The browser that you have chosen in your system |
 | "open photo" | Also finds an app called Photos. A missing "s" at the end is no trouble |
+| "open sketch barn" | Also finds an app called Sketchbarn. What is heard as two words may be one, and the other way round |
+| "open calc" | The calculator, if you have only one |
 | "open code" with two apps that fit | openctrl asks "Which one?". Say the name, "the first one", or "cancel" |
 | "open my downloads", "show me the documents folder", "open the trash" | That folder, in the Finder or the Explorer. The same with desktop, pictures, music, videos and home, if you say "folder" |
 | "close mail", "quit mail", "exit mail" | The app closes, as if you had done it yourself: "Closed Mail" |
 | "close window", "close this window" | Only the window in front |
 | "close tab" | Only the tab |
+| "close this" | The tab in a browser, elsewhere the window in front |
 | "force quit mail", "kill mail" | For an app that hangs. openctrl asks first, because what is not saved is lost |
 
 - If the app asks something, such as whether to save, openctrl tells you: "Mail asks something before it closes. Say “click” and
@@ -97,6 +103,7 @@ and the grid need "See the screen". Windows has no such permissions.
 | "maximize", "fill the screen" | As large as the screen |
 | "minimize", "hide this window" | Puts it away |
 | "full screen", "make this window full screen" | Full screen. On Windows only browsers and the Explorer know this |
+| "make the video full screen" | Presses the button for it in the player |
 | "leave full screen", "exit full screen" | Back |
 | "move this window to the other screen" | To the next display |
 
@@ -107,12 +114,14 @@ and the grid need "See the screen". Windows has no such permissions.
 | "mute", "sound off", "turn the sound off" | The sound is off. "Unmute" or "sound on" brings it back |
 | "louder", "turn it up", "volume up" | One step louder. "A bit louder" is the same step |
 | "quieter", "turn the music down" | One step quieter |
-| "volume 40", "set the volume to forty percent" | Exactly that loud, from 0 to 100 |
+| "volume 40", "set the volume to forty percent", "full volume" | Exactly that loud, from 0 to 100 |
+| "volume 60, no, 45" | 45. You can correct yourself in the same breath |
 | "brighter", "darker", "dim the screen" | One step |
 | "set the brightness to 40 percent" | **Windows only,** and only if the display allows it. On a Mac say "brighter" or "darker" |
 | "play the music", "pause the music" | The key for play and pause. It goes to whatever played last. On Windows, whatever plays now is paused |
-| "next song", "skip this song", "previous song" | The next one, or the one before |
-| "dark mode", "light mode", "turn off dark mode" | The colors of the whole system |
+| "stop the music", "pause the video", "continue playing" | The same key, but only if it fits: openctrl looks first whether something plays. Otherwise your AI looks |
+| "next song", "skip this song", "go to the previous song" | The next one, or the one before |
+| "dark mode", "switch back to light mode", "turn off dark mode" | The colors of the whole system |
 
 "Pause" alone means that a task shall wait. To pause a video in the window, say "press space".
 
@@ -145,13 +154,13 @@ you can begin a recording: no AI, no saved task and no coding agent.
 
 | You say | What happens |
 |---|---|
-| "scroll down", "page down", "scroll up" | Most of a page |
+| "scroll down", "scroll up a little", "go down a bit" | Most of a page |
 | "scroll left", "scroll right" | To the side |
 | "go to the top", "scroll all the way down", "scroll to the end" | To the beginning or the end |
 | "go back", "go forward" | One page back or forward in a browser |
 | "reload", "refresh the page" | Loads it again |
 | "next page" | Presses the button of that name on a web page |
-| "zoom in", "zoom out", "normal size" | Larger, smaller, as before |
+| "zoom in a bit", "make the page smaller", "normal size" | Larger, smaller, as before |
 | "find on this page" | Then say "type" and the word |
 | "next slide", "previous photo" | One further, or one back |
 
@@ -205,7 +214,7 @@ openctrl:  clicks there
 | "press command shift T", "press control C" | Several keys at once, with the names on your keyboard |
 | "press F5" | F1 to F12 |
 | "copy", "cut", "paste", "undo", "redo", "select all", "save" | The shortcut of your system. You do not have to know it |
-| "new tab", "close tab", "next tab", "reopen the last tab", "new window" | In a browser or a file manager |
+| "new tab", "close tab", "next tab", "open that tab again", "new window" | In a browser or a file manager |
 | "print" | Opens the print window. Say "print" once more to print |
 | "address bar" | Then say "type" and the address |
 
@@ -260,9 +269,10 @@ What was sent, paid or deleted for good, nobody can take back.
 
 ## Be quiet in a call
 
-While another app uses the microphone, "mute" and "unmute" mean your own microphone, and not the sound of the others. The window
-of the call has to be in front. For the sound of the computer, say "mute the sound". Hands-free, openctrl hears only "stop" in a
-call, so hold the key while you say this.
+While another app uses the microphone, "mute", "unmute" and "mic off" mean your own microphone, and not the sound of the others. So does
+"I'm in a meeting, mute". The window of the call has to be in front. For the sound of the computer, say "mute the sound". "Mute all"
+goes to your AI, because it can also mean the others. Hands-free, openctrl hears only "stop" in a call, so hold the key while you
+say this.
 
 ## Settings, the bar and the AI
 
@@ -272,11 +282,46 @@ call, so hold the key while you say this.
 | "close this window" | Closes the settings, if they are in front |
 | "move the bar to the top", "put the bar in the middle" | Another place for the bar |
 | "move the bar to the other screen" | The next display |
+| "you are in the way", "move out of the way" | The bar goes to the top or the bottom, and the sign of a recording, too |
+| "बार को ऊपर ले जाओ", "பாரை கீழே நகர்த்து" | The same in Hindi and Tamil |
 | "use Claude Code", "use Codex", "switch your AI to OpenRouter" | Another AI from now on: "I think with Codex now" |
 | "set the effort to high", "medium effort", "set the effort to automatic" | How long the AI thinks |
 | "which AI are you using?" | Its name, the model and the effort |
+| "use AI only", "decisions first", "AI and decisions together", "sort first", "AI only as before" | [Who decides](choosing-your-ai.md#who-decides) from now on: your AI alone, or also a quick model |
+| "turn off the decisions" | Your AI decides alone again |
+| "take the decisions from Jev", "use decisions first with Gemini" | Another source of the decisions |
+| "undo that" or "take that back", right after one of these | As it was before. Also if you chose it while a task ran |
+| "what are you using?", "which way do you decide?" | Who decides, where the decisions come from, and which AI it is |
+| "use the key I copied", "I copied the key" | Tries the key on your clipboard, keeps it, and takes it off there |
+| "how do I add a key?" | Says how |
+| "forget my Google key" | Deletes it from the key store |
 | "stop listening" | The microphone goes off |
 | "bye", "that's all", "close the bar" | The bar closes |
+
+## Sums
+
+openctrl works out a plain sum by itself, and tells the sum and the answer.
+
+| You say | What you see |
+|---|---|
+| "8+3+7+6" | 8 + 3 + 7 + 6 = 24 |
+| "What is 18 percent of 2,450?" | 18% of 2,450 = 441 |
+| "Add 12 and 30", "12 plus 30" | 12 + 30 = 42 |
+| "Half of 90" | 90 ÷ 2 = 45 |
+| "How much is 100 - 35?" | 100 - 35 = 65 |
+| "10 divided by 3" | 10 ÷ 3 = 3.33, rounded |
+| "$19.99 + $5" | $19.99 + $5 = $24.99 |
+| "2450 का 18 प्रतिशत कितना है", "12 உம் 30 உம் கூட்டு" | The same in Hindi and Tamil, with digits |
+
+- It is exact. If the answer had to be rounded, it says so.
+- Numbers are read as your system writes them: "2,450" is two thousand in one country and two and a half in another. "1,00,000"
+  works as well.
+- "Add 8+3 in the calculator" opens the calculator: that is a task for the AI. So is everything that can also be a date, a phone
+  number, a version or a range, such as "3.5 - 4.0", and a sum with units or with two kinds of money.
+- A sum can also belong to what was said before. After a question of the AI, after "no" and behind "and then", the AI gets it. Right
+  after a dictated text it can be the next words of that, like [every other sentence](#write).
+
+All patterns: [Sums](../reference/commands.md#sums).
 
 ## What needs an AI
 
@@ -289,7 +334,7 @@ Everything where somebody has to look at the screen, choose, think or write. Som
 | To write | "Answer this mail and say that I come on Friday" |
 | To fill in a form | "Fill in the form with the address in this mail" |
 | To sort | "Move all pictures on the desktop into a folder called Pictures" |
-| To calculate | "18 minus 23", and then "add 11 to that" |
+| To calculate something longer | "I get 2,450 a month and pay 18 percent tax, what is left in a year?" |
 | To change a text | "Make this paragraph shorter" |
 | To be shown the way | "Where do I change my password here?" |
 | To draw | "Draw a house with a red roof" |
@@ -355,6 +400,7 @@ open the mail from Kim, save the picture in it on the desktop, and tell her than
 | "Wait" | It waits: "Say “go on” when I should continue" |
 | "Stop", or Esc twice | It ends. What is done stays done |
 | "Thanks", "okay" | It just goes on |
+| "Use AI only", "use decisions first" | It goes on as it began. [Who decides](choosing-your-ai.md#who-decides) is different from the next order on. Without "use", and with "and" before it, it is a part of the order |
 | "Bye" | It goes on, and stops listening when it is done |
 
 - "Record the screen", "show my pictures" and "open my last video" are never for the task. openctrl does that beside it. See
@@ -373,11 +419,12 @@ The next command knows the last ones:
 
 ```
 You:       18 minus 23
-openctrl:  -5
+openctrl:  18 - 23 = -5
 You:       add 11 to that
 openctrl:  6
 ```
 
+- The sum needs no AI, and "add 11 to that" does, because only the AI knows what "that" is.
 - openctrl keeps the last 12 commands for one hour, only in its memory, never on the disk.
 - "Forget that", "start over" or "new conversation" begins anew: "Forgotten. We start afresh".
 - You need not wait until an app has opened. "Open mail", and right after it "new window": the second one waits until the app is
@@ -392,7 +439,7 @@ These words count only if you say nothing else.
 
 | You say | What happens |
 |---|---|
-| "stop", "cancel", "enough", "never mind", "don't" | Ends the task: "Stopped" |
+| "stop", "cancel", "enough", "never mind", "don't", "quit", "stop making slides", "stop the agent" | Ends the task: "Stopped" |
 | "wait", "pause", "hold on", "one second", "not yet" | The task waits |
 | "go on", "continue", "keep going", "do it" | It goes on, also with a task that was not finished, for an hour |
 | "try again", "try once more", "one more time" | Does it again. Refused if a part of it may have been done already |
@@ -401,7 +448,8 @@ These words count only if you say nothing else.
 | "thanks", "great", "okay" | Nothing |
 | "bye", "that's it", "go away" | Closes the bar |
 
-"Stop the music" and "cancel my subscription" are no such words.
+"Cancel my subscription" is no such word, and "stop the music" is a command of its own, see [Sound, light and
+music](#sound-light-and-music).
 
 ## Yes, no and numbers
 
@@ -420,7 +468,7 @@ Which things are asked, and how to switch that off: [Safety](safety.md).
 
 ## In an Indian language
 
-A few commands work without an AI in Hindi, Marathi, Nepali, Tamil, Telugu, Kannada, Malayalam, Bengali, Assamese, Gujarati,
+These commands work without an AI in Hindi, Marathi, Nepali, Tamil, Telugu, Kannada, Malayalam, Bengali, Assamese, Gujarati,
 Punjabi, Odia and Urdu, also in Latin letters:
 
 | You say | What happens |
@@ -433,7 +481,15 @@ Punjabi, Odia and Urdu, also in Latin letters:
 | "जारी रखो", "தொடரு" | Go on |
 | "हाँ 47", "नहीं", "ஆமா", "இல்லை" | Yes and no |
 | "screenshot lo", "screenshot edu" | Takes a screenshot |
-| "volume up karo", "scroll down pannu" | An English command with "do" behind it |
+| "आवाज़ ज़रा कम कर दो", "sound 30 percent ku podu", "brightness badhao" | Sound and light |
+| "अगला गाना चला दो", "பாட்டை நிறுத்து", "gaan bondho koro" | Music |
+| "konjam keezha scroll pannu", "नीचे स्क्रॉल करो", "page बड़ा करो", "पीछे जाओ" | Moves through a page |
+| "इसे close करो", "naya tab kholo", "window minimize karo", "video ko full screen karo" | Windows and tabs |
+| "zoom in a bit karo", "next tab pannu" | An English command with "do" behind it |
+
+The everyday ones are for Hindi, Marathi, Tamil, Telugu, Kannada, Malayalam, Bengali, Gujarati and Punjabi. If one word is not
+known, nothing happens by guessing: the AI gets the sentence. All patterns: [Everyday
+orders](../reference/commands.md#everyday-orders).
 
 Everything else goes to your AI in your own words, and it answers in your language. The words for "send", "call", "delete" and the
 like are known in these languages, also with English in between: "Ravi ku call podu", "list se sugar nikal do". If you order a message

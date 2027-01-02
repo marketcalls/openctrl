@@ -196,6 +196,55 @@ One sentence of Anthropic's page still leaves room for doubt, and the owner deci
 The quick pick asks for the fastest service among hosts that keep no data, where the provider offers that, and Settings names
 those hosts. If none is available, openctrl says so instead of quietly using another.
 
+**How it decides** (ordered by the owner on 2027-01-02). The person chooses one of five ways, with any AI that they have. Plain orders
+need no AI in any of them, and the standard needs nothing besides the AI.
+
+| Group | Way | Who decides what openctrl cannot do alone |
+|---|---|---|
+| AI only, the standard | AI only | The AI, with fewer requests. It is told that openctrl waits and checks by itself |
+| | AI only, as before | The AI, as in version 0.3 |
+| AI + Decisions, recommended, needs a key | Decisions first | A decision model picks each press. The AI gets what is unsure, what is held back and what is more than a press |
+| | AI and decisions together | Both begin at the same moment. The first sure answer counts, the other one is dropped |
+| | Sort first | The decision model says who gets the order, and then that one does it |
+
+*State: all five are built, with the page "Your AI" in the settings, the choice by voice, the five sources and their keys. All of it was
+tried with pretend services and a pretend computer. Nobody has tried it with a real key and a real app yet, nor on Windows.*
+
+- **A decision model** writes nothing and plans nothing. It gets the order, what was done for it, and the names of the controls, all
+  masked and without a picture. It says which one fits and how sure it is. What goes between it and the core is in
+  `openctrl-core/src/ai/decision.rs`. Nothing that the model writes gets into openctrl, only its choice from the list.
+- **Five sources:** Gemini, OpenAI, and over OpenRouter Gemini, OpenAI and Jev. A key that the person already uses for their AI at that
+  company counts. The sign-in of a coding agent never does. Without a choice it is Gemini before OpenAI before Jev, each one at its
+  own company first, because then one company less gets the order. [Call: the order of the three is the owner's] If the person chose
+  one and its key is missing, none takes its place, because that company would get what they say.
+- **Each model has its own limit of certainty:** 0.92 for Gemini, 0.97 for OpenAI, 0.96 for Jev, from a test on a pretend computer.
+  Below it, the order goes to the AI.
+- **It gets no way around the safety rules,** in YOLO mode and in safe mode. Only the rules can make an approval. However sure it is, it
+  never presses what sends, pays, deletes, accepts, buys, signs in or sets something, no button whose name is not known to lead on, no
+  name that openctrl cannot read, no button beside a price, nothing in a dialog that asks something or in a window that shows a total,
+  nothing in another room or file than the one that was named, and nothing if the list was cut. All that goes to the AI, without a
+  question to the person. Whatever the rules would only let pass because the person ordered it goes there, too.
+- **When it is asked:** only for an order that looks like presses, and only in a window in English, because the rules cannot read the
+  names in another one. A text, slides, a question, something to switch on or off, and what takes thought are for the AI at once, and so
+  is a picture or a video that somebody is to get. "Decisions first" asks before each request to the AI, until the decision model is not
+  sure twice in a row or its answers have cost a second. The other two ways ask once for each order, because there one press has to be
+  all of it.
+- **"Done" from it counts** only if the AI took no part in the order, its last press changed something, and nothing speaks against the
+  end, such as a page that nobody has seen or a text that says that something went wrong. Otherwise the AI looks. An AI that goes on
+  hears what was pressed.
+- **Nobody waits for it:** after one second without an answer, or if the key or the credit is gone, the AI does the order as always,
+  once, and the person hears of it once. With the AI alone, and while nobody orders anything, no decision model is asked.
+- **A source that does not work rests:** an hour if its key is refused, has no credit or does not reach the model, a minute if it stays
+  silent, and 5 minutes if it does so again, makes no sense or is slow three times in a row. All sources with the same key rest
+  together, unless only one model is missing. From the next order on, the next one with a key takes its place, unless the person chose
+  the source. A new key is tried at once. [Call]
+- **All of it can be set by voice,** and no AI hears it: the way, the source, what is on now, and a key. "Use the key I copied" takes it
+  from the clipboard, the only time that openctrl looks there. It goes to nobody but its own company, is kept only if it works, and is taken
+  off the clipboard. Only a good key without credit is kept as well, if there is none yet. Whoever names a source while the AI decides
+  alone gets "Decisions first" with it. While a task runs, as an answer to the AI and right behind a dictated text, only a sentence that
+  can mean nothing else counts, such as "use sort first", because "and sort first" is a part of an order. [Call]
+- **What the decisions cost counts for the limit of the day.** Once that is reached, the AI decides alone. [Call]
+
 **The provider library is `rig-core`** (MIT license). It speaks to more than 20 providers from inside the app, so users do not have
 to run a separate gateway. It passes on a step while it is still being written, sends pictures, and supports prompt caching and
 the setting for hosts that keep no data. It replaces three hand-written connections. [Call, suggested by the owner]
@@ -246,9 +295,10 @@ Starting the AI's work earlier is part of voice (stage 4), where speech shows wh
 
 **1. Local commands.** Open, switch to, close or quit an app, or end one that hangs; open a website; scroll; press a named
 shortcut (copy, paste, undo, new tab and similar); tile or move a window; volume, brightness, media keys, dark mode; a screenshot.
-English only. Only a request that matches completely runs here. "Open my mail and reply to Sam" goes to the AI. "Press Save" runs
-here only if exactly one control that can be used has that full name, the list of controls is complete, and an open dialog
-contains it. On the Mac, dark mode asks for one more permission on first use, brightness uses the brightness keys, and an open tab
+In English, and the everyday ones also in the Indian languages that openctrl knows. Only a request that matches completely runs
+here, also if it says the same in everyday words. "Open my mail and reply to Sam" goes to the AI. "Press Save" runs here only if
+exactly one control that can be used has that full name, the list of controls is complete, and an open dialog contains it. On the
+Mac, dark mode asks for one more permission on first use, brightness uses the brightness keys, and an open tab
 is reused only when its address can be read.
 
 **2. Learned tasks.** See below.
@@ -354,10 +404,47 @@ and a board beside it for a chart, a diagram or a few lines of text. It presses 
 A blinking caret and anything that was already moving before do not count. Never a fixed pause. At most 4 seconds: a step whose
 control has not appeared by then fails.
 
+**The AI is told so** (decided on 2027-01-02). It is told that openctrl waits after each step by itself, so it waits only for what an
+app loads late, for a few seconds, and after a link or a search for something that only the new page has. It is also told that
+openctrl checks the last step, so "done" belongs into the same reply as the step that finishes the task. This is for every AI that
+openctrl asks, unless the person wants it as in version 0.3: with "AI only, as before" these two sentences are missing, and three
+older ones are worded as they were. What was added for safety stays in the text, and every check below counts in that way, too.
+Coding agents have a text of their own, and it stays as it is. On a pretend computer, orders with several steps ended about 12 to
+15 percent sooner with the two sentences. In the real app it is not measured.
+
 **At the end,** the AI has to look at the screen once more if there is a sign that something was missed: the last step failed or
 changed nothing, a dialog came up, also one inside a page, the page was still loading after a button that finishes something, or
 the form is still there with what was written into it. Return in a document sends no form. Without such a sign, "done" counts at
 once, because a second look costs another AI call.
+
+**A page that nobody has seen** (decided on 2027-01-02) is such a sign, too. Behind "Continue", a shop can offer something that is
+chosen already. So "done" does not count if the step before it opened another page, another window or a dialog, until the AI has
+looked at that. What tells it on both systems:
+
+- Another window has another number. If the one in front was closed, the one behind it comes up by itself and is not new.
+- Another page has another address in a browser, without what stands behind "?". Elsewhere it has another title. In both cases there
+  must also be something new to press or to fill in. Behind "Next" and "Continue", one of both is enough: a page that still loads has
+  nothing to press yet, and the next part of a form often keeps its address and its title. There, a choice in a row of its own counts as
+  well, because an offer often has one.
+- A switch, a tab, a choice or a field changes the same page, and a filter only changes its list. A button that only gets another name,
+  such as "Pause" for "Play", opens nothing.
+- A dialog inside a page counts behind every button, and a screen that still moves counts behind "Next" and "Continue".
+
+It costs one more request, so it does not count:
+
+- for a page that the AI has seen in this task, and for a button that closes or takes away something,
+- if the request ends with opening just that: "open the settings", "go to the basket", "fill it in and go on". The verb has to stand at
+  the beginning, because "the show" and "a watch" open nothing. A dialog has to be called what was ordered, and nothing else: with
+  "open the report", one that is called "The report is damaged" is looked at,
+- if the press is the order itself, as with "start the stopwatch", "answer the call" or "play the next episode", and the page then wants
+  nothing more: no choice, no answer and no press that leads on,
+- behind "Send" and "Post", if what was written is gone and the page neither wants something nor says that something went wrong,
+- for a page that says "thank you" or "confirmed", if nothing is left there but ways out, such as "Print" and "My orders". Shops say
+  "thank you" on every page.
+
+A page that wants a password is always looked at. The words for all this are English. A request in an Indian language counts if it was
+translated, or if it ends with a plain "kholo" or "dikhao". With other words or in another language, the worst is one request more. So
+it is with "check the mail" and "find the mail", because whoever says that usually wants to hear something about it.
 
 **A field that changes the text.** Some fields cut a number or read a date in their own way. If a field with one line holds
 something else than what was written, the reply ends there, and the AI hears what the field holds now. Many fields change a text
@@ -505,6 +592,25 @@ Rules live in `core` and judge the real control found on screen, never the model
   - "Send it tomorrow", "delete it on Friday" and "pay it next week" are not done now, because openctrl keeps no calendar of its
     own. It says so. A button such as "Schedule send" is pressed, and so is one that names the same day. "Pay it tomorrow" goes
     only on a page with a day for the payment itself.
+  - **What they named is not there** (decided on 2027-01-02). "Switch off the air conditioner in the kitchen", and there is only the
+    one in the living room. An AI that wants to help would switch that one off. So a switch, or a button or key that deletes or reaches
+    somebody, is left out if it belongs to another room, person or file than the one named. The AI hears why and goes on. Nobody is
+    asked, also not with the questions on.
+    - This holds only if it is certain. openctrl has to understand every word of the order except the name of the thing. So "all",
+      "the other one", "but", "I'm in the kitchen" and whatever was added later hold nothing back. A "good morning" before it and a
+      "thank you" behind it change nothing.
+    - Rooms come from a short list in English, Hindi and Tamil. In other languages it counts only if the order was translated. The
+      page must know the room that was named, and the thing must stand in one that is certainly another. A hall can be a living
+      room, and "bathroom" sounds like "bedroom".
+    - Some pages show the room of a thing only by its place. Then a name in the same line counts, or a heading over it. Names that
+      stand below their things, columns, and a list of rooms at the side with the things of one room beside it say nothing. Neither
+      does any name if the window is called like the room that was named.
+    - A name counts only with two words or more, and if it stands in another row of the same list, with the same button. One word
+      alone can be a nickname, and "mobile 555 0100" is a number and nobody else. A file counts if its name was said with the
+      ending. Nothing that sounds alike or has other letters is held back.
+    - For a switch, the press must do what was ordered, only to the wrong one. To play music in the kitchen, the living room may
+      have to go off first.
+    - Nobody knows what a coding agent was asked for, so nothing of this counts for agents.
   - Whoever the request leaves out ("reply to all except Ravi") gets nothing: the mail waits until they are out of To, Cc and Bcc.
   - Before a message goes out, openctrl compares the name that the AI wrote into To with what stands there now. If the mail
     program made somebody else of it, the AI has to look first. The same if a chat did not open, or if an old draft is in the field.
@@ -622,6 +728,8 @@ Rules live in `core` and judge the real control found on screen, never the model
   system may ask the person each time.
 - Screen content goes only to the AI the user chose. If that is a router, also to the host it uses, which Settings names. If it
   is a coding agent, to that agent's company. No telemetry.
+- **Whoever chooses a way with decisions** also sends the order, what was done for it and the names of the controls to the source of the
+  decisions, masked as everything else, and never a picture. Over OpenRouter, the company behind it gets them, too.
 - **Everything that leaves the computer is masked first:** controls, window titles, text that was read or copied, the clipboard
   and every picture. Keys, tokens, ID and card numbers are found by pattern, in pictures with on-device OCR. **One exception:** a
   voice cannot be masked. It leaves the computer only for a person who chose a cloud service for speech, and Settings says so.
@@ -746,7 +854,9 @@ check sends no ID, no version and nothing about the user. [Call]
 - **Clock:** from Return to the first action, and to the moment the result is in place, observed by the runner. When the app
   asks a question, the runner answers yes at once. Only a benchmark build that is never released accepts answers from software.
   The number of questions is reported.
-- **Also measured:** idle memory and processor use over 5 minutes, app size, AI calls, tokens and cost. Way A is measured
+- **Also measured:** idle memory and processor use over 5 minutes, app size, AI calls, tokens and cost. Decided on 2027-01-02: also
+  the time that openctrl waits for the AI, waits that end in vain, requests that bring nothing but "done", and each stretch from the
+  order to the first step. They are numbers by openctrl's own clock, and count for no result. Way A is measured
   separately, with the agent's own memory reported next to openctrl's.
 - **Published:** tasks, runner, raw results and summary, including failures.
 

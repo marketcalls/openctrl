@@ -24,21 +24,21 @@ mod watch;
 mod when;
 
 pub use ask::{answer, request};
-pub use during::{EndsAnd, during, ends_and, names_the_recording};
-pub use kept::{Wanted, wanted};
+pub use during::{EndsAnd, EndsBefore, during, ends_and, ends_before, names_the_recording};
+pub use kept::{Wanted, wanted, wanted_with_its_end};
 pub use silent::makes_silent;
-pub(crate) use start::named_sources;
 pub use start::read;
+pub(crate) use start::{named_sources, records_sounds_alone, sounds_alone};
 
 use super::{Cut, Millis, Order};
 use crate::editor;
 use crate::editor::said::heard::{Heard, with_others};
 use crate::editor::said::phrase::Sentence;
-use crate::indian::film::in_english;
+use crate::indian::film::{in_english, names_a_length};
 use crate::local;
 use crate::safety::wants_slides;
-use crate::slides::comes_back;
-use crate::spoken::begin_of;
+use crate::slides::{comes_back, surely_goes_back};
+use crate::spoken::{begin_of, plain_words};
 use reading::{Before, Now};
 
 /// What the window for cutting knows at the moment when somebody says something.
@@ -94,6 +94,24 @@ const HEARD: Heard = &[
     (&["minuet"], "minute"),
 ];
 
+/// Whether nothing but a video can be meant, whatever window is in front: "cut the first ten seconds". "Delete the last five" can be
+/// about mails, and "everything after 10:30" about a calendar.
+pub fn is_only_for_a_video(text: &str, seen: &Seen) -> bool {
+    const UNITS: [&str; 8] = [
+        "second", "seconds", "sec", "secs", "minute", "minutes", "min", "mins",
+    ];
+    let names_one = |text: &str| {
+        plain_words(text)
+            .iter()
+            .any(|it| UNITS.contains(&it.as_str()))
+    };
+    let Said::Orders(orders) = understand(text, seen) else {
+        return false;
+    };
+    orders.iter().any(Order::cuts_a_time)
+        && (names_one(text) || in_english(text).is_some_and(|text| names_one(&text)))
+}
+
 /// Only to be asked while the window for cutting is in use, because "start" and "the end" mean something else elsewhere.
 pub fn understand(text: &str, seen: &Seen) -> Said {
     let nothing = editor::Seen::default();
@@ -117,11 +135,16 @@ pub fn understand(text: &str, seen: &Seen) -> Said {
     match found {
         Some(orders) => Said::Orders(orders),
         None if seen.can_redo && comes_back(&text.into()) => Said::Orders(vec![Order::Redo(1)]),
+        None if surely_goes_back(&text.into()) => Said::Orders(vec![Order::Undo(1)]),
         // A presentation has nothing to do with it, and is ordered the same way wherever the person is.
         None if wants_slides(begin_of(text, reading::MOST_WORDS)) => Said::NotForTheVideo,
+        // Neither has what comes new from the screen.
+        None if editor::begins_with_a_new_one(text) => Said::NotForTheVideo,
         // "Mute" and "louder" alone are for the loudspeaker, as everywhere else.
         None if local::read(text).is_some() => Said::NotForTheVideo,
-        None if about::is_about_the_video(said.all(said.now())) => Said::ForTheAi,
+        None if about::is_about_the_video(said.all(said.now())) || names_a_length(text) => {
+            Said::ForTheAi
+        }
         None => Said::NotForTheVideo,
     }
 }

@@ -21,6 +21,11 @@ pub fn stays(scene: &Scene) -> Option<Duration> {
         }
         _ => return None,
     };
+    Some(reads(length))
+}
+
+/// So many characters.
+pub fn reads(length: usize) -> Duration {
     let more = length.saturating_sub(READ_AT_ONCE) / READ_IN_A_SECOND;
-    Some(LONGEST_STAY.min(DONE_STAYS + Duration::from_secs(more as u64)))
+    LONGEST_STAY.min(DONE_STAYS + Duration::from_secs(more as u64))
 }

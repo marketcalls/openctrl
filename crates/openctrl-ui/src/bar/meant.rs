@@ -1,8 +1,9 @@
 //! What spoken words mean for what the bar shows, before anybody takes them for a command.
 
 use super::{Bar, BarEvent, STILL_MEANT};
-use crate::own::{self, Own};
+use crate::own::{self, Own, SignGoes, ways, without_fillers};
 use crate::scene_view::Pressed;
+use crate::studio::Studio;
 use crate::updates::News;
 use crate::voice::Moment;
 use gpui::{Context, Pixels, Window, point, px};
@@ -12,7 +13,7 @@ use openctrl_core::local::without_amount;
 use openctrl_core::short::Short;
 use openctrl_core::sketch::OnScreen;
 use openctrl_core::touch::{says_no_thanks, says_thanks, takes_back};
-use openctrl_core::{Action, It, Scene, Wish, bare};
+use openctrl_core::{Action, It, Scene, Wish};
 use std::time::SystemTime;
 
 /// What can be said to a card that is only there to be read. A question has rules of its own, see [`asked`].
@@ -50,24 +51,12 @@ pub fn says_undo(wish: &Wish) -> bool {
 
 /// "Open your settings", and nothing else.
 pub fn asks_for_settings(wish: &Wish) -> bool {
-    says(wish, |words| own::read(words) == Some(Own::Settings))
+    own::of(wish) == Some(Own::Settings)
 }
 
 fn says(wish: &Wish, are_meant: impl Fn(&[String]) -> bool) -> bool {
     let mut texts = std::iter::once(&wish.words).chain(&wish.english);
     texts.any(|text| ways(text).iter().any(|words| are_meant(words)))
-}
-
-/// As it was said, and then without what is only polite: "Could you copy that?"
-fn ways(text: &str) -> [Vec<String>; 2] {
-    [without_fillers(text), without_fillers(&bare(text))]
-}
-
-pub(super) fn without_fillers(text: &str) -> Vec<String> {
-    let text = text.to_lowercase();
-    let words = text.split(|c: char| !c.is_alphanumeric());
-    let words = words.filter(|word| !["", "please", "the"].contains(word));
-    words.map(String::from).collect()
 }
 
 /// "Hide it" and "close it" are about the line that offers something, and not about the app behind it.
@@ -153,9 +142,23 @@ impl Bar {
         let before = self.listening.as_ref().filter(|_| !is_first);
         let is_new =
             before.is_none_or(|before| (&before.words, before.rests) != (&now.words, now.rests));
-        if is_new && !now.words.is_empty() {
+        if is_new && !now.words.is_empty() && !self.needs_no_engine(&now.words, cx) {
             self.engine.hears(&now.words, now.rests);
         }
+    }
+
+    /// "Move the bar down", and "stop recording and save it" while openctrl records. The engine would ask an AI about them at the next
+    /// short rest, and that is paid although nobody needs the answer.
+    fn needs_no_engine(&self, words: &str, cx: &mut Context<Self>) -> bool {
+        let wish = Wish::spoken(words, None);
+        let studio = self.studio.as_ref().map(|it| it.read(cx));
+        let is_own = match own::of(&wish) {
+            Some(Own::Settings | Own::Move(_) | Own::Over(_) | Own::Away) => true,
+            Some(Own::Sign(_)) => studio.is_some_and(Studio::is_recording),
+            // Only about openctrl while one of its windows is in front.
+            Some(Own::Close | Own::Minimize) | None => false,
+        };
+        is_own || studio.is_some_and(|it| it.recording_is_meant(&wish))
     }
 
     /// Whether they only said what stands on a button. Then it is pressed.
@@ -228,9 +231,34 @@ impl Bar {
         true
     }
 
+    /// Whether the bar or the sign has to go elsewhere, or the settings have to open. Asked before the windows of openctrl, because nothing in
+    /// them is called so, and an AI would look for a bar in the picture.
+    pub(super) fn arranges_openctrl(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
+        let Some(about) = own::of(wish) else {
+            return false;
+        };
+        match about.clone() {
+            Own::Settings => cx.emit(BarEvent::WantsSettings(None)),
+            Own::Move(edges) => cx.emit(BarEvent::Move(edges)),
+            Own::Over(over) => cx.emit(BarEvent::Over(over)),
+            Own::Away => {
+                self.sends_sign(SignGoes::Away, cx);
+                cx.emit(BarEvent::MoveAway);
+            }
+            Own::Sign(goes) => {
+                if !self.sends_sign(goes, cx) {
+                    return false;
+                }
+            }
+            Own::Close | Own::Minimize => return false,
+        }
+        self.own = Some((about, SystemTime::now()));
+        true
+    }
+
     /// Whether it was about openctrl itself. That is done here, because the engine only knows the windows of other apps.
     pub(super) fn is_about_openctrl(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
-        let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+        let texts = std::iter::once(&wish.words).chain(&wish.english);
         if texts.clone().any(|text| takes_back(text)) {
             return self.takes_own_back(cx);
         }
@@ -239,23 +267,17 @@ impl Bar {
             self.draws(OnScreen::Nothing, cx);
             return true;
         }
-        let about = texts.find_map(|text| ways(text).iter().find_map(|words| own::read(words)));
-        match about.clone() {
-            Some(Own::Settings) => cx.emit(BarEvent::WantsSettings(None)),
-            Some(Own::Move(edges)) => cx.emit(BarEvent::Move(edges)),
-            Some(Own::Over(over)) => cx.emit(BarEvent::Over(over)),
-            Some(does @ (Own::Close | Own::Minimize)) => {
-                let Some(window) = own::in_front(cx) else {
-                    return false;
-                };
-                let _ = window.update(cx, |_, window, _| match does {
-                    Own::Close => window.remove_window(),
-                    _ => window.minimize_window(),
-                });
-            }
-            None => return false,
-        }
-        self.own = about.map(|own| (own, SystemTime::now()));
+        let Some(does @ (Own::Close | Own::Minimize)) = own::of(wish) else {
+            return false;
+        };
+        let Some(window) = own::in_front(cx) else {
+            return false;
+        };
+        let _ = window.update(cx, |_, window, _| match does {
+            Own::Close => window.remove_window(),
+            _ => window.minimize_window(),
+        });
+        self.own = Some((does, SystemTime::now()));
         true
     }
 
@@ -266,6 +288,13 @@ impl Bar {
         };
         match own {
             Own::Move(_) | Own::Over(_) => cx.emit(BarEvent::MoveBack),
+            Own::Away => {
+                self.sends_sign(SignGoes::Back, cx);
+                cx.emit(BarEvent::MoveBack);
+            }
+            Own::Sign(_) => {
+                self.sends_sign(SignGoes::Back, cx);
+            }
             Own::Settings => {
                 if let Some(window) = own::in_front(cx) {
                     let _ = window.update(cx, |_, window, _| window.remove_window());

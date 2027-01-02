@@ -28,12 +28,14 @@ pub fn last_press() -> Press {
 
 #[derive(Default)]
 struct Presses {
+    #[cfg(any(target_os = "macos", target_os = "windows", test))]
     watching: Watchers,
     person: Option<Instant>,
     program: Option<Instant>,
 }
 
 /// How many watch at the same time. What is known goes only when the last one ends.
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 #[derive(Default)]
 pub(crate) struct Watchers(usize);
 
@@ -55,6 +57,7 @@ impl Watchers {
 }
 
 static PRESSES: Mutex<Presses> = Mutex::new(Presses {
+    #[cfg(any(target_os = "macos", target_os = "windows", test))]
     watching: Watchers(0),
     person: None,
     program: None,

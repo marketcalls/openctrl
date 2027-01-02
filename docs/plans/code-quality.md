@@ -12,17 +12,16 @@ Counted on 2027-01-02:
 
 - No `unwrap` and no `panic` in the program. The few `expect` say why they cannot fail.
 - The core depends on none of the other crates.
-- 9 functions of the program and one of the test app are longer than 100 lines. Each has a mark. A new one fails the check, and
+- 8 functions of the program and one of the test app are longer than 100 lines. Each has a mark. A new one fails the check, and
   so does a mark that is no longer needed.
-- 7 files have more than 1,000 lines without their tests. No check counts that.
+- 6 files have more than 1,000 lines without their tests, and one more is only a list of words. No check counts that.
 
 ## Functions to split
 
 | Lines | Function | File |
 |---|---|---|
 | 228 | `harm_of` | `crates/openctrl-core/src/safety/shell.rs` |
-| 196 | `carry_out` | `crates/openctrl-core/src/touch.rs` |
-| 189 | `attempt` | `crates/openctrl-core/src/task/step.rs` |
+| 184 | `carry_out` | `crates/openctrl-core/src/touch.rs` |
 | 172 | `open` | `crates/openctrl-test-app/src/controls.rs` |
 | 148 | `speech` | `crates/openctrl-ui/src/settings/speech.rs` |
 | 139 | `hear` | `crates/openctrl-ui/src/bar.rs` |
@@ -35,17 +34,16 @@ Counted on 2027-01-02:
 
 | Lines | File |
 |---|---|
-| 1619 | `crates/openctrl-core/src/task/step.rs` |
 | 1598 | `crates/openctrl-core/src/task/seeing.rs` |
-| 1438 | `crates/openctrl-desktop/src/mac/act.rs` |
+| 1452 | `crates/openctrl-desktop/src/mac/act.rs` |
 | 1375 | `crates/openctrl-core/src/safety/meaning.rs` |
-| 1352 | `crates/openctrl/src/engine.rs` |
 | 1345 | `crates/openctrl-core/src/safety/ordered.rs` |
-| 1002 | `crates/openctrl/src/job.rs` |
+| 1132 | `crates/openctrl/src/engine.rs` |
+| 1014 | `crates/openctrl/src/job.rs` |
 
 ## How
 
 - One function or file at a time, in a commit of its own that changes nothing about what openctrl does.
 - All tests pass before and after. For a safety rule, planted faults show that the tests still catch them.
-- First the ones that change most often: `attempt`, `harm_of` and `engine.rs`.
+- First the ones that change most often: `harm_of`, `hear` and `engine.rs`.
 - Lists of words, cases or tasks may be long, because splitting them helps nobody. Their mark says so.

@@ -11,7 +11,11 @@ use crate::sketch::Sketch;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::ops::ControlFlow;
-use std::time::Instant;
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// Then the test fails instead of hanging.
+const LONGEST_THOUGHT: Duration = Duration::from_secs(30);
 
 /// Finds the numbers of the controls in what the AI was just shown.
 pub type Cue = Box<dyn Fn(&Look) -> Step>;
@@ -103,6 +107,8 @@ pub struct FakeAi {
     pub does_not_listen: Cell<bool>,
     /// Gives up as soon as the person pressed Stop, as a real one should.
     pub hears_stop: Cell<bool>,
+    /// Thinks until somebody ends it, and sends no step before that.
+    pub thinks_until_stopped: Cell<bool>,
     /// By all requests, however they ended.
     pub used: Cell<Usage>,
     /// Letters of a request.
@@ -211,6 +217,13 @@ impl Ai for FakeAi {
         let says = next.ok_or(AiTrouble::Other("Nothing was prepared.".into()))?;
         self.world.borrow_mut().now(Moment::Think);
         self.used.set(plus(self.used.get(), says.dollars));
+        if self.thinks_until_stopped.get() {
+            let end = Instant::now() + LONGEST_THOUGHT;
+            while !stopped(signal) && Instant::now() < end {
+                thread::sleep(Duration::from_millis(1));
+            }
+            return Err(AiTrouble::Stopped);
+        }
         let mut text = String::new();
         for cue in &says.steps {
             let step = with_placeholder(cue(&look), &as_text(request));

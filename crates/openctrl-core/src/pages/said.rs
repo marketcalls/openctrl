@@ -91,8 +91,9 @@ fn sends(text: &str) -> bool {
     editor::sends(text).is_some()
 }
 
+/// Or the library asks which one, if the sentence does not say that.
 fn finds(text: &str) -> bool {
-    album::read(text).is_some()
+    album::read(text).is_some() || album::deletes_something(text).is_some()
 }
 
 fn is_understood(heading: &str, text: &str) -> bool {
@@ -106,7 +107,9 @@ fn is_understood(heading: &str, text: &str) -> bool {
         "Ways with a name" => preset::read(text, &presets()).is_some(),
         "Start a recording" | "To begin a recording" => records(text),
         "While it records" | "While a recording runs" => {
-            film::during(text).is_some() || film::ends_and(text).is_some()
+            film::during(text).is_some()
+                || film::ends_and(text).is_some()
+                || film::ends_before(text).is_some_and(|it| it.is_sure)
         }
         "Go somewhere"
         | "Cut something out, and bring it back"

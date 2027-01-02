@@ -1,6 +1,7 @@
 //! What a task needs, from this computer and from the person's settings.
 
 use crate::clip;
+use crate::decisions::{self, ByVoice, Health, OfTheSystem};
 use crate::ending::{Problem, ai_failed, problem};
 use crate::films::Films;
 use crate::home;
@@ -11,7 +12,8 @@ use crate::pictures::Store;
 use crate::purse::Purse;
 use crate::services;
 use crate::slides::Slides;
-use openctrl_core::ai::{AiTrouble, Thought};
+use openctrl_core::ai::{AiTrouble, DecisionModel, Thought};
+use openctrl_core::decisions::Deciding;
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
 use openctrl_core::learned::Task;
@@ -21,8 +23,8 @@ use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Desktop, Running, Signal};
 use openctrl_core::settings::{AiChoice, Settings, SpeechBy};
 use openctrl_core::taking::{NotTaken, Take, Taken};
-use openctrl_core::task::{Budget, Hands, Report};
-use openctrl_core::{Part, Way};
+use openctrl_core::task::{Budget, Hands, Outcome, Report};
+use openctrl_core::{AboutDeciding, Part, Way};
 use openctrl_desktop::projects::Here;
 use openctrl_desktop::stop::{StopProof, StopWatch};
 use openctrl_desktop::{Press, apps, keep, keys, last_press, microphone, on_screenshot, taking};
@@ -43,6 +45,9 @@ pub struct RealTools {
     pictures: Arc<Store>,
     films: Arc<Films>,
     slides: Arc<Slides>,
+    /// Whether the services for decisions work.
+    health: Arc<Health>,
+    undo: decisions::Undo,
 }
 
 /// Both share the library and the trash, which lie in `folder`. `settings` is the folder with the settings.
@@ -73,6 +78,8 @@ impl RealTools {
             films,
             folder,
             models: None,
+            health: Health::shared(),
+            undo: decisions::Undo::default(),
         }
     }
 
@@ -122,7 +129,7 @@ impl RealTools {
     fn settings(&self) -> Option<Settings> {
         let settings = home::look(&self.folder)?;
         #[cfg(feature = "benchmark")]
-        let settings = crate::benchmark::with_wanted_ai(settings, crate::benchmark::wanted_ai());
+        let settings = crate::benchmark::as_wanted(settings);
         Some(settings)
     }
 }
@@ -154,7 +161,11 @@ impl Tools for RealTools {
     }
 
     fn warm_up(&self) {
-        let choice = self.settings().and_then(|settings| settings.ai);
+        let settings = self.settings();
+        if let Some(settings) = &settings {
+            decisions::warm_up(settings, &services::Store, &self.health);
+        }
+        let choice = settings.and_then(|settings| settings.ai);
         if let Some((kind, choice)) = own_agent(choice.as_ref()) {
             if let Some(agent) = services::own_agent(kind, choice, &self.folder) {
                 agent.warm_up();
@@ -225,6 +236,47 @@ impl Tools for RealTools {
 
     fn thinks(&self) -> Option<Thought> {
         self.settings()?.thinks
+    }
+
+    fn decides(&self) -> Deciding {
+        self.settings().unwrap_or_default().decides
+    }
+
+    fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
+        let (settings, spent) = (self.settings()?, self.purse.today());
+        decisions::model(
+            &settings,
+            spent,
+            &services::Store,
+            &self.health,
+            &decisions::service,
+        )
+    }
+
+    fn news_of_decisions(&self, has_room: bool) -> Option<String> {
+        decisions::news(&self.settings()?, &services::Store, &self.health, has_room)
+    }
+
+    fn may_mean(&self, about: AboutDeciding) -> bool {
+        let set = self.settings().unwrap_or_default();
+        decisions::may_mean(about, &set, &services::Store)
+    }
+
+    fn decide(&self, about: AboutDeciding, signal: &Signal) -> Result<Outcome, Problem> {
+        let set = self.settings().ok_or_else(unreadable)?;
+        let by_voice = ByVoice {
+            folder: &self.folder,
+            which_ai: which_ai(&set),
+            set,
+            spent_today: self.purse.today(),
+            keys: &services::Store,
+            health: &self.health,
+            tries: &decisions::tries,
+            undo: &self.undo,
+        };
+        let outcome = by_voice.does(about, &mut OfTheSystem::new(signal))?;
+        self.warm_up();
+        Ok(outcome)
     }
 
     fn think(&self, effort: Option<Thought>) -> Result<String, Problem> {
@@ -445,8 +497,17 @@ fn about_itself(settings: &Settings, spent_today: f64) -> String {
                 .into()
         }
     });
+    // That one hears what it heard in version 0.3.
+    if settings.decides != Deciding::AiOnlyAsBefore {
+        about.push(HOW_IT_DECIDES.into());
+    }
     about.join(" ")
 }
+
+/// Somebody can want another way in words that openctrl does not know. Then the AI can only tell them which ones it knows.
+const HOW_IT_DECIDES: &str = "You cannot change how openctrl decides. The person does it with these words: \u{201c}use AI only\u{201d}, \
+                              \u{201c}use AI only as before\u{201d}, \u{201c}use decisions first\u{201d}, \u{201c}use AI and decisions \
+                              together\u{201d}, \u{201c}use sort first\u{201d} and \u{201c}take the decisions from Gemini\u{201d}.";
 
 fn no_way(why: &str) -> Problem {
     let fix = Some(("Open the settings", Way::Settings(Part::Ai)));
@@ -590,6 +651,7 @@ mod tests {
     use openctrl_core::slides::Presenter;
     #[cfg(target_os = "macos")]
     use openctrl_core::{App, Meaning, understand};
+    use openctrl_core::{Wish, can_only_be_about_deciding};
     use std::cell::{Cell, RefCell};
 
     /// Opens nothing and writes nothing.
@@ -620,6 +682,21 @@ mod tests {
         let (one, other) = (tools.slides().unwrap(), tools.slides().unwrap());
         assert!(Arc::ptr_eq(&one, &other), "it knows what was written last");
         assert!(one.begins(None).kept().is_empty() && !folder.exists());
+    }
+
+    /// The same tools, so nobody has to start openctrl again.
+    #[test]
+    fn the_way_to_decide_that_was_chosen_counts_from_the_next_task_on() {
+        let own = format!("openctrl-test-{}-tools-decides", std::process::id());
+        let folder = std::env::temp_dir().join(own);
+        let tools = RealTools::new(folder.clone());
+        let first = crate::job::computer(&tools).decides;
+        std::fs::create_dir_all(&folder).unwrap();
+        let chosen = r#"{"decides": "ai_only_as_before"}"#;
+        std::fs::write(folder.join("settings.json"), chosen).unwrap();
+        let then = crate::job::computer(&tools).decides;
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!((first, then), (Deciding::AiOnly, Deciding::AiOnlyAsBefore));
     }
 
     /// Only looks at what is there.
@@ -669,9 +746,23 @@ mod tests {
         };
         assert_eq!(
             about_itself(&settings, 0.416),
-            "You are the model claude-haiku-5-5 of Anthropic. Until now openctrl used about $0.42 of $10.00 today. It asks \
-             before it goes over that. What the person says aloud is turned into text on this computer."
+            format!(
+                "You are the model claude-haiku-5-5 of Anthropic. Until now openctrl used about $0.42 of $10.00 today. It asks \
+                 before it goes over that. What the person says aloud is turned into text on this computer. {HOW_IT_DECIDES}"
+            )
         );
+        for words in HOW_IT_DECIDES
+            .split('\u{201c}')
+            .skip(1)
+            .filter_map(|it| it.split_once('\u{201d}'))
+        {
+            let wish = Wish::spoken(words.0, None);
+            assert!(can_only_be_about_deciding(&wish), "{}", words.0);
+        }
+        settings.decides = Deciding::AiOnlyAsBefore;
+        let text = about_itself(&settings, 0.416);
+        assert!(text.ends_with("into text on this computer."), "{text}");
+        settings.decides = Deciding::AiOnly;
         settings.daily_limit = None;
         let text = about_itself(&settings, 0.416);
         assert!(

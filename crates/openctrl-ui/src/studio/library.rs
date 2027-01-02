@@ -131,7 +131,7 @@ impl Studio {
             Said::Choose(which) => self.chooses(which, cx),
             Said::TheOther => {
                 self.library.asked = asked;
-                self.says(SAY_ITS_NUMBER);
+                self.says(SAY_ITS_NUMBER, cx);
             }
             Said::LetGo => self.in_library(cx, LibraryWindow::lets_go),
             Said::Turn(turn) => {
@@ -140,7 +140,10 @@ impl Studio {
             Said::Save(which, how) => self.acts(Act::Save(how), which, cx),
             Said::SaveFilm(which, how) => self.acts(Act::SaveFilm(how), which, cx),
             Said::Send(to, which) => self.acts(to.map_or(Act::Insert, Act::Send), which, cx),
-            Said::UndoThat if self.engine_was_last() => return false,
+            Said::UndoThat if self.engine_was_last() => {
+                self.engine_gets_undo();
+                return false;
+            }
             Said::Undo | Said::UndoThat => self.undoes_last(cx),
             Said::OpenFile => self.asks_for_a_file(cx),
             Said::Close => self.library_closes(cx),
@@ -156,7 +159,7 @@ impl Studio {
         if other.is_some_and(|(_, since)| bar::is_still_meant(&since)) {
             self.press(Action::Undo, cx);
         } else if !self.undoes(cx) {
-            self.says(NOTHING_TO_UNDO);
+            self.says(NOTHING_TO_UNDO, cx);
         }
     }
 
@@ -303,15 +306,15 @@ impl Studio {
         match self.which_is_meant(which, cx) {
             Meant::These(cards) if cards.len() > 1 && !act.takes_several() => {
                 self.library.asked = Some(act);
-                self.says(ONE_AT_A_TIME);
+                self.says(ONE_AT_A_TIME, cx);
             }
             Meant::These(cards) => self.does_as_said(act, cards, cx),
             Meant::Found(search) => self.looks_for(act, search, cx),
             Meant::Unclear(question) => {
                 self.library.asked = Some(act);
-                self.says(question);
+                self.says(question, cx);
             }
-            Meant::Nothing(line) => self.says(line),
+            Meant::Nothing(line) => self.says(line, cx),
         }
     }
 
@@ -331,8 +334,8 @@ impl Studio {
                 self.in_library(cx, |library, window, cx| library.chooses(ids, window, cx));
             }
             Meant::Found(search) => self.shows(Show::These(search), cx),
-            Meant::Unclear(line) => self.says(line),
-            Meant::Nothing(line) => self.says(line),
+            Meant::Unclear(line) => self.says(line, cx),
+            Meant::Nothing(line) => self.says(line, cx),
         }
     }
 
@@ -381,7 +384,7 @@ impl Studio {
             let found = found.await;
             let _ = this.update(cx, |this, cx| match found {
                 Ok(cards) if cards.is_empty() => {
-                    this.says(format!("I found nothing for “{}”", search.in_words()));
+                    this.says(format!("I found nothing for “{}”", search.in_words()), cx);
                     this.library_rests(cx);
                 }
                 // "My last two pictures" says exactly which ones.
@@ -391,7 +394,7 @@ impl Studio {
                 Ok(_) => {
                     this.shows(Show::These(search), cx);
                     this.library.asked = Some(act);
-                    this.says(WHICH);
+                    this.says(WHICH, cx);
                 }
                 Err(why) => this.regrets("I could not look for it", why, cx),
             });

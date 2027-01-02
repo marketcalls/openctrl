@@ -50,6 +50,9 @@ pub fn read(text: &str) -> Option<Find> {
     if local::read(text).is_some() {
         return None;
     }
+    if indian::slides::says_to_make_some(text) {
+        return None; // "இதை ப்ரெசென்டேஷனில் சேர்" adds no word to a picture
+    }
     let english = indian::album::in_english(text);
     let words = words(english.as_deref().unwrap_or(text));
     let words = without_manners(&words);
@@ -516,7 +519,7 @@ pub(super) fn number(word: &str) -> Option<u32> {
 }
 
 /// What it is, and whether there is one of it. "Picture" means all kinds of still ones.
-fn kind(word: &str) -> Option<(Kind, bool)> {
+pub(super) fn kind(word: &str) -> Option<(Kind, bool)> {
     Some(match word {
         "picture" | "screenshot" | "image" => (Kind::Picture, true),
         "pictures" | "screenshots" | "images" => (Kind::Picture, false),

@@ -1,6 +1,7 @@
 //! In what the texts of one presentation are written: scripts, languages and from which side. The app needs it for the right font, for
 //! its spelling check, and for reading aloud.
 
+use crate::fonts::{ARIAL, Font, Fonts, font};
 use crate::script::{LATIN, LINE_OF_APP, Script, Slot};
 use std::collections::HashMap;
 
@@ -10,12 +11,13 @@ pub struct Writing {
     pub is_from_the_right: bool,
     /// Most of it stands higher, see [`Script::stands_higher`].
     pub stands_higher: bool,
-    /// How high a line of the script is that is there most, see [`Script::line`].
+    /// How high a line of the script is that is there most, see [`Font::line`].
     pub line: f32,
     /// The font of the theme for complex scripts.
     pub complex_font: &'static str,
     /// The same for Chinese, Japanese and Korean. Nothing if there is none of them.
     pub east_font: Option<&'static str>,
+    fonts: Fonts,
     latin: &'static str,
     east: &'static East,
     /// For scripts that several languages share.
@@ -33,24 +35,31 @@ pub struct Run<'t> {
 
 struct East {
     language: &'static str,
-    font: &'static str,
+    /// See [`Script::fonts`].
+    fonts: &'static [Font],
 }
 
 static JAPANESE: East = East {
     language: "ja-JP",
-    font: "Yu Gothic",
+    fonts: &[font("Yu Gothic", 1.5), font("Hiragino Sans", 1.5)],
 };
 static KOREAN: East = East {
     language: "ko-KR",
-    font: "Malgun Gothic",
+    fonts: &[
+        font("Malgun Gothic", 1.5),
+        font("Apple SD Gothic Neo", 1.24),
+    ],
 };
 static SIMPLIFIED: East = East {
     language: "zh-CN",
-    font: "Microsoft YaHei",
+    fonts: &[font("Microsoft YaHei", 1.5), font("Hiragino Sans GB", 1.5)],
 };
 static TRADITIONAL: East = East {
     language: "zh-TW",
-    font: "Microsoft JhengHei",
+    fonts: &[
+        font("Microsoft JhengHei", 1.5),
+        font("Heiti TC", LINE_OF_APP),
+    ],
 };
 
 /// Signs that are written in only one of the two ways, and that nearly every text has.
@@ -142,7 +151,7 @@ const INDIAN: &[&str] = &[
 ];
 
 impl Writing {
-    pub fn of(texts: &[&str]) -> Writing {
+    pub fn of(texts: &[&str], fonts: Fonts) -> Writing {
         let mut counts: HashMap<&'static str, (usize, &'static Script)> = HashMap::new();
         for script in texts
             .iter()
@@ -163,16 +172,46 @@ impl Writing {
             most.map_or(&LATIN, |(_, script)| *script)
         };
         let east = east(texts);
-        Writing {
+        let of_complex = most(&|it| it.slot == Slot::Complex).fonts;
+        let complex_font = fonts.pick(of_complex).unwrap_or(&ARIAL[0]).name;
+        let has_east = counts.contains_key("Hani");
+        let mut writing = Writing {
             is_from_the_right: most_are(&Script::is_from_the_right),
             stands_higher: most_are(&Script::stands_higher),
-            line: most(&|_| true).line,
-            complex_font: most(&|it| it.slot == Slot::Complex).font.unwrap_or("Arial"),
-            east_font: counts.contains_key("Hani").then_some(east.font),
+            line: LINE_OF_APP,
+            complex_font,
+            east_font: fonts
+                .pick(east.fonts)
+                .filter(|_| has_east)
+                .map(|it| it.name),
+            fonts,
             latin: latin(texts),
             east,
             others: others(texts),
-        }
+        };
+        writing.line = writing.line_of(most(&|_| true));
+        writing
+    }
+
+    /// Nothing if the fonts of the look have its letters.
+    pub fn font_of(&self, script: &Script) -> Option<&'static Font> {
+        self.fonts.pick(match script.slot {
+            Slot::EastAsian => self.east.fonts,
+            _ => script.fonts,
+        })
+    }
+
+    fn line_of(&self, script: &Script) -> f32 {
+        self.font_of(script).map_or(LINE_OF_APP, |it| it.line)
+    }
+
+    /// How high a line of this text is where nobody asks for more, as a share of its size. The font of another script also writes the
+    /// blanks and marks beside its letters, so the highest one counts.
+    pub fn line_of_font(&self, text: &str) -> f32 {
+        let scripts = text.chars().filter_map(Script::of);
+        scripts
+            .map(|it| self.line_of(it))
+            .fold(LINE_OF_APP, f32::max)
     }
 
     /// Nothing of the text is left out, and what belongs to no script goes along with the letters before it.
@@ -206,13 +245,13 @@ impl Writing {
             _ if script.tag == LATIN.tag => self.latin,
             _ => self.others.get(script.tag).unwrap_or(&script.language),
         };
+        let font = self.font_of(script).map(|it| it.name);
         Run {
             text,
             language,
-            font: script
-                .font
-                .filter(|font| of_theme != Some(font))
-                .map(|font| (script.slot, font)),
+            font: font
+                .filter(|it| of_theme != Some(it))
+                .map(|it| (script.slot, it)),
         }
     }
 
@@ -240,14 +279,6 @@ impl Writing {
 pub fn stands_higher(text: &str) -> bool {
     let mut scripts = text.chars().filter_map(Script::of);
     scripts.any(Script::stands_higher)
-}
-
-/// How high a line of this text is where nobody asks for more, as a share of its size.
-pub fn line_of_font(text: &str) -> f32 {
-    let scripts = text.chars().filter_map(Script::of);
-    // The font of another script also writes the blanks and marks beside its letters, so the highest one counts.
-    let own = scripts.filter(|it| it.font.is_some() || it.slot == Slot::EastAsian);
-    own.map(|it| it.line).fold(LINE_OF_APP, f32::max)
 }
 
 /// The language of the words in Latin letters. In doubt it is the first one, because a wrong one marks nearly every word as misspelled.
@@ -341,8 +372,12 @@ fn others(texts: &[&str]) -> HashMap<&'static str, &'static str> {
 mod tests {
     use super::*;
 
+    fn written(texts: &[&str]) -> Writing {
+        Writing::of(texts, Fonts::only(&[]))
+    }
+
     fn languages(text: &str) -> Vec<(&str, &str)> {
-        let runs = Writing::of(&[text]).runs(text);
+        let runs = written(&[text]).runs(text);
         // The runs borrow the text and not what made them.
         runs.iter().map(|run| (run.text, run.language)).collect()
     }
@@ -415,7 +450,7 @@ mod tests {
                 "Har ghar mein nal",
             ],
         ] {
-            assert_eq!(Writing::of(titles).language(), "en-US", "{titles:?}");
+            assert_eq!(written(titles).language(), "en-US", "{titles:?}");
         }
         // Others share some of these words, and stay what they are.
         for (titles, language) in [
@@ -461,7 +496,7 @@ mod tests {
                 "pl-PL",
             ),
         ] {
-            assert_eq!(Writing::of(titles).language(), language, "{titles:?}");
+            assert_eq!(written(titles).language(), language, "{titles:?}");
         }
         // One word of another language in many is a name or chance.
         let english = [
@@ -471,32 +506,49 @@ mod tests {
             "Water saved daily",
             "Village school results",
         ];
-        assert_eq!(Writing::of(&english).language(), "en-US");
+        assert_eq!(written(&english).language(), "en-US");
     }
 
     #[test]
     fn the_font_of_the_theme_is_not_named_again() {
         let text = "जल प्रदूषण تلوث";
-        let writing = Writing::of(&[text]);
+        let writing = written(&[text]);
         assert_eq!(writing.complex_font, "Nirmala UI");
         assert_eq!(writing.east_font, None);
         let runs = writing.runs(text);
         assert_eq!(runs[0].font, None);
         assert_eq!(runs[1].font, Some((Slot::Complex, "Arial")));
 
-        let japanese = Writing::of(&["水質"]);
+        let japanese = written(&["水質"]);
         assert!(japanese.east_font.is_some() && japanese.stands_higher);
         assert_eq!(japanese.runs("水")[0].font, None);
     }
 
+    /// On a Mac, for example. The app says that a font is missing otherwise, and its own one has other lines.
+    #[test]
+    fn a_text_is_written_in_a_font_that_is_here_with_the_lines_of_that_one() {
+        let text = "जल நீர்";
+        let here = Fonts::only(&["Kohinoor Devanagari", "Tamil Sangam MN"]);
+        let writing = Writing::of(&[text], here);
+        assert_eq!(writing.complex_font, "Tamil Sangam MN");
+        let font = Some((Slot::Complex, "Kohinoor Devanagari"));
+        assert_eq!(writing.runs(text)[0].font, font);
+        let lines = |writing: &Writing| [writing.line, writing.line_of_font("जल")];
+        let of_windows = written(&[text]);
+        assert_eq!(of_windows.complex_font, "Nirmala UI");
+        assert_eq!(lines(&of_windows), [1.33, 1.33]);
+        assert!(lines(&writing).iter().all(|it| *it > 1.33));
+        assert_eq!(writing.line_of_font("Water 12"), LINE_OF_APP);
+    }
+
     #[test]
     fn it_is_read_from_the_side_of_most_letters() {
-        let arabic = Writing::of(&["تلوث المياه", "مصادر التلوث", "pH"]);
+        let arabic = written(&["تلوث المياه", "مصادر التلوث", "pH"]);
         assert!(arabic.is_from_the_right && arabic.stands_higher);
         assert!(arabic.is_text_from_the_right("مياه نظيفة (water)"));
         assert!(arabic.is_text_from_the_right("2.5%"));
         assert!(!arabic.is_text_from_the_right("The word ماء means water"));
-        let english = Writing::of(&["Water", "ماء"]);
+        let english = written(&["Water", "ماء"]);
         assert!(!english.is_from_the_right && !english.stands_higher);
         assert!(!english.is_text_from_the_right("12"));
         assert!(stands_higher("Water ماء") && !stands_higher("Вода 12"));

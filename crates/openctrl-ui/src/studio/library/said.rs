@@ -8,6 +8,7 @@ use openctrl_core::album::{self, Does, Search, Which};
 use openctrl_core::editor::{self, Order, Seen, Use};
 use openctrl_core::indian::library;
 use openctrl_core::local::{self, Local};
+use openctrl_core::slides::surely_goes_back;
 use openctrl_core::spoken::plain_words;
 use openctrl_core::touch::takes_back;
 use openctrl_core::{Wish, bare};
@@ -51,6 +52,24 @@ pub fn read(wish: &Wish) -> Option<Said> {
             reads(&text).or_else(|| reads(&library::in_english(&text)?))
         })
         .or_else(|| sends(wish))
+        .or_else(|| texts(wish).find_map(|text| alone_in_indian(&text)))
+        .or_else(|| {
+            let which = texts(wish).find_map(|text| album::deletes_something(&text))?;
+            Some(Said::Does(Does::Delete(which)))
+        })
+}
+
+/// "हटाओ" and "திற" alone are about the chosen one, as "delete" and "open" are.
+fn alone_in_indian(text: &str) -> Option<Said> {
+    if text.split_whitespace().count() > 2 {
+        return None;
+    }
+    let does = album::read(&format!("इसे {text}"))?.does;
+    let is_short = matches!(
+        does,
+        Does::Open(Which::It) | Does::Delete(Which::It) | Does::Use(_, Which::It)
+    );
+    is_short.then_some(Said::Does(does))
 }
 
 /// "Send it to Mara". Here it can also be "number 2", and whoever sends it only hears of the one that is then on the clipboard.
@@ -145,7 +164,9 @@ fn of_window(text: &str) -> Option<Said> {
         .collect();
     let without_the: Vec<_> = words.iter().copied().filter(|it| *it != "the").collect();
     Some(match without_the[..] {
-        ["undo"] | ["bring" | "take" | "put", "it" | "them" | "that", "back"] => Said::Undo,
+        ["undo"] | ["bring" | "put", "it" | "them" | "that", "back"] | ["take", "them", "back"] => {
+            Said::Undo
+        }
         ["close", ref what @ ..] if what.iter().all(|word| IT.contains(word)) => Said::Close,
         ["open", "a", "file"] | ["open", "file"] | ["open", "another", "file"] => Said::OpenFile,
         ["select" | "choose", "everything" | "all"]
@@ -153,7 +174,7 @@ fn of_window(text: &str) -> Option<Said> {
         | ["select" | "choose", "all", "of", "them" | "these"] => Said::Choose(Which::Shown),
         ["select" | "choose", "nothing" | "none"] | ["let", "go"] => Said::LetGo,
         ["save"] => Said::Save(Which::It, SaveAs::default()),
-        _ if takes_back(text) => Said::UndoThat,
+        _ if takes_back(text) || surely_goes_back(&text.into()) => Said::UndoThat,
         _ if editor::wants_the_other(text) => Said::TheOther,
         _ => Said::Turn(turn(&without_the).or_else(|| scrolls(text))?),
     })
@@ -272,6 +293,7 @@ fn saves_film(words: &str) -> Option<SaveFilm> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openctrl_core::album::Kind;
     use openctrl_core::editor::Format;
     use openctrl_core::film;
 
@@ -303,7 +325,13 @@ mod tests {
             ("close my pictures", Said::Close),
             ("undo", Said::Undo),
             ("undo that", Said::UndoThat),
+            ("take that back", Said::UndoThat),
+            ("take it back", Said::UndoThat),
+            ("इसे वापस लो", Said::UndoThat),
+            ("அதை திரும்ப எடு", Said::UndoThat),
+            ("அதை undo பண்ணு", Said::UndoThat),
             ("bring it back", Said::Undo),
+            ("take them back", Said::Undo),
             ("open a file", Said::OpenFile),
         ] {
             assert_eq!(said(text), Some(means), "{text}");
@@ -515,5 +543,74 @@ mod tests {
         assert_eq!(read(&wish), Some(Said::Does(Does::Delete(Which::It))));
         let wish = Wish::spoken("दूसरी वाली खोलो", None);
         assert_eq!(read(&wish), Some(Said::Does(Does::Open(two()))));
+    }
+
+    /// Nobody has to say which one if one is chosen, and the AI would look for something to delete in the app behind the library.
+    #[test]
+    fn what_deletes_and_names_nothing_is_never_for_another_app() {
+        let delete = |which| Some(Said::Does(Does::Delete(which)));
+        for text in [
+            "हटाओ",
+            "हटा दो",
+            "उसे हटाओ",
+            "நீக்கு",
+            "அழி",
+            "அதை நீக்கு",
+            "hatao",
+            "get rid of it",
+        ] {
+            assert_eq!(said(text), delete(Which::It), "{text}");
+        }
+        for text in [
+            "सब हटाओ",
+            "सब हटा दो",
+            "सब कुछ हटाओ",
+            "सारे हटाओ",
+            "सभी को हटाओ",
+            "सबको डिलीट करो",
+            "sab hatao",
+            "எல்லாம் நீக்கு",
+            "எல்லாத்தையும் அழி",
+            "get rid of them",
+            "delete those",
+            "delete all of it",
+        ] {
+            assert_eq!(said(text), delete(Which::Shown), "{text}");
+        }
+        for (text, kind) in [
+            ("delete the pictures", Kind::Picture),
+            ("delete all my pictures", Kind::Picture),
+            ("delete every video", Kind::Video),
+            ("सारी तस्वीरें हटाओ", Kind::Picture),
+            ("எல்லா படத்தையும் நீக்கு", Kind::Picture),
+        ] {
+            let search = Search {
+                kind: Some(kind),
+                ..Search::default()
+            };
+            assert_eq!(said(text), delete(Which::Found(search)), "{text}");
+        }
+        for text in [
+            "delete the text",
+            "delete the last line",
+            "delete all mails",
+            "चिट्ठी हटाओ",
+        ] {
+            assert_eq!(said(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_verb_alone_is_about_the_chosen_one_in_every_language() {
+        for (text, means) in [
+            ("खोलो", Does::Open(Which::It)),
+            ("उसे खोलो", Does::Open(Which::It)),
+            ("திற", Does::Open(Which::It)),
+            ("அதை திற", Does::Open(Which::It)),
+            ("कॉपी करो", Does::Use(Use::Copy, Which::It)),
+        ] {
+            assert_eq!(said(text), Some(Said::Does(means)), "{text}");
+        }
+        assert_eq!(said("show"), None);
     }
 }

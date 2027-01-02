@@ -2,11 +2,16 @@
 
 mod agents;
 mod apps;
+mod before;
 mod beside;
+mod between;
 mod early;
 mod filming;
 pub mod numbers;
 mod opening;
+mod playing;
+mod stopping;
+mod sums;
 pub mod taking;
 
 use crate::ending::{answer, hint, problem, with_what_waits};
@@ -15,16 +20,16 @@ use crate::job::{Ended, Job, Tools};
 use crate::services::{LastAgent, about_ai};
 use agents::Agents;
 use apps::{Apps, Known};
+use before::{Before, JUST_DONE, MOST_BEFORE, Worked, undoes};
 use early::Early;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use numbers::Numbers;
-use openctrl_core::action::Dial;
 use openctrl_core::answer::ByVoice;
 use openctrl_core::local::{self, Local};
 use openctrl_core::screen::{InFront, Signal, Trouble};
-use openctrl_core::short::{Short, goes_on_playing};
+use openctrl_core::short::Short;
 use openctrl_core::taking::Take;
-use openctrl_core::task::{Earlier, End};
+use openctrl_core::task::End;
 use openctrl_core::touch::{self, Touch, Typed, says_no_thanks};
 use openctrl_core::{
     Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Weight, Wish,
@@ -32,6 +37,7 @@ use openctrl_core::{
 };
 use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Finished, Show, Suggestion};
 use opening::{LONGEST_OPENING, Opening, is_there, open, open_app, opened};
+use playing::{pauses_something, plays, says_pause};
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -59,6 +65,8 @@ pub trait System: Send + Sync + 'static {
     fn plays(&self) -> bool;
     /// The names of the AIs that the person has used.
     fn used_ais(&self) -> Vec<String>;
+    /// The language that the person chose for the computer, such as "en-IN", if anybody knows it.
+    fn language(&self) -> Option<String>;
 }
 
 pub struct LocalEngine<S> {
@@ -92,6 +100,8 @@ struct Task {
     next: VecDeque<Next>,
     /// They only said that the last command was wrong. What they say next is what they want instead.
     instead: Option<(SystemTime, Wish)>,
+    /// When they chose how openctrl shall decide while a task ran. Nothing if they have said something else since.
+    chose_beside: Option<SystemTime>,
     /// What they asked for before that.
     before: Vec<Before>,
     /// A task that ended early, with its number. Then a short command came in between, and it can still go on after that.
@@ -102,8 +112,6 @@ struct Task {
     began: u64,
     /// What the sentence that they are saying has begun already.
     early: Early,
-    /// The last thing that they said came with its meaning in English, which the AI gets too. Nobody knows it before the end.
-    brings_english: bool,
     /// When the last command was over.
     over_since: Option<Instant>,
     /// What was in front when they began to speak, until their next command. Nothing if openctrl was still at work then.
@@ -133,63 +141,6 @@ impl LastCall {
     }
 }
 
-/// A command that is over.
-struct Before {
-    number: u64,
-    /// By the clock, because no other time goes on while the computer sleeps.
-    since: SystemTime,
-    earlier: Earlier,
-    worked: Worked,
-    /// The words are a text that was written.
-    wrote: bool,
-    /// The Return key did something that the undo keys cannot take back.
-    entered: bool,
-    /// As `Ended` has it.
-    only_moved: bool,
-}
-
-impl Before {
-    fn did_nothing(&self) -> bool {
-        self.worked != Worked::Perhaps && self.earlier.end.did_nothing()
-    }
-}
-
-/// What came of a command that needs no AI.
-#[derive(Clone, Copy, PartialEq)]
-enum Worked {
-    /// Or it was one for the AI, which does not begin anew.
-    Yes,
-    /// Nothing was done.
-    No,
-    /// Some of it was done, or all of it.
-    Perhaps,
-    /// It was a recording, or would have been one. Only words that say so begin one.
-    Recording,
-}
-
-impl Worked {
-    fn of(ended: &Ended, needed_no_ai: bool) -> Worked {
-        match needed_no_ai && !taking::has_worked(ended) {
-            true if ended.in_part => Worked::Perhaps,
-            true => Worked::No,
-            false => Worked::Yes,
-        }
-    }
-}
-
-const PERHAPS_DONE: &str =
-    "Part of it may have been done already. Say the command itself once more";
-
-impl Before {
-    fn is_recent(&self) -> bool {
-        self.is_within(STILL_MEANT)
-    }
-
-    fn is_within(&self, time: Duration) -> bool {
-        self.since.elapsed().is_ok_and(|ago| ago < time)
-    }
-}
-
 /// What the person wants as soon as the command before it is over.
 struct Next {
     wish: Wish,
@@ -211,10 +162,6 @@ enum Begun {
     HowTo(String),
 }
 
-/// Like a talk that goes on. After a longer time, nobody means what was said before, and more would only make each command slower
-/// and dearer. It is never written to the disk.
-const STILL_MEANT: Duration = Duration::from_secs(60 * 60);
-const MOST_BEFORE: usize = 12;
 /// So long after a call, "stop" is meant for the agent if nothing else runs.
 const AGENT_THINKS: Duration = Duration::from_secs(2 * 60);
 /// "No, the other one", "don't delete it"
@@ -237,8 +184,6 @@ fn takes_back(wish: &Wish) -> bool {
 
 /// So long after "no", the next words can say what they want instead.
 const SAYS_IT_NEXT: Duration = Duration::from_secs(60);
-/// Later, "undo that" is more likely about their own work.
-const JUST_DONE: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Default)]
 enum Now {
@@ -317,9 +262,8 @@ impl<S: System> LocalEngine<S> {
         let known = self.known_apps();
         Box::new(move |wish| {
             let mut now = lock(&task);
-            match wish.spoken {
-                true => now.brings_english = wish.english.is_some(),
-                false => now.early = Early::default(),
+            if !wish.spoken {
+                now.early = Early::default();
             }
             let number = now.number + 1;
             let numbered = now.has_the_number(wish);
@@ -390,9 +334,11 @@ impl<S: System> LocalEngine<S> {
     fn is_a_half(&self, task: &Task, wish: &Wish) -> bool {
         let known = self.known_apps().unwrap_or_default();
         let meant = |wish: &Wish| meant(wish, &known.apps);
+        // "Write down", and then "12 plus 30".
+        let can_be_one = |it: Meaning| matches!(it, Meaning::Unknown | Meaning::Sum(_));
         let mut waiting = task.next.iter().map(|next| meant(&next.wish)).rev();
-        waiting.next() == Some(Meaning::Unknown)
-            && meant(wish) == Meaning::Unknown
+        waiting.next().is_some_and(can_be_one)
+            && can_be_one(meant(wish))
             && !waiting.any(|it| matches!(it, Meaning::Touch(Touch::Type(..))))
     }
 }
@@ -427,6 +373,10 @@ impl<S: System> Engine for LocalEngine<S> {
             | Meaning::Touch(
                 Touch::Keys(..) | Touch::Type(..) | Touch::ShowNumbers | Touch::ShowGrid,
             ) => Some(meant(sentence(text), COMPUTER)),
+            Meaning::Sum(sum) => {
+                let answer = sum.answer(self.system.language().as_deref());
+                answer.map(|answer| meant(answer, COMPUTER))
+            }
             _ => None,
         };
         let found = suggest(text, apps).into_iter();
@@ -456,18 +406,8 @@ impl<S: System> Engine for LocalEngine<S> {
         let failed = wish.says_again().then(|| task.what_failed()).flatten();
         let wish = failed.as_ref().unwrap_or(wish);
         if task.is_about_what_plays(wish) {
-            let (system, begins) = (self.system.clone(), self.begins());
-            let plain = wish.clone();
-            // "Continue" itself would bring back the task.
-            let music = Wish {
-                words: "play or pause the music".into(),
-                english: None,
-                ..wish.clone()
-            };
-            // One key does both, so it is right only while nothing plays. The system can take a moment to say so, and this thread
-            // draws the window.
-            std::thread::spawn(move || begins(if system.plays() { &plain } else { &music }));
-            return;
+            drop(task);
+            return self.plays_on(wish);
         }
         let short = wish.short();
         let is_recent = task.before.last().is_some_and(Before::is_recent);
@@ -519,6 +459,9 @@ impl<S: System> Engine for LocalEngine<S> {
         let mut task = lock(&self.task);
         if action == Action::Stop {
             task.next.clear();
+            if let Some(stopped) = task.stops_what_has_just_ended() {
+                return task.show(only_says(stopped));
+            }
         }
         // Whatever comes next, the same button never counts twice.
         match (std::mem::take(&mut task.now), action) {
@@ -647,36 +590,12 @@ impl<S: System> Engine for LocalEngine<S> {
         matches!(&lock(&self.task).now, Now::Working(buttons) if buttons.wait())
     }
 
+    fn answers_between(&self, wish: &Wish) -> bool {
+        self.decides_otherwise(wish)
+    }
+
     fn add(&self, wish: &Wish) -> bool {
-        match wish.short() {
-            Some(Short::Stop) => {
-                self.press(Action::Stop); // if it has just ended by itself, that is what they wanted, too
-                return true;
-            }
-            Some(Short::Afresh) if self.is_working() => {
-                self.press(Action::Stop);
-                let mut task = lock(&self.task);
-                task.wish = None;
-                task.forget();
-                return true;
-            }
-            _ => {}
-        }
-        let mut task = lock(&self.task);
-        let taken_back = takes_back(wish).then(|| task.all_that_waits()).flatten();
-        let with_that = taken_back.map(|mut all| {
-            all.add(wish);
-            all
-        });
-        let wish = with_that.as_ref().unwrap_or(wish);
-        let added = matches!(&task.now, Now::Working(buttons) if buttons.add(wish));
-        if added && with_that.is_some() {
-            task.next.clear();
-        }
-        if added && let Some(all) = &mut task.wish {
-            all.add(wish);
-        }
-        added
+        self.hears_between(wish)
     }
 
     fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {
@@ -747,6 +666,21 @@ impl Worker {
             std::thread::sleep(patience);
             opened(&task, number, None);
         });
+    }
+
+    /// The AI gets it. `no` is what they said right before, if they say now what they want instead.
+    fn thinks_about(&self, task: &Arc<Mutex<Task>>, number: u64, wish: &Wish, no: Option<Wish>) {
+        let Some(mut all) = no else {
+            return self.work(task, number, Job::new(wish.clone()));
+        };
+        all.add(wish);
+        {
+            let mut task = lock(task);
+            if task.number == number {
+                task.wish = Some(all.clone());
+            }
+        }
+        self.work(task, number, Job::new(all).corrects());
     }
 
     fn work(&self, task: &Arc<Mutex<Task>>, number: u64, mut job: Job) {
@@ -940,6 +874,9 @@ impl Task {
         self.over(End::nothing()); // what was done of it follows when it has really ended
         let last = std::mem::take(&mut self.now);
         let no = self.instead.take();
+        if !undoes(wish) {
+            self.chose_beside = None;
+        }
         // Nobody looks at the one before any more, so it must not go on by itself.
         if let Now::Working(buttons) = &last {
             buttons.press(Action::Stop);
@@ -953,8 +890,8 @@ impl Task {
             return Begun::HowTo(how.into());
         }
         if let Now::Finished = last
-            && matches!(wish.short(), Some(Short::Stop | Short::Wait))
-            && !pauses_something(wish)
+            && (matches!(wish.short(), Some(Short::Stop | Short::Wait)) && !pauses_something(wish)
+                || self.names_an_agent_to_stop(wish))
             && let Some(stopped) = self.stops_the_agents()
         {
             return Begun::Says(stopped.into());
@@ -1011,38 +948,6 @@ impl Task {
         Begun::Says(says.into())
     }
 
-    fn has_agent(&self) -> bool {
-        let mut agents = self.agents.values();
-        agents.any(|agent| agent.is_within(AGENT_THINKS))
-    }
-
-    /// All of them, if one may be about to go on: nobody can tell which one the person means. Gives back what to say then.
-    fn stops_the_agents(&mut self) -> Option<String> {
-        if !self.has_agent() {
-            return None;
-        }
-        self.agents_stopped = Some(Instant::now());
-        let agents = std::mem::take(&mut self.agents).into_values();
-        let mut names: Vec<_> = agents.map(|agent| agent.name).collect();
-        names.sort_unstable();
-        names.dedup();
-        Some(match &names[..] {
-            [name] => format!("Stopped. {name} does nothing more until you allow it"),
-            _ => "Stopped. Your coding agents do nothing more until you allow them".into(),
-        })
-    }
-
-    /// "Pause the music", and then "continue". A task that stopped long before stays as it is.
-    fn is_about_what_plays(&self, wish: &Wish) -> bool {
-        let pauses = |last: &Before| {
-            let meant = meant(&last.earlier.wish, &[]);
-            let is_it = matches!(meant, Meaning::Do(Local::Adjust(Dial::PlayOrPause)));
-            is_it && last.is_recent()
-        };
-        let is_free = matches!(self.now, Now::Finished);
-        is_free && goes_on_playing(wish.in_english()) && self.before.last().is_some_and(pauses)
-    }
-
     /// Nothing if there is none, or if nobody means it any more.
     fn go_on_with_what_was_left(&mut self) -> Option<Box<Job>> {
         let (number, job) = self.left.take()?;
@@ -1054,22 +959,6 @@ impl Task {
         Some(job)
     }
 
-    /// It is not over after all.
-    fn take_back(&mut self, number: u64) -> Option<Before> {
-        let is_it = |before: &Before| before.number == number;
-        let place = self.before.iter().rposition(is_it)?;
-        Some(self.before.remove(place))
-    }
-
-    /// A new command ended it, and only now it is known what it had done until then. Whoever is told only that it is not
-    /// finished does everything once more.
-    fn ended_late(&mut self, number: u64, end: End) {
-        let mut before = self.before.iter_mut().rev();
-        if let Some(before) = before.find(|before| before.number == number) {
-            before.earlier.end = end;
-        }
-    }
-
     fn forget(&mut self) {
         self.before.clear();
         self.next.clear();
@@ -1077,117 +966,6 @@ impl Task {
         self.typed = None;
         self.lately.forget();
     }
-
-    /// Whether the last thing that the person was told is a question.
-    fn asked_back(&self) -> bool {
-        let last = self.before.last();
-        last.is_some_and(|last| last.is_recent() && last.earlier.end.asks())
-    }
-
-    /// How to answer an app that asks something, if they were told that last.
-    fn app_asks(&self) -> Option<&str> {
-        let last = self.before.last().filter(|last| last.is_recent())?;
-        let end = &last.earlier.end;
-        end.app_asks().then(|| end.text())
-    }
-
-    fn over(&mut self, end: End) {
-        self.ended(end, Worked::Yes);
-    }
-
-    /// A command that needs no AI did not work.
-    fn failed(&mut self, end: End) {
-        self.ended(end, Worked::No);
-    }
-
-    /// What "try again" is about, if it is only that. A task that ended in the middle goes on with these words.
-    fn what_failed(&mut self) -> Option<Wish> {
-        let is_free = matches!(self.now, Now::Finished);
-        let last = self.before.last().filter(|_| is_free)?;
-        if last.worked != Worked::No || !last.is_recent() {
-            return None;
-        }
-        Some(self.before.pop()?.earlier.wish)
-    }
-
-    /// The command that openctrl has just done something for.
-    fn last_done(&self) -> Option<&Before> {
-        let just_now = self.before.iter().rev();
-        let mut just_now = just_now.take_while(|it| it.is_within(JUST_DONE));
-        just_now.find(|it| it.has_done_something())
-    }
-
-    /// What "undo that" is about, if openctrl has just done something. Otherwise they mean what they did themselves.
-    fn what_was_done(&self, apps: &[App]) -> Option<Touch> {
-        let last = self.last_done()?;
-        let by_keys = match meant(&last.earlier.wish, apps) {
-            // As if they had begun with "type".
-            _ if last.wrote => Touch::Type(String::new(), None).taken_back_by(),
-            _ if last.entered => None,
-            Meaning::Touch(touch) => touch.taken_back_by(),
-            _ => None,
-        };
-        Some(by_keys.unwrap_or(Touch::TakeBack))
-    }
-
-    /// What they asked for then, as long as nothing was done about it since. Otherwise it may be gone already, and the same words
-    /// fit something else too.
-    fn is_to_be_taken_back(&self) -> Option<String> {
-        let last = self.last_done()?;
-        let mut done = self.before.iter().rev();
-        let newest = done.find(|it| !it.did_nothing())?;
-        let is_newest = newest.number == last.number;
-        is_newest.then(|| last.earlier.wish.in_english().to_owned())
-    }
-
-    /// Why "try again" does nothing now. Nothing if it does.
-    fn is_not_repeated(&self) -> Option<&'static str> {
-        match self.before.last().filter(|last| last.is_recent())?.worked {
-            Worked::Perhaps => Some(PERHAPS_DONE),
-            Worked::Recording => Some(filming::SAY_IT_WHOLE),
-            Worked::Yes | Worked::No => None,
-        }
-    }
-
-    fn ended(&mut self, end: End, worked: Worked) {
-        let Some(wish) = self.wish.take() else { return };
-        self.over_since = Some(Instant::now());
-        let ago = Duration::ZERO;
-        self.before.push(Before {
-            number: self.number,
-            since: SystemTime::now(),
-            earlier: Earlier { wish, end, ago },
-            worked,
-            wrote: false,
-            entered: false,
-            only_moved: false,
-        });
-        let old = self.before.len().saturating_sub(MOST_BEFORE);
-        self.before.drain(..old);
-    }
-
-    /// What the next command may go on from.
-    fn just_before(&self, now: SystemTime) -> Vec<Earlier> {
-        let before = self.before.iter().filter_map(|before| {
-            Some(Earlier {
-                ago: now.duration_since(before.since).ok()?,
-                ..before.earlier.clone()
-            })
-        });
-        before.filter(|earlier| earlier.ago < STILL_MEANT).collect()
-    }
-}
-
-/// A film without sound seems to be nothing that plays.
-fn says_pause(wish: &Wish) -> bool {
-    wish.in_english().to_lowercase().contains("pause")
-}
-
-/// Whether they say what to pause. Without a task, that is something else, such as a film.
-fn pauses_something(wish: &Wish) -> bool {
-    let words = wish.in_english().to_lowercase();
-    let mut things = ["it", "this", "that"].iter();
-    things.any(|thing| words.contains(&format!("pause {thing}")))
 }
 
 /// With what they asked for in the meantime. If that is nothing, they see how this one ended.
@@ -1225,8 +1003,13 @@ fn start<S: System>(
     if lock(task).early.has_opened(&meaning) {
         return is_there(task, number, &meaning);
     }
+    lock(task).early.ends_for(&meaning);
     if let Some(job) = taking::comes_first(wish, &meaning, worker, task) {
         return worker.work(task, number, job);
+    }
+    if lock(task).takes_choice_back(wish) {
+        lock(task).chose_beside = None; // once
+        return worker.work(task, number, Job::chooses_as_before(wish.clone()));
     }
     let scene = match meaning {
         Meaning::Open(app) => {
@@ -1251,12 +1034,18 @@ fn start<S: System>(
             None,
         )
         .into(),
+        Meaning::Do(Local::Playing(wanted)) => {
+            return plays(system, worker, task, number, wish, no, wanted);
+        }
         Meaning::Do(local) => return worker.work(task, number, Job::local(wish.clone(), local)),
         Meaning::Take(take) => return worker.work(task, number, worker.takes(wish.clone(), take)),
         Meaning::Record(film) => {
             return worker.work(task, number, worker.records(wish.clone(), film, known));
         }
         Meaning::Find(find) => return taking::finds(task, number, find),
+        Meaning::Sum(sum) => {
+            return sums::works_out(&**system, worker, task, number, wish, no, &sum);
+        }
         Meaning::Touch(touch) => {
             let is_about_the_last = touch::takes_back(wish.in_english());
             let (agent, last, before) = match lock(task) {
@@ -1279,24 +1068,15 @@ fn start<S: System>(
             ))
         }
         Meaning::Unknown => {
-            // What was wrong before is not about openctrl itself.
-            if let (None, Some(about)) = (&no, about_ai(wish, &system.used_ais())) {
+            // What was wrong before is not about openctrl itself, unless they chose something right before.
+            let is_for_itself = no.is_none() || lock(task).chose_a_way_last();
+            if let Some(about) = about_ai(wish, &system.used_ais()).filter(|_| is_for_itself) {
                 return worker.work(task, number, Job::about_ai(wish.clone(), about));
             }
             if wish.spoken {
                 system.not_understood();
             }
-            let Some(mut all) = no else {
-                return worker.work(task, number, Job::new(wish.clone()));
-            };
-            all.add(wish);
-            {
-                let mut task = lock(task);
-                if task.number == number {
-                    task.wish = Some(all.clone());
-                }
-            }
-            return worker.work(task, number, Job::new(all).corrects());
+            return worker.thinks_about(task, number, wish, no);
         }
     };
     let mut task = lock(task);
@@ -1352,6 +1132,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[cfg(test)]
 pub mod tests {
+    use super::before::{PERHAPS_DONE, STILL_MEANT};
     use super::*;
     use crate::job::tests::{FakeTools, press};
     use futures::StreamExt;
@@ -1359,9 +1140,14 @@ pub mod tests {
     use openctrl_core::It;
     use openctrl_core::ai::{Step as AiStep, Thought};
     use openctrl_core::sketch::{Board, OnScreen, Sketch};
+    use openctrl_core::task::Earlier;
     use std::path::PathBuf;
 
+    mod deciding;
     mod early;
+    mod playing;
+    mod sums;
+    mod ways;
 
     /// Opens nothing, but writes down what it should have opened. The test decides when and how that ends.
     #[derive(Default)]
@@ -1376,6 +1162,7 @@ pub mod tests {
         asked_on: Mutex<Vec<std::thread::ThreadId>>,
         pub not_understood: Mutex<usize>,
         plays: Mutex<bool>,
+        language: Mutex<Option<String>>,
     }
 
     /// One from the long list of services.
@@ -1388,6 +1175,10 @@ pub mod tests {
 
         fn used_ais(&self) -> Vec<String> {
             vec![USED.into()]
+        }
+
+        fn language(&self) -> Option<String> {
+            self.language.lock().unwrap().clone()
         }
 
         fn installed(&self) -> Vec<App> {
@@ -1533,11 +1324,11 @@ pub mod tests {
     #[test]
     fn spoken_words_that_are_no_command_are_told() {
         for (wish, told) in [
-            (Wish::spoken("keezhe scroll pannu", None), 1),
+            (Wish::spoken("keezhe enna irukku", None), 1),
             (Wish::spoken("open calculator", None), 0),
             (Wish::spoken("scroll down", None), 0),
             (Wish::spoken("stop", None), 0),
-            ("keezhe scroll pannu".into(), 0),
+            ("keezhe enna irukku".into(), 0),
         ] {
             let engine = LocalEngine::new(FakeSystem::default(), FakeTools::default());
             engine.apps.wait();
@@ -3629,11 +3420,45 @@ pub mod tests {
             says("Unmute it.", Some(vec![])),
             "Do you mean your call or the sound?"
         );
-        for words in ["unmute me", "mute myself", "mute my mic"] {
+        for words in [
+            "unmute me",
+            "mute myself",
+            "mute my mic",
+            "I'm in a meeting, mute",
+            "call aa raha hai mute karo",
+            "turn off mute",
+            "mute off karo",
+        ] {
             assert_eq!(says(words, call()), "Do you mean your call or the sound?");
         }
-        assert_eq!(says("mute the sound", call()), "The sound is off");
+        for words in ["mute the sound", "mute the computer completely"] {
+            assert_eq!(says(words, call()), "The sound is off");
+        }
+        assert_eq!(says("I'm in a meeting, mute", None), "The sound is off");
         assert_eq!(says("louder", call()), "Louder");
+    }
+
+    /// The sound of the computer, or the microphones of the others. Only whoever looks at the window can tell.
+    #[test]
+    fn mute_all_is_for_the_ai_in_a_call() {
+        let says = |words: &str, call: Option<Vec<String>>, no_ai: bool| {
+            let tools = FakeTools::saying([vec![AiStep::Say("I pressed Mute all.".into())]]);
+            *tools.0.call.lock().unwrap() = call;
+            *tools.0.no_ai.lock().unwrap() = no_ai;
+            Desk::with(tools, words).next()
+        };
+        let call = || Some(vec!["com.example.call".to_string()]);
+        for words in ["mute all", "Mute everything.", "unmute everything"] {
+            for no_ai in [false, true] {
+                let end = says(words, call(), no_ai);
+                assert!(
+                    !format!("{end:?}").contains("The sound is"),
+                    "{words}: {end:?}"
+                );
+            }
+        }
+        let end = says("mute all", None, false);
+        assert!(format!("{end:?}").contains("The sound is off"), "{end:?}");
     }
 
     /// To look for the file costs half a minute, and openctrl knows where it is.

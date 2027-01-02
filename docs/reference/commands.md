@@ -31,6 +31,7 @@ what you want to do and without the fine print: [Everything you can say](../guid
 - [While the computer plays sound](#while-the-computer-plays-sound)
 - [openctrl itself](#openctrl-itself)
 - [Which AI, and how hard it thinks](#which-ai-and-how-hard-it-thinks)
+- [Who decides](#who-decides)
 - [Indian languages](#indian-languages)
 - [Suggestions while you type](#suggestions-while-you-type)
 - [What is never a command](#what-is-never-a-command)
@@ -68,7 +69,7 @@ A sentence goes down this list and stops at the first place that knows it.
 | 8 | "Open the browser": the browser that you have chosen in your system | yes | yes |
 | 9 | [Your folders](#your-folders), [sound, windows, screenshots, scrolling](#sound-brightness-music-and-colors) | yes | yes |
 | 10 | [Typing, changing, numbers, keys, choosing, clicking](#click-and-choose-by-name) | yes | yes |
-| 11 | [A screenshot of an app](#screenshots), [ending](#close-or-end-an-app), closing, opening | yes | yes |
+| 11 | [A screenshot of an app](#screenshots), [ending](#close-or-end-an-app), closing, opening, then [everyday words](#everyday-words) and [sums](#sums) | yes | yes |
 | 12 | [Which AI, and how hard it thinks](#which-ai-and-how-hard-it-thinks) | yes | yes |
 | 13 | The next sentence of a text that openctrl has just typed for you | no | yes |
 | 14 | A task that openctrl has [remembered](../guide/saved-tasks.md) | yes | yes |
@@ -93,7 +94,8 @@ A sentence goes down this list and stops at the first place that knows it.
 | Typed, or spoken and understood on this computer | The words as they are | |
 | Spoken and understood by the speech service, not in English | The English meaning that the service gives | Your own words |
 
-- The patterns are in English. A few also exist in [Indian languages](#indian-languages).
+- The patterns are in English. Opening, closing, stopping and [everyday orders](#everyday-orders) also exist in [Indian
+  languages](#indian-languages).
 - `type`, `replace` and the other commands that write are never taken from a translation, because the words would not be yours. They
   are taken from your own words, and if those are not known, the AI gets the sentence.
 
@@ -105,6 +107,13 @@ A command is tried as it is first, and then once more without these words.
 |---|---|
 | Before a command, any number of them | please, kindly, hey, hi, hello, ok, okay, now, so, just, also, and, then, yes, no, well, um, uh, actually, let's, can you, could you, would you, will you, can we, can I, I want to, I want you to, I need to, I need you to, I would like to, I would like you to, I'd like to, I'd like you to, I wanna, go ahead and, try to, help me, next, quickly, first, again, wait, sorry, excuse me, I said, would you mind, do you mind |
 | Behind a command, any number of them | please, for me, now, right now, thanks, thank you, quickly, ok, okay, if you can, if you could |
+
+"Can I" and "can we" before close, quit, exit, kill, force, end, delete, remove, erase, clear, discard, throw, cut, save, replace,
+print, undo, redo or send is a question, and the AI answers it: "can I close this?". "Can we stop the music" is an order. So is
+everything with "can you".
+
+If the translation of what you said begins with "don't", "do not" or "never", or is such a question, the AI gets it, whatever your
+own words look like.
 
 Besides, some words are ignored anywhere in a sentence, but only in these groups:
 
@@ -142,13 +151,23 @@ How `NAME` is matched. The first line that finds something counts:
 | 2 | The same without spaces, or with an "s" more or less at the end | "photo" for Photos, "voice memo" for VoiceMemos |
 | 3 | The words stand side by side in the name | "code" for "Some Code Editor" |
 | 4 | As 3, with an "s" more or less | |
+| 5 | Words in the name have the same letters, without spaces, hyphens and apostrophes, and only one app fits | "sketch barn" for "Some Sketchbarn 2027", "tuneshed" for Tune Shed, "what's new" for Whatsnew |
+| 6 | It is a short form that everybody uses, and only one app fits: `calc` for calculator, `prefs` for preferences | "calc" for Calculator |
 
+- If more than one app fits in line 5 or 6, openctrl does not ask but gives the sentence to the AI.
+- Without `open`, the whole name has to be said, and as in line 5 it may be parted in another way: "note well" for Notewell.
 - Before the name, `up`, `the` and `my` can stand. `app`, `application` or `program` can stand before or behind it, also with
   `called` or `named`: "open the app called calculator". `a` and `an` count only before one of these words: "open an app called
   notes".
 - These 14 words mean a thing in the window, and not an app, if `the`, `this`, `that` or `my` stands before them: link, file,
   folder, image, picture, video, document, attachment, message, email, chat, note, tab, page, and the same with an "s". "Open the
   link" goes to the AI. With `my` and an "s" it is the app: "open my notes". An app that is called exactly so always opens.
+- The same with these 7, but only without an "s", because the app is called after many of them: photo, contact, book, map, reminder,
+  shortcut, team. "Open the photo" is for the AI, and "open the photos" opens the app. So does "open photo".
+- These words alone open no app that only has them in its name: image, time, access, store, app, apps, page, screenshots, contact,
+  book, map, reminder, shortcut, team. So "open image" does not open an Image Viewer.
+- `close` and `start` with `[the | my | this] music | song | songs | track` are about what plays, like "stop the music", also if an
+  app is called Music. `open`, `quit` and "close the music app" mean the app.
 - The next command waits until the app is there. After 10 seconds it begins anyway. If the app does not come: "NAME did not open",
   the reason, and "So I did not go on from there."
 - The list of your apps is read again if it is older than 30 seconds.
@@ -252,7 +271,7 @@ Spoken in the bar, addresses are put together from their words:
 - The Finder and the Explorer are never ended: "NAME also shows your desktop, so openctrl does not end it. Say “close NAME” to
   close its windows."
 - "Close", "close it" and "close all apps" are no such command. "Close window" and "close tab" are
-  [shortcuts](#keys-and-shortcuts).
+  [shortcuts](#keys-and-shortcuts), and "close this" is one of the [everyday words](#everyday-words).
 
 ## Sound, brightness, music and colors
 
@@ -300,6 +319,8 @@ more" is one step.
 | Pattern | What it does | Answer |
 |---|---|---|
 | `play`, `play \| pause music \| song \| track`, `play or pause music` | Presses the media key for play and pause | "Pressed play or pause" |
+| `stop [playing] music \| song \| track`, `turn \| switch off music`, `music off`, `stop \| pause video \| film \| movie`, `stop playing` | The same key, but only if the computer plays sound and nobody is in a call. Otherwise the AI gets the sentence | "Pressed pause" |
+| `continue \| resume [playing] music \| song \| video \| film`, `continue playing`, `unpause music \| video`, `start playing again` | The same key, but only if the computer plays nothing and nobody is in a call. Otherwise the AI gets the sentence | "Pressed play" |
 | `[play] next song \| track`, `skip [this] song \| track` | The key for the next track | "Next song" |
 | `[play] previous song \| track` | The key for the track before | "Previous song" |
 
@@ -307,7 +328,7 @@ more" is one step.
 - On Windows, openctrl first asks the players that Windows shows beside the volume. It pauses each one that plays. If none does,
   the one that was used last goes on. Only if no player takes that, it presses the key.
 - `pause` alone is the short word [wait](#short-words). If nothing runs: "Nothing is running. Say “press space” to pause a video".
-- If playing or pausing was your last command, up to an hour ago, and nothing plays, then "continue", "resume" and "keep playing"
+- If playing, pausing or stopping was your last command, up to an hour ago, and nothing plays, then "continue", "resume" and "keep playing"
   press that key again. After "next song" they do not.
 
 ### Dark mode
@@ -417,14 +438,18 @@ Only while you choose an area or a window.
 | "with the pointer", "without the pointer", "in five seconds", "no wait" | The switches |
 | "then copy it", "then save it", "then edit it" | What comes afterwards |
 | "make it a video", "with my voice", "without the camera", "make it a picture" | For a recording, and back |
+| "only sound", "only my voice", "only the sound of the computer", "without a picture" | For a recording without a picture. "Record only my voice" begins it at once, and "record only sound" begins with both sounds, except for one that you have turned off in the bar |
 | "take it", "now", "done", "start", "copy it", "save it" | Takes it |
-| "undo", "cancel", "stop" | One word back, or nothing is taken |
+| "undo", "cancel", "stop" | One word back, or nothing is taken. Also in the same sentence: "take it, cancel" takes nothing |
+
+"Call this my report picture" keeps what is chosen now under that name, and so does "keep this as my report picture".
 
 ### In the editor
 
-Only while the editor is in use. Otherwise "bigger" and "close" mean something else. What a mark belongs to is a name that stands in
-the picture, a place such as "the top right corner", or "number 5" from the list of marks. Words that a mark shows can stand in
-quotes.
+Only while the editor is in use. Otherwise "bigger" and "close" mean something else. Only an order that begins with `blur` or
+`pixelate` brings the editor back from behind another app, within 5 minutes after it was used last. What a mark belongs to is a name
+that stands in the picture, a place such as "the top right corner", or "number 5" from the list of marks. Words that a mark shows
+can stand in quotes.
 
 | Order | You say |
 |---|---|
@@ -448,6 +473,11 @@ quotes.
 - "Send it to NAME" gives your AI the task to send it, and "put it on slide 2" the task to change that slide. "Insert it" and a mere
   "send" paste it where you worked before, and send nothing. What is said before it is done first, and if that is not for the picture,
   as in "make a presentation about boats and send it to Mara", the whole sentence goes to your AI and the picture to nobody.
+- A story, a poem, a letter, a mail or a message is never written onto the picture, in no language: "write a long story about a boat",
+  "एक चिट्ठी लिखो" and "மீராவுக்கு ஒரு மெயில் எழுது" go to your AI. To have such a word on the picture, put it in quotes.
+- In Hindi and Tamil the place stands beside the text: "ऊपर नमस्ते लिखो", "கீழே 'வணக்கம்' எழுது".
+- A sentence that first takes a new picture or video is about that one: "take a picture of this window and put a red arrow on Save",
+  "take a screenshot and send it to Mara". The open one stays as it is.
 - "Show in folder", "forget the original" and "delete this picture" mean the same as in the library.
 - Several orders in one sentence are one step for "undo".
 - What the editor does not understand goes to your AI once. Its answer can only be orders of this table, apart from Use, Back and
@@ -471,6 +501,8 @@ The first table works everywhere, the second only while the library is in use.
 | "copy it", "insert number 2", "print number 2", "copy the words from it" | Uses it |
 | "add the word tax to it", "take the word tax off", "show it in the folder" | |
 | "delete it", "delete numbers 1, 2 and 3", "forget the original of number 2" | The last one cannot be taken back |
+| "delete all of them", "सब हटाओ", "எல்லாத்தையும் நீக்கு" | All that are shown |
+| "delete the pictures", "delete all my videos" | If there are several, openctrl asks which one. "All of them" is an answer. Such a sentence never goes to the AI for the app behind the library |
 
 "Save number 2 as invoice", "next page", "scroll down", "open a file" and "undo" work there, too.
 
@@ -482,9 +514,12 @@ The first table works everywhere, the second only while the library is in use.
 | "take my report picture", "record my lesson video", "my report picture" | The same again. Only names that you kept count |
 | "rename my report picture to weekly picture", "forget my report picture", "show my presets" | |
 
+They also count with a picture or a video in front. There "keep this as" needs a name that ends with picture, screenshot, photo, image,
+video, recording, sound or audio, because "keep this as my soft style" is about the look of a mark.
+
 ## Videos
 
-From 0.4.0, for people only, and so far tried with made-up pictures and sound. What it is good for: [Videos](../guide/videos.md).
+From 0.4.0, for people only. How far it is tried, and what it is good for: [Videos](../guide/videos.md).
 
 ### To begin a recording
 
@@ -493,8 +528,8 @@ From 0.4.0, for people only, and so far tried with made-up pictures and sound. W
 | Part | Words |
 |---|---|
 | `VERB` | `record`, `film`, `start recording`, `make \| take \| shoot \| create a video of`, `start \| make a [screen] recording [of]` |
-| `WHAT` | `this`, `this window`, `this page`, `the [whole] screen`, `the second display`, `NAME window \| app`, `an area`, `only my voice`, `only the sound of the computer`, `what I do`, `everything that happens`. Without it, the window in front |
-| `SOURCE` | `my voice` (microphone, commentary), `the sound of the computer` (sound, audio), `the camera` (webcam, my face, me), `the pointer` (mouse, clicks), `everything`. Also `with only my voice`, `without sound` |
+| `WHAT` | `this`, `this window`, `this page`, `the [whole] screen`, `the second display`, `NAME window \| app`, `an area`, `only sound`, `only my voice`, `only the sound of the computer`, `what I do`, `everything that happens`. Without it, the window in front |
+| `SOURCE` | `my voice` (microphone, commentary), `the sound of the computer` (sound, audio), `the camera` (webcam, my face, me), `the pointer` (mouse, clicks), `everything`. Also `with only my voice`, `with only the sound of the computer`, `without sound` |
 | `THEN` | `save it`, `copy it`, `open it`. Without it, the bar offers them |
 | The countdown | 3 seconds at least, 10 minutes at most |
 
@@ -511,8 +546,9 @@ From 0.4.0, for people only, and so far tried with made-up pictures and sound. W
 Not taken: "record" alone, "record this song", "record the meeting", "record a macro", "make a video about dogs", and every sentence
 with something else in it. Nobody but you can say it: an AI, a saved task, a coding agent and "try again" begin no recording.
 
-While a task runs, the same sentences begin a recording beside it, and those of the [library](#pictures) show what is there. Only
-"record an area" has to wait.
+While a task runs, the same sentences begin a recording beside it, those of the [library](#pictures) show what is there, and "take a
+picture of this" takes one. "Record an area" has to wait, and so do a picture of an area, of a whole page or of a button, and one that
+goes to the clipboard.
 
 ### While a recording runs
 
@@ -524,8 +560,20 @@ If your voice is in it, these sentences count, alone and between two short pause
 | "go on", "continue", "continue recording", "resume recording", "start again" | It goes on |
 | "stop", "stop recording", "end the recording", "finish the video", "that is all", "I am done recording" | The end. "Stop" and Esc twice also end a task that runs |
 | "stop recording and save it", "end the recording and open it", "stop recording and send it to Mara" | The end, and then that with the video: save, copy, open, insert, send or cut it. "Stop and save it" counts as well, but beside a task and without your voice in the video it is for the task |
+| "stop recording and make a presentation about water", "stop the recording and open the calculator" | The end, and then that as an order of its own, or as more for a task that runs. If your voice is in the video, only a presentation, opening something, a picture or a recording can follow without "openctrl" before it |
 | "throw it away", "discard the recording", "delete this recording", "stop and delete it" | The end, and it goes to the trash. Not "delete the video" |
 | "remember this place", "mark this", "set a marker", "bookmark this", "marker" | A place to find again |
+
+The same in Hindi and Tamil. What is recorded can be called "रिकॉर्डिंग", "वीडियो", "ரெக்கார்டிங்", "பதிவு" or "வீடியோ":
+
+| Meaning | Hindi | Tamil |
+|---|---|---|
+| Pause | "पॉज़ करो", "रिकॉर्डिंग पॉज़ करो", "थोड़ी देर रुको", "रिकॉर्डिंग को थोड़ी देर रोको" | "பாஸ் பண்ணு", "ரெக்கார்டிங்கை பாஸ் பண்ணு", "கொஞ்ச நேரம் நிறுத்து" |
+| Go on | "जारी रखो", "रिकॉर्डिंग चालू रखो", "फिर से शुरू करो" | "தொடரு", "ரெக்கார்டிங்கை தொடரு", "மறுபடியும் ஆரம்பி" |
+| The end | "रुको", "रिकॉर्डिंग बंद करो", "वीडियो खत्म करो", "सब कुछ रोको", "बस इतना ही" | "நிறுத்து", "ரெக்கார்டிங்கை நிறுத்து", "வீடியோவை முடி", "அவ்வளவுதான்" |
+| The end, and then that | "रिकॉर्डिंग खत्म करके सेव करो", "वीडियो बंद करो और सेव करो" | "ரெக்கார்டிங்கை முடிச்சு சேமி", "வீடியோவை நிறுத்திட்டு சேமி" |
+| The end, and to the trash | "इसे फेंक दो", "रिकॉर्डिंग मिटा दो" | "இதை தூக்கி போடு", "ரெக்கார்டிங்கை நீக்கு" |
+| A place to find again | "यहाँ निशान लगाओ", "मार्कर लगाओ", "यह जगह याद रखो" | "இங்க குறி", "இதை மார்க் பண்ணு", "இந்த இடத்தை ஞாபகம் வை" |
 
 | And then | |
 |---|---|
@@ -540,13 +588,17 @@ If a task runs as well, "stop", "pause", "wait", "hold on", "go on" and "continu
 without. So is "pause" for the music that plays. Whoever names the recording means only that.
 
 Right after the end, "it", "this", "the video" and "the recording" are the one that was just kept: "cut it", "copy the video",
-"delete it", "send it to Mara", "put it on slide 2", "play it", "cut off the first second". Everything from the next part counts,
-and what the [library](#pictures) does with a video. Not "play" or "louder" alone.
+"delete it", "send it to Mara", "put it on slide 2", "insert the recording into the presentation", "वीडियो को स्लाइड 2 पर लगाओ",
+"play it", "cut off the first second", "उसे मिटा दो", "அதை திற". Everything from the next part counts, and what the
+[library](#pictures) does with a video. Not "play" or "louder" alone. "Hide" counts for what strangers may not read, such as "hide the
+address", "blur my name" and "पता छुपाओ", and for everything with a time. In one sentence with the end, it counts for anything: "stop
+recording and hide the sidebar".
 
 ### To cut a video
 
 Only while the window for cutting is in use. `TIME` is "0:12", "1 minute 20", "here", "the start", "the end", "the second marker",
-or "five seconds from here". Times are those of the recording and do not move after a cut.
+or "five seconds from here". Times are those of the recording and do not move after a cut. Only an order that cuts a time in seconds
+or minutes brings the window back from behind another app, within 5 minutes after it was used last.
 
 | Order | You say |
 |---|---|
@@ -618,6 +670,96 @@ Full screen is different on the two systems:
 - If a long answer of openctrl is shown, the spoken words scroll in that, see [Cards](#cards-and-long-answers).
 - "Scroll down to the comments" goes to the AI.
 
+## Everyday words
+
+People rarely say the short pattern of a table. These sentences mean the same as a command from above. They are looked at last, so
+nothing in the tables above changes its meaning because of them, and only a whole sentence counts.
+
+| You say | The same as |
+|---|---|
+| "zoom in a bit", "zoom in closer", "zoom in on this page", "make the page bigger" | `zoom in`. The same with `zoom out` |
+| "make the page the normal size", "zoom back to normal", "reset the zoom level", "zoom to 100 percent" | `normal size` |
+| "scroll further down", "move the page up", "go down a little" | `scroll down`, `scroll up`. "Go down" alone goes to the AI |
+| "scroll back to the top", "take me back to the top of the page", "go down to the end of this page" | `go to top`, `go to end` |
+| "go back a page", "load this page again", "refresh the page once more" | `go back`, `reload` |
+| "close this", "close this page" | The tab in a browser or a file manager, elsewhere the window in front: "Closed the tab", "Closed the window" |
+| "open that tab again", "bring back that tab", "reopen the last closed tab", "open another tab" | `reopen tab`, `new tab` |
+| "make the video full screen", "play the video in full screen", "video full screen" | Presses the only button in the window that is called "Full screen" or the like. If there is none, the AI gets the sentence |
+| "window minimize", "minimize this app", "make this window as big as possible", "go back to full screen" | `minimize`, `maximize`, `full screen` |
+| "more volume", "bring the volume up", "make the sound higher", "make the music softer", "less volume" | `louder`, `quieter` |
+| "mute everything", "put the sound on mute", "silence the laptop", "take the mute off", "sound back on" | `mute`, `unmute` |
+| "full volume", "half volume", "set the brightness to maximum" | 100 or 50 percent |
+| "volume 60, no, 45" | 45 percent. The second number counts |
+| "switch back to light mode", "dark mode again", "use dark mode", "bring back light mode" | `light mode`, `dark mode` |
+| "more brightness", "screen brighter", "bring the brightness down" | `brighter`, `darker` |
+| "go to the next song", "skip to the next track", "go back to the last song", "play the previous song again" | `next song`, `previous song` |
+| "print this out", "take a print of this", "print one copy" | `print this` |
+| "take a screen short of this window" | `take a screenshot of this window`. Speech to text often writes "short" |
+| "show the screenshot I just took" | `open screenshot` |
+
+What can stand around them:
+
+- "Please", "the", "my", "just" and "now", the words from [Words around a command](#words-around-a-command), and at the end
+  "yaar", "bhai", "bro", "na" and "da".
+- The same words twice: "louder, louder". It stays one step.
+- The reason, before or behind it, if it fits: "louder, I can't hear anything", "the text is too small, make it bigger", "mute the
+  sound, a call is coming", "reopen that tab, I closed it by mistake". "Close this, it's too loud" goes to the AI. "The phone is
+  ringing, pause" is `stop the music`: if nothing plays, nothing begins.
+
+Left to the AI, although they look alike: "zoom in a bit on the roof in the photo", "close this deal with a kind mail", "close it",
+"make it bigger", "make the letters larger, I can't see them" (that can mean the whole system), "last song", "turn off the
+video" (in a call that is the camera), "half the volume" and "turn the volume down to half" (half of what it is now, and not 50
+percent), "continue", "more", "less".
+
+## Sums
+
+openctrl works out a sum by itself if the whole sentence is one. The answer stands in the bar, such as "18% of 2,450 = 441", and the
+next command knows it: after "18 minus 23", "add 11 to that" is a task for the AI with the -5.
+
+`N` is a number: 30, 2,450, 1,00,000, 4.5, $5, 5 €, ₹1,200, Rs. 500, "twelve", "forty five".
+
+| Pattern | For example |
+|---|---|
+| `N + N`, `N * N`, also several and with brackets | "8+3+7+6", "2 * (3 + 4)" |
+| `N plus \| minus \| times \| multiplied by \| divided by N` | "18 minus 23", "12 times 4" |
+| `N - N`, `N / N`, `N x N`, with a question around them | "what is 100 - 35", "how much is 90 / 4", "7 x 8 =" |
+| `N % \| percent of N` | "18 percent of 2,450", "15% of 60" |
+| `half \| a third \| a quarter of N` | "half of 90" |
+| `add N and \| to N`, `add up \| the sum of \| the total of N, N and N` | "add 12 and 30", "add up 3, 4 and 5" |
+| `subtract N from N`, `take N away from N` | "subtract 5 from 20" |
+| `multiply N by N`, `the product of N and N`, `divide N by N` | "divide 90 by 4" |
+
+- **Questions around it:** "what is", "what's", "how much is", "calculate", "work out", "solve", "tell me", and "equals", "=", "in
+  total" at the end. The polite words from [Words around a command](#words-around-a-command) too.
+- **In Hindi and Tamil,** with digits, in their own letters or in Latin ones: "2450 का 18 प्रतिशत कितना है", "12 और 30 जोड़ो", "20
+  में से 5 घटाओ", "90 का आधा", "2450ல 18 சதவீதம் எவ்வளவு", "12 உம் 30 உம் கூட்டு", "90ல பாதி". The words stand in
+  `crates/openctrl-core/src/indian/sums.rs`. Nobody who speaks these languages has checked them yet.
+- **Exact.** openctrl reckons with whole numbers only, so 0.1 + 0.2 is 0.3. If the digits behind the point never end, or are more
+  than 12, the answer has two of them, or three that are not zero, and says so: "10 ÷ 3 = 3.33, rounded". Half goes up. Money has
+  two or none. Times and divided come before plus and minus. By zero: "Nothing can be divided by zero."
+- **Point and comma.** Most numbers can be read in one way only. "2,450" can be two thousand or two and a half: the language and
+  the country of your system decide, in a sentence in Hindi or Tamil it is a comma between thousands, and if nobody knows, the AI
+  gets the sentence. The answer holds the digits together as you did, "1,00,000" or "100,000". Without any in the sum, there are
+  none in the answer.
+- **Money** of one kind: "$5 + $7", "three times ₹200", "20% of 80 €". "$5 + 3 €" goes to the AI.
+
+Left to the AI, because they are no sums or can be something else: "add 8+3 in the calculator" and "type 8+3" (there the app is
+meant), "12-30" and "10 - 12" (a range), "3.5 - 4.0" (two versions), "12/5/2026", "1-800-555-0100", "4 x 4", "what is 4x4" (a kind of car), "24/7", "500 - 20%" (of
+what?), "5 km + 3 km", "2 plus 3 times 4" said aloud (nobody hears brackets), "add 3 eggs and 4 apples".
+
+A sum can also belong to what was said before, and then openctrl does not answer it alone:
+
+| When | What happens |
+|---|---|
+| Behind "and", "then", "also" or "no", such as "and then 8+3" | The AI gets it. It can be for the calculator that was just opened |
+| The AI has asked something last, or you have just said "no" | The AI gets it, as the answer |
+| Spoken within a minute after a dictated text | As with every sentence there: it is written, or done, and then openctrl works it out |
+| While a task or a coding agent is at work, spoken | The task or the agent hears it, like all you say then |
+| While something still opens, next to another sentence for the AI | The AI gets both as one |
+| While you choose an area of the screen for a picture or a video | The answer stands in the bar, and the area stays. "12 by 12" and "12 x 12" are a size there |
+| While numbers stand on the screen | openctrl works it out. "1 + 1" is not the number 11 |
+| While a picture is open | openctrl works it out. Only if a mark has the number 5, or a 5 can be read on the picture, "add 3 to 5" puts the step 3 there |
+
 ## Click and choose by name
 
 | Pattern | What it does | Answer |
@@ -678,7 +820,15 @@ While another program uses the microphone, these words mean your own microphone,
 
 ```
 mute | unmute [it | me | myself | my mic | my microphone]
+mic | microphone on | off
+turn | switch on | off my mic | microphone      (either order)
 ```
+
+The same in the [Indian languages](#everyday-orders), as in "mic off pannunga" and "mute करो". And so do the
+[everyday words](#everyday-words) for it, such as "I'm in a meeting, mute", "call aa raha hai mute karo", "turn off mute" and "unmute
+again", as long as they name neither the sound nor the computer, a song or a video.
+
+"Mute all" and "mute everything" are for the AI in a call, because they can also mean the microphones of the others.
 
 openctrl presses the button for it in the front window, if that is the app with the call. Otherwise: "Do you mean your call or the
 sound?\nBring the call to the front and say “click mute”, or say “mute the sound”."
@@ -833,7 +983,7 @@ With "click" or "tap", while the caret is in a text, and in a sheet it is taken 
 | `type Hello, Sam.` | Hello, Sam. The dot stays, because there is another sign |
 | `type hello.` | hello. Speech ends every sentence with a dot, and most people do not want it in a field |
 | `type "hello"` | hello. Quotes around the whole text are left out |
-| `type shoes in the search field` | shoes, into the field with this name. If it is a search field, the old search is replaced |
+| `type shoes in the search field` | shoes, into the field with this name. If it is a search field, the old search is replaced. "Type shoes into search" is the same |
 | `type the numbers are wrong in the subject` | The text into "subject", if a field is called so. A name of a field has at most 5 words |
 | `type sam at example.com in the to field` | `sam`, `@` and `example.com` in one word. Only in fields for mail addresses |
 | `type spelled S A R A` or `type spelt S-A-R-A` | Sara. At least 3 letters. With digits among them, a code in capital letters |
@@ -948,9 +1098,10 @@ For the AI, because somebody has to think of the words or something else is mean
 |---|---|
 | `undo` | Presses the undo keys in the front window |
 | `undo it \| this \| that` | Takes back what openctrl did last, up to 5 minutes ago. After a typed text it presses undo. After "close tab" it opens the tab again. For anything that no key takes back, the AI does it. If openctrl did nothing in that time, it is the same as `undo` |
-| `put \| take it \| this \| that back` | The AI puts it back |
-| "take that back", "revert the last change", "go back to the old version", "undo करो", "इसे वापस लो", "அதை திரும்ப எடு", and the like | Only if a presentation was made or changed last: the same as `undo that` |
-| "do it again", "redo that", "bring it back", "I want it back", "इसे वापस लाओ", "திரும்ப கொண்டு வா", and the like | Only after "undo that", and only for a presentation: does it again. Up to 5 minutes later, until something else is done |
+| `put \| take it \| this \| that back` | The AI puts it back, except as the next two rows say |
+| "take that back", "undo the last change", "revert that", "undo करो", "इसे वापस लो", "அதை திரும்ப எடு", and the like | If a presentation was made or changed last, or a picture was saved: the same as `undo that`. In the editor, the window for cutting and the library they take back what was done there |
+| "put it back", "go back to the old version", "पहले जैसा कर दो", "பழையபடி மாத்து", and the like | Only if a presentation was made or changed last: the same as `undo that` |
+| "do it again", "redo that", "bring it back", "I want it back", "इसे वापस लाओ", "திரும்ப கொண்டு வா", and the like | Only after "undo that" took back a presentation or a saved picture: brings it back. Up to 5 minutes later, until something else is done |
 | "try again", `redo` | The same, but only right after "undo that" |
 
 - Without an AI, for something that no key takes back: "I cannot take that back without an AI.\nSay “undo”, and I press the undo
@@ -979,10 +1130,15 @@ ah, hey, well, so, ok, okay, alright, now, just, then, and, very, really, thanks
 | **No** | no, nope, nah, not that, not this, not that one, not this one, not like that, wrong, that's wrong, this is wrong, that was wrong, not right, that's not right, that's not it, incorrect |
 | **Friendly** | thanks, thank you, thanks a lot, thank you so much, no thanks, great, good, nice, cool, perfect, wonderful, excellent, awesome, good job, great job, nice job, good work, well done, that's good, that's great, that's right, I see, got it, all good |
 | **Leave** | bye, bye bye, goodbye, good bye, good night, that's all, that was all, that's it, nothing else, nothing more, I'm done, we're done, go away, stop listening, don't listen, close openctrl, hide openctrl, close the bar, hide the bar |
-| **Afresh** | forget that, forget it, forget everything, forget all that, forget what I said, forget the conversation, start over, start afresh, start fresh, start again from scratch, new conversation, new chat, start a new conversation, start a new chat, clear the conversation |
+| **Afresh** | forget that, forget it, forget everything, forget all that, forget what I said, forget the conversation, start over, start afresh, start fresh, start again from scratch, new conversation, start a new conversation, clear the conversation. "New chat" is for the AI, because the app in front may have such a button |
 
 Around "stop" these can stand as well: it, that, this, no, yes, everything, all, wait, there, here, can, could, would, you, at once,
-immediately, quickly, the, task, working, that's, I said, sorry. "Okay, can you stop it right there please" is a stop.
+immediately, quickly, the, of, task, work, working, agent, agents, coding, that's, I said, sorry. "Okay, can you stop it right there
+please" and "stop the agent" are a stop.
+
+**While a task runs,** more words end it, because nothing else can be meant then: "quit", "end it", "stop writing", "stop making slides",
+"stop the presentation", and the same with story, poem, letter, text, report, essay, document, mail and message. In Hindi and Tamil it
+is the same: "लिखना बंद करो", "इसे बंद करो", "கதையை நிறுத்து". "Stop after the third slide" says more about the work, so the AI gets it.
 
 ### What they do
 
@@ -999,7 +1155,7 @@ immediately, quickly, the, task, working, that's, I said, sorry. "Okay, can you 
 
 - "Stop" while an app opens: "Stopped. NAME may still open".
 - "Stop" and "wait" within 2 minutes after a [coding agent](../guide/mcp.md) used openctrl, if nothing else runs: "Stopped. NAME
-  does nothing more until you allow it". If there are several, it stops all of them: "Stopped. Your coding agents do nothing more
+  does nothing more until you allow it". "Stop" with its name counts as well, such as "stop gamma". If there are several, it stops all of them: "Stopped. Your coding agents do nothing more
   until you allow them".
 - "Pause" with nothing running: "Nothing is running. Say “press space” to pause a video". "Pause it", "pause this" and "pause
   that" go to the AI.
@@ -1060,7 +1216,7 @@ Hands-free, the microphone hears a film, too. So only these count, spoken alone 
 | Wait, hold on | The task waits |
 | Pause | The task waits. Without a task it presses the media key. A recording that runs waits, too |
 | Go on | Only with "openctrl" before it, because a film says that as well |
-| `play \| pause music \| song \| track`, `stop \| pause it \| music \| song \| track \| video \| film \| movie`, `stop playing [it \| music \| ...]`, `turn \| switch off` with the same | Presses the media key |
+| `play \| pause music \| song \| track`, `stop \| halt \| pause it \| music \| song \| track \| video \| film \| movie \| playback`, `stop \| pause playing` with the same, `stop playing`, `turn \| switch off` with the same, `music \| song \| track off` | Presses the media key |
 | Next, next song, next track | The next track |
 | Louder, quieter, turn up the volume and the like | One step |
 | Mute, unmute | The sound off or on |
@@ -1092,7 +1248,19 @@ with music and in a call.
 | `move \| put bar [to \| at \| on \| ...] top \| up \| upper \| bottom \| down \| lower \| left \| right`, also two of them for a corner | Moves the bar to that edge or corner of the display |
 | `move \| put bar back \| to middle \| center \| centre` | Back to its first place |
 | `move \| put \| send \| bring bar [over] to \| on other \| next \| second \| another \| left \| right screen \| display \| monitor`, also "the screen on the left" | To another display |
-| `undo that` within 5 minutes | Takes it back |
+| `move openctrl \| yourself \| bar`, `move \| get out of the way`, `you are in the way`, `the bar is in the way` | To the top or the bottom, whichever is further away |
+| `undo that` within 5 minutes | Takes it back. If a window of openctrl is in front, "undo" is about that one |
+
+While it records, `move \| put the [recording] sign` with the same places, and `the sign is in the way`, move the sign of the recording.
+"You are in the way" moves both. All of this also counts with a picture or a video open, and beside a task. In Hindi and Tamil:
+
+| Meaning | Hindi | Tamil |
+|---|---|---|
+| To an edge, or to the other screen | "बार को ऊपर ले जाओ", "बार को बाईं तरफ करो", "बार को दूसरी स्क्रीन पर ले जाओ" | "பாரை மேலே நகர்த்து", "பாரை இடது பக்கம் வை", "பாரை அடுத்த ஸ்கிரீனுக்கு நகர்த்து" |
+| Back to its first place | "बार को बीच में रखो", "बार को वापस ले जाओ" | "பாரை நடுவுல வை", "பாரை திரும்ப கொண்டு போ" |
+| Out of the way | "रास्ते से हटो", "तुम रास्ते में हो" | "வழியை விடு", "நீ மறைக்கிற", "தள்ளி போ" |
+| The sign of a recording | "साइन को बाएँ ले जाओ" | "சைனை இடது பக்கம் நகர்த்து" |
+| The settings of openctrl | "अपनी सेटिंग्स खोलो", "openctrl की सेटिंग्स खोलो" | "உன் செட்டிங்ஸ் திற" |
 
 "Move the bar up and down" is no such command. With one display: "I see only one screen" / "Say “move the bar down” if it is in
 the way here."
@@ -1136,8 +1304,8 @@ this window” to go on."
 - Before it can stand: please, now, ok, okay, hey, can, could, you, just, then, and, I, want. Behind it: please, now, instead,
   again, only, from now on.
 - `NAME` is an agent (Claude Code, also "Claude"; Codex, also "ChatGPT"; Antigravity; OpenCode) or one of the 12 services that the
-  menu "Service" in the settings names. Any other service counts only after you used it once. The name is compared by its sound. If
-  two are equally near, the AI gets the sentence.
+  menu "Service" in the settings names, Google Gemini also as "Gemini". Any other service counts only after you used it once. The
+  name is compared by its sound. If two are equally near, the AI gets the sentence.
 - `VERB` is one of set, change, switch, make, put, use, increase, raise, reduce, lower.
 
 What openctrl says about its AI:
@@ -1173,6 +1341,71 @@ AI](../guide/choosing-your-ai.md).
 Not such a command: "use Codex to write a game", "open Codex", "don't use Codex", "use Claude Code and Codex", "ask Claude Code to
 do it", "what is Codex", "use it", "use the cloud", "effort", "lower effort", "set the effort to 5".
 
+## Who decides
+
+What the five ways do, and what a key is for: [Choosing your AI](../guide/choosing-your-ai.md#who-decides). None of these sentences
+needs an AI, and no AI hears them.
+
+| Pattern | What it does |
+|---|---|
+| `[use] AI only`, `only \| just use AI`, `use only AI \| only the AI \| just the AI \| the AI alone`, `let the AI decide`, `back to AI only` | "AI only" from now on |
+| `turn \| switch off the decisions`, `disable \| stop using \| don't use the decisions`, `no decisions` | "AI only", too. Instead of `the decisions` the name of a way with decisions counts as well |
+| `[use] AI only as \| like before`, `use only AI as before` | "AI only, as before" |
+| `[use] decisions first`, `use AI and decisions`, `use AI with decisions`, `AI + Decisions`, `AI plus decisions`, `use the decisions`, `use a decision model`, `turn \| switch on \| enable the decisions`, `switch to decisions` | "Decisions first" |
+| `[use] AI and decisions together`, `[use] AI and decisions at the same time` | "AI and decisions together" |
+| `[use] sort first` | "Sort first" |
+| `[use] WAY with SOURCE`, `decide with SOURCE` | Both at once: "use sort first with Gemini". Without a way it is "Decisions first" |
+| `take \| get \| use [the \| your] decisions from SOURCE`, `use SOURCE for [the] decisions`, `ask SOURCE for the decisions`, `let SOURCE decide` | The decisions come from there. If "AI only" was on, "Decisions first" is on now |
+| `which way do you decide`, `how do you decide`, `which way are you using`, `what are you using`, `who decides`, `where do the decisions come from`, `where do you get the decisions [from]` | Says the way, the source, and which AI it is |
+| `use \| take \| keep \| add \| save \| store \| remember the key [that] I [have] [just] copied [for \| from COMPANY]`, `use the COMPANY key I copied`, `use my copied key`, `use the key from \| on the clipboard`, `I [have] [just] copied the key`, `the key I copied` | Tries the key, keeps it, and takes it off the clipboard. `API key` is the same as `key` |
+| `add my \| a [COMPANY] key`, `how do I add a key`, `use \| I have a COMPANY key` | Says how: copy it, and "use the key I copied" |
+| `forget \| remove \| throw away my \| the COMPANY key`, `forget the key for \| of COMPANY` | Deletes it from the key store |
+| `undo that` or `take that back`, right after a way or a source was chosen | The way and the source from before. So do "इसे वापस लो", "அதை திரும்ப எடு" and everything else that takes back slides. What was made before that stays: a presentation, a saved picture, and what was last done in the window of a picture or a video. The next "undo that" is about it. The same if you chose while a task ran, also after it has ended, unless you said something else to it since |
+
+- While a task runs, they are no addition to it, and the AI does not hear them. The answer stands below the steps, and what was chosen
+  counts from the next order on. A task that waits, because you said "wait", waits on. Only while the task asks something they count
+  as the answer to that.
+- They count with a picture, a video or the library in front as well, while you choose an area, and while openctrl records. The window and
+  the recording stay as they are. If your voice is in the recording, say "openctrl" first, as for everything else.
+- **Where something else can be meant, say `use` or `switch to` and the whole name.** That is while a task runs, as an answer to your
+  AI, and right behind a text that openctrl has typed for you. There "and sort first", "sort first" and "just use the decisions" belong to
+  the order, the answer or the text. "Use sort first", "turn off the decisions", "take the decisions from Gemini" and "use the key I
+  copied" count there, too, without "and" or "then" before them.
+- Instead of `use` before a way: take, switch to, change to, go to, go back to, work with, decide with, set the way to. Also choose, pick
+  and select, if nothing in front has such a name.
+- Before it can stand: please, now, ok, okay, hey, can, could, you, just, then, and, no, actually, I, want, I'd like, to. Behind it: please,
+  now, again, instead, always, for everything, from now on.
+- `SOURCE` is Gemini or Google, OpenAI, Jev, each of them also with `over \| through \| via OpenRouter`, or `any of them`. "OpenRouter" alone
+  means Gemini over OpenRouter. Gemini and OpenAI are asked over OpenRouter if only that key is there. A name that only sounds alike is
+  none. Who says "Jev" may be heard as "Jeff". That counts with `take` or `use`, if a way with decisions is on and your OpenRouter key is
+  there, or if you say "over OpenRouter" behind it.
+- `COMPANY` is Google, OpenAI or OpenRouter. Most keys tell by how they begin whose they are. If yours does not, say the company.
+- In the nine languages of [Everyday orders](#everyday-orders), in their letters, in Latin ones and mixed: "सिर्फ AI use करो",
+  "AI மட்டும் use பண்ணு", "pehle decisions lo", "Jev ಇಂದ decisions ತಗೋ", "তুমি কীভাবে decide করছ", "maine jo key copy ki hai wo use karo".
+  And every English name with an Indian verb: "sort first use karo". If openctrl gets a translation as well, that counts for a way only if
+  the name of the way is in your own words, too: "पहले sort करो" is an order.
+
+What openctrl answers, in this order:
+
+| Part | Text |
+|---|---|
+| The way | "“WAY” is on." |
+| "AI only" | "My AI decides everything." |
+| "AI only, as before" | "My AI decides everything, and I ask it as in version 0.3." |
+| With a source | "The decisions come from SOURCE, with your COMPANY key." If there are more: "Your keys for … are here, too." |
+| No key at all | "But it needs a key, and there is none yet. Until then my AI decides alone. A key of Google, OpenAI or OpenRouter fits. Copy one, and say “use the key I copied”." The way stays chosen |
+| No key for the source that you chose | "But for SOURCE I need your COMPANY key. Until then my AI decides alone. Copy one, and say “use the key I copied”." |
+| The source [does not work](messages.md#if-the-decisions-do-not-come) | What is wrong, "My AI decides alone until that is better.", and what helps. If you chose the source and another key is there: "Or say “take the decisions from any of them”." Say the way once more, and openctrl tries it again |
+| The key store gives no key away | "But I can’t get the key for it, so my AI decides alone:" and the reason |
+| The limit of the day | "But the limit for today is reached, so my AI decides alone until tomorrow." |
+| Only if you asked | The sentences about your AI from above |
+
+What it says about a key: [Messages](messages.md#a-key-that-you-copied).
+
+Not such a command: "sort first the mails from today", "use AI only for this letter", "decisions first then the minutes", "take the
+decisions from the board", "let Sam decide", "how do you decide what to buy", "what are you using to write this", "use the key I
+copied to open the door", "paste the key I copied", "forget my key", "पहले sort करो".
+
 ## Indian languages
 
 openctrl knows a few words of Hindi, Marathi, Nepali, Tamil, Telugu, Kannada, Malayalam, Bengali, Assamese, Gujarati, Punjabi,
@@ -1188,20 +1421,57 @@ the end.
 | `NAME [of \| only] screenshot TAKE` | take a screenshot of NAME | "Mail ka screenshot lo", "Mail mattum screenshot edu" |
 | `screenshot OPEN` | open the screenshot | "screenshot kholo" |
 | `FOLDER OPEN` or `FOLDER open DO` | open one of [your folders](#your-folders) | "downloads kholo", "downloads folder ah thora" |
-| From 0.4.0, Hindi and Tamil: [pictures](#pictures) and [videos](#videos) | The common orders for taking, marking, hiding, finding, recording, cutting and saving | "इस विंडो को मेरी आवाज़ के साथ रिकॉर्ड करो", "முதல் 1 நொடியை வெட்டு" |
+| From 0.4.0, Hindi and Tamil: [pictures](#pictures) and [videos](#videos) | The common orders for taking, marking, hiding, finding, recording, cutting and saving | "इस विंडो को मेरी आवाज़ के साथ रिकॉर्ड करो", "शुरू के 5 सेकंड काट दो", "ஒரு படம் எடுத்து சேவ் பண்ணு", "முதல் 1 செகண்ட கட் பண்ணு" |
 | Any command for sound, windows or scrolling in English, and `DO` | That command | "scroll down करो", "volume up pannu" |
 | `type DO [that] TEXT` | type TEXT | "type karo hello", "type kar do ki hello" |
-| `MUSIC [CLOSED DO \| STOP]`, only while the computer plays sound | Presses the media key | "गाना बंद करो", "music stop pannu" |
 | `NAME use DO` | use NAME, for the AI | "Codex use pannu" |
+| The sentences about [who decides](#who-decides) | The same | "AI mattum use pannu" |
+
+The [everyday orders](#everyday-orders) are more free: words for "a little" or "please" can stand in between, and the thing has its
+own words in each language.
 
 - Not taken: "Mail करो" without a verb for opening, "Mail open है" (it only says how it is), a "no" such as मत, नहीं or na before
-  the verb, two names, "music band".
-- "link खोलो" means the link in the window, as in "open the link".
+  the verb, two names.
+- "link खोलो" means the link in the window, as in "open the link", and "photo kholo" the photo.
+- "Na" at the end is only a "please", as in "calculator kholo na". Behind these verbs of Bengali it says not to do it, and the AI
+  gets the sentence: koro, korun, koren, kore, dao, barao, komao, bondho, jao, thamao, nao, tolo.
+- "Kya calculator band karna hai" asks whether it has to be closed, and is for the AI. "Calculator band karna hai" closes it.
+- "Mujhe mute karo" is "mute me": your own microphone [in a call](#in-a-call), and for the AI elsewhere.
 - How to say yes to a card with a number: "हाँ 47", "haan 47".
 - The settings say which of these work with the speech of this computer: for Hindi, Marathi, Bengali, Gujarati and Punjabi "open,
-  close and stop", for the other languages none for certain. The list of words is the same for all, so others can work as well.
+  close, stop and everyday commands", for the other languages none for certain. The list of words is the same for all, so others can work as well.
 - Nobody who speaks these languages has checked the lists yet. If something is missing or wrong, please tell us:
   https://github.com/marketcalls/openctrl/issues
+
+### Everyday orders
+
+For sound, light, music, pages, tabs, windows, the last screenshot and printing. Each word is looked up in a list, and the row that
+comes out has to fit a pattern. If one word is not in the lists, the AI gets the whole sentence. So a "not", a name or a second
+thing is never overlooked.
+
+| Order | For example |
+|---|---|
+| `SOUND [little] raise \| lower`, `SOUND more \| loud \| less \| soft DO` | "आवाज़ ज़रा कम कर दो", "சத்தத்தை கொஞ்சம் குறைங்க", "ವಾಲ್ಯೂಮ್ ಸ್ವಲ್ಪ ಹೆಚ್ಚು ಮಾಡಿ", "awaaz zara badha do" |
+| `SOUND N [percent] [to] DO \| put \| keep` | "sound 30 percent ku podu", "आवाज़ ३० प्रतिशत कर दो" |
+| `SOUND [full] mute \| off \| closed DO`, `SOUND on DO`, `SOUND full DO \| put` | "आवाज़ बंद करो", "sound off pannu", "volume full करो" |
+| `BRIGHTNESS`, or `screen [of] light`, with the same verbs | "ब्राइटनेस बढ़ाओ", "பிரைட்னஸ் ஃபுல்லா வை", "स्क्रीन की रोशनी कम करो" |
+| `dark \| light mode [on] DO \| put \| go` | "dark mode on karo", "वापस light mode करो" |
+| `next \| previous SONG put \| play \| DO` | "अगला गाना चला दो", "அடுத்த பாடலை போடுங்க", "পরের গান চালাও" |
+| `SONG stop \| closed DO`, `VIDEO stop \| pause`, `SONG \| VIDEO continue` | "பாட்டை நிறுத்து", "gaan bondho koro", "गाना जारी रखो". The sound decides, see [Music and films](#music-and-films) |
+| `VIDEO full screen DO`, `VIDEO big show` | "video ko full screen karo", "வீடியோவை பெருசா காட்டுங்க" |
+| `[PAGE] zoom [in \| out] DO`, `PAGE big \| small \| normal DO` | "थोड़ा zoom करो", "பக்கத்தை பெருசா காட்டு" |
+| `[PAGE] down \| up scroll DO`, `little down \| up go`, `most down \| up go` | "नीचे स्क्रॉल करो", "konjam keezha scroll pannu", "सबसे ऊपर जाओ" |
+| `back go`, `previous PAGE go \| DO`, `PAGE reload DO`, `this close`, `TAB \| WINDOW close`, `new TAB open`, `that TAB again open` | "पीछे जाओ", "இதை மூடு", "नया tab खोलो", "वो tab फिर से खोलो" |
+| `WINDOW minimize \| maximize \| full screen DO` | "window minimize kar do yaar" |
+| `this print DO \| take`, `last taken screenshot show \| open` | "இதை பிரிண்ட் பண்ணு", "கடைசியா எடுத்த screenshot-ஐ காட்டுங்க" |
+| Any everyday sentence in English, and `DO` | "zoom in a bit करो", "next tab pannu" |
+
+- **A reason** can stand before or behind it: "sound kekkala, konjam yethu", "आवाज़ बंद कर दो, फ़ोन आ रहा है".
+- An ending that makes the word the object belongs to it: பாட்டை, సౌండ్‌ను, গানটা, "videova".
+- "Na" at the end is a "please". Before a verb it says "not", and in Bengali also behind it: "gaan bondho koro na" stops nothing.
+- Left to the AI: "इसे बंद करो" (switch off or close?), "गाना चलाओ" (which one?), "नीचे जाओ" without "a little", "volume 30 percent कम करो"
+  (by 30 or to 30?), "video बंद करो", "शब्द कम करो".
+- All words with their meaning: `crates/openctrl-core/src/indian/everyday/words.rs`. To add one, put it into the row of its meaning.
 
 ### The words
 
@@ -1306,8 +1576,8 @@ Stop (`STOP`):
 
 | Letters | Words |
 |---|---|
-| Devanagari (Hindi, Marathi, Nepali) | रुको, रुकिए, रुक, रोको, रोकिए, रोक, स्टॉप, थांबा, थांब, थांबवा, रुकें, बस, कैंसिल, कैंसल |
-| Tamil | நிறுத்து, நிறுத்துங்க, நிறுத்துங்கள், ஸ்டாப், நிறுத்துடா, நிறுத்திடு, போதும், வேண்டாம், வேணாம், கேன்சல் |
+| Devanagari (Hindi, Marathi, Nepali) | रुको, रुकिए, रुक, रोको, रोकिए, रोक, स्टॉप, थांबा, थांब, थांबवा, रुकें, रुकना, रोकें, रोकना, बस, कैंसिल, कैंसल, रद्द |
+| Tamil | நிறுத்து, நிறுத்துங்க, நிறுத்துங்கள், ஸ்டாப், நிறுத்துடா, நிறுத்திடு, நிறுத்திடுங்க, நிறுத்திடுங்கள், நிறுத்தவும், நிறுத்தணும், நில், நில்லு, நில்லுங்க, நில்லுங்கள், ரத்து, போதும், வேண்டாம், வேணாம், கேன்சல் |
 | Telugu | ఆపు, ఆపండి, ఆగు, ఆగండి, స్టాప్ |
 | Kannada | ನಿಲ್ಲಿಸು, ನಿಲ್ಲಿಸಿ, ನಿಲ್ಲು, ಸ್ಟಾಪ್ |
 | Malayalam | നിർത്തൂ, നിര്‍ത്തൂ, നിർത്തുക, നിര്‍ത്തുക, സ്റ്റോപ്പ് |
@@ -1315,25 +1585,30 @@ Stop (`STOP`):
 | Gujarati | રોકો, થોભો, અટકો |
 | Punjabi | ਰੁਕੋ, ਰੋਕੋ |
 | Urdu | رکو, روکو |
-| Latin letters | ruko, ruk, roko, bas, thamba, niruthu, niruththu, podhum, pothum, vendam, venam, aapu, aapandi, nillisu, nillisi, nirthu, thamo |
+| Latin letters | ruko, ruk, rukiye, roko, rok, rokiye, radd, bas, thamba, niruthu, niruththu, niruthunga, niruthidu, niruthidunga, nillu, nillunga, podhum, pothum, vendam, venam, aapu, aapandi, nillisu, nillisi, nirthu, thamo |
 
-"Leave it" and "never mind", which end a task and no recording (`NEVER_MIND`):
+"Leave it", "never mind" and "don't do that", which end a task and no recording (`NEVER_MIND`):
 
 | Letters | Words |
 |---|---|
-| Devanagari (Hindi, Marathi, Nepali) | रहने दो, रहने दीजिए, छोड़ो, छोड़ दो, जाने दो |
-| Tamil | விடு, விடுங்க, விட்டுடு, விட்டுடுங்க |
-| Latin letters | rehne do, rahne do, chhodo, chodo, chhod do, chod do, jaane do, jane do, vidu, vidunga, vittudu |
+| Devanagari (Hindi, Marathi, Nepali) | रहने दो, रहने दीजिए, छोड़ो, छोड़ दो, जाने दो, मत करो, मत कर, मत कीजिए, also with ऐसा, यह, ये or नहीं before it |
+| Tamil | விடு, விடுங்க, விட்டுடு, விட்டுடுங்க, பண்ணாதே, பண்ணாத, பண்ணாதீங்க, செய்யாதே, செய்யாதீங்க, also with அதை, இதை or அப்படி before பண்ணாதே |
+| Latin letters | rehne do, rahne do, chhodo, chodo, chhod do, chod do, jaane do, jane do, mat karo, vidu, vidunga, vittudu, pannadhe, pannadheenga |
 
-"The task", as in "stop the task": टास्क, काम, kaam, டாஸ்க், வேலை, வேலையை, velaiyai.
+"The task", "the work" and "the agent", as in "stop the task": टास्क, काम, एजेंट, एजेंट्स, एजेन्ट, kaam, டாஸ்க், டாஸ்க்கை, வேலை, வேலையை,
+ஏஜென்ட், ஏஜென்ட்டை, ஏஜென்ட்ட, ஏஜெண்ட், ஏஜெண்ட்டை, velaiyai.
+
+"It", "this" and "everything", as in "stop everything": इसे, इसको, उसे, उसको, यह, ये, वो, सब, सबको, सबकुछ, सभी, सारा, सारे, कुछ, को, ise,
+isko, usko, yeh, sab, sabko, kuch, ko, இதை, இத, அதை, அத, எல்லாம், எல்லாமே, எல்லாத்தையும், எல்லாவற்றையும், idhai, idha, adhai, adha,
+ellam, ellathaiyum. "इसे बंद करो" can also be for a window, so it ends something only while a task runs.
 
 Wait, alone or as "one" with "minute", "second" or "moment":
 
 | Letters | Words |
 |---|---|
-| Devanagari (Hindi, Marathi, Nepali) | वेट, ठहरो, ठहरिए |
-| Tamil | இரு, இருங்க, பொறு, பொறுங்க, வெயிட் |
-| Latin letters | iru, irunga, poru, porunga |
+| Devanagari (Hindi, Marathi, Nepali) | वेट, ठहरो, ठहरिए, इंतज़ार, इंतजार, also थोड़ी देर and कुछ देर |
+| Tamil | இரு, இருங்க, பொறு, பொறுங்க, வெயிட், காத்திரு, காத்திருங்க, also கொஞ்ச நேரம் and சிறிது நேரம் |
+| Latin letters | iru, irunga, poru, porunga, intezaar, intezar, kaathiru, kaathirunga, thodi der, konja neram |
 
 "One":
 
@@ -1461,9 +1736,9 @@ What can play (`MUSIC`), besides music, song, video, film and movie:
 
 ## Suggestions while you type
 
-The bar suggests at most 3 things. If your words are a command already, that stands first. Then come apps, and then, from 2
-letters on, commands from this list. Return takes the first suggestion, unless it is an app in whose name only a later word begins
-so.
+The bar suggests at most 3 things. If your words are a command already, that stands first, and for a [sum](#sums) what comes out.
+Then come apps, and then, from 2 letters on, commands from this list. Return takes the first suggestion, unless it is an app in
+whose name only a later word begins so.
 
 Mute the sound, Turn on the sound, Turn up the volume, Turn down the volume, Set the volume to 40 percent, Turn on dark mode, Turn
 on light mode, Put this window on the left, Put this window on the right, Put two windows side by side, Maximize this window,
@@ -1484,10 +1759,11 @@ These are left to the AI on purpose, because a mistake would do something that y
 | A command that is forbidden: "do not open mail" | |
 | "mute Sam", "minimize costs", "play chess", "take a picture" | The same verbs mean something else |
 | "sound", "volume", "close", "open" | One word that does not say what to do |
-| "make the video full screen", "turn off dark mode in the editor" | About something in an app |
+| "make the picture full screen", "turn off dark mode in the editor" | About something in an app |
 | "volume -10", "turn up the volume by 10" | A step with a number |
 | "scroll down to the comments" | A place that has to be found |
 | "delete it", "click this", "check that" | Only the screen tells what is meant |
+| "add 8+3 in the calculator", "3.5 - 4.0", "5 km + 3 km" | No plain [sum](#sums) |
 | "send it", "reply to Sam", "buy this" | They need the AI and the [safety rules](../guide/safety.md) |
 
 A translated sentence is never typed as a text. Half a sentence is never carried out: "Please say that again".
@@ -1532,12 +1808,14 @@ A translated sentence is never typed as a text. Half a sentence is never carried
 | `crates/openctrl-core/src/folder.rs` | Your folders |
 | `crates/openctrl-core/src/local.rs` | Sound, brightness, music, colors, screenshots, windows, scrolling, the suggested commands |
 | `crates/openctrl-core/src/touch.rs`, `touch/` | Clicks, numbers, grid, menus, keys, typing, changing words, signs |
-| `crates/openctrl-core/src/short.rs` | Short words |
+| `crates/openctrl-core/src/everyday.rs`, `everyday/` | [Everyday words](#everyday-words) |
+| `crates/openctrl-core/src/sum.rs`, `sum/` | [Sums](#sums): how they are read, and reckoning |
+| `crates/openctrl-core/src/short.rs`, `short/work.rs` | Short words, and "stop the agent" |
 | `crates/openctrl-core/src/answer.rs` | Answers to a question |
-| `crates/openctrl-core/src/itself.rs` | Which AI, and the effort |
+| `crates/openctrl-core/src/itself.rs`, `itself/` | Which AI, the effort, and who decides |
 | `crates/openctrl-core/src/taking/read.rs`, `taking/choose/said.rs` | "Take a picture", and the words on the darker screen |
 | `crates/openctrl-core/src/editor/said.rs`, `editor/said/` | The editor for pictures |
-| `crates/openctrl-core/src/album/said.rs`, `preset.rs` | The library, and ways with a name |
+| `crates/openctrl-core/src/album/said.rs`, `album/deleting.rs`, `preset.rs` | The library, and ways with a name |
 | `crates/openctrl-core/src/film/said.rs`, `film/said/` | Recording (`start.rs`, `during.rs`) and cutting |
 | `crates/openctrl/src/voice/filming.rs` | For whom a sentence is while your voice is recorded |
 | `crates/openctrl-core/src/indian.rs`, `indian/` | All words of Indian languages |

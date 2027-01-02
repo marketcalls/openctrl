@@ -15,6 +15,7 @@
 mod clean;
 mod divide;
 mod file;
+mod fonts;
 mod layout;
 mod measure;
 mod picture;
@@ -27,6 +28,7 @@ mod tests;
 mod writing;
 
 use file::{ToWrite, TooLarge};
+use fonts::Fonts;
 use measure::Measure;
 use openctrl_core::screen::{Signal, Trouble};
 use openctrl_core::slides::{Divided, Field, Picture, Presentation, Slide};
@@ -105,7 +107,7 @@ pub fn make(
     let measure = Measure::new(letters);
     let (mut pages, divided) =
         place::pages(&presentation, &measure, signal).map_err(NotMade::Halted)?;
-    let writing = writing(&presentation.name, &mut pages);
+    let writing = writing(&presentation.name, &mut pages, Fonts::of(letters));
     let content = ToWrite {
         name: &presentation.name,
         look: presentation.look,
@@ -160,8 +162,8 @@ fn is_allowed(slide: &Slide) -> Result<(), String> {
 }
 
 /// Of the texts as they stand on the pages, where a title or a head can come twice. The next time that is all there is to count.
-fn writing(name: &str, pages: &mut [Page]) -> Writing {
+fn writing(name: &str, pages: &mut [Page], fonts: Fonts) -> Writing {
     let texts = pages.iter_mut().flat_map(|page| page.slide.texts());
     let texts = texts.map(|text| text.as_str());
-    Writing::of(&texts.chain([name]).collect::<Vec<&str>>())
+    Writing::of(&texts.chain([name]).collect::<Vec<&str>>(), fonts)
 }

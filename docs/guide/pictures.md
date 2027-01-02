@@ -36,6 +36,9 @@ You can add more to the same sentence:
 - **"Take a screenshot" is something else.** That saves the screen at once, as it always did, and opens nothing. See
   [Everything you can say](everything-you-can-say.md#take-a-screenshot). The file is in your pictures, too.
 - **Your hands stay free.** While it counts down you can move the mouse, click and open a menu. Only "stop" ends it.
+- **openctrl can work on something meanwhile.** "Take a picture of this" and "take a picture of the screen and save it" need no turn:
+  the task goes on and hears nothing of them. An area, a long page, a button by its name and "copy it" have to wait, because they
+  need the mouse or the clipboard. openctrl says so then.
 - **If you click into another window while a long page scrolls,** openctrl waits until your hands rest, brings the page back and
   goes on, three times at most. Then it tells you that the rest is missing.
 - **With the mouse:** "Take a picture" and "My pictures" are in the menu of openctrl, in the menu bar or beside the clock.
@@ -81,7 +84,8 @@ for words in a picture from a file as well.
 
 If a name is there twice, both get a number, and you say one. Where a thing has no name, say a place: "in the top left corner",
 "next to Save", "in the middle". If openctrl does not find what you named, say only the place, such as "on Save", or "show the
-numbers" and then the number that stands there.
+numbers" and then the number that stands there. In Hindi and Tamil the name is also found by its sound: "सेव पर तीर लगाओ" puts an arrow
+on "Save".
 
 ### Change it
 
@@ -126,6 +130,8 @@ if it wants to touch what hides something, openctrl changes nothing.
 | "turn all words into gray bars" | For a picture that only shows how something is built |
 | "uncover it", "uncover everything" | Shows it again |
 
+- **"Blur my name" also works if another app is in front of the editor by now,** for 5 minutes after you worked in it last. The
+  editor comes back for it. "Hide my name" is for the app in front then, so say "open my last picture" first.
 - **Hidden is gone** from every copy, every file, the small picture in the library and the words by which you find it.
 - **The original is kept on your computer,** so that "uncover it" works. Whoever gets the finished picture does not get it. To be
   rid of it as well, say "forget the original". Nobody can take that back.
@@ -152,7 +158,8 @@ why.
 | "close it" | Closes the editor. Nothing is lost: "Closed. It is in your pictures" |
 
 - **If openctrl works on a task, that comes first.** "Send it to Mara" and "insert it" wait until it is done, and "stop" takes them
-  back. The picture is the one that you saw when you said it.
+  back. If the task ends with a fault, they begin as soon as you could read that, and the fault is shown once more after them. The
+  picture is the one that you saw when you said it.
 - **"It" is what you have just ordered.** "Hide the price and send it to Mara" hides the price first and then sends the picture. After
   "make a presentation about boats and send it to Mara", "it" is the presentation, and the picture stays where it is.
 - **The button "Send" is the same as "insert it".** It puts the picture into the app and sends nothing. Only a name sends it.
@@ -183,7 +190,8 @@ In the library, each picture has a number:
 | "forget the original of number 2" | Nothing is left of what is hidden in it. That is for good |
 
 - "Open my pictures" opens the folder of your system, not the library.
-- openctrl does not find a file by its name yet. "Open a file" shows the window of your system, and you choose there.
+- openctrl does not find a file by its name yet. "Open a file" shows the window of your system, and you choose there with
+  the mouse or the keys. Your voice does not reach that window.
 - "Take a screenshot" is in the library as well, but without the words in it, because nobody has looked there for fields with
   passwords.
 
@@ -199,8 +207,9 @@ If you often take the same picture, keep the way. Take it once, and then say a n
 | "rename my report picture to weekly picture" | Another name |
 | "forget my report picture" | It is gone. "Undo" brings it back |
 
-It works with the window in front, the whole screen, an area, a whole page and [videos](videos.md). It does not work with one app,
-one display or one button. There is room for 50.
+It works with the window in front, the whole screen, an area, a whole page, [videos](videos.md) and only sound. It does not work with
+one app, one display or one button. There is room for 50. You can also say these sentences while the editor or the window for cutting is
+open. While you choose on the darker screen, "call this my report picture" keeps what is chosen at that moment.
 
 ## Where everything is, and for how long
 

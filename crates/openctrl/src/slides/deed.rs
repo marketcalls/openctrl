@@ -32,8 +32,26 @@ struct Back {
     was_shown: bool,
 }
 
-/// Closes the window that shows a file, see [`openctrl_core::slides::close`].
-pub type Close<'a> = dyn FnMut(&Path) -> Result<Closed, Outcome> + 'a;
+/// What the way back does on the screen.
+pub trait Windows {
+    /// See [`openctrl_core::slides::close`].
+    fn close(&mut self, file: &Path) -> Result<Closed, Outcome>;
+
+    /// See [`openctrl_core::slides::may_come_up`].
+    fn may_come_up(&mut self) -> bool;
+}
+
+/// A test mostly only says what becomes of the window.
+#[cfg(test)]
+impl<T: FnMut(&Path) -> Result<Closed, Outcome>> Windows for T {
+    fn close(&mut self, file: &Path) -> Result<Closed, Outcome> {
+        self(file)
+    }
+
+    fn may_come_up(&mut self) -> bool {
+        true
+    }
+}
 
 impl PartialEq for Deed {
     fn eq(&self, other: &Deed) -> bool {
@@ -115,12 +133,12 @@ impl Slides {
     pub fn take_back(
         &self,
         deed: &Deed,
-        close: &mut Close,
+        windows: &mut dyn Windows,
         signal: &Signal,
     ) -> Result<Vec<String>, Outcome> {
         let mut changes = deed.changes();
         let done = changes.iter_mut().rev().filter(|it| it.back.is_none());
-        all(done.map(|it| self.takes_back(it, close, signal)))
+        all(done.map(|it| self.takes_back(it, windows, signal)))
             .unwrap_or_else(|| Err(Outcome::Said("That is taken back already.".into())))
     }
 
@@ -128,22 +146,22 @@ impl Slides {
     pub fn do_again(
         &self,
         deed: &Deed,
-        close: &mut Close,
+        windows: &mut dyn Windows,
         signal: &Signal,
     ) -> Result<Vec<String>, Outcome> {
         let mut changes = deed.changes();
         let back = changes.iter_mut().filter(|it| it.back.is_some());
-        all(back.map(|it| self.does_again(it, close, signal)))
+        all(back.map(|it| self.does_again(it, windows, signal)))
             .unwrap_or_else(|| Err(Outcome::Said("That is back already.".into())))
     }
 
     fn takes_back(
         &self,
         change: &mut Change,
-        close: &mut Close,
+        windows: &mut dyn Windows,
         signal: &Signal,
     ) -> Result<String, Outcome> {
-        let was_shown = self.is_free(&change.now, close, signal)?;
+        let was_shown = self.is_free(&change.now, windows, signal)?;
         // Closing the window can take seconds.
         signal.check().map_err(halted)?;
         let Some(before) = &change.before else {
@@ -152,9 +170,9 @@ impl Slides {
             return Ok(format!("“{}” is in {TRASH}", called(&change.now.file)));
         };
         let before = self.write_anew(before, Some(&change.now), signal)?;
-        let told = told(&change.now, &before, "is as it was before");
+        let mut told = told(&change.now, &before, "is as it was before");
         if was_shown {
-            self.shows_again(&before.file, signal);
+            told += self.shows_again(&before.file, windows, signal);
         }
         change.before = Some(before);
         change.back = Some(Back {
@@ -167,13 +185,13 @@ impl Slides {
     fn does_again(
         &self,
         change: &mut Change,
-        close: &mut Close,
+        windows: &mut dyn Windows,
         signal: &Signal,
     ) -> Result<String, Outcome> {
         let mut was_shown = change.back.as_ref().is_some_and(|it| it.was_shown);
         let now = match &change.before {
             Some(before) => {
-                was_shown |= self.is_free(before, close, signal)?;
+                was_shown |= self.is_free(before, windows, signal)?;
                 self.write_anew(&change.now, Some(before), signal)?
             }
             None => {
@@ -181,10 +199,10 @@ impl Slides {
                 self.brings_back(&change.now, trashed, signal)?
             }
         };
+        let mut told = told(change.before.as_ref().unwrap_or(&now), &now, "is back");
         if was_shown {
-            self.shows_again(&now.file, signal);
+            told += self.shows_again(&now.file, windows, signal);
         }
-        let told = told(change.before.as_ref().unwrap_or(&now), &now, "is back");
         change.now = now;
         change.back = None;
         Ok(told)
@@ -194,13 +212,13 @@ impl Slides {
     fn is_free(
         &self,
         version: &Version,
-        close: &mut Close,
+        windows: &mut dyn Windows,
         signal: &Signal,
     ) -> Result<bool, Outcome> {
         let name = called(&version.file);
-        let stays = || {
+        let stays = |left: &str| {
             Outcome::Said(format!(
-                "Somebody has worked on “{name}” since then, so it stays as it is.\nSay “undo” to take back the last change in the app."
+                "Somebody has worked on “{name}” since then, so it stays as it is{left}.\nSay “undo” to take back the last change in the app."
             ))
         };
         if !version.file.is_file() {
@@ -209,16 +227,16 @@ impl Slides {
             )));
         }
         if !version.is_untouched() {
-            return Err(stays());
+            return Err(stays(""));
         }
-        match close(&version.file)? {
+        match windows.close(&version.file)? {
             Closed::NotOpen => Ok(false),
-            Closed::Stays => Err(stays()),
+            Closed::Stays => Err(stays("")),
             Closed::Gone if version.is_untouched() => Ok(true),
             // Some apps save without a question when a window closes.
             Closed::Gone => {
-                self.shows_again(&version.file, signal);
-                Err(stays())
+                let left = self.shows_again(&version.file, windows, signal);
+                Err(stays(left))
             }
         }
     }
@@ -267,15 +285,22 @@ impl Slides {
         Ok(version)
     }
 
-    /// Where it was open before. If that does not work, the person has heard at least what became of it.
-    fn shows_again(&self, file: &Path, signal: &Signal) {
+    /// Where it was open before, unless they are in the middle of a word. That would go on in the presentation. If it does not work, the
+    /// person has heard at least what became of it. Gives back what they hear besides.
+    fn shows_again(&self, file: &Path, windows: &mut dyn Windows, signal: &Signal) -> &'static str {
+        if !windows.may_come_up() {
+            return LEFT_CLOSED;
+        }
         // Nobody may hold this while it opens, because that writes down the app once more.
         let last = self.last_app();
         if let Some(app) = last.or_else(|| self.desk.app_for(None)) {
             let _ = self.open(file, &app, signal);
         }
+        ""
     }
 }
+
+const LEFT_CLOSED: &str = ". I left it closed, because you were typing";
 
 fn told(before: &Version, now: &Version, what: &str) -> String {
     let (was, is) = (called(&before.file), called(&now.file));

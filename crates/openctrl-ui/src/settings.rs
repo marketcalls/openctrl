@@ -1,11 +1,12 @@
 //! The settings window. It shows only what already works.
 
 mod ai;
+mod deciding;
 mod saved;
 mod speech;
 mod updates;
 
-use crate::ai_form::{AiForm, instead_of_a_limit};
+use crate::ai_form::{AiForm, Works, instead_of_a_limit};
 use crate::controls::{
     Pick, Picked, field, notice, permission_rows, row, rows, small, switch, with,
 };
@@ -17,11 +18,12 @@ use crate::shortcut;
 use crate::text_input::{TextEvent, TextInput};
 use crate::theme::Theme;
 use crate::updates::Updates;
+use deciding::DecidingForm;
 use gpui::{
     App, AppContext, Context, Div, Entity, FocusHandle, FontWeight, InteractiveElement,
-    IntoElement, KeyDownEvent, ParentElement, Render, Role, SharedString, Size,
-    StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window, WindowOptions,
-    div, point, prelude::FluentBuilder, px, size,
+    IntoElement, KeyDownEvent, ParentElement, Point, Render, Role, ScrollHandle, SharedString,
+    Size, StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window,
+    WindowOptions, div, point, prelude::FluentBuilder, px, size,
 };
 use openctrl_core::Address;
 use openctrl_core::safety::messenger_sites;
@@ -139,12 +141,15 @@ pub struct SettingsWindow {
     preferences: Entity<Preferences>,
     updates: Entity<Updates>,
     view: View,
+    /// How far the page was moved.
+    page: ScrollHandle,
     theme: Theme,
     shortcut: Entity<Pick>,
     appearance: Entity<Pick>,
     ai: Entity<AiForm>,
     effort: Entity<Pick>,
     limit: Entity<Pick>,
+    deciding: Entity<DecidingForm>,
     speech: speech::SpeechPage,
     /// The agent whose line was copied last.
     copied: Option<usize>,
@@ -184,6 +189,11 @@ impl SettingsWindow {
         let ai = cx.new(|cx| AiForm::new(preferences.clone(), &theme, window, cx));
         let effort = Pick::new("Effort", vec![], None, &theme, cx);
         let limit = Pick::new("Daily limit", vec![], None, &theme, cx);
+        let page = ScrollHandle::new();
+        let deciding = {
+            let (preferences, page) = (preferences.clone(), page.clone());
+            cx.new(|cx| DecidingForm::new(preferences, page, &theme, window, cx))
+        };
         let add = cx.new(|cx| TextInput::new("", &theme, cx).in_window());
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -208,6 +218,12 @@ impl SettingsWindow {
                     this.change(cx, |settings| settings.daily_limit = limit);
                 }
             }),
+            cx.subscribe(&ai, |this, _, _: &Works, cx| {
+                // Its key may be a new one, and can be one for decisions, too.
+                if this.view == View::Page(Page::Ai) {
+                    this.deciding.update(cx, |deciding, cx| deciding.show(cx));
+                }
+            }),
             cx.subscribe(&add, |this, _, event, cx| match event {
                 TextEvent::Changed => {
                     this.wrong = None;
@@ -226,12 +242,14 @@ impl SettingsWindow {
             preferences,
             updates,
             view: View::Page(Page::General),
+            page,
             theme,
             shortcut,
             appearance,
             ai,
             effort,
             limit,
+            deciding,
             speech: speech::SpeechPage::new(&theme, window, cx),
             copied: None,
             add,
@@ -249,6 +267,9 @@ impl SettingsWindow {
     }
 
     pub fn show(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
+        if self.view != view {
+            self.page.set_offset(Point::default()); // another page begins at its top
+        }
         self.view = view;
         self.wrong = None;
         self.preferences
@@ -271,6 +292,9 @@ impl SettingsWindow {
         if view == View::Page(Page::Ai) {
             self.copied = None;
             self.ai.update(cx, |ai, cx| ai.show(window, cx));
+            self.deciding.update(cx, |deciding, cx| deciding.show(cx));
+        } else {
+            self.deciding.update(cx, |deciding, _| deciding.leave());
         }
         if view == View::Page(Page::Speech) {
             self.look_at_speech(cx);
@@ -283,6 +307,7 @@ impl SettingsWindow {
         !self.add.read(cx).text().is_empty()
             || self.speech.has_words(cx)
             || self.ai.read(cx).has_words(cx)
+            || self.deciding.read(cx).has_words(cx)
     }
 
     fn change(
@@ -315,6 +340,8 @@ impl SettingsWindow {
         }
         self.add.update(cx, |add, cx| add.set_theme(&theme, cx));
         self.ai.update(cx, |ai, cx| ai.set_theme(&theme, cx));
+        self.deciding
+            .update(cx, |deciding, cx| deciding.set_theme(&theme, cx));
         self.limit
             .update(cx, |limit, cx| limit.set_theme(&theme, cx));
         self.show_effort(cx);
@@ -902,6 +929,7 @@ impl Render for SettingsWindow {
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
+                            .track_scroll(&self.page)
                             .pr(px(28.0))
                             .pb(px(26.0))
                             .children(problem)
@@ -938,11 +966,11 @@ pub mod tests {
     use openctrl_core::settings::{Keys, Settings, SpeechBy};
     use std::rc::Rc;
 
-    struct Desk {
-        home: Rc<FakeHome>,
+    pub(in crate::settings) struct Desk {
+        pub home: Rc<FakeHome>,
         updater: Rc<FakeUpdater>,
-        preferences: Entity<Preferences>,
-        window: WindowHandle<SettingsWindow>,
+        pub preferences: Entity<Preferences>,
+        pub window: WindowHandle<SettingsWindow>,
     }
 
     pub fn known_apps() -> Vec<KnownApp> {
@@ -959,7 +987,7 @@ pub mod tests {
     }
 
     impl Desk {
-        fn new(cx: &mut TestAppContext) -> Desk {
+        pub fn new(cx: &mut TestAppContext) -> Desk {
             Desk::with(FakeUpdater::default(), cx)
         }
 
@@ -989,26 +1017,26 @@ pub mod tests {
             }
         }
 
-        fn view<'a>(&self, cx: &'a mut TestAppContext) -> &'a mut VisualTestContext {
+        pub fn view<'a>(&self, cx: &'a mut TestAppContext) -> &'a mut VisualTestContext {
             VisualTestContext::from_window(self.window.into(), cx).into_mut()
         }
 
-        fn click(&self, name: &'static str, cx: &mut TestAppContext) {
+        pub fn click(&self, name: &'static str, cx: &mut TestAppContext) {
             let view = self.view(cx);
             let place = view.debug_bounds(name).expect(name).center();
             view.simulate_click(place, Modifiers::none());
             view.run_until_parked();
         }
 
-        fn shows(&self, name: &'static str, cx: &mut TestAppContext) -> bool {
+        pub fn shows(&self, name: &'static str, cx: &mut TestAppContext) -> bool {
             self.view(cx).debug_bounds(name).is_some()
         }
 
-        fn keys(&self, keys: &str, cx: &mut TestAppContext) {
+        pub fn keys(&self, keys: &str, cx: &mut TestAppContext) {
             cx.simulate_keystrokes(AnyWindowHandle::from(self.window), keys);
         }
 
-        fn write(&self, text: &str, cx: &mut TestAppContext) {
+        pub fn write(&self, text: &str, cx: &mut TestAppContext) {
             cx.simulate_input(self.window.into(), text);
             cx.run_until_parked();
         }
@@ -1017,7 +1045,7 @@ pub mod tests {
             self.updater.did.lock().unwrap().clone()
         }
 
-        fn settings(&self, cx: &TestAppContext) -> Settings {
+        pub fn settings(&self, cx: &TestAppContext) -> Settings {
             self.preferences
                 .read_with(cx, |preferences, _| preferences.settings().clone())
         }
@@ -1556,8 +1584,8 @@ pub mod tests {
         assert!(top("Language") < top("Download"));
         const TWO: &str = "464 MB to load once, for Hindi, Marathi and Urdu.";
         const MANY: &str = "464 MB to load once, for Hindi and 7 other languages, English too.";
-        const FEW: &str = "Short commands without AI work in English only, except open, close and stop. For Indian \
-                           languages mixed with English choose Sarvam above.";
+        const FEW: &str = "Open, close, stop and everyday commands such as louder or scroll down work without AI, the \
+                           others in English only. For Indian languages mixed with English choose Sarvam above.";
         const NOTHING: &str = "Short commands without AI work in English only.";
         let many = ["English", "B", "C", "D", "E", "F", "G"];
         for (others, commands, texts) in [

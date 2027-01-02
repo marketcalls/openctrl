@@ -24,9 +24,9 @@ use super::after::{self, may_not_know};
 use super::aside::{Besides, has_yes_and_number};
 use openctrl_core::Wish;
 use openctrl_core::answer::surely_answers;
-use openctrl_core::film::{During, EndsAnd, during, ends_and, names_the_recording};
+use openctrl_core::film::{During, during, ends_and, ends_before, names_the_recording};
 use openctrl_core::name::{Called, calls, without_name};
-use openctrl_core::short::{Short, is_enough, short};
+use openctrl_core::short::{Short, ends_the_work, is_enough, short};
 use openctrl_core::spoken::plain_words;
 use openctrl_speech::SAMPLES_A_SECOND;
 use openctrl_ui::{Aside, Asks, AtWork, Films, RunningFilm};
@@ -178,8 +178,7 @@ impl Recorded {
     /// Nothing has to be cut out of the video. They may talk to somebody else all the time, so a "stop" counts only if it names openctrl or
     /// the recording.
     fn ends_without_the_voice(&self, said: Said, now: Meanwhile) -> Left {
-        let names_it =
-            |words| names_the_recording(words) || ends_and(words).is_some_and(|ends| ends.is_named);
+        let names_it = |words| names_the_recording(words) || ends_then(words, false).is_some();
         if !said.is_for_openctrl() && !names_it(said.words) {
             return Left::Nothing;
         }
@@ -247,41 +246,56 @@ pub(super) fn whose(said: Said, now: Meanwhile) -> For {
         }
         // In a call they may say all of that to somebody else, and a film says many things.
         Some(_) => For::Video,
-        None if now.at_work.task && short(rest) == Some(Short::Stop) => {
-            For::Task(Wish::spoken(rest, None))
-        }
+        None if now.at_work.task && ends_the_work(rest) => For::Task(Wish::spoken(rest, None)),
         None if is_called => For::Openctrl(rest.trim().into()),
         None => For::Video,
     }
 }
 
-/// "Stop recording and save it", and what the bar has to do then. Nothing if it is no such sentence.
+/// "Stop recording and save it", "stop recording and open the calculator", and what the bar has to do then. Nothing if it is no such
+/// sentence.
 fn ends_and_goes_on(rest: &str, said: Said, now: Meanwhile) -> Option<Option<Aside>> {
     let is_called = said.is_for_openctrl();
-    let own = ends_and(rest);
-    // As below, a translation has to name the end.
-    let translated = || ends_and(without_name(said.english?)).filter(|it| it.is_named);
-    let ends = own.or_else(translated)?;
     // "openctrl, stop and send it to Mara" can be about the task.
-    let is_clear = ends.is_named || !is_called || !now.at_work.task;
-    is_clear.then(|| what_follows(ends, is_called, now.besides))
+    let is_clear = !is_called || !now.at_work.task;
+    let unnamed = || ends_and(rest).filter(|_| is_clear).map(|it| it.then);
+    let own = ends_then(rest, is_called).or_else(unnamed);
+    // As below, a translation has to name the end.
+    let translated = said
+        .english
+        .and_then(|text| ends_then(without_name(text), is_called));
+    let then = match own {
+        Some(then) => Wish::spoken(then, translated),
+        None => Wish::spoken(translated?, None),
+    };
+    Some(what_follows(then, is_called, now.besides))
+}
+
+/// What they want after the end of the recording, if they name it: something with the video or something else. What could be a part of
+/// what they explain counts only with the name of openctrl.
+fn ends_then(text: &str, is_called: bool) -> Option<&str> {
+    let for_video = ends_and(text).filter(|it| it.is_named).map(|it| it.then);
+    for_video.or_else(|| {
+        let ends = ends_before(text).filter(|it| it.is_named)?;
+        (ends.is_sure || is_called).then_some(ends.then)
+    })
 }
 
 /// A loudspeaker may have said it. Then the recording is over and kept, but nothing happens with it without the name. In a call they may say
 /// even that to somebody else.
-fn what_follows(ends: EndsAnd, is_called: bool, besides: Option<Besides>) -> Option<Aside> {
+fn what_follows(then: Wish, is_called: bool, besides: Option<Besides>) -> Option<Aside> {
     let counts = match besides {
         None => true,
         Some(Besides::Plays | Besides::Own) => is_called,
         Some(Besides::Call) => false,
     };
-    counts.then(|| Aside::EndsAnd(Wish::spoken(ends.then, None)))
+    counts.then_some(Aside::EndsAnd(then))
 }
 
 /// The same for a recording without the voice of the person, in words that name it.
 pub fn ends_the_recording(words: &str, is_called: bool, besides: Besides) -> Option<Aside> {
-    let ends = ends_and(words).filter(|it| it.is_named)?;
-    let then = what_follows(ends, is_called, Some(besides));
+    let then = Wish::spoken(ends_then(words, is_called)?, None);
+    let then = what_follows(then, is_called, Some(besides));
     Some(then.unwrap_or(Aside::Recording(During::Stop)))
 }
 
@@ -526,8 +540,13 @@ mod tests {
             "no no no",
             "No, don't!",
             "stop the task",
+            "stop the agent",
+            "stop making slides",
             "रहने दो",
+            "मत करो",
+            "लिखना बंद करो",
             "வேண்டாம்",
+            "கதையை நிறுத்து",
         ] {
             let end = For::Task(Wish::spoken(words, None));
             assert!(beside_a_task(words, false, None, true) == end, "{words}");
@@ -646,6 +665,32 @@ mod tests {
         assert_eq!(beside_a_task(task, true, None, true), for_task);
         let explains = "stop recording and then you look at the list";
         assert_eq!(for_whom(explains, false, None), For::Video);
+    }
+
+    /// The same if it is for something else. What can be a part of what they explain counts only with the name.
+    #[test]
+    fn another_order_behind_the_end_goes_to_the_bar() {
+        let (slides, writes) = (
+            "stop recording and make a presentation about water",
+            "stop recording and write to Sam that I am late",
+        );
+        let goes_on = |then| For::Recording {
+            what: During::Stop,
+            also: Some(Aside::EndsAnd(Wish::spoken(then, None))),
+        };
+        let found = goes_on("make a presentation about water");
+        assert_eq!(for_whom(slides, false, None), found);
+        assert_eq!(beside_a_task(slides, false, None, true), found);
+        assert_eq!(for_whom(writes, false, None), For::Video);
+        let found = goes_on("write to Sam that I am late");
+        assert_eq!(for_whom(writes, true, None), found);
+        // A film may have said it.
+        let only_ends = For::Recording {
+            what: During::Stop,
+            also: None,
+        };
+        let plays = Some(Besides::Plays);
+        assert_eq!(for_whom(slides, false, plays), only_ends);
     }
 
     /// Whoever wants everything to end says no more than that.

@@ -14,12 +14,14 @@ pub mod pretend;
 pub mod prove;
 #[cfg(test)]
 mod questions;
+pub mod quick;
 pub mod report;
 pub mod results;
 pub mod runner;
 pub mod said;
 pub mod server;
 pub mod slides;
+pub mod spent;
 pub mod task;
 pub mod tasks;
 pub mod world;

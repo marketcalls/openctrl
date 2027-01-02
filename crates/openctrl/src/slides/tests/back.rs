@@ -1,7 +1,7 @@
 //! "Undo that", and "do it again" after it.
 
 use super::*;
-use crate::slides::Deed;
+use crate::slides::{Deed, Windows};
 use openctrl_core::slides::Closed;
 use openctrl_core::task::Outcome;
 
@@ -293,4 +293,30 @@ fn what_is_written_after_undo_that_can_be_taken_back_as_well() {
     assert!(more.is_ok());
     take_back(&slides, &deed).unwrap();
     assert_eq!(newest(&command).presentation.slides.len(), 1);
+}
+
+/// The window was in front before, and it would come up in the middle of their sentence.
+#[test]
+fn it_does_not_come_up_again_under_their_keys() {
+    struct Types;
+    impl Windows for Types {
+        fn close(&mut self, _: &Path) -> Result<Closed, Outcome> {
+            Ok(Closed::Gone)
+        }
+
+        fn may_come_up(&mut self) -> bool {
+            false
+        }
+    }
+    let computer = Computer::default();
+    let slides = computer.slides();
+    write(&slides.begins(None), &about("Water", 1));
+    let (_, command) = change(&slides, 2);
+    let (deed, signal) = (command.did().unwrap(), Signal::default());
+    let told = slides.take_back(&deed, &mut Types, &signal).unwrap();
+    let left = "I left it closed, because you were typing";
+    assert_eq!(told, [format!("“Water” is as it was before. {left}")]);
+    let told = slides.do_again(&deed, &mut Types, &signal).unwrap();
+    assert_eq!(told, [format!("“Water” is back. {left}")]);
+    assert!(computer.opened().is_empty());
 }

@@ -72,7 +72,7 @@ impl Studio {
             let card = all.into_iter().find(|it| it.id == id);
             let _ = this.update(cx, |this, cx| match card {
                 Some(card) => this.library_does(act, vec![card], cx),
-                None => this.says(NOT_THERE),
+                None => this.says(NOT_THERE, cx),
             });
         })
         .detach();
