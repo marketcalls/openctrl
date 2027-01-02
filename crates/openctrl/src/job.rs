@@ -1057,6 +1057,8 @@ pub mod tests {
         pub forgotten: Mutex<Vec<String>>,
         /// Of the window, if it is not "Notes".
         pub title: Mutex<String>,
+        /// The name of the file in the window, if it shows one.
+        pub shown: Mutex<Option<String>>,
         /// The window shows a web page.
         pub is_browser: Mutex<bool>,
         /// The texts around every button.
@@ -1472,10 +1474,12 @@ pub mod tests {
                     ..app()
                 },
             };
+            let shown = self.0.shown.lock().unwrap().clone();
+            let shown = shown.unwrap_or_else(|| "Notes".into());
             let window = Window {
                 id: WindowId(1),
                 app: front.clone(),
-                title: format!("Notes{}", self.0.title.lock().unwrap()),
+                title: format!("{shown}{}", self.0.title.lock().unwrap()),
                 place: place(0.0, 800.0, 600.0),
                 address: (*self.0.is_browser.lock().unwrap())
                     .then(|| Ok("https://example.org/".into())),

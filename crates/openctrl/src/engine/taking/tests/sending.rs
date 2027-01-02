@@ -126,7 +126,7 @@ fn the_picture_that_goes_along_is_the_one_on_the_slide() {
         .write(&water, None, false, &Signal::default())
         .unwrap();
     *desk.tools.0.slides.lock().unwrap() = Some(slides);
-    desk.shows_what_opens(&computer);
+    computer.shows_what_opens(&desk.tools);
     desk.asks(|engine, show| engine.send(&"put it on slide 1".into(), &finished(), show));
     assert_eq!(done(desk.next()).0, "It is on slide 1");
     assert!(desk.tools.0.told.lock().unwrap()[0].contains("\u{201c}newest\u{201d} is this one"));

@@ -653,12 +653,14 @@ mod tests {
     use futures::channel::mpsc::UnboundedReceiver;
     use futures::executor::block_on;
     use openctrl_core::answer::ByVoice;
-    use openctrl_core::{Action, Scene, Weight};
+    use openctrl_core::{Action, Scene, Weight, Wish};
     use openctrl_desktop::link::Place;
     use openctrl_ui::Engine;
     use serde_json::json;
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::thread::JoinHandle;
+
+    mod played;
 
     struct Desk {
         engine: LocalEngine<FakeSystem>,
@@ -824,7 +826,7 @@ mod tests {
         }
 
         /// What the bar answers.
-        fn says(&self, words: &str) -> String {
+        fn says(&self, words: impl Into<Wish>) -> String {
             let (show, mut scenes) = Show::new();
             self.engine.submit(&words.into(), show);
             block_on(async {

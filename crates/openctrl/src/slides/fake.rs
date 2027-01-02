@@ -2,6 +2,7 @@
 
 use super::Slides;
 use super::desk::Desk;
+use crate::job::tests::FakeTools;
 use openctrl_core::folder::Folder;
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Running, Signal, Trouble};
@@ -12,6 +13,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread::sleep;
+use std::time::Duration;
 
 pub struct Inside {
     pub root: PathBuf,
@@ -88,6 +91,23 @@ impl Computer {
 
     pub fn opened(&self) -> Vec<String> {
         self.0.opened.lock().unwrap().clone()
+    }
+
+    /// The app is in front as soon as it has the next file, with the name of that above its window. Before, something else is.
+    pub fn shows_what_opens(&self, tools: &FakeTools) {
+        *tools.0.front_id.lock().unwrap() = None;
+        *tools.0.shown.lock().unwrap() = None;
+        let (shows, computer) = (tools.0.clone(), self.clone());
+        let opened = self.opened().len();
+        std::thread::spawn(move || {
+            while computer.opened().len() == opened {
+                sleep(Duration::from_millis(2));
+            }
+            let newest = computer.opened().pop();
+            let name = newest.and_then(|it| Some(it.split_once(" in ")?.0.to_owned()));
+            *shows.shown.lock().unwrap() = name;
+            *shows.front_id.lock().unwrap() = Some(studio().id);
+        });
     }
 }
 

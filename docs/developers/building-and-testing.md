@@ -199,6 +199,7 @@ Run one group of tests: `cargo test -p openctrl-core task::tests`. All of the co
 | `openctrl-desktop/src/slides/tests.rs` | Which app gets a presentation, and that no file is written over that somebody has changed or has open. Asks the system and opens nothing |
 | `openctrl-slides/src/place/tests.rs` | That nothing on a slide stands outside or over something else |
 | `openctrl/src/slides/tests/` | What becomes of the files of presentations: writing, keeping, "undo that" and "do it again". In folders and with a trash of their own, and no app opens |
+| `openctrl/src/engine/agents/tests/played.rs` | A whole order for a presentation: from the spoken sentence, or from a coding agent, to the file and back with "undo that". The screen, the app and the AI are pretended. What stands in the file is read with `slides.rs` of the benchmark, which shares no code with the part that wrote it |
 | `openctrl-update/src/` | Loading, checking, installing and going back, in folders for the test |
 | `openctrl/tests/who_may_answer.rs` | That a normal build cannot let a program say yes |
 

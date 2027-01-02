@@ -1,7 +1,7 @@
 //! "Undo that" after a presentation, and "do it again" after that.
 
 use super::*;
-use crate::slides::fake::{Computer, studio};
+use crate::slides::fake::Computer;
 use openctrl_core::slides::{Change, Order, Portion, Presentation, Presenter, Slide};
 
 pub(super) fn slide(title: &str) -> Slide {
@@ -29,22 +29,6 @@ fn makes(desk: &mut Desk, computer: &Computer, name: &str) -> slides::Deed {
     let task = lock(&desk.engine.task);
     task.has_presented(task.number, Some(deed.clone()), &desk.engine.worker.last);
     deed
-}
-
-impl Desk {
-    /// The app is in front as soon as it has the next file. Before that, something else is.
-    pub(in crate::engine) fn shows_what_opens(&self, computer: &Computer) {
-        *self.tools.0.front_id.lock().unwrap() = None;
-        let shows = self.tools.0.clone();
-        let opened = computer.opened().len();
-        let computer = computer.clone();
-        std::thread::spawn(move || {
-            while computer.opened().len() == opened {
-                sleep(Duration::from_millis(2));
-            }
-            *shows.front_id.lock().unwrap() = Some(studio().id);
-        });
-    }
 }
 
 fn done(scene: Scene) -> (String, bool) {
@@ -185,7 +169,7 @@ fn what_the_ai_makes_and_changes_can_be_taken_back_step_by_step() {
     let asks = |desk: &mut Desk, words: &str, order: Order, done: &str| {
         let steps = vec![Step::Slides(order), Step::Done(done.into())];
         desk.tools.0.replies.lock().unwrap().push_back(Ok(steps));
-        desk.shows_what_opens(&computer);
+        computer.shows_what_opens(&desk.tools);
         self::done(desk.says(words))
     };
     let makes = Order::Make(Portion {
