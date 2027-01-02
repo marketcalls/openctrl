@@ -164,7 +164,9 @@ fn of_window(text: &str) -> Option<Said> {
         .collect();
     let without_the: Vec<_> = words.iter().copied().filter(|it| *it != "the").collect();
     Some(match without_the[..] {
-        ["undo"] | ["bring" | "take" | "put", "it" | "them" | "that", "back"] => Said::Undo,
+        ["undo"] | ["bring" | "put", "it" | "them" | "that", "back"] | ["take", "them", "back"] => {
+            Said::Undo
+        }
         ["close", ref what @ ..] if what.iter().all(|word| IT.contains(word)) => Said::Close,
         ["open", "a", "file"] | ["open", "file"] | ["open", "another", "file"] => Said::OpenFile,
         ["select" | "choose", "everything" | "all"]
@@ -172,8 +174,7 @@ fn of_window(text: &str) -> Option<Said> {
         | ["select" | "choose", "all", "of", "them" | "these"] => Said::Choose(Which::Shown),
         ["select" | "choose", "nothing" | "none"] | ["let", "go"] => Said::LetGo,
         ["save"] => Said::Save(Which::It, SaveAs::default()),
-        _ if takes_back(text) => Said::UndoThat,
-        _ if surely_goes_back(&text.into()) => Said::Undo,
+        _ if takes_back(text) || surely_goes_back(&text.into()) => Said::UndoThat,
         _ if editor::wants_the_other(text) => Said::TheOther,
         _ => Said::Turn(turn(&without_the).or_else(|| scrolls(text))?),
     })
@@ -324,11 +325,13 @@ mod tests {
             ("close my pictures", Said::Close),
             ("undo", Said::Undo),
             ("undo that", Said::UndoThat),
-            ("take that back", Said::Undo),
-            ("इसे वापस लो", Said::Undo),
-            ("அதை திரும்ப எடு", Said::Undo),
-            ("அதை undo பண்ணு", Said::Undo),
+            ("take that back", Said::UndoThat),
+            ("take it back", Said::UndoThat),
+            ("इसे वापस लो", Said::UndoThat),
+            ("அதை திரும்ப எடு", Said::UndoThat),
+            ("அதை undo பண்ணு", Said::UndoThat),
             ("bring it back", Said::Undo),
+            ("take them back", Said::Undo),
             ("open a file", Said::OpenFile),
         ] {
             assert_eq!(said(text), Some(means), "{text}");

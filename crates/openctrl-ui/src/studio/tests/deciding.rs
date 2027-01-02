@@ -179,15 +179,23 @@ fn undo_that_is_about_the_choice_and_then_about_the_library(cx: &mut TestAppCont
     desk.says("show my pictures", cx);
     let find = openctrl_core::album::read("show my pictures").unwrap();
     desk.engine_shows(Scene::Studio(ForStudio::Find(find)), cx);
-    desk.hears("decisions first", cx);
-    answers(&desk, cx);
-    desk.engine.submitted.take();
-    desk.hears("undo that", cx);
-    assert_eq!(desk.engine.submitted.take(), ["undo that"]);
-    answers(&desk, cx);
-    // Otherwise the engine would press the key for it in the app behind.
-    desk.hears("undo that", cx);
-    assert_eq!(desk.engine.submitted.take(), [""; 0]);
+    for words in [
+        "undo that",
+        "take that back",
+        "take it back",
+        "इसे वापस लो",
+        "அதை திரும்ப எடு",
+    ] {
+        desk.hears("decisions first", cx);
+        answers(&desk, cx);
+        desk.engine.submitted.take();
+        desk.hears(words, cx);
+        assert_eq!(desk.engine.submitted.take(), [words]);
+        answers(&desk, cx);
+        // Otherwise the engine would press the key for it in the app behind.
+        desk.hears(words, cx);
+        assert_eq!(desk.engine.submitted.take(), [""; 0], "{words}");
+    }
 }
 
 /// The task goes on, and the arrow stays until they say it once more.
