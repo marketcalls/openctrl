@@ -167,7 +167,7 @@ pub enum Outcome {
     Stuck(Trouble),
     /// After the highest number of turns. The person can let it go on.
     TooLong,
-    /// The day's spending limit, or the one for a single command. The person can let it go on.
+    /// The day's spending limit, which the person sets. They can let it go on.
     TooExpensive,
     AiFailed(AiTrouble),
 }
@@ -177,7 +177,6 @@ pub enum Outcome {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Budget {
     pub per_day: f64,
-    pub per_command: f64,
     /// By everything else today. What this task costs is added by itself.
     pub spent_today: f64,
 }
@@ -186,7 +185,6 @@ impl Default for Budget {
     fn default() -> Budget {
         Budget {
             per_day: 5.0,
-            per_command: 1.0,
             spent_today: 0.0,
         }
     }

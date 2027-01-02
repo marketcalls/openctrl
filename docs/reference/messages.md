@@ -74,7 +74,7 @@ A task ends with one card. If your AI wrote the last words, the card shows them.
 | `Stopped` | | | You stopped it: Esc twice, the button, or a word. What was done stays |
 | `Nothing more was done` | | | You said no for the second time in this task. Say anew what you want |
 | `This takes longer than usual` | `If it goes the right way, say “go on”, and I do the rest.` | `Keep going` | The AI was asked 30 times in one task, or 120 times with the questions turned off. Look at what is there first |
-| `This would cost more than you allowed` | `If you say “go on”, it is {more} more at most.` | `Keep going` | The task reached $1, or the day reached the daily limit ($5 at first). `{more}` is `$1.00`. See [Choosing your AI](../guide/choosing-your-ai.md) |
+| `This would cost more than you allowed` | `Your limit for a day is {limit}. If you say “go on”, I do the rest and do not stop for it again.` | `Keep going` | The day reached the daily limit, `$5.00` at first. It is said once for each task. See [Choosing your AI](../guide/choosing-your-ai.md) |
 | `I got stuck` | One of the texts in the next table | | A step did not work and the AI found no other way |
 | `The system does not let me do this yet` | `I need the permission “{own}”. Your Mac calls it {system}, under Privacy & Security.` | `Open the settings` (Mac only) | A permission is missing. `See the screen` is `Screen Recording or Screen & System Audio Recording`, `Control other apps` is `Accessibility` |
 | `I have no answer` | | | The AI answered with an empty text. Ask again |

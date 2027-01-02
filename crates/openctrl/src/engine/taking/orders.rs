@@ -15,8 +15,8 @@ use openctrl_ui::AskedOfEditor;
 
 pub(super) struct Orders<'a> {
     pub asked: &'a AskedOfEditor,
-    /// Dollars that the person allowed in addition.
-    pub more: f64,
+    /// The person has heard that the limit of the day is reached, and wants it all the same.
+    pub over_the_day: bool,
     pub last: &'a Last,
 }
 
@@ -34,10 +34,8 @@ impl Orders<'_> {
         let _watch = tools.watch(signal).ok();
         begins(false);
         let budget = tools.budget();
-        let over = budget.spent_today - budget.per_day;
-        if over >= self.more {
-            let more = over.max(0.0) + budget.per_command;
-            return Ok(self.later(Outcome::TooExpensive, more, told, tools, face));
+        if !self.over_the_day && budget.spent_today >= budget.per_day {
+            return Ok(self.later(Outcome::TooExpensive, told, tools, face));
         }
         let AskedOfEditor {
             words,
@@ -51,21 +49,22 @@ impl Orders<'_> {
         Ok(match answer {
             Ok(orders) => goes_on(ForStudio::Orders(orders)),
             Err(AiTrouble::Stopped) => super::ends(Outcome::Stopped),
-            Err(why) => self.later(Outcome::AiFailed(why), self.more, told, tools, face),
+            Err(why) => self.later(Outcome::AiFailed(why), told, tools, face),
         })
     }
 
     /// "Go on" asks once more.
-    fn later(&self, why: Outcome, more: f64, told: &Told, tools: &dyn Tools, face: &Face) -> Ended {
-        let costs = format!("${:.2}", tools.budget().per_command);
+    fn later(&self, why: Outcome, told: &Told, tools: &dyn Tools, face: &Face) -> Ended {
+        let limit = ending::dollars(tools.budget().per_day);
+        let over_the_day = self.over_the_day || why == Outcome::TooExpensive;
         let command = Command {
-            wanted: Wanted::Orders(self.asked.clone(), more),
+            wanted: Wanted::Orders(self.asked.clone(), over_the_day),
             last: self.last.clone(),
         };
         let wish = Wish::from(told.words.as_deref().unwrap_or(&self.asked.words));
         Ended {
             job: Some(Job::picture(wish, command)),
-            ..ended(ending::scene(why, None, face.progress().clone(), &costs))
+            ..ended(ending::scene(why, None, face.progress().clone(), &limit))
         }
     }
 }

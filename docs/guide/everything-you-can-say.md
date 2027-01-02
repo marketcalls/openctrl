@@ -346,7 +346,7 @@ open the mail from Kim, save the picture in it on the desktop, and tell her than
 - A step that sends, pays, submits or deletes is never repeated by itself.
 - After 30 rounds with the AI, openctrl asks whether it goes the right way: "This takes longer than usual". With the questions
   switched off, that is after 120.
-- If it would cost more than your limit: "This would cost more than you allowed". "Go on" allows a bit more.
+- If the day costs more than your limit: "This would cost more than you allowed". After "go on" it does not stop for that again.
 - A task that went well can be [remembered](saved-tasks.md), and runs without the AI the next time. Tasks with "this", "it" or
   "the two invoices" are never remembered, because the words mean something else the next time.
 

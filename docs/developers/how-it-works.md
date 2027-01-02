@@ -223,7 +223,7 @@ turn
 | `Refused` | The AI came back twice with what the person had said no to, and did nothing else meanwhile | no |
 | `Stuck(Trouble)` | The same step failed twice, or nothing changed for 3 rounds | no |
 | `TooLong` | 30 requests, or 120 if questions are switched off | yes |
-| `TooExpensive` | The limit for the task (1 dollar) or the day (5 dollars, a setting) is reached | yes |
+| `TooExpensive` | The limit of the day (5 dollars, a setting) is reached. There is none for a single task, and after "go on" this one is not stopped for it again | yes |
 | `AiFailed(AiTrouble)` | The AI could not be reached or sent nothing useful | yes |
 
 A task that can go on keeps everything it knows in `Report::rest`. "Go on" or the button on the card continues it with
@@ -231,7 +231,8 @@ A task that can go on keeps everything it knows in `Report::rest`. "Go on" or th
 
 ### One step, from the reply to the input
 
-`Run::carry_out` in `task/step.rs` and `Run::attempt` in `task/step/attempt.rs` do this for every `Action`, whoever sent it. The order matters.
+`Run::carry_out` in `task/step.rs` and `Run::attempt` in `task/step/attempt.rs` do this for every `Action`, whoever sent it. The
+order matters.
 
 1. **Has the person said something?** Then the step is not done, and the AI hears
    `not done, because the person has just added something. Read it first.`

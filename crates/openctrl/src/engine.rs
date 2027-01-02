@@ -722,7 +722,7 @@ impl<S: System> Engine for LocalEngine<S> {
     }
 
     fn orders(&self, asked: &AskedOfEditor, show: Show) {
-        self.carries_out(&*asked.words, Wanted::Orders(asked.clone(), 0.0), show);
+        self.carries_out(&*asked.words, Wanted::Orders(asked.clone(), false), show);
     }
 
     fn video(&self, about: AboutVideo, show: Show) {
@@ -1959,7 +1959,7 @@ pub mod tests {
     #[test]
     fn a_task_can_go_on_after_a_problem() {
         let tools = FakeTools::saying([vec![press()], vec![AiStep::Done("Done".into())]]);
-        *tools.0.price.lock().unwrap() = 1.0;
+        *tools.0.price.lock().unwrap() = 5.0; // all of the day
         let mut desk = Desk::with(tools.clone(), "make a new note");
         assert!(matches!(desk.next(), Scene::Problem { fix: Some(_), .. }));
         desk.engine.press(Action::Fix);
@@ -1979,7 +1979,7 @@ pub mod tests {
         ];
         for wish in wishes {
             let tools = FakeTools::saying([vec![press()], vec![AiStep::Done("Ready".into())]]);
-            *tools.0.price.lock().unwrap() = 1.0;
+            *tools.0.price.lock().unwrap() = 5.0; // all of the day
             let mut desk = Desk::with(tools.clone(), "make a new note");
             assert!(matches!(desk.next(), Scene::Problem { fix: Some(_), .. }));
             let (show, scenes) = Show::new();
@@ -1995,10 +1995,10 @@ pub mod tests {
     #[test]
     fn other_words_after_a_problem_are_a_new_command() {
         let tools = FakeTools::saying([vec![press()], new_note()]);
-        *tools.0.price.lock().unwrap() = 1.0;
+        *tools.0.price.lock().unwrap() = 5.0; // all of the day
         let mut desk = Desk::with(tools.clone(), "make a new note");
         assert!(matches!(desk.next(), Scene::Problem { .. }));
-        *tools.0.price.lock().unwrap() = 0.0;
+        tools.begins_a_new_day();
         desk.then("continue with the second page");
         desk.answer();
         assert!(told(&tools, 1).contains("What I want now: continue with the second page"));
@@ -2017,7 +2017,7 @@ pub mod tests {
     #[test]
     fn a_stop_or_a_no_begins_nothing() {
         let tools = FakeTools::saying([vec![press()], new_note()]);
-        *tools.0.price.lock().unwrap() = 1.0;
+        *tools.0.price.lock().unwrap() = 5.0; // all of the day
         for (text, says) in [
             ("Stop.", "Nothing is running"),
             ("No.", "What should I do instead?"),
@@ -3651,12 +3651,12 @@ pub mod tests {
     #[test]
     fn a_command_that_went_on_counts_once() {
         let tools = FakeTools::saying([vec![press()], new_note(), new_note()]);
-        *tools.0.price.lock().unwrap() = 1.0;
+        *tools.0.price.lock().unwrap() = 5.0; // all of the day
         let mut desk = Desk::with(tools.clone(), "make a new note");
         assert!(matches!(desk.next(), Scene::Problem { fix: Some(_), .. }));
-        *tools.0.price.lock().unwrap() = 0.0;
         desk.engine.press(Action::Fix);
         desk.answer();
+        tools.begins_a_new_day();
         desk.then("one more");
         desk.answer();
         let told = tools.0.told.lock().unwrap().last().unwrap().clone();

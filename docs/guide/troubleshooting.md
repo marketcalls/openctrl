@@ -181,7 +181,7 @@ screen, and in the question whether an app may make changes. Start that app with
 
 | Card | Limit | What to do |
 |---|---|---|
-| `This would cost more than you allowed` | $1 for one task, or your limit for a day, $5 at first | Say "go on": it may cost $1 more at most. Change the day in Settings, Your AI, "Daily limit" |
+| `This would cost more than you allowed` | Your limit for a day, $5 at first | Say "go on". Then this task goes on to its end and does not stop for it again. Change the limit in Settings, Your AI, "Daily limit" |
 | `This takes longer than usual` | 30 calls of the AI in one task, 120 with the questions switched off | Look at what was done. If it goes the right way, say "go on" |
 | `Your AI service lets me ask nothing more` | The limit of the service or of your plan | See the service, or choose another AI |
 

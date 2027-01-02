@@ -1758,17 +1758,13 @@ fn no_request_goes_out_over_the_limit() {
         dollars: Some(0.4),
         ..says([press("Light")])
     };
-    for (per_day, per_command, spent_today, turns) in [
-        (5.0, 1.0, 0.0, 3),
-        (5.0, 9.0, 4.0, 3),
-        (5.0, 1.0, 5.0, 0),
-        (0.0, 1.0, 0.0, 0),
-    ] {
+    for (per_day, spent_today, turns) in
+        [(1.0, 0.0, 3), (5.0, 4.0, 3), (5.0, 5.0, 0), (0.0, 0.0, 0)]
+    {
         let mut stage = stage(page(), []);
         stage.ai.otherwise = Some(Box::new(costly));
         stage.budget = Budget {
             per_day,
-            per_command,
             spent_today,
         };
         let report = stage.play("light");
@@ -1776,6 +1772,23 @@ fn no_request_goes_out_over_the_limit() {
         assert_eq!(report.turns, turns);
         assert!(report.rest.is_some());
     }
+}
+
+/// Whoever wants it cheaper sets the limit of the day.
+#[test]
+fn no_order_stops_for_what_it_costs_while_the_day_has_room() {
+    let costly = || Says {
+        dollars: Some(0.4),
+        ..says([press("Light")])
+    };
+    let replies = std::array::from_fn::<_, 12, _>(|at| match at {
+        11 => says([done("It is on.")]),
+        _ => costly(),
+    });
+    let mut stage = stage(page(), replies);
+    let report = stage.play("switch the light on and off eleven times");
+    assert_eq!(report.outcome, done_with("It is on."));
+    assert!(report.usage.dollars.is_some_and(|dollars| dollars > 4.0));
 }
 
 #[test]
@@ -1810,7 +1823,7 @@ fn a_reply_that_broke_off_or_was_stopped_is_paid_too() {
     assert_eq!(report.turns, 2);
 }
 
-fn stage_with_limit(per_command: f64) -> Stage {
+fn stage_with_limit(per_day: f64) -> Stage {
     let costly = |_: &Look| Says {
         dollars: Some(0.4),
         end: Err(AiTrouble::BrokenReply),
@@ -1818,7 +1831,7 @@ fn stage_with_limit(per_command: f64) -> Stage {
     };
     let mut stage = stage(page(), []);
     stage.ai.otherwise = Some(Box::new(costly));
-    stage.budget.per_command = per_command;
+    stage.budget.per_day = per_day;
     stage
 }
 

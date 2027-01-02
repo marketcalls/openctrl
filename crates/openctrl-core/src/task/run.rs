@@ -727,7 +727,7 @@ impl<'w, 'a> Run<'w, 'a> {
         self.count();
         let budget = self.worker.budget;
         let spent = self.memory.usage.dollars.unwrap_or_default();
-        if spent >= budget.per_command || budget.spent_today + spent >= budget.per_day {
+        if budget.spent_today + spent >= budget.per_day {
             return Err(Outcome::TooExpensive);
         }
         if self.memory.turns >= self.until {

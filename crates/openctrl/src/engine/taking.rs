@@ -74,8 +74,8 @@ pub(super) enum Wanted {
     InsertAgain,
     /// Everything about videos, see [`filming`].
     Film(AboutVideo),
-    /// What the editor does not understand, and how many dollars more than the limit that may cost.
-    Orders(AskedOfEditor, f64),
+    /// What the editor does not understand, and whether that may cost more than the limit of the day.
+    Orders(AskedOfEditor, bool),
 }
 
 /// A picture that somebody wants.
@@ -293,11 +293,12 @@ impl Command {
             }
             Wanted::Film(about) => filming::carry_out(about, tools),
             Wanted::InsertAgain => Ok(goes_on(ForStudio::InsertAgain)),
-            Wanted::Orders(asked, more) => {
-                let last = &self.last;
-                let more = *more;
-                Orders { asked, more, last }.ask(told, tools, face, signal, begins)
+            Wanted::Orders(asked, over_the_day) => Orders {
+                asked,
+                over_the_day: *over_the_day,
+                last: &self.last,
             }
+            .ask(told, tools, face, signal, begins),
         }
     }
 

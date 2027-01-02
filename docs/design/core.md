@@ -619,8 +619,9 @@ modes" below.
   that it never stops itself. While the system blocks key monitoring (for example in a password field), the task pauses, the bar
   says so, and it goes on by itself when that is over. Before each task openctrl sends itself a marked test event: if stop does
   not see it, no task starts. The newest macOS can leave stop without any events while every permission check still looks fine.
-- **Spending:** pauses and asks at a daily limit, $5 by default, and when a single command gets expensive. For a model whose price
-  is unknown neither can work, and the settings say so.
+- **Spending:** stops at a daily limit, $5 by default, which the person sets, and says so once. After "go on", the task goes to its
+  end. There is no limit for a single command, because nobody set one. [Decided, 2027-01-02] For a model whose price is unknown the
+  limit cannot work, and the settings say so.
 
 ### Privacy
 

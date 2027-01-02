@@ -78,8 +78,8 @@ pub struct Job {
     in_part: bool,
     /// Dollars of this task that were already added to the day.
     counted: f64,
-    /// Dollars that the person allowed in addition.
-    more: f64,
+    /// The person has heard that the limit of the day is reached, and let it go on. Nobody hears that twice for the same task.
+    over_the_day: bool,
     /// What came of it until now.
     end: End,
     /// It lies on the clipboard while the AI works.
@@ -113,7 +113,7 @@ impl Job {
             is_no_text: false,
             in_part: false,
             counted: 0.0,
-            more: 0.0,
+            over_the_day: false,
             end: End::nothing(),
             picture: None,
             slides: None,
@@ -381,11 +381,7 @@ impl Job {
             person: face,
             judge: &judge,
             signal,
-            budget: Budget {
-                per_day: first.per_day + self.more,
-                per_command: first.per_command + self.more,
-                spent_today: first.spent_today - self.counted,
-            },
+            budget: self.may_spend(first),
             computer,
             workshop: workshop.as_deref(),
             hears: hears.as_deref(),
@@ -399,7 +395,24 @@ impl Job {
         let counted = meter.counted.get();
         let did = slides.and_then(|it| it.did());
         self.slides = did.or(self.slides.take());
-        Ok(self.came_to(report, face.progress().clone(), counted, first, tools))
+        Ok(self.came_to(
+            report,
+            face.progress().clone(),
+            counted,
+            first.per_day,
+            tools,
+        ))
+    }
+
+    /// What this task has cost until now is no part of the day for it, because it counts that itself.
+    fn may_spend(&self, day: Budget) -> Budget {
+        Budget {
+            per_day: match self.over_the_day {
+                true => f64::INFINITY,
+                false => day.per_day,
+            },
+            spent_today: day.spent_today - self.counted,
+        }
     }
 
     /// Writes presentations for this task, and the newest picture is the one that goes along with it.
@@ -433,26 +446,21 @@ impl Job {
         }
     }
 
-    /// What the AI came to. `first` is what it could spend when it began, and `counted` what it has spent.
+    /// What the AI came to. `per_day` is the limit when it began, and `counted` what it has spent.
     fn came_to(
         &mut self,
         report: Report,
         progress: Progress,
         counted: f64,
-        first: Budget,
+        per_day: f64,
         tools: &dyn Tools,
     ) -> Ended {
-        // The day may be far over its limit, and then a little more than the limit would still be nothing.
-        let over_the_limits = || {
-            let day = tools.budget().spent_today - first.per_day;
-            day.max(counted - first.per_command).max(0.0)
-        };
         let end = End::from(&report);
         tools.learn(&report);
         tools.ended(&report.outcome, false);
-        let more = format!("${:.2}", first.per_command);
-        let more = report.rest.is_some().then_some(&*more);
-        let scene = ending::card(&report, progress, more);
+        let limit = ending::dollars(per_day);
+        let limit = report.rest.is_some().then_some(&*limit);
+        let scene = ending::card(&report, progress, limit);
         let job = report.rest.map(|rest| Job {
             rest,
             next: Vec::new(),
@@ -465,10 +473,7 @@ impl Job {
             is_no_text: false,
             in_part: false,
             counted,
-            more: match report.outcome {
-                Outcome::TooExpensive => first.per_command + over_the_limits(),
-                _ => self.more,
-            },
+            over_the_day: self.over_the_day || report.outcome == Outcome::TooExpensive,
             end: end.clone(),
             picture: self.picture.take(),
             slides: self.slides.clone(),
@@ -1059,6 +1064,12 @@ pub mod tests {
         fn day(&self) -> f64 {
             self.0.spent.lock().unwrap().iter().sum()
         }
+
+        /// Nothing is spent yet, and nothing costs anything.
+        pub fn begins_a_new_day(&self) {
+            self.0.spent.lock().unwrap().clear();
+            *self.0.price.lock().unwrap() = 0.0;
+        }
     }
 
     pub fn press() -> Step {
@@ -1164,7 +1175,6 @@ pub mod tests {
         fn budget(&self) -> Budget {
             Budget {
                 per_day: 5.0,
-                per_command: 1.0,
                 spent_today: self.day(),
             }
         }
@@ -1596,49 +1606,47 @@ pub mod tests {
         assert_eq!(meter.counted.get(), 0.25 + 0.375);
     }
 
-    /// The person can let it go on. That allows one more helping, not everything.
-    #[test]
-    fn going_on_never_counts_money_twice_and_allows_only_a_little_more() {
-        let steps = std::iter::repeat_with(|| vec![press()]);
-        let tools = FakeTools::saying(steps.take(9));
-        *tools.0.price.lock().unwrap() = 0.6;
-        let (scene, job) = run(Job::new("make many notes"), &tools);
-        let Scene::Problem { fix, .. } = &scene else {
-            panic!("{scene:?}")
-        };
-        assert_eq!(fix.as_ref().unwrap().way, Way::GoOn);
-        assert_eq!(*tools.0.asked.lock().unwrap(), 2);
-        let (_, job) = run(job.unwrap(), &tools);
-        assert_eq!(*tools.0.asked.lock().unwrap(), 4);
-        let spent: f64 = tools.0.spent.lock().unwrap().iter().sum();
-        assert!((spent - 2.4).abs() < 0.001, "{spent}");
-        assert!(job.is_some());
+    /// Seven replies. Nothing was written into the notes, so it has to say twice that they are there.
+    fn many_notes() -> [Vec<Step>; 7] {
+        std::array::from_fn(|at| match at {
+            5 => vec![press(), Step::Done("They are there".into())],
+            6 => vec![Step::Done("They are there".into())],
+            _ => vec![press()],
+        })
     }
 
     #[test]
-    fn also_the_limit_of_the_day_can_be_passed_once() {
-        let tools = FakeTools::saying([vec![press()], vec![Step::Done("Done".into())]]);
-        tools.0.spent.lock().unwrap().push(5.0);
-        let (scene, job) = run(Job::new("make a new note"), &tools);
-        assert!(matches!(scene, Scene::Problem { .. }), "{scene:?}");
-        assert_eq!(*tools.0.asked.lock().unwrap(), 0);
-        let (scene, _) = run(job.unwrap(), &tools);
+    fn a_task_goes_on_whatever_it_costs_while_the_day_has_room() {
+        let tools = FakeTools::saying(many_notes());
+        *tools.0.price.lock().unwrap() = 0.6;
+        let (scene, _) = run(Job::new("make many notes"), &tools);
         assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
+        let spent: f64 = tools.0.spent.lock().unwrap().iter().sum();
+        assert!((spent - 4.2).abs() < 0.001, "{spent}");
     }
 
-    /// The card says "$1.00 more at most", and one press has to be enough for that.
+    /// The person set it, so it holds. But whoever has let the task go on does not want to hear it every minute.
     #[test]
-    fn one_press_is_enough_however_far_the_day_is_over_its_limit() {
-        let tools = FakeTools::saying(std::iter::repeat_with(|| vec![press()]).take(9));
-        tools.0.spent.lock().unwrap().push(7.5); // of 5.0
-        *tools.0.price.lock().unwrap() = 0.6;
-        let (_, job) = run(Job::new("make many notes"), &tools);
-        assert_eq!(*tools.0.asked.lock().unwrap(), 0);
-        let (scene, job) = run(job.unwrap(), &tools);
-        assert!(matches!(scene, Scene::Problem { .. }), "{scene:?}");
-        assert_eq!(*tools.0.asked.lock().unwrap(), 2, "then it asks again");
-        run(job.unwrap(), &tools);
-        assert_eq!(*tools.0.asked.lock().unwrap(), 4);
+    fn the_limit_of_the_day_is_said_once_for_a_task() {
+        for before in [4.5, 5.0, 7.5] {
+            let tools = FakeTools::saying(many_notes());
+            *tools.0.price.lock().unwrap() = 0.6;
+            tools.0.spent.lock().unwrap().push(before);
+            let (scene, job) = run(Job::new("make many notes"), &tools);
+            let Scene::Problem { text, fix, .. } = &scene else {
+                panic!("{scene:?}")
+            };
+            assert!(text.contains("$5.00"), "{text}");
+            assert_eq!(fix.as_ref().unwrap().way, Way::GoOn);
+            let asked = *tools.0.asked.lock().unwrap();
+            assert_eq!(asked, usize::from(before < 5.0), "{before}");
+            let (scene, _) = run(job.unwrap(), &tools);
+            assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
+            assert_eq!(*tools.0.asked.lock().unwrap(), 7);
+            // Nothing is counted twice.
+            let spent: f64 = tools.0.spent.lock().unwrap().iter().sum();
+            assert!((spent - before - 4.2).abs() < 0.001, "{spent}");
+        }
     }
 
     /// "Remind me in half an hour."

@@ -141,7 +141,7 @@ Planned for 0.4.0 on macOS and Windows, nothing of it is built. Linux follows wi
 | Any model at any provider with the user's own key: 12 services in the menu, about 80 more by typing a part of the name, with some 3,000 models and their prices, the newest first; any other service or local model server by its address; quick pick that keeps no data, where the provider offers it | 1 |
 | Checks whether the chosen model can see pictures and use tools, and says so if not | 1 |
 | Searchable model list with prices | 1 |
-| Daily spending limit and cost display; pauses and asks at the limit and when one command gets expensive; says so if a model's price is unknown | 1 |
+| Daily spending limit and cost display; stops once for a task when the day is over the limit; says so if a model's price is unknown | 1 |
 | Retries when a provider is overloaded, then offers another one the user has set up | 1 |
 | Connect by pasting a key, checked at once, or by signing in where the company offers that to open-source apps | 1 |
 | Page of downloaded models: size on disk, download, delete | 4 |

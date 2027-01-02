@@ -350,9 +350,10 @@ The row "Daily limit": $1.00, $2.00, $5.00, $10.00, $20.00, $50.00 or "No limit"
 
 - Below it stands how much was used: "$0.42 used today. openctrl asks before going over." Or, without a limit: "$0.42 used today.
   openctrl does not ask."
-- When the day is over the limit, the card says: "This would cost more than you allowed" and "If you say “go on”, it is $1.00 more
-  at most." Say "go on" or press "Keep going".
-- There is a second limit: one command never costs more than $1.00 without asking. It cannot be changed in the settings.
+- When the day is over the limit, the card says: "This would cost more than you allowed" and "Your limit for a day is $5.00. If you
+  say “go on”, I do the rest and do not stop for it again." Say "go on" or press "Keep going". That counts for this one task. The
+  next one of the day stops once as well.
+- There is no limit for a single task. So a long one can use up the whole day. Set the limit as high as a day may cost you.
 - openctrl looks before each request. So the last request of a day can go a little over.
 - The day is the one of your computer's clock. The sum is in the file `spent-today.json`.
 - The sum comes from the published prices, or from the service itself, if it tells. Until a service tells, openctrl estimates: 3

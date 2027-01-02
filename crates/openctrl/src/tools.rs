@@ -402,7 +402,6 @@ fn budget(settings: &Settings, spent_today: f64) -> Budget {
     Budget {
         per_day: limit.map_or(f64::INFINITY, |cents| f64::from(cents) / 100.0),
         spent_today,
-        ..Budget::default()
     }
 }
 
@@ -891,6 +890,5 @@ mod tests {
         };
         assert_eq!(budget(&by_key, 0.75).per_day, 2.5);
         assert!(about_itself(&by_key, 0.0).contains("Nobody knows what it costs"));
-        assert_eq!(unlimited.per_command, Budget::default().per_command);
     }
 }

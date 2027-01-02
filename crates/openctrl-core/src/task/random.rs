@@ -246,7 +246,7 @@ fn random_stage(seed: u64) -> Stage {
     stage.seed = seed;
     stage.ears = Some(Ears::new(stage.world.clone(), []));
     stage.budget = Budget {
-        per_command: [0.05, 9.0][chance.below(2)],
+        per_day: [0.05, 9.0][chance.below(2)],
         ..Budget::default()
     };
     stage.ai.otherwise = Some(Box::new(move |look| reply(&chance, look)));

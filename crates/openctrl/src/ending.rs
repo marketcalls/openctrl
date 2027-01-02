@@ -9,9 +9,14 @@ use std::time::Duration;
 /// Longer than this is a text and no title.
 const LONGEST_TITLE: usize = 60;
 
-/// `more` is what one more go may cost, such as "$1.00".
+/// As on a price tag.
+pub fn dollars(amount: f64) -> String {
+    format!("${amount:.2}")
+}
+
+/// `per_day` is the limit that the person has set, such as "$5.00".
 /// `about` is what on the screen an answer is about.
-pub fn scene(outcome: Outcome, about: Option<Place>, progress: Progress, more: &str) -> Scene {
+pub fn scene(outcome: Outcome, about: Option<Place>, progress: Progress, per_day: &str) -> Scene {
     let done = |text: &str| Scene::Done {
         progress,
         text: text.into(),
@@ -36,7 +41,9 @@ pub fn scene(outcome: Outcome, about: Option<Place>, progress: Progress, more: &
         .into(),
         Outcome::TooExpensive => problem(
             "This would cost more than you allowed",
-            &format!("If you say \u{201c}go on\u{201d}, it is {more} more at most."),
+            &format!(
+                "Your limit for a day is {per_day}. If you say \u{201c}go on\u{201d}, I do the rest and do not stop for it again."
+            ),
             Some(("Keep going", Way::GoOn)),
         )
         .into(),
@@ -44,14 +51,14 @@ pub fn scene(outcome: Outcome, about: Option<Place>, progress: Progress, more: &
     }
 }
 
-/// Of a task that an AI worked on, or one that was saved. Without `more`, it cannot go on.
-pub fn card(report: &Report, progress: Progress, more: Option<&str>) -> Scene {
+/// Of a task that an AI worked on, or one that was saved. Without `per_day`, it cannot go on.
+pub fn card(report: &Report, progress: Progress, per_day: Option<&str>) -> Scene {
     let is_over = matches!(report.outcome, Outcome::Done(_) | Outcome::Said(_));
     let outcome = report.outcome.clone();
-    let scene = scene(outcome, report.about, progress, more.unwrap_or_default());
+    let scene = scene(outcome, report.about, progress, per_day.unwrap_or_default());
     match is_over {
         true => scene,
-        false => with_what_was_done(scene, &report.so_far, more.is_some()),
+        false => with_what_was_done(scene, &report.so_far, per_day.is_some()),
     }
 }
 
@@ -404,7 +411,7 @@ mod tests {
         let gone = || step("Pressing Delete", false, true);
         let did = |names: &[&str]| names.iter().map(|it| it.to_string()).collect();
         let ends = |outcome: Outcome, for_good: Vec<ForGood>, goes_on| {
-            let scene = scene(outcome, None, Progress::default(), "$1.00");
+            let scene = scene(outcome, None, Progress::default(), "$5.00");
             let names = [
                 "Opening Mail",
                 "Filling in To",
@@ -455,13 +462,13 @@ mod tests {
         let text = ends(Outcome::TooExpensive, vec![], true);
         assert!(text.starts_with(&format!("{last}\n\n")), "{text}");
         assert!(text.contains("say \u{201c}go on\u{201d}"), "{text}");
-        assert!(text.contains("$1.00"), "{text}");
+        assert!(text.contains("$5.00"), "{text}");
         let lost = Outcome::AiFailed(AiTrouble::NoInternet);
         let text = ends(lost, vec![], true);
         assert!(text.starts_with(last), "{text}");
 
         let none = SoFar::default();
-        let card = || scene(Outcome::TooLong, None, Progress::default(), "$1.00");
+        let card = || scene(Outcome::TooLong, None, Progress::default(), "$5.00");
         assert_eq!(with_what_was_done(card(), &none, true), card());
         let one = SoFar {
             did: did(&["Opening Mail"]),
@@ -477,7 +484,7 @@ mod tests {
     }
 
     fn end(outcome: Outcome) -> Scene {
-        scene(outcome, None, Progress::default(), "$1.00")
+        scene(outcome, None, Progress::default(), "$5.00")
     }
 
     #[test]
@@ -535,7 +542,7 @@ mod tests {
         let go_on = Some(Way::GoOn);
         for (outcome, words, way) in [
             (Outcome::TooLong, "longer than usual", go_on),
-            (Outcome::TooExpensive, "$1.00", go_on),
+            (Outcome::TooExpensive, "$5.00", go_on),
             (Outcome::AiFailed(AiTrouble::NoInternet), "internet", go_on),
             (Outcome::AiFailed(AiTrouble::KeyMissing), "key", ai),
             (Outcome::AiFailed(AiTrouble::KeyRefused), "key", ai),
