@@ -393,7 +393,7 @@ fn a_name_that_leads_elsewhere_or_starts_something_writes_nothing() {
         );
         stage.play("write a program");
         contains(&stage.told_ai(1), "not done.");
-        contains(&stage.told_ai(2), "The last step did not work.");
+        contains(&stage.told_ai(2), "openctrl has typed nothing of it so far");
         let failed = |scene: &Scene| match scene {
             Scene::Working(p) => p.steps.iter().any(|step| step.state == State::Failed),
             _ => false,

@@ -208,12 +208,12 @@ What happened:
 The screen now. …
 ```
 
-**The person says no,** with the questions on:
+**The person says no,** in safe mode:
 
 ```
 What happened:
 - "Filling in Message": done.
-- "Pressing Send": not done. The person said no. Do not try it again, also not in another way. After a second no the task ends.
+- "Pressing Send": not done. The person said no. Do not try it again, also not in another way. Go on with the rest, if there is any that does not need it.
 - Nothing after that step was carried out.
 
 The screen now. …
@@ -350,14 +350,12 @@ These texts speak to the person, so tell them.
 | Text | |
 |---|---|
 | `The person pressed Stop. openctrl does nothing more for you until they allow it again.` | The next call asks them: `Let “…” go on?` |
-| `openctrl asked the person twice and got no yes. It does nothing more for you until they allow it again.` | The same |
 | `The system does not allow it: Accessibility` | Mac: a permission is missing. Also `Screen Recording` |
 | `I can’t read your settings. They say which apps and sites I must stay out of. Please start openctrl again.` | |
 | `openctrl could not go on.` | |
 | `The person is typing a password, or an app keeps the keyboard for itself. Until that is over, they could not stop openctrl with Esc, so nothing more was done in this call. Try it again in a moment, and tell them if it does not end.` | macOS, if that lasts until the call ends. What ran before stands in your next answer |
 
-After Stop and after a second no, some of the steps may have run, and the answer does not say which. Ask the person before you go
-on.
+After Stop, some of the steps may have run, and the answer does not say which. Ask the person before you go on.
 
 ### An error of the protocol
 
@@ -396,7 +394,7 @@ rules](../developers/safety-rules.md).
 |---|---|
 | Steps in one call | 1 to 50 |
 | Time for one call | 52 seconds. After that no new step begins. The first step of a call always runs |
-| Time for a question to the person, if they want questions | 45 seconds. Without an answer the step is not done: `not done. Nobody answered the question of openctrl in time, …` |
+| Time for a question to the person, in safe mode | 45 seconds. Without an answer the step is not done: `not done. Nobody answered the question of openctrl in time, …` |
 | A question in the middle of a call | Comes only if 45 seconds are left. So after about 7 seconds of work, a step that needs a yes waits for the next call: `not done yet, because this call has taken too long. Go on with this step in a new call.` |
 | Waiting with `wait_for` | At most 60 seconds, and never longer than the call |
 | Waiting for quiet after a step | At most 4 seconds |

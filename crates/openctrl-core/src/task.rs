@@ -1,5 +1,6 @@
 //! Works on what the person asked for, until it is done.
 
+mod answers;
 mod back;
 mod beside;
 mod computer;
@@ -50,6 +51,8 @@ pub(crate) mod random;
 mod real;
 #[cfg(test)]
 mod recipients;
+#[cfg(test)]
+mod safe_mode;
 #[cfg(test)]
 mod seeing;
 #[cfg(test)]

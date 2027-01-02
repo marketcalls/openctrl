@@ -85,7 +85,7 @@ impl Visit {
 
     /// The person let it go on after they had stopped it.
     pub fn begins_anew(&mut self) {
-        self.rest.refused_once = false;
+        self.rest.answers.may_be_different();
     }
 }
 
@@ -199,7 +199,6 @@ const CUT_OFF: &str = "The call before this one was cut off, so you did not hear
 const HAD_BEGUN: &str = "The step after that had begun, so it may have run as well.";
 const STOPPED: &str =
     "The person pressed Stop. openctrl does nothing more for you until they allow it again.";
-const REFUSED: &str = "openctrl asked the person twice and got no yes. It does nothing more for you until they allow it again.";
 
 impl Run<'_, '_> {
     /// Whether all of them worked. An error is the end of the visit, or something that no step can get around.
@@ -282,7 +281,6 @@ impl Run<'_, '_> {
             // Whatever else was the reason, the person pressed Stop.
             Err(_) if self.worker.signal.check() == Err(Trouble::Stopped) => stopped,
             Err(Outcome::Stopped) => stopped,
-            Err(Outcome::Refused) => fixed(REFUSED, true),
             Err(outcome) => {
                 let why = match outcome {
                     Outcome::Stuck(trouble) => words::why(&trouble),
@@ -337,7 +335,7 @@ mod tests {
     use crate::address::Address;
     use crate::safety::{ForAgent, Rules};
     use crate::scene::Scene;
-    use crate::screen::{ControlId, Role, WindowId};
+    use crate::screen::{ControlId, WindowId};
     use crate::task::fake::*;
     use crate::task::run::KEYS_HIDDEN;
     use crate::task::stage::{Stage, stage};
@@ -565,17 +563,6 @@ mod tests {
     }
 
     #[test]
-    fn nobody_is_asked_what_came_of_a_step_if_there_is_no_time_to_answer() {
-        for (left, asked) in [(40, 0), (50, 1)] {
-            let mut agent = Agent::new(page());
-            agent.stage.world.borrow_mut().reports = vec![Trouble::Unclear];
-            agent.visit.limit = limit(Duration::from_secs(left), 45);
-            assert!(agent.asks(vec![agent.press("Light")]).failed);
-            assert_eq!(agent.stage.person.questions.len(), asked, "{left}");
-        }
-    }
-
-    #[test]
     fn a_question_comes_only_if_there_is_time_to_answer_it() {
         let mut agent = Agent::new(vec![chat()]);
         agent.stage.person.yes = [true].into();
@@ -665,25 +652,11 @@ mod tests {
         assert!(!agent.screen.contains("may have run"), "{}", agent.screen);
     }
 
-    /// "Go on" is a new beginning.
+    /// The rest of the work may have nothing to do with it.
     #[test]
-    fn whoever_is_allowed_again_may_hear_one_no() {
+    fn a_no_is_no_end_for_an_agent_and_it_is_not_asked_the_same_twice() {
         let mut agent = Agent::new(vec![chat()]);
-        agent.stage.person.yes = [false, false, false].into();
-        let write = Action::SetValue(agent.number("Message"), "hi".into());
-        assert!(!agent.asks(vec![write]).failed);
-        assert!(!agent.asks(vec![agent.press("Send")]).over);
-        assert!(agent.asks(vec![agent.press("Send")]).over);
-        agent.visit.begins_anew();
-        agent.stage.world.borrow_mut().noes = 0;
-        assert!(!agent.asks(vec![]).over);
-        assert!(!agent.asks(vec![agent.press("Send")]).over);
-    }
-
-    #[test]
-    fn it_asks_the_person_every_time_and_a_second_no_is_the_end() {
-        let mut agent = Agent::new(vec![chat()]);
-        agent.stage.person.yes = [true, false, false].into();
+        agent.stage.person.yes = [true, false].into();
         let write = |agent: &Agent| Action::SetValue(agent.number("Message"), "hi".into());
         assert!(!agent.asks(vec![write(&agent), agent.press("Send")]).failed);
         assert_eq!(agent.stage.sent(), ["hi"]);
@@ -691,10 +664,23 @@ mod tests {
         let heard = agent.asks(vec![write(&agent), agent.press("Send")]);
         assert!(heard.failed && !heard.over);
         assert!(agent.screen.contains("The person said no"));
-        let heard = agent.asks(vec![agent.press("Send")]);
-        assert!(heard.failed && heard.over);
-        assert_eq!(agent.stage.person.questions.len(), 3);
+        for _ in 0..5 {
+            let heard = agent.asks(vec![agent.press("Send")]);
+            assert!(heard.failed && !heard.over);
+            assert!(agent.screen.contains("has already said no"));
+        }
+        assert_eq!(agent.stage.person.questions.len(), 2);
         assert_eq!(agent.stage.sent(), ["hi"]);
+        assert!(!agent.asks(vec![agent.press("Emoji")]).failed);
+
+        // Another message is another question, and "go on" a new beginning.
+        let other = Action::SetValue(agent.number("Message"), "hello".into());
+        assert!(agent.asks(vec![other, agent.press("Send")]).failed);
+        assert_eq!(agent.stage.person.questions.len(), 3);
+        agent.visit.begins_anew();
+        agent.stage.person.yes = [true].into();
+        assert!(!agent.asks(vec![agent.press("Send")]).failed);
+        assert_eq!(agent.stage.sent(), ["hi", "hello"]);
     }
 
     #[test]
@@ -705,22 +691,10 @@ mod tests {
         assert!(heard.failed && !heard.over);
         assert!(!agent.screen.contains("said no"), "{}", agent.screen);
         assert!(agent.screen.contains("Nobody answered"), "{}", agent.screen);
-        // Without a yes, asking on and on would not help either.
-        let heard = agent.asks(vec![agent.press("Send")]);
-        assert!(heard.failed && heard.over);
-        assert!(!heard.text.as_str().contains("said no"), "{heard:?}");
-        assert_eq!(agent.stage.sent(), [""; 0]);
-    }
-
-    #[test]
-    fn a_site_that_the_person_agreed_to_is_remembered() {
-        let mut agent = Agent::new(page());
+        // An agent works for hours, and they may be back by now.
+        agent.stage.person.is_away = false;
         agent.stage.person.yes = [true].into();
-        let site = |address| Action::OpenUrl(Address::read(address).unwrap().unwrap());
-        assert!(!agent.asks(vec![site("https://example.org/one")]).failed);
-        assert!(!agent.asks(vec![site("https://example.org/two")]).failed);
-        assert_eq!(agent.stage.person.questions.len(), 1);
-        assert!(agent.asks(vec![site("https://example.com/")]).failed);
+        assert!(!agent.asks(vec![agent.press("Send")]).failed);
         assert_eq!(agent.stage.person.questions.len(), 2);
     }
 
@@ -729,53 +703,14 @@ mod tests {
         Action::OpenUrl(address.unwrap().unwrap())
     }
 
-    /// How many of these asked, with the real rules and a yes to each.
-    fn questions(agent: &mut Agent, paths: &[&str]) -> usize {
-        agent.stage.world.borrow_mut().rules = Some(Rules::default());
-        let before = agent.stage.person.questions.len();
-        for path in paths {
-            agent.stage.person.yes = [true].into();
-            assert!(!agent.asks(vec![site(path)]).failed, "{path}");
-        }
-        agent.stage.person.questions.len() - before
-    }
-
     #[test]
-    fn a_text_does_not_leave_through_the_path_of_an_address() {
+    fn nobody_is_asked_about_a_site() {
         let mut agent = Agent::new(page());
-        assert_eq!(
-            questions(&mut agent, &["/", "/news", "/news/garden", "/contact"]),
-            1
-        );
-        let secret = "/Anna-moves-on-Friday-door-code-4711";
-        assert_eq!(questions(&mut agent, &[secret]), 1);
-        // The person has seen it now.
-        assert_eq!(questions(&mut agent, &[secret]), 0);
-        // Bit by bit it is the same.
-        let bits = [
-            "/",
-            "/anna",
-            "/moves/friday",
-            "/door/code",
-            "/seven/stairs",
-            "/hall/left",
-            "/up/twice",
-        ];
-        assert_eq!(questions(&mut Agent::new(page()), &bits), 2);
-    }
-
-    #[test]
-    fn a_link_that_stood_on_the_site_opens_without_a_question() {
-        let link = thing(
-            Role::Link,
-            "How to prune old roses in spring",
-            Effect::Nothing,
-        );
-        let mut start = pane(2, "Browser", "Garden", vec![link]);
-        start.window.address = Some(Ok("https://example.org/".into()));
-        let guide = "/guides/how-to-prune-old-roses-in-spring";
-        assert_eq!(questions(&mut Agent::new(vec![start]), &["/", guide]), 1);
-        assert_eq!(questions(&mut Agent::new(page()), &["/", guide]), 2);
+        agent.stage.world.borrow_mut().rules = Some(Rules::default());
+        for path in ["/one", "/?d=4711"] {
+            assert!(!agent.asks(vec![site(path)]).failed);
+        }
+        assert_eq!(agent.stage.person.questions, [""; 0]);
     }
 
     #[test]
@@ -1166,21 +1101,19 @@ mod tests {
     /// It shows what is closed to the agent, such as a password manager beside the window in front, and nothing in it is covered.
     /// Most agents can open the file.
     #[test]
-    fn without_questions_no_agent_gets_a_picture_of_the_whole_screen() {
-        let whole = || vec![Action::Adjust(Dial::Screenshot)];
-        let mut agent = unasked(page());
-        let heard = agent.asks(whole());
-        assert!(heard.failed && !heard.over);
-        assert_eq!(agent.stage.inputs(), [""; 0]);
-        for says in ["whole screen", "one app"] {
-            assert!(agent.screen.contains(says), "{says}: {}", agent.screen);
+    fn no_agent_gets_a_picture_of_the_whole_screen() {
+        for wants_no_questions in [true, false] {
+            let mut agent = unasked(page());
+            agent.stage.person.wants_no_questions = wants_no_questions;
+            let heard = agent.asks(vec![Action::Adjust(Dial::Screenshot)]);
+            assert!(heard.failed && !heard.over);
+            assert_eq!(agent.stage.inputs(), [""; 0]);
+            for says in ["whole screen", "one app"] {
+                assert!(agent.screen.contains(says), "{says}: {}", agent.screen);
+            }
+            fits_an_agent(&agent.screen);
+            assert_eq!(agent.stage.person.questions, [""; 0]);
         }
-        fits_an_agent(&agent.screen);
-        // Whoever wants to be asked decides it each time.
-        agent.stage.person.wants_no_questions = false;
-        agent.stage.person.yes = [true].into();
-        assert!(!agent.asks(whole()).failed);
-        assert_eq!(agent.stage.person.questions.len(), 1);
     }
 
     /// It can leave while openctrl reads the screen for the answer. Then nobody has heard what stood in it.

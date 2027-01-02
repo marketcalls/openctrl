@@ -220,7 +220,7 @@ turn
 | `Done(text)` | The AI sent `done` and nothing speaks against it | no |
 | `Said(text)` | The AI only answered | no |
 | `Stopped` | Esc twice, "stop", or the Stop button | no |
-| `Refused` | A question got no yes for the second time | no |
+| `Refused` | The AI came back twice with what the person had said no to, and did nothing else meanwhile | no |
 | `Stuck(Trouble)` | The same step failed twice, or nothing changed for 3 rounds | no |
 | `TooLong` | 30 requests, or 120 if questions are switched off | yes |
 | `TooExpensive` | The limit for the task (1 dollar) or the day (5 dollars, a setting) is reached | yes |
@@ -247,8 +247,8 @@ A task that can go on keeps everything it knows in `Report::rest`. "Go on" or th
 11. **The signal** is checked once more.
 12. **Go, ask or never.** After a yes, everything from point 5 on happens again. The same question has to come out, or the yes
     does not count: `It changed while the person was asked, so their yes does not count for it any more.`
-13. **With questions switched off**, a message is not sent as long as the app shows another receiver than the one that the AI wrote.
-    It has to look first. With questions on, the person sees the receiver in the question.
+13. **A message is not sent** as long as the app shows another receiver than the one that the AI wrote. It has to look first. Where safe
+    mode asks, the person sees the receiver in the question.
 14. **`Desktop::act`** gets the `Approved`. That type can only come out of the rules. See [safety-rules.md](safety-rules.md).
 15. **After it:** `settle` for at most 4 seconds, a new look, and a comparison. The AI hears `done.`,
     `done, but nothing changed on the screen.` or what is different.
@@ -300,9 +300,9 @@ for a world in which it worked. If the very same step fails twice, the task ends
 ### What is never repeated
 
 A step that sends, pays, deletes or submits is never repeated by openctrl itself. If it is not certain what came of it
-(`Trouble::Unclear`, or `Trouble::NoAnswer` for something risky), openctrl asks the person, or with questions switched off it
-tells the AI `nobody can tell whether it worked.` and `It will not be done again in this task.` Nobody is asked either if they
-clicked away in the middle of a text themselves, because then they know least of all how much of it is there.
+(`Trouble::Unclear`, or `Trouble::NoAnswer` for something risky), openctrl tells the AI `nobody can tell whether it worked.` and
+`It will not be done again in this task.` Nobody is asked, in no mode: the AI looks at the screen, and says at the end what it does not
+know.
 
 The same holds for the network. If a reply breaks off after a step has run, the request is not sent again. A new round begins,
 with a new look at the screen.
@@ -317,7 +317,7 @@ and waiting until an app is in front, stands in `task/offscreen.rs` and is share
   is in front otherwise, the AI hears, and it has to look.
 - **One file.** Portions with `more` go into the same file, and `Shelf` (`task/slides/shelf.rs`) knows which one. Each portion is
   written at once, with everything before it, so nothing is lost if the next one fails.
-- **Opened once.** After the last portion, or when the task ends early for any reason but Stop and a second no. If no app shows
+- **Opened once.** After the last portion, or when the task ends early for any reason but Stop. If no app shows
   presentations, the folder opens with the file selected, and the person hears where it is. That is Documents, or Downloads or the home
   folder if the system keeps openctrl out of it (`Presenter::folder_of`).
 - **Before a change, the window is closed** (`slides/closing.rs`), because an app does not notice by itself that its file is new, and

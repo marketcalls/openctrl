@@ -235,7 +235,7 @@ fn nobody_is_asked_what_they_have_just_said() {
     ];
     let mut stage = stage(page(), replies);
     stage.person.adds = [vec![], vec!["Sam Miller, I mean".into()]].into();
-    assert_eq!(stage.play("write to Sam").outcome, done_with("Written."));
+    assert_eq!(stage.play("call Sam").outcome, done_with("Written."));
     assert!(stage.person.questions.is_empty());
     let told = stage.told_ai(1);
     contains(&told, "PERSON Sam Miller, I mean");
@@ -618,7 +618,7 @@ fn a_slip_in_every_reply_does_not_end_a_task_that_moves_on() {
 
 /// Some web editors never show their text to other apps, so typing ends after the first few letters.
 #[test]
-fn what_may_be_there_only_in_part_is_asked_and_told_that_way() {
+fn what_may_be_there_only_in_part_is_told_that_way() {
     let replies = [
         says([types("Body", "a long letter to Sam")]),
         says([done("Written.")]),
@@ -626,7 +626,7 @@ fn what_may_be_there_only_in_part_is_asked_and_told_that_way() {
     let mut stage = stage(page(), replies);
     stage.world.borrow_mut().reports = vec![Trouble::Unclear];
     stage.play("write a letter to Sam");
-    contains(&stage.person.questions[0], "Is all of it there?");
+    assert!(stage.person.questions.is_empty());
     contains(&stage.told_ai(1), "ended after the first part");
     contains_not(&stage.told_ai(1), "read_text");
 }

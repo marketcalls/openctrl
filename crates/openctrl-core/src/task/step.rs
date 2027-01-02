@@ -18,6 +18,7 @@ pub use self::wording::NOT_FILLED;
 use self::wording::*;
 pub(super) use self::wording::{ADDED, LATE, NOTHING_AFTER, NOTHING_COPIED, RAN_BEFORE};
 use self::yes::{counted, key_there, same_question, site};
+use super::answers::No;
 use super::back::Back;
 use super::drafts;
 use super::memory::{Filled, Key, Last, Whose, control, controls_of, found_again};
@@ -41,8 +42,7 @@ use crate::safety::{
 };
 use crate::scene::{State, Step};
 use crate::screen::{
-    Control, ControlId, GOES_ON, Look, Place, Role, Running, Settled, Target, Trouble, visible,
-    without_sign,
+    Control, ControlId, GOES_ON, Look, Place, Role, Running, Settled, Target, Trouble, without_sign,
 };
 use crate::touch::has_copied;
 use std::borrow::Cow;
@@ -270,7 +270,6 @@ impl Run<'_, '_> {
         known: &str,
         key: Key,
     ) -> Result<(), Outcome> {
-        let doing = self.memory.progress.now().to_owned();
         self.end_step(State::Failed);
         let what_now = match fate {
             Fate::LeftOut(_, _, ref what_now) => what_now.clone(),
@@ -288,18 +287,18 @@ impl Run<'_, '_> {
                 }
                 self.memory.failed.push(key);
             }
-            Fate::Refused(_) if self.memory.refused_once => return Err(Outcome::Refused),
-            Fate::Refused(why) => {
-                self.memory.refused_once = true;
-                self.tell_step(known, why);
+            // A coding agent decides for itself when it has nothing better.
+            Fate::Refused(_) if self.memory.answers.insists() && !self.is_for_an_agent() => {
+                return Err(Outcome::Refused);
             }
+            Fate::Refused(why) => self.tell_step(known, why),
             Fate::Late => self.tell_step(known, LATE),
             Fate::Look(ref why) => self.tell_step(known, why),
             Fate::Interrupted => self.tell_step(known, INTERRUPTED),
             Fate::Corrected => self.tell_step(known, ADDED),
             Fate::Unclear(whose) => {
                 let in_part = action.typed().is_some() || matches!(action, Action::Draw(..));
-                self.ask_what_came_of_it(&doing, in_part, known, (key, whose))?;
+                self.nobody_saw_it(in_part, known, (key, whose))?;
                 if action.typed().is_some_and(page::is_cut) {
                     self.note(drafts::READ_ITS_END.into());
                 }
@@ -551,63 +550,22 @@ impl Run<'_, '_> {
     }
 
     /// `in_part` is for what openctrl does bit by bit. It ends after the first one that nobody can see.
-    fn ask_what_came_of_it(
+    fn nobody_saw_it(
         &mut self,
-        doing: &str,
         in_part: bool,
         known: &str,
         step: (Key, Whose),
     ) -> Result<(), Outcome> {
         self.settle()?;
-        // Whoever clicked away in the middle of a text knows least of all how much of it is there.
-        let went_away = in_part && self.has_gone_there();
-        if self.worker.person.wants_no_questions() || went_away {
-            let unclear = if in_part { UNCLEAR_PART } else { UNCLEAR };
-            self.memory.last = Last::Unseen;
-            let what_now = if in_part || self.reply.risky {
-                self.memory.unsure.push(step);
-                self.hints().not_again
-            } else {
-                AGAIN_IF_IT_FAILED
-            };
-            self.tell_step(known, &format!("{unclear} {what_now}"));
-            return Ok(());
-        }
-        let (question, choices, unclear) = if in_part {
-            let question = "openctrl cannot see how much of it is there. Is all of it there?";
-            (question, [ALL_OF_IT, A_PART], UNCLEAR_PART)
+        let unclear = if in_part { UNCLEAR_PART } else { UNCLEAR };
+        self.memory.last = Last::Unseen;
+        let what_now = if in_part || self.reply.risky {
+            self.memory.unsure.push(step);
+            self.hints().not_again
         } else {
-            let question = "openctrl cannot tell whether that worked. Did it?";
-            (question, [WORKED, DID_NOT], UNCLEAR)
+            AGAIN_IF_IT_FAILED
         };
-        let question = format!("{doing}: {question}");
-        let choices = choices.map(String::from);
-        let has_time = !self.limit.is_some_and(|it| self.is_late(it.question));
-        let (person, signal) = (&mut self.worker.person, self.worker.signal);
-        let answer = has_time.then(|| person.answers(&question, "", &choices, signal));
-        let answer = answer.flatten().map(|answer| answer.words);
-        self.show();
-        self.settle()?;
-        self.memory.last = match answer.as_deref() {
-            Some(WORKED | ALL_OF_IT) => Last::Changed,
-            Some(DID_NOT | A_PART) => Last::Failed,
-            _ => Last::Unseen,
-        };
-        match answer {
-            Some(answer) => {
-                self.memory.learned = true;
-                let answer = visible(&answer);
-                self.tell_step(known, &format!("{unclear} The person says: {answer}"));
-            }
-            None => {
-                self.memory.unsure.push(step);
-                let not_again = self.hints().not_again;
-                self.tell_step(
-                    known,
-                    &format!("{unclear} The person did not answer. {not_again}"),
-                );
-            }
-        }
+        self.tell_step(known, &format!("{unclear} {what_now}"));
         Ok(())
     }
 

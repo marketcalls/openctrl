@@ -508,6 +508,7 @@ impl<'w, 'a> Run<'w, 'a> {
             memory.known.append(&mut memory.shown);
             memory.unanswered.clear(); // they are there again
             memory.asks_again = false;
+            memory.answers.may_be_different();
             self.away.has_spoken = true;
         }
         let mut turns = Vec::new();

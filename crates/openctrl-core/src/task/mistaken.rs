@@ -185,30 +185,26 @@ fn a_promise_does_not_hide_that_nothing_was_done() {
 
 // Questions
 
-/// "Yes" then goes on with what the AI had offered.
+/// "Yes" then goes on with what the AI had offered. It may offer it only if it insists, after it was told to decide for itself.
 #[test]
 fn what_the_ai_asks_at_the_end_is_a_question() {
-    let question = "There is no Sam in this list. Shall I look in the contacts?";
-    let after_a_failure = [
-        says([press("Nowhere")]),
-        says([say(question)]),
-        says([say(question)]),
-    ];
-    let before_a_done = [says([
-        press("Light"),
-        say("Shall I turn the page, too?"),
-        done("The light is on."),
-    ])];
-    let with_a_hint = [says([say(
-        "There are two. Shall I open the first one? Just say yes.",
-    )])];
-    let in_quotes = [says([say("Shall I write \u{201c}Is Sam there?\u{201d}")])];
-    let in_urdu = [says([say("کیا میں اسے کھولوں؟")])];
     let asks = |mut stage: Stage| End::from(&stage.play("call Sam")).asks();
-    assert!(asks(stage(page(), after_a_failure)));
-    assert!(asks(stage(page(), before_a_done)));
-    for replies in [with_a_hint, in_quotes, in_urdu] {
-        assert!(asks(stage(page(), replies)));
+    let before_a_done = || {
+        says([
+            press("Light"),
+            say("Shall I turn the page, too?"),
+            done("The light is on."),
+        ])
+    };
+    assert!(asks(stage(page(), [before_a_done(), before_a_done()])));
+    for question in [
+        "There is no Sam in this list. Shall I look in the contacts?",
+        "There are two. Shall I open the first one? Just say yes.",
+        "Shall I write \u{201c}Is Sam there?\u{201d}",
+        "کیا میں اسے کھولوں؟",
+    ] {
+        let insists = || says([say(question)]);
+        assert!(asks(stage(page(), [insists(), insists()])), "{question}");
     }
     for answer in [
         "It is 31.5 degrees.",
@@ -372,22 +368,4 @@ fn two_wrong_numbers_are_two_mistakes() {
     ];
     let mut stage = stage(page(), replies);
     assert_eq!(stage.play("light").outcome, done_with("Off."));
-}
-
-#[test]
-fn a_part_of_it_is_not_all_of_it() {
-    let replies = [
-        says([types("Body", "a long letter to Sam")]),
-        says([done("Written.")]),
-        says([done("Only the first lines are written.")]),
-    ];
-    let mut stage = stage(page(), replies);
-    stage.world.borrow_mut().reports = vec![Trouble::Unclear];
-    stage.person.answers = ["No, only a part".into()].into();
-    let report = stage.play("write a letter to Sam");
-    assert!(
-        matches!(report.outcome, Outcome::Said(_)),
-        "{:?}",
-        report.outcome
-    );
 }

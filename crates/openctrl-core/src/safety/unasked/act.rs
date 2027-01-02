@@ -283,6 +283,11 @@ impl Act {
         matches!(self.by, By::WayOut(_))
     }
 
+    /// A line in a terminal.
+    pub fn is_a_command(&self) -> bool {
+        matches!(self.by, By::Command(_))
+    }
+
     /// Nobody knows whether it does that.
     pub fn is_only_possible(&self) -> bool {
         self.by == By::Perhaps

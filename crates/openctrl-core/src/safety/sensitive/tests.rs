@@ -3,8 +3,9 @@
 
 use super::super::case::*;
 use super::super::meaning::{self, Kind};
-use super::super::{Question, Verdict, foreign, tables};
+use super::super::{Question, Told, Verdict, foreign, tables};
 use super::Sensitive;
+use crate::safety::Unasked;
 use crate::screen::Role;
 use std::collections::BTreeSet;
 
@@ -285,6 +286,39 @@ fn words_in_a_text_can_be_taken_back_and_a_file_cannot() {
         "Replace",
     ]);
     assert_eq!(kind(&a_file), Some(Sensitive::Deletes));
+}
+
+/// The mode changes only what the person is asked. What YOLO mode does stays the same to the word.
+#[test]
+fn without_safe_mode_nobody_is_asked() {
+    for case in tables::risky() {
+        let Some(question) = question(&case) else {
+            continue;
+        };
+        let told = &case.told;
+        let in_yolo = question.settled(false, told);
+        assert_eq!(in_yolo, Some(question.unasked(told)), "{}", question.title);
+        let in_safe = question.settled(true, told);
+        match question.sensitive() {
+            Some(_) => assert_eq!(in_safe, None, "{}", question.title),
+            None => assert_eq!(in_safe, in_yolo, "{}", question.title),
+        }
+    }
+}
+
+/// An order says what the person wants. It makes nothing less sensitive of it.
+#[test]
+fn an_order_changes_nothing_about_the_kind() {
+    let send = || {
+        button("Send")
+            .app("Mail", "com.apple.mail")
+            .fields(&[("To", "Mara"), ("Message", "See you at six")])
+    };
+    let ordered = question(&send().said("send it to Mara")).expect("a message asks");
+    let unasked = ordered.unasked(&send().said("send it to Mara").told);
+    assert_eq!(unasked, Unasked::Goes);
+    assert_eq!(ordered.sensitive(), Some(Sensitive::Sends));
+    assert_eq!(ordered.settled(true, &Told::default()), None);
 }
 
 #[test]

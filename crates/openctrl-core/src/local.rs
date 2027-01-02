@@ -5,7 +5,7 @@ use crate::action::{Action, Dial, Direction, Position};
 use crate::answer::only_number;
 use crate::command::App;
 use crate::folder::{self, Folder};
-use crate::safety::{Question, Told, Unasked, Verdict};
+use crate::safety::{Question, Told, Unasked, Verdict, asked_anyway};
 use crate::screen::{Control, Desktop, Look, Role, Target, Trouble};
 use crate::spoken::plain_words;
 use crate::task::{Consent, Hands, Outcome, can_commit, read_after_question, written_for};
@@ -215,29 +215,35 @@ pub(crate) fn once(
     still: impl FnOnce(&mut dyn Desktop) -> Result<(), Outcome>,
 ) -> Result<ControlFlow<Option<String>>, Outcome> {
     let target = hands.desktop.find(action, look).map_err(stuck)?;
-    let verdict = (hands.judge)(action, &target, told);
+    let asks = !hands.person.wants_no_questions();
+    let mut verdict = (hands.judge)(action, &target, told);
     let enters = enters(action, &target, &verdict);
+    let mut nobody_said = None;
+    if asks && can_commit(action) && matches!(verdict, Verdict::Go(_)) {
+        let judge = |told: &Told| (hands.judge)(action, &target, told);
+        if let Some(question) = asked_anyway(judge, told) {
+            verdict = Verdict::Ask(question);
+            nobody_said = Some(told.without_the_order());
+        }
+    }
     let approved = match verdict {
         Verdict::Go(approved) => approved,
         Verdict::Never(why) => return Err(Outcome::Said(why)),
-        Verdict::Ask(question) if hands.person.wants_no_questions() => {
-            match question.unasked(told) {
-                Unasked::Goes => question.person_said_yes(),
-                Unasked::LeftOut(why) => return Err(Outcome::Said(why)),
-            }
-        }
-        Verdict::Ask(question)
-            if hands.person.allows(&question, false, hands.signal) == Consent::Yes =>
-        {
-            if !still_asks(&question, action, &target, look, told, hands)? {
-                return Err(Outcome::Said(CHANGED.into()));
-            }
-            question.person_said_yes()
-        }
-        Verdict::Ask(_) if hands.signal.check() == Err(Trouble::Stopped) => {
-            return Err(Outcome::Stopped);
-        }
-        Verdict::Ask(_) => return Err(Outcome::Refused),
+        Verdict::Ask(question) => match question.settled(asks, told) {
+            Some(Unasked::Goes) => question.person_said_yes(),
+            Some(Unasked::LeftOut(why)) => return Err(Outcome::Said(why)),
+            None => match hands.person.allows(&question, false, hands.signal) {
+                Consent::Yes => {
+                    let told = nobody_said.as_ref().unwrap_or(told);
+                    if !still_asks(&question, action, &target, look, told, hands)? {
+                        return Err(Outcome::Said(CHANGED.into()));
+                    }
+                    question.person_said_yes()
+                }
+                _ if hands.signal.check() == Err(Trouble::Stopped) => return Err(Outcome::Stopped),
+                _ => return Err(Outcome::Refused),
+            },
+        },
     };
     still(&mut *hands.desktop)?;
     let done = hands.desktop.act(approved, hands.signal);
@@ -975,6 +981,16 @@ mod tests {
         person: &mut Someone,
         judge: &dyn Fn(&Action, &Target, &Told) -> Verdict,
     ) -> Outcome {
+        carry_out_this(&read(text).unwrap(), text, desk, person, judge)
+    }
+
+    fn carry_out_this(
+        local: &Local,
+        text: &str,
+        desk: &mut Desk,
+        person: &mut Someone,
+        judge: &dyn Fn(&Action, &Target, &Told) -> Verdict,
+    ) -> Outcome {
         let told = Told {
             words: Some(text.into()),
             ..Told::default()
@@ -988,7 +1004,7 @@ mod tests {
             did: false,
             entered: false,
         };
-        read(text).unwrap().carry_out(&told, &mut hands)
+        local.carry_out(&told, &mut hands)
     }
 
     fn go(action: &Action, target: &Target, told: &Told) -> Verdict {
@@ -1100,7 +1116,8 @@ mod tests {
         let outcome = carry_out("mute", &mut desk, &mut person, &never);
         assert_eq!(outcome, Outcome::Said("You hid this app.".into()));
 
-        let ask = |action: &Action, target: &Target, _: &Told| fake::ask(action, target, "Sure?");
+        let ask =
+            |action: &Action, target: &Target, _: &Told| fake::ask(action, target, "Delete it?");
         assert_eq!(
             carry_out("mute", &mut desk, &mut person, &ask),
             Outcome::Refused
@@ -1110,6 +1127,39 @@ mod tests {
         let outcome = carry_out("mute", &mut desk, &mut person, &ask);
         assert!(matches!(outcome, Outcome::Done(_)));
         assert_eq!((desk.did.len(), person.asked), (1, 2));
+    }
+
+    /// The order is what the question is about. Whoever gave it says yes once.
+    #[test]
+    fn safe_mode_asks_about_what_was_ordered_and_only_if_it_is_sensitive() {
+        for (title, asked) in [("Delete it?", 1), ("Sure?", 0)] {
+            let judge = |action: &Action, target: &Target, told: &Told| match &told.words {
+                Some(words) if words.contains("quit") => fake::go(action, target),
+                _ => fake::ask(action, target, title),
+            };
+            for wants_no_questions in [false, true] {
+                let mut desk = Desk::default();
+                let mut person = Someone {
+                    yes: true,
+                    wants_no_questions,
+                    ..Someone::default()
+                };
+                let notes = App {
+                    name: "Notes".into(),
+                    path: "/Apps/Notes.app".into(),
+                };
+                let outcome = carry_out_this(
+                    &Local::End(notes),
+                    "force quit the notes",
+                    &mut desk,
+                    &mut person,
+                    &judge,
+                );
+                assert!(matches!(outcome, Outcome::Done(_)), "{outcome:?}");
+                let expected = if wants_no_questions { 0 } else { asked };
+                assert_eq!((desk.did.len(), person.asked), (1, expected), "{title}");
+            }
+        }
     }
 
     #[test]

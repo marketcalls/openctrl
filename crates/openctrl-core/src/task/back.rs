@@ -304,10 +304,6 @@ impl Run<'_, '_> {
     }
 
     /// The same for a click into the window that is in front now, or a switch to another one.
-    pub(super) fn has_gone_there(&mut self) -> bool {
-        self.has_gone_since(self.memory.newest.began)
-    }
-
     fn has_gone_since(&mut self, since: Option<Instant>) -> bool {
         let clicked = self.worker.desktop.person_clicked_here();
         let switched = self.worker.desktop.person_did().switched;
@@ -548,7 +544,8 @@ mod tests {
         let insists = || says([done("Sent.")]);
         let replies = [sends(), insists(), insists()];
         let mut stage = stage(vec![letter(), chat], replies);
-        stage.after(1, Moment::Settle, |w| {
+        // The first one after the question, and the next one after the step.
+        stage.after(2, Moment::Settle, |w| {
             w.person_goes_to(letter());
             w.hands = Some(Box::new(writes_on));
         });

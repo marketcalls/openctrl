@@ -90,8 +90,9 @@ The complete schema, as the program sends it, is in [Tools](tools.md#the-complet
 
 1. It looks whether the person pressed Stop or said something.
 2. It finds the control again and asks the [safety rules](../developers/safety-rules.md). They say go, ask the person, or never.
-   **If the person wants no questions, "ask" means go for a coding agent.** That is so at first. So where this page says that the
-   person is asked, the step then runs at once, see [Does openctrl ask you?](../guide/mcp.md#does-openctrl-ask-you)
+   **In YOLO mode, which is the standard, "ask" means go for a coding agent.** In safe mode only four kinds of step ask: what sends,
+   pays, deletes or changes who may see or do something. So where this page says that the person is asked, the step runs at once in all
+   other cases, see [Does openctrl ask you?](../guide/mcp.md#does-openctrl-ask-you)
 3. It checks once more what is in front, then presses or types.
 4. It waits until the window is quiet: up to 8 times half a second, so at most 4 seconds.
 5. It reads the window again and compares it with before.
@@ -138,25 +139,23 @@ The list ends after these lines, because the next steps were planned for somethi
 | `not done. "…"` | The reason stands in quotes. The [common reasons](#reasons-that-every-step-can-have) are below |
 | `not done yet, because this call has taken too long. Go on with this step in a new call.` | The [time of a call](tools.md#limits) is over. The steps before it ran |
 | `not done, because the person has just added something. Read it first.` | Their words stand below, as `The person said: …` |
-| `not done. The person said no. Do not try it again, also not in another way. After a second no the task ends.` | They answered a question with no |
-| `not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. Do not try to reach it in another way. If a second question gets no yes, the task ends.` | No answer within 45 seconds |
+| `not done. The person said no. Do not try it again, also not in another way. Go on with the rest, if there is any that does not need it.` | They answered a question with no |
+| `not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. Do not try to reach it in another way. Go on with the rest, if there is any that does not need it.` | No answer within 45 seconds |
+| `not done. The person has already said no to this, or did not answer, so they were not asked again. Leave it out, and go on with the rest or end the task.` | The same step again within a minute after a no |
 | `openctrl was told to wait, or the computer was locked, while it ran, so it may have run in part. Look at what is there now.` | It was broken off in the middle |
-| `not done. "openctrl has done exactly this already, and has seen nothing change since." Do not send this step again. …` | With the questions off. The step sends, pays, shares or deletes something, and it is the same once more, for you or for another agent. Only a clock may have gone on |
+| `not done. "openctrl has done exactly this already, and has seen nothing change since." Do not send this step again. …` | The step sends, pays, shares or deletes something, and it is the same once more, for you or for another agent. Only a clock may have gone on |
 | `not done. "openctrl has done exactly this before, and it may have been paid already." Do not try it again, also not in another way. …` | The same with a payment, for a day. Tell the person to look at their payments |
 
-After a second no, openctrl does nothing more for this agent until the person allows it again, see
-[MCP](../guide/mcp.md#what-goes-wrong-and-how-to-see-it).
+A no ends nothing else. The next step that needs no yes is carried out.
 
 ### Nobody can tell whether it ran
 
-Sometimes an app gives no answer. openctrl then asks the person: `Pressing Send: openctrl cannot tell whether that worked. Did it?`
+Sometimes an app gives no answer. Nobody is asked about it, in no mode: you look at the screen.
 
 | Line | |
 |---|---|
-| `nobody can tell whether it worked. The person says: Yes, it worked` | Or `No, it did not` |
-| `it ended after the first part, because nobody can see whether it arrives. Look at what is there, and if you cannot see it either, do not write the beginning again. The person says: Yes, all of it` | For typing and drawing. Or `No, only a part` |
-| `… The person did not answer. openctrl does not do it a second time. Look at what is there now, and if that does not show whether it worked, tell the person.` | Trying it once more gives `not done. "It may have been done already, and openctrl cannot tell the two apart, so it is left out. Go on with the rest, and tell the person what may be missing."` |
-| `nobody can tell whether it worked. Look at the screen, and do it again only if it shows that it did not work.` | With the questions off nobody is asked. If the step counts, or if it was typing or drawing, the sentence of the line above stands there instead |
+| `nobody can tell whether it worked. Look at the screen, and do it again only if it shows that it did not work.` | A step that does no harm if it happens twice |
+| `… openctrl does not do it a second time. Look at what is there now, and if that does not show whether it worked, tell the person.` | The step counts, or it was typing or drawing. Trying it once more gives `not done. "It may have been done already, and openctrl cannot tell the two apart, so it is left out. Go on with the rest, and tell the person what may be missing."` |
 
 ### Before a message is typed or sent
 
@@ -822,7 +821,7 @@ Turns the sound, the brightness, what is playing, or dark mode, or saves a pictu
 | `The volume of this speaker cannot be set from here. If it is in a display, use the buttons of the display.` | Mac |
 | `The sound of this speaker cannot be switched off from here. Try “quieter”.` | Mac |
 | `This macOS does not let openctrl change how it looks.` | Mac |
-| `openctrl does not save a picture of the whole screen for a coding agent while the questions are off, because it could show what is closed to the agent.` | The questions are off |
+| `openctrl does not save a picture of the whole screen for a coding agent, because it could show what is closed to the agent.` | The questions are off |
 | `This computer plays no sound that could be changed.` | Windows |
 | `This display does not let apps change its brightness.` | Windows |
 | `Windows did not take the change of its colors.` | Windows |

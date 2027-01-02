@@ -1073,46 +1073,43 @@ fn before_the_next_move_in_a_game_the_picture_is_read_again() {
     assert_eq!(stage.world.borrow().judged_over, ["Queen", "Buy"]);
 }
 
-/// The request is a yes to the first one, as with every other button.
+/// Also if they said yes to the first one.
 #[test]
 fn what_costs_something_in_a_game_is_not_bought_twice_for_one_command() {
     let on_sheet = || click(60.0, 20.0);
     let replies = [says([on_sheet(), on_sheet(), done("Bought.")])];
     let mut stage = seeing(sheet(), replies);
     stage.world.borrow_mut().written = Some(vec![vec![word("Buy", 20.0, 5.0, 20.0)]]);
-    stage.person.yes = [false].into();
+    stage.person.yes = [true, false].into();
     stage.play("play the game and buy a coin");
-    assert_eq!(stage.person.questions, ["Press Buy?"]);
+    assert_eq!(stage.person.questions, ["Press Buy?"; 2]);
     assert_eq!(stage.inputs().len(), 1);
 }
 
-/// Whoever is asked at every move stops reading.
 #[test]
-fn a_yes_to_a_click_in_a_painted_area_holds_for_this_place() {
+fn nobody_is_asked_about_a_click_in_a_painted_area() {
     let on_sheet = || click(60.0, 20.0);
     let replies = [
         says([look()]),
         says([on_sheet(), on_sheet(), done("Moved.")]),
     ];
     let mut stage = seeing(sheet(), replies);
-    stage.person.yes = [true].into();
     let report = stage.play("sort the cards");
-    assert_eq!(stage.person.questions, ["Click here?"]);
+    assert_eq!(stage.person.questions, [""; 0]);
     assert_eq!(stage.inputs().len(), 2);
     assert_eq!(report.painted.len(), 1, "the next command goes on with it");
 }
 
 #[test]
-fn a_yes_to_a_drag_in_a_painted_area_holds_for_this_place() {
+fn nobody_is_asked_about_a_drag_in_a_painted_area() {
     let on_sheet = |to| drag((60.0, 20.0), (to, 20.0));
     let replies = [
         says([look()]),
         says([on_sheet(90.0), on_sheet(120.0), done("Moved.")]),
     ];
     let mut stage = seeing(sheet(), replies);
-    stage.person.yes = [true].into();
     let report = stage.play("sort the cards");
-    assert_eq!(stage.person.questions, ["Click here?"]);
+    assert_eq!(stage.person.questions, [""; 0]);
     assert_eq!(stage.inputs().len(), 2);
     assert_eq!(report.painted.len(), 1, "the next command goes on with it");
 }

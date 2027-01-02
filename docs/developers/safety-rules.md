@@ -296,12 +296,14 @@ nothing is done, and the AI gets the new ones.
 
 ### The first risky step, and every one after it
 
-If a person says "send it to Sam", the press on "Send" needs no question. That is their yes. But it counts once:
+If a person says "send it to Sam", that is their order for one press on "Send". It counts once:
 
 - `Run::verdict` in `task/step/attempt.rs` judges a risky step twice: with what the person said, and as if nobody had said anything.
 - Only for the first risky step of a task the milder answer counts. Before a later one, what the request names may have happened
   already with another button. So the strict answer counts.
 - A step of a saved task that needed a yes needs one every time.
+- In safe mode the order is what the question is about, and not the answer to it. So `asked_anyway` in `safety/sensitive.rs` judges once
+  more without the order, and the person is asked if that is one of the four kinds.
 
 ## Questions
 
@@ -321,7 +323,41 @@ After a yes everything is looked up again, because seconds went by. If another q
 else, the yes does not count: `It changed while the person was asked, so their yes does not count for it any more.` Clocks, "is
 typing" and new mail in the title are left out of that comparison (`task/same.rs`).
 
-No answer within 10 minutes counts as no. After a second no, the task ends.
+No answer within 10 minutes counts as no.
+
+### The two modes
+
+`Mode` (`mode.rs`) is the one switch for who is asked, and it counts for everybody: for the person, a saved task and a coding agent. It is
+kept as `asks` in the settings, see [../reference/settings-file.md](../reference/settings-file.md). The rules are the same in both. Only
+what becomes of an `Ask` differs, and one function decides that, `Question::settled`:
+
+| | YOLO mode, the standard | Safe mode |
+|---|---|---|
+| The step is none of the four kinds | `Question::unasked` answers | `Question::unasked` answers |
+| It sends, pays, deletes or changes access | `Question::unasked` answers | The person is asked, once |
+| `Never` | `Never` | `Never` |
+
+`Question::sensitive` (`safety/sensitive.rs`) says which of the four kinds a question is about:
+
+- **What the step does** decides first (`Act` and its `Kind`). A list that only opens, an answer that nobody has written yet, hanging up,
+  and "Replace" in the search of a text are none.
+- **For a button that nobody can read**, the texts around it decide (`sensitive/around.rs`): a total, a message that is ready to go, a
+  dialog that deletes. The question then says what openctrl cannot read.
+- **Everything else is none.** Whoever is asked about everything says yes without reading.
+
+`Question::wording` has the words for the person: what will happen, to whom and how much. `tables.rs`, `ways_around.rs` and
+`sensitive/tests.rs` hold both sides: nothing that sends, pays, deletes or changes access may fall out, and nothing else may ask.
+
+Nothing is asked twice, and a no holds. `task/answers.rs` keeps both:
+
+- **The app asks back.** "Place this order?" after a yes to "Place order" is the same thing (`sensitive/same.rs`). It is not if the dialog
+  shows another sum, another name or more than before.
+- **Typed, then sent off.** A command in a terminal is asked about when it is typed, and its Return is not.
+- **Nothing of it was done**, because the app was too slow or the keyboard was elsewhere. Then the same yes counts for another minute.
+- **After a no** the AI hears it and goes on with the rest. If it comes back with the same step, nobody is asked again. After two times
+  without anything else between them, the task ends. New words of the person lift the no.
+- **At the end** the person hears what was left out: `Left out, because you said no: …`
+
 
 For a coding agent the yes has to come from a hand: `press::last_press` must say that a keyboard, a mouse or a touchpad of the
 person was pressed within the last second. A click that a program sends does not count, and neither does a spoken yes, because any
@@ -332,22 +368,22 @@ questions. Otherwise somebody without a mouse could stop an agent, but never let
 `Engine::choose_aloud` that it heard the answer itself. A press of a button still needs a hand. While the computer plays sound,
 the number is needed, and after two wrong ones only a hand counts.
 
-### Without questions
+### Without a question
 
-The questions are off at first (`asks` in the settings, see [../reference/settings-file.md](../reference/settings-file.md)), and a
-person can switch them on. The rules stay the same. Only the way an `Ask` is answered
-changes: `Question::unasked(&Told)` decides from the words of the person.
+In YOLO mode, and in safe mode for everything that is none of the four kinds, `Question::unasked(&Told)` decides from the words of the
+person.
 
 - `Unasked::Goes`: they asked for this. It happens.
 - `Unasked::LeftOut(why)`: they did not. It is left out, and they are told how to order it:
   `Left out, because you did not ask for it: Delete “Budget”. Say “…”, and openctrl does it.`
 
-**For a coding agent, every `Ask` goes.** Nobody knows there what the person said (`Told::words` is `None`), so nothing can be left
-out because they did not ask for it. The owner decided on 2027-01-01 that one switch counts for everybody. So for an agent the
-rules hold back only what they answer with `Never`. Whoever changes a rule from `Never` to `Ask` opens it for every agent.
+**For a coding agent, every such `Ask` goes.** Nobody knows there what the person said (`Told::words` is `None`), so nothing can be left
+out because they did not ask for it. The owner decided on 2027-01-01 that one switch counts for everybody. So for an agent in YOLO mode
+the rules hold back only what they answer with `Never`. Whoever changes a rule from `Never` to `Ask` opens it for every agent.
 
-There is one exception, `Question::shows_what_is_closed`: a picture of the whole screen is left out. The file shows uncovered what
-the rules answer with `Never`, such as a password manager, and most agents can open it. A picture of one app is judged by that app.
+There is one exception, in both modes, `Question::shows_what_is_closed`: a picture of the whole screen is left out. The file shows
+uncovered what the rules answer with `Never`, such as a password manager, and most agents can open it. A picture of one app is judged
+by that app.
 
 A prompt to another AI is one more way to order a message. `Judge::their_ai` in `safety/prompts.rs` finds out whether an AI answers in
 this place (`assistants` in `places.txt` and `places-windows.txt`) and whether the person named it or was there. `Act::is_a_prompt`
@@ -394,7 +430,7 @@ To make that possible, every question of openctrl carries `Needs`:
 | `is_line_by_line` | Each line of the text would be a message of its own |
 | `is_draft` | It only replaces a text that nobody has sent |
 
-More limits hold in this mode: the same payment is never made twice in a task, the same deed is not repeated while nothing has
+More limits hold: the same payment is never made twice in a task, the same deed is not repeated while nothing has
 changed, and a conversation ends after 10 messages without the person. `Never` stays `Never`.
 
 Whether two deeds are the same says `task/done.rs`. The title, the boxes that are ticked and all texts around have to be equal. Only a
@@ -577,7 +613,7 @@ These helpers in `safety/decision.rs` make a decision:
 | `ask(title, about, verb, danger)` | A question. The no is made from the verb: "Delete" gives "Don’t delete" |
 | `ask_by_name(title, about, yes, verb, danger)` | The same, if the button in the app says something else |
 | `never(why)` | Refused, with a sentence for the person |
-| `of_kind(kind, decision)` | What the person has to have ordered. **Without it, the step just goes if questions are off** |
+| `of_kind(kind, decision)` | What the person has to have ordered. **Without it, the step just goes where nobody is asked** |
 | `does(act, decision)` | The same with the exact name of a button or a program |
 | `gives_away`, `led`, `line_by_line`, `is_draft` | The other parts of `Needs` |
 | `harmless(decision)` | A yes only opens what the person could have asked for |
@@ -627,7 +663,7 @@ cargo test --locked -p openctrl-core safety::
 - [ ] It works for every way to the same result: press, double-click, menu, key, a point in a picture, a drop.
 - [ ] A missing answer of the system makes it stricter.
 - [ ] A line in `risky()` or `forbidden()`, and one in `harmless()` that is as close as possible.
-- [ ] With questions off: `of_kind` or `does` is set, and there is a test for a request that orders it and one that does not.
+- [ ] For YOLO mode: `of_kind` or `does` is set, and there is a test for a request that orders it and one that does not.
 - [ ] Names in capitals, with invisible signs, and in another language were tried.
 - [ ] The question names the real thing, and its buttons say what they do.
 - [ ] `scripts/check.sh` passes.

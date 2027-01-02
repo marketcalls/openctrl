@@ -426,7 +426,7 @@ correct them:
 | `WAIT`, `ONE`, `MOMENT`, `AGAIN` | "One moment", "again" |
 | `SHORT` | Whole short answers |
 | `POLITE`, `LEADS`, `NO` | Words that change nothing, and a no |
-| `indian/orders.rs` | What a request orders, for the safety rules when questions are off |
+| `indian/orders.rs` | What a request orders, for the safety rules where nobody is asked |
 | `indian/asks.rs`, `indian/hearing.rs` | Not to ask, and listening to what plays |
 | `indian/slides.rs` | Ordering a presentation or a change of its slides |
 | `indian/unfinished.rs` | The speaker goes on after this word: "and", "to", "after that" |
@@ -646,7 +646,7 @@ not always the safe one:
 | `selected_text` | **are milder:** a long text that is selected can be replaced without a question |
 | `names_there` | **are milder:** a name that the app gives to a point, such as the line of an order on a chart, is not judged |
 | `fields`, with `complete` set to `true` | **are milder:** nobody sees that a text is written which a button would send |
-| `ticked`, `chosen` | **are milder** when questions are off: something that a shop has chosen in advance is not noticed |
+| `ticked`, `chosen` | **are milder** where nobody is asked: something that a shop has chosen in advance is not noticed |
 | `selected` | cannot say in the question which files it is about |
 
 So if the system cannot tell one of the milder ones, `find` has to fail, say `Some(Err(Unreadable))` for an address, or leave

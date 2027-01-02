@@ -51,8 +51,8 @@ impl fmt::Display for Leaves {
 }
 
 const THE_FIRST_ONE: &str = "The conversation is only with the one whom the person named. Open the first one again if you are to go on.";
-const NOT_THE_WHOLE_SCREEN: &str = "openctrl does not save a picture of the whole screen for a coding agent while the questions are \
-    off, because it could show what is closed to the agent.";
+const NOT_THE_WHOLE_SCREEN: &str = "openctrl does not save a picture of the whole screen for a coding agent, because it could show \
+    what is closed to the agent.";
 const ONE_APP: &str = "Do not take one in another way. If a picture of one app is enough, `screenshot_app` saves it. If it has to be \
     the whole screen, tell the person. They can say \u{201c}take a screenshot\u{201d} to openctrl themselves.";
 const NO_SUM: &str = "Write it without the sum, and say that you have to ask first.";

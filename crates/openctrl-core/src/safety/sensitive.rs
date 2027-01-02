@@ -2,6 +2,7 @@
 //! see or do something. Everything else goes as in YOLO mode, because whoever is asked about everything says yes without reading.
 
 mod around;
+mod same;
 mod wording;
 
 #[cfg(test)]
@@ -11,9 +12,10 @@ use super::judge::Judge;
 use super::meaning::Kind;
 use super::names;
 use super::ordered::is_in;
-use super::unasked::Act;
-use super::{Question, Rules, Told};
+use super::unasked::{Act, Unasked};
+use super::{Question, Rules, Told, Verdict};
 use crate::action::Action;
+pub(crate) use same::Agreed;
 pub use wording::Wording;
 
 /// What makes a click one that safe mode asks about.
@@ -30,20 +32,25 @@ pub enum Sensitive {
 }
 
 impl Question {
-    /// Nothing if safe mode does not ask about it.
+    /// Nothing if safe mode does not ask about it. What the person said makes nothing less of it.
     pub fn sensitive(&self) -> Option<Sensitive> {
+        self.sensitive_for(&Told::default())
+    }
+
+    /// Only one thing depends on what they said: what goes to an AI that they want to use is a question to it, and no message.
+    pub(crate) fn sensitive_for(&self, told: &Told) -> Option<Sensitive> {
         let judge = Judge {
             rules: &Rules::default(),
             action: &self.pending.action,
             target: &self.pending.target,
-            // What the person said makes nothing less of it.
-            told: &Told::default(),
+            told,
         };
         let needs = &self.needs;
         if needs.acts.iter().any(|act| act.kind == Kind::Upload) {
             return Some(Sensitive::Sends);
         }
-        let prompts = |act: &&Act| needs.prompts.is_some() && act.only_sends();
+        let their_ai = needs.prompts.is_some() || judge.their_ai().is_some();
+        let prompts = |act: &&Act| their_ai && act.only_sends();
         let acts = needs.acts.iter().filter(|act| !prompts(act));
         let found = acts.filter_map(|act| judge.sensitive_act(act));
         let found = found.chain(needs.counts_as);
@@ -51,6 +58,40 @@ impl Question {
             let says_it = !needs.acts.is_empty() || needs.only_opens;
             (!says_it).then(|| judge.what_is_around(self)).flatten()
         })
+    }
+
+    /// What becomes of the step in this mode. Nothing if the person has to be asked. `asks` is for safe mode.
+    pub(crate) fn settled(&self, asks: bool, told: &Told) -> Option<Unasked> {
+        match asks && self.sensitive_for(told).is_some() {
+            true => None,
+            false => Some(self.unasked(told)),
+        }
+    }
+}
+
+/// In safe mode an order is what the question is about, and not the answer to it. So this judges once more without the order.
+pub(crate) fn asked_anyway(judge: impl Fn(&Told) -> Verdict, told: &Told) -> Option<Question> {
+    match judge(&told.without_the_order()) {
+        Verdict::Ask(question) => Some(question).filter(|it| it.settled(true, told).is_none()),
+        _ => None,
+    }
+}
+
+impl Told {
+    /// As if the person had said nothing. That is not the same as a coding agent, for which every site asks. What they said yes to
+    /// still counts.
+    pub(crate) fn without_the_order(&self) -> Told {
+        Told {
+            words: Some(String::new()),
+            agreed_sites: self.agreed_sites.clone(),
+            agreed_keys: self.agreed_keys.clone(),
+            around_a_sheet: self.around_a_sheet,
+            agreed_to_delete: self.agreed_to_delete.clone(),
+            canvas: self.canvas(),
+            painted: self.painted.clone(),
+            written_there: self.written_there.clone(),
+            ..Told::default()
+        }
     }
 }
 

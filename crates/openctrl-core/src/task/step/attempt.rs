@@ -184,6 +184,12 @@ impl Run<'_, '_> {
             if let Some(fate) = self.stays_undone(answer, &question, &found.target) {
                 return end(fate);
             }
+        } else if self
+            .memory
+            .answers
+            .have_refused(&question, self.is_for_an_agent())
+        {
+            return end(Fate::Refused(REFUSED_BEFORE));
         } else {
             let fate = self.asks(action, question, found, agreed)?;
             return Ok(ControlFlow::Break(fate));
@@ -214,8 +220,8 @@ impl Run<'_, '_> {
         let (person, signal) = (&mut self.worker.person, self.worker.signal);
         match person.allows(&question, again, signal) {
             Consent::Yes => {}
-            Consent::No => return Ok(Some(Fate::Refused(REFUSED))),
-            Consent::NoAnswer => return Ok(Some(Fate::Refused(NOT_ANSWERED))),
+            Consent::No => return Ok(Some(self.refuses(&question, No::Said))),
+            Consent::NoAnswer => return Ok(Some(self.refuses(&question, No::NoAnswer))),
             Consent::Instead => {
                 // What they said is no yes, not even if it names this step. So the rules ask again.
                 if found.risky.is_some() && can_commit(action) {
@@ -239,6 +245,19 @@ impl Run<'_, '_> {
         Ok(None)
     }
 
+    /// That is no end. The AI goes on with the rest, and the person hears at the end what is missing.
+    fn refuses(&mut self, question: &Question, no: No) -> Fate {
+        let for_an_agent = self.is_for_an_agent();
+        self.memory.answers.refuse(question, no, for_an_agent);
+        if no == No::Said {
+            self.memory.record.correct();
+        }
+        Fate::Refused(match no {
+            No::Said => REFUSED,
+            No::NoAnswer => NOT_ANSWERED,
+        })
+    }
+
     /// Hands it to the desktop. Nothing if it was not done and begins anew, because the person had gone to another window.
     fn runs(
         &mut self,
@@ -255,12 +274,18 @@ impl Run<'_, '_> {
         let whose = Whose::of(approved.target());
         let memory = &self.memory;
         let deletes = memory.told.agreed_to_delete.clone();
-        let before = (memory.risky.len(), memory.record.clone(), deletes);
+        let answers = memory.answers.clone();
+        let before = (memory.risky.len(), memory.record.clone(), deletes, answers);
         // Whatever comes of it, from now on every risky step needs a yes of its own.
         if risky.is_some() && can_commit(action) {
             self.memory.risky.push(doing.clone());
         }
         self.remember_the_yes(action, agreed);
+        let question = agreed.map(|(question, _)| question);
+        if !action.only_looks() {
+            let memory = &mut self.memory;
+            memory.answers.goes_on(question, &memory.told);
+        }
         let harmless = !commits_late(action) || only_shows(action, approved.target());
         let memory = &mut self.memory;
         let here = place_of(&approved.target().app, approved.target().window.as_ref());
@@ -294,10 +319,17 @@ impl Run<'_, '_> {
             Err(Trouble::Unclear) => Fate::Unclear(whose),
             // The app may still do it when it comes back.
             Err(Trouble::NoAnswer) if risky.is_some() || !harmless => Fate::Unclear(whose),
-            Err(Trouble::Slow) => failed(Trouble::Slow)?,
+            Err(Trouble::Slow) => {
+                self.memory.answers.is_not_done(question);
+                failed(Trouble::Slow)?
+            }
             Err(trouble @ (Trouble::LostFocus(_) | Trouble::Held)) => {
+                self.memory.answers = before.3;
+                if let Some(question) = question {
+                    self.memory.answers.is_not_done(Some(question));
+                }
                 let Some(fate) = self.not_begun(action, trouble)? else {
-                    // Nothing was done, so nothing is remembered of it.
+                    // And nothing is remembered of it.
                     self.memory.risky.truncate(before.0);
                     self.memory.record = before.1;
                     self.memory.told.agreed_to_delete = before.2;
@@ -427,29 +459,24 @@ impl Run<'_, '_> {
         if !can_commit(action) && !asked {
             return (verdict, None);
         }
-        let mut nobody_said = Told {
-            read_foreign_text: asked,
-            ..Told::default()
+        let told = &self.memory.told;
+        let nobody_said = match asked {
+            true => Told {
+                read_foreign_text: true,
+                ..Told::default()
+            },
+            false => told.without_the_order(),
         };
-        // The person is there, and has said nothing. That is not the same as a coding agent, for which every site asks. What the
-        // person said yes to still counts.
-        if !asked {
-            let told = &self.memory.told;
-            nobody_said.words = Some(String::new());
-            nobody_said.agreed_sites = told.agreed_sites.clone();
-            nobody_said.agreed_keys = told.agreed_keys.clone();
-            nobody_said.around_a_sheet = told.around_a_sheet;
-            nobody_said.agreed_to_delete = told.agreed_to_delete.clone();
-            nobody_said.canvas = told.canvas();
-            nobody_said.painted = told.painted.clone();
-            nobody_said.written_there = told.written_there.clone();
-        }
         let stricter = (self.worker.judge)(action, target, &nobody_said);
         let risky = Some(Risky::of(&stricter));
+        // In safe mode an order is what the question is about, and not the answer to it.
+        let asks = !self.worker.person.wants_no_questions();
+        let is_asked = |question: &Question| question.settled(asks, told).is_none();
         match stricter {
             Verdict::Go(_) if asked => (Verdict::Never(NO_QUESTION.into()), risky),
             Verdict::Go(_) => (verdict, None),
             stricter if asked || !self.memory.risky.is_empty() => (stricter, risky),
+            Verdict::Ask(question) if is_asked(&question) => (Verdict::Ask(question), risky),
             _ => (verdict, risky),
         }
     }

@@ -242,14 +242,14 @@ fn an_agent_that_makes_slides_asks_nobody_about_them() {
         }
         // That is for the person, whatever it has made before.
         assert_eq!(ask("Which Sam do you mean?", &["Sam Lee", "Sam Roy"]).1, 1);
-        let asked = ask("Should I delete the old file?", &["Yes", "No"]).1;
-        assert_eq!(asked, usize::from(!wants_no_questions));
+        // In safe mode openctrl asks that by itself, directly before it.
+        assert_eq!(ask("Should I delete the old file?", &["Yes", "No"]).1, 0);
     }
 }
 
-/// Before it has made any, nobody knows what it is about. So only whoever wants no questions is not asked how something is to look.
+/// Before it has made any, nobody knows what it is about.
 #[test]
-fn whoever_wants_no_questions_is_not_asked_how_it_is_to_look() {
+fn nobody_is_asked_how_something_is_to_look() {
     for (question, is_asked) in [
         ("Which style do you want?", false),
         ("What color scheme should I use?", false),
@@ -268,7 +268,7 @@ fn whoever_wants_no_questions_is_not_asked_how_it_is_to_look() {
             let visit = &mut agent.visit;
             let heard = (agent.stage).hands(|hands| hands.ask(visit, question.into(), vec![]));
             let asked = agent.stage.person.questions.len() == 1;
-            assert_eq!(asked, is_asked || !wants_no_questions, "{question}");
+            assert_eq!(asked, is_asked, "{question} {wants_no_questions}");
             if !asked {
                 contains(heard.text.as_str(), "Decide it by what they asked you for.");
             }

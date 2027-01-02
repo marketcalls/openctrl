@@ -60,6 +60,7 @@ pub use judge::is_postal_code;
 pub(crate) use money::currency;
 pub(crate) use places::asks_for_the_system;
 pub use places::{is_calculator, is_messenger, is_terminal, messenger_site, messenger_sites};
+pub(crate) use sensitive::{Agreed, asked_anyway};
 pub use sensitive::{Sensitive, Wording};
 pub use shell::is_at_the_same;
 pub(crate) use shell::pastes;
@@ -376,6 +377,21 @@ pub(crate) mod fake {
         Verdict::Go(approved(action, target))
     }
 
+    /// What would run after a yes.
+    pub fn asked_about(question: &Question) -> (&Action, &Target) {
+        (&question.pending.action, &question.pending.target)
+    }
+
+    /// The stand-ins for the rules only know these three.
+    fn sensitive(title: &str) -> Option<Sensitive> {
+        match title.split_whitespace().next()? {
+            "Send" => Some(Sensitive::Sends),
+            "Delete" => Some(Sensitive::Deletes),
+            _ if title.contains("Buy") => Some(Sensitive::Pays),
+            _ => None,
+        }
+    }
+
     pub fn ask(action: &Action, target: &Target, title: &str) -> Verdict {
         Verdict::Ask(Question {
             title: title.into(),
@@ -385,7 +401,10 @@ pub(crate) mod fake {
             danger: false,
             harmless: false,
             deletes: None,
-            needs: unasked::Needs::default(),
+            needs: unasked::Needs {
+                counts_as: sensitive(title),
+                ..Default::default()
+            },
             pending: approved(action, target),
         })
     }

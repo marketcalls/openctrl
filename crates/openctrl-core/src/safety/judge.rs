@@ -1,11 +1,11 @@
 //! Goes through the rules for one action. Each rule looks for a reason to ask or to refuse, and the strictest one counts.
 
 use super::called::is_front_page;
-use super::decision::{Decision, ask, gives_away, harmless, needs, never};
+use super::decision::{Decision, ask, counts_as, gives_away, harmless, needs, never};
 use super::looking_up::is_looking_up;
 use super::meaning::{self, Meaning};
 use super::names::{self, shown};
-use super::{Rules, Told};
+use super::{Rules, Sensitive, Told};
 use crate::action::{Action, Click, Dial};
 use crate::address::Address;
 use crate::answer::has_number;
@@ -198,7 +198,8 @@ impl Judge<'_> {
             return site;
         }
         if self.told.fills_in_secret && (!named || self.told.doubts()) {
-            return site.and(|| self.fill_in_at(shown(host, 60), url));
+            // To open it is to give it away.
+            return site.and(|| counts_as(Sensitive::Sends, self.fill_in_at(shown(host, 60), url)));
         }
         if !agent && is_looking_up(address) {
             return site;

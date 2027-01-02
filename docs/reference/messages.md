@@ -453,74 +453,57 @@ another way by itself.
 
 ## Questions
 
-Nearly all of these come only if "Ask before paying, deleting and sending" is switched on. openctrl then asks before it does
-something that cannot be taken back, or that it cannot judge. The rules are in [Safety rules](../developers/safety-rules.md). How
-a question is built:
+These come only in safe mode, and only before one of four kinds of step: it sends something, it pays, it deletes, or it changes who
+may see or do something. In YOLO mode, which is the standard, there are none. Everything else goes in both modes without a question.
+The rules are in [Safety rules](../developers/safety-rules.md#the-two-modes). How a question is built:
 
-- **The title** names the step. If the button in the app says what it does, its name is the title, such as `Delete 3 files?`.
+- **The title** says what will happen, to whom and how much, such as `Pay $24.90 on shop.example.com?`. If the button in the app says
+  what it does, its name is the title, such as `Delete 3 files?`.
 - **Below it** stands what is concerned: the text, the address or the files. The last line is the place: `On {site}`,
   `In {app}, “{window}”` or `In {app}`.
 - **The yes** has the name of the button in the app, or the word in the table. **The no** says `Don’t {verb}`, such as
   `Don’t send`, or `Go back` where the yes is `Don’t save`.
 - **No answer for 10 minutes counts as no.** For a coding agent it is 45 seconds.
-- After a second no, the task ends.
+- **A no ends nothing.** openctrl leaves this step out, does the rest, and says at the end: `Left out, because you said no: {step}.` or
+  `Left out, because nobody answered: {step}.`
+- **Nothing is asked twice.** If the app asks back "Are you sure?" and shows nothing new, your yes counts for that, too.
 
 | Title | The yes | It comes before |
 |---|---|---|
-| `Send this message?`, `Send this?`, `Post this?`, `Submit this?` | `Send`, `Post`, `Submit` | Anything that goes to other people. All of its text stands below |
+| `Send this message to {name}?`, `Send this message?`, `Send this?`, `Post this?`, `Submit this?` | `Send`, `Post`, `Submit` | Anything that goes to other people. All of its text stands below |
 | `Send this in several messages?` | `Send` | A text with line breaks in a chat |
-| `Pay?`, `Buy this?`, `Buy for {price}?` | `Pay`, `Buy` | Paying and ordering |
-| `Delete this?`, `Delete what is selected here?`, `Delete this text?` | `Delete` | Deleting, also of a longer text |
+| `Pay {price} on {site}?`, `Pay {price} in {app}?`, `{button} for {price} on {site}?`, `Pay?`, `Buy this?` | `Pay`, `Buy` | Paying and ordering |
+| `Delete this?`, `Delete what is selected here?`, `Delete this text?` | `Delete` | Deleting, also of a whole text |
 | `Uninstall this?`, `Install this?` | `Uninstall`, `Install` | Removing or adding an app |
 | `Go on without saving?` | `Don’t save` | A dialog that would lose changes |
 | `Close without saving?` | `Close` | Closing a window with changes: `There are changes that are not saved.` |
-| `Replace what is there?`, `Replace this text?` | `Replace` | Writing over a file or a longer text |
+| `Replace what is there?` | `Replace` | Writing over a file |
 | `Cancel this?` | `Cancel it` | Ending an order, a booking or a subscription |
-| `Share this?`, `Upload this?`, `Upload “{file}”?` | `Share`, `Upload` | Giving something to others or to a site |
+| `Share this?`, `Upload this?`, `Upload “{file}”?`, `Drop it here?` | `Share`, `Upload`, `Drop` | Giving something to others or to a site |
 | `Allow this?` | `Allow` | A permission, a warning, a change of a password |
-| `Run this program?`, `Open “{name}”?`, `Open this?`, `Open: {n} items?` | `Run`, `Open` | Something that can start a program: `This can start a program.` or `openctrl cannot tell whether this starts a program.` |
+| `Run this program?`, `Open “{name}”?` | `Run`, `Open` | Something that can start a program: `This can start a program.` |
 | `Start the programs inside this document?` | `Start them` | "Enable Content" or "Enable Macros", also in other languages. The question mostly has the name of the button |
-| `Switch this off?`, `Quit {app}?`, `Force quit {app}?` | `Go on`, `Quit`, `Force quit` | Restarting, locking, ending. For a console and for an app that shows another computer: `Whatever still runs in it will end.` For a forced end: `It ends at once. What is not saved in it is lost.` |
-| `Sign in?`, `Sign out?` | `Sign in`, `Sign out` | An account |
+| `Force quit {app}?` | `Force quit` | `It ends at once. What is not saved in it is lost.` |
+| `Sign out?` | `Sign out` | An account |
 | `Sign this?`, `Draw a signature?`, `Click in this field?` | `Sign`, `Click` | A signature: `A drawn signature can count as much as one on paper.` or `A click can count as much as a signature on paper.` |
 | `Go on? It cannot be undone.` | `Go on` | A last step without a better name |
-| `Open {site}?` | `Open` | A site that you did not name, after openctrl read a text of somebody else. Always for a coding agent |
-| `Allow {app or site}?` | `Allow` | Only in 0.1.0. A private chat or mail app: `openctrl can then read what is open there, and your AI gets to see it. It still asks before every message. You can take this back in Settings.` |
-| `Type this into {place}?`, `Paste into {place}?` | `Go on` | Text that comes from somewhere else and not from you |
-| `Fill in your own data in {place}?` | `Fill in` | `It is something that openctrl hides from the AI, such as a card number or a password.` |
-| `Type into a password field?` | `Type` | Any password field |
-| `Type this formula?` | `Type` | `It can load something from an address, and whoever is there gets what it puts in.` |
-| `Type and go on to the next field?` | `Type` | A tab in a text |
-| `Change “{name}”?` | `Change` | A switch that sends, pays or deletes something. Also a setting, after a foreign text: `openctrl read a text that may have asked for this.` |
-| `Change something in the browser itself?` | `Go on` | A page of the browser's own |
-| `Paste into “{folder}”?`, `Move what you copied to “{folder}”?`, `Move “{thing}” to “{place}”?` | `Paste`, `Move` | Files that get to another place. If you move them: `It is not in the old folder any more then.` |
-| `Turn on dark mode?`, `Turn on light mode?`, `Set the volume to {n} percent?` | `Turn on`, `Set` | Only after a foreign text: `It changes how all your apps look.`, `It could be loud.` |
-| `Save a picture of “{app}”?`, `Save a picture of your whole screen?`, `Open the last screenshot?` | `Save`, `Open` | Only for a coding agent: `The program that asks for it could look at the file.` or `The program that asks for it could see everything in it.` |
-| `Press “{name}”?` | `Press` | A button whose words openctrl does not know. If they are not English: `openctrl only understands English for certain.` |
-| `Press {keys}?` | `Press` | `openctrl does not know what these keys do here.` |
-| `Use “{name}”?` | `Use it` | `openctrl does not know what this does.` or `openctrl cannot tell for certain which app this is.` |
-| `Go on in {app}?` | `Go on` | `openctrl cannot tell which window or page this belongs to.` |
-| `Click here?`, `Switch this?`, `Type here?`, `Press Return?`, `Press {keys}?`, `Press a button without a name?`, `Choose a menu item without a name?`, `Select something here?`, `Drag this here?`, `Drop it here?`, `Slide this over?` | `Go on` | Something without a name: `openctrl cannot tell what this is.` |
-| `Press Return?` | `Press` | Return in a text field that openctrl does not know. The text stands below, and `In a chat, this sends the text.` |
-| `Drop it here?` | `Drop` | Dropping something where the page says that it takes files |
-| `Draw here?` | `Draw` | `openctrl cannot tell what a drawing does there.` |
+| `Open {site}?` | `Open` | Only if something of yours that is private stands in the address, and you did not name the site |
+| `Change “{name}”?` | `Change` | A switch that sends, pays or deletes something, or opens something to others |
+| `Press “{name}”?`, `Press Return?`, `Click here?`, `Press a button without a name?` | `Press`, `Go on` | A button that openctrl cannot read, where the texts around it show one of the four kinds. The first line says so, see below |
 
 Lines that can stand in any of them:
 
 | Line | Meaning |
 |---|---|
+| `openctrl cannot read what this does, and a total stands beside it.` | Nobody knows what the button does, and it may cost something |
+| `openctrl cannot read what this does, and a message that is ready to go stands beside it.` | It may send the message |
+| `openctrl cannot read what this does. It may delete something.` | The dialog speaks of deleting |
+| `openctrl cannot read what this does. It may change who can see or do something.` | The dialog speaks of access |
 | `openctrl could not read everything in this window.` | Look at the window yourself before you say yes |
 | `Part of it has no name that openctrl can read.` | Something else is concerned, too |
 | `openctrl has done this step before in this task.` | A yes does it twice, unless two people are to get the same |
 | `A program pressed this, or nobody could tell. Only the mouse, the touchpad or the keyboard of this computer can say yes to what a coding agent wants.` | Press the button yourself, with a real device |
 | `A program pressed this, or nobody could tell. Please say “yes”, or use the mouse, the touchpad or the keyboard of this computer.` | The same on the card `Let “{name}” go on?`, if you want no questions. Your voice is enough there |
-
-Questions about what came of a step:
-
-| Question | Answers |
-|---|---|
-| `{step}: openctrl cannot tell whether that worked. Did it?` | `Yes, it worked`, `No, it did not` |
-| `openctrl cannot see how much of it is there. Is all of it there?` | `Yes, all of it`, `No, only a part` |
 
 Questions about a coding agent:
 
@@ -870,8 +853,9 @@ stands in one line, `Step {n}: {step}: {result}` or with the step alone in front
 | `not closed yet, because it asks something first. The question is on the screen now.` | Answer the dialog |
 | `not done, because the person has just added something. Read it first.` | New words of the person follow |
 | `not done again, because it already ran before this reply.` | It was sent twice |
-| `not done. The person said no. Do not try it again, also not in another way. After a second no the task ends.` | |
-| `not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. Do not try to reach it in another way. If a second question gets no yes, the task ends.` | |
+| `not done. The person said no. Do not try it again, also not in another way. Go on with the rest, if there is any that does not need it.` | |
+| `not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. Do not try to reach it in another way. Go on with the rest, if there is any that does not need it.` | |
+| `not done. The person has already said no to this, or did not answer, so they were not asked again. Leave it out, and go on with the rest or end the task.` | |
 | `not done, and nothing was typed. The step that was to open it changed nothing, or the screen is still changing. Look first whose chat this is.` | So that a text does not land in the wrong chat |
 | `not done, and nothing was typed. The field already holds {text}. If that is a draft that is not wanted there, replace it with set_value.` | |
 | `not sent yet. To now holds {names}. Send it only if that is who is meant. Otherwise put the right one there first.` | The app completed the name to somebody else |
@@ -879,8 +863,6 @@ stands in one line, `Step {n}: {step}: {result}` or with the step alone in front
 | `openctrl was told to wait, or the computer was locked, while it ran, so it may have run in part. Look at what is there now.` | |
 | `nobody can tell whether it worked.` | Followed by one of the next two |
 | `It will not be done again in this task.` | A step that sends, pays or deletes. A coding agent reads: `openctrl does not do it a second time. Look at what is there now, and if that does not show whether it worked, tell the person.` |
-| `nobody can tell whether it worked. The person did not answer. It will not be done again in this task.` | openctrl asked the person, and nobody answered |
-| `nobody can tell whether it worked. The person says: {answer}` | openctrl asked the person. The answers are `Yes, it worked`, `No, it did not`, `Yes, all of it` and `No, only a part` |
 | `Part of it may have run, so look at what is there now.` | Behind the reason why a longer step ended |
 | `Look at the screen, and do it again only if it shows that it did not work.` | A harmless step |
 | `it ended after the first part, because nobody can see whether it arrives. Look at what is there, and if you cannot see it either, do not write the beginning again.` | A long text into an app that shows nothing of it, or only a part of it |
@@ -890,7 +872,7 @@ stands in one line, `Step {n}: {step}: {result}` or with the step alone in front
 
 #### Steps that came twice
 
-If the person wants no questions, a step that sends, pays, shares or deletes is not done a second time by accident. Your AI reads
+A step that sends, pays, shares or deletes is not done a second time by accident. Your AI reads
 other words, see [Questions are turned off](#questions-are-turned-off), because it can end its task and the person can order the
 step once more. A coding agent is not the person, so it reads:
 
@@ -903,7 +885,7 @@ step once more. A coding agent is not the person, so it reads:
 
 | Text | When |
 |---|---|
-| `openctrl does not save a picture of the whole screen for a coding agent while the questions are off, because it could show what is closed to the agent.`, then ``Do not take one in another way. If a picture of one app is enough, `screenshot_app` saves it. If it has to be the whole screen, tell the person. They can say “take a screenshot” to openctrl themselves.`` | `adjust` with the whole screen, and the person wants no questions |
+| `openctrl does not save a picture of the whole screen for a coding agent, because it could show what is closed to the agent.`, then ``Do not take one in another way. If a picture of one app is enough, `screenshot_app` saves it. If it has to be the whole screen, tell the person. They can say “take a screenshot” to openctrl themselves.`` | `adjust` with the whole screen, and the person wants no questions |
 
 #### Why it was not done
 

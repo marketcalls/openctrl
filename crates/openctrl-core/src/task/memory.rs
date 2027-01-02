@@ -1,6 +1,7 @@
 //! What a task remembers from its first turn to its last one.
 
 use super::ForGood;
+use super::answers::Answers;
 use super::conversation::Partner;
 use super::done::Deeds;
 use super::drafts::Drafts;
@@ -59,7 +60,8 @@ pub struct Rest {
     pub(super) deeds: Deeds,
     /// Those of them that were done before the screen changed.
     pub(super) paid: Deeds,
-    pub(super) refused_once: bool,
+    /// To the questions of openctrl itself
+    pub(super) answers: Answers,
     /// Steps that failed and have not worked since.
     pub(super) failed: Vec<Key>,
     /// Steps that may have happened, and nobody could say.
@@ -299,7 +301,7 @@ impl Rest {
             was: Vec::new(),
             deeds: Deeds::default(),
             paid: Deeds::default(),
-            refused_once: false,
+            answers: Answers::default(),
             failed: Vec::new(),
             unsure: Vec::new(),
             painted: Vec::new(),
@@ -415,6 +417,11 @@ impl Rest {
                 self.said.push(text);
             }
         }
+    }
+
+    /// Whether the end of the task has to say so.
+    pub(super) fn has_left_out(&self) -> bool {
+        self.left_out.is_some() || self.answers.have_left_out()
     }
 
     /// All they have asked for, in English if somebody translated it.

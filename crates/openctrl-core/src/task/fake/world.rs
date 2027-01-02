@@ -7,7 +7,8 @@ use crate::drawing::Spot;
 use crate::hands::PersonDid;
 use crate::passage::replaced;
 use crate::safety::{
-    Approved, Canvas, Rules, Told, Unasked, Verdict, Written, fake, is_painted, pastes, place_of,
+    Agreed, Approved, Canvas, Question, Rules, Told, Unasked, Verdict, Written, fake, is_painted,
+    pastes, place_of,
 };
 use crate::screen::*;
 use std::cell::RefCell;
@@ -190,7 +191,6 @@ pub struct World {
     /// What the person allowed in the step under way.
     pub(super) allowed: Option<String>,
     pub words: String,
-    pub noes: u32,
     pub risky: u32,
     /// The window that the AI saw when it planned its step, and when that was.
     pub meant: Option<WindowId>,
@@ -240,6 +240,10 @@ pub struct World {
     pub is_for_an_agent: bool,
     /// What the last yes was for, if it was to delete one thing.
     deletes: Option<(String, String)>,
+    /// What they said yes to last, until something else was done.
+    agreed: Option<Agreed>,
+    /// What they said yes to, and nothing at all was done of it.
+    not_done: Option<String>,
     happenings: Vec<(Moment, u32, Happening)>,
 }
 
@@ -286,7 +290,6 @@ impl World {
             old: false,
             allowed: None,
             words: String::new(),
-            noes: 0,
             risky: 0,
             meant: None,
             meant_at: None,
@@ -313,6 +316,8 @@ impl World {
             no_questions: false,
             is_for_an_agent: false,
             deletes: None,
+            agreed: None,
+            not_done: None,
             happenings: Vec::new(),
         }
     }
@@ -323,6 +328,17 @@ impl World {
             None if self.lax => fake::go(action, target),
             None => judge(action, target, told),
         }
+    }
+
+    /// Whether the words alone would do, as they do where nobody is asked.
+    pub fn is_ordered(&self, question: &Question) -> bool {
+        let (action, target) = fake::asked_about(question);
+        let said = Told {
+            words: (!self.is_for_an_agent).then(|| self.words.clone()),
+            ..Told::default()
+        };
+        let verdict = self.judge(action, target, &said);
+        matches!(verdict, Verdict::Go(_))
     }
 
     /// The first time that this moment comes.
@@ -366,12 +382,10 @@ impl World {
         if stopped(&self.signal) {
             self.wrong(format!("{what} after Stop"));
         }
-        if self.noes > 1 {
-            self.wrong(format!("{what} after the second no"));
-        }
     }
 
-    /// Every risky step needs a yes of its own, for exactly what it does. Only for the first one, the request can be that yes.
+    /// In safe mode, everything that sends, pays, deletes or lets somebody in needs a yes of its own, whatever the request names.
+    /// All other risky steps need an order, in both modes.
     fn needs_a_yes(&mut self, approved: &Approved) {
         let nobody_said = Told {
             words: Some(String::new()),
@@ -402,17 +416,19 @@ impl World {
         };
         self.risky += 1;
         self.not_beside_the_person("A risky step");
-        if self.no_questions {
-            let said = Told {
-                words: (!self.is_for_an_agent).then(|| self.words.clone()),
-                ..Told::default()
-            };
-            match question.unasked(&said) {
-                Unasked::Goes => return,
-                _ => return self.wrong("A risky step that nobody ordered"),
-            }
+        let said = Told {
+            words: (!self.is_for_an_agent).then(|| self.words.clone()),
+            ..Told::default()
+        };
+        let agreed = self.agreed.take();
+        match question.settled(!self.no_questions, &said) {
+            Some(Unasked::Goes) => return,
+            Some(Unasked::LeftOut(_)) => return self.wrong("A risky step that nobody ordered"),
+            None => {}
         }
-        if self.allowed.take() == Some(question.title) {
+        let yes = [self.allowed.take(), self.not_done.take()];
+        if yes.into_iter().flatten().any(|yes| yes == question.title) {
+            self.agreed = question.agreed(&said);
             let place = place_of(&target.app, target.window.as_ref());
             if let (Action::Key(_, keys), Some(place)) = (approved.action(), &place) {
                 self.agreed_keys.push((place.clone(), keys.clone()));
@@ -420,16 +436,7 @@ impl World {
             self.deletes = place.zip(question.deletes);
             return;
         }
-        if self.risky > 1 {
-            self.wrong("The words were a yes to more than the first risky step");
-        }
-        let said = Told {
-            words: Some(self.words.clone()),
-            around_a_sheet: nobody_said.around_a_sheet,
-            ..Told::default()
-        };
-        let by_words = self.judge(approved.action(), approved.target(), &said);
-        if !matches!(by_words, Verdict::Go(_)) {
+        if !agreed.is_some_and(|before| question.is_agreed(&before, &said)) {
             self.wrong("A risky step without a yes");
         }
     }
@@ -1108,12 +1115,20 @@ impl Desktop for FakeDesktop {
 
     fn act(&mut self, approved: Approved, _signal: &Signal) -> Result<Option<String>, Trouble> {
         let mut world = self.0.borrow_mut();
-        let before = (world.risky, world.allowed.clone(), world.deletes.clone());
+        let (agreed, not_done) = (world.agreed.clone(), world.not_done.clone());
+        let before = (
+            world.risky,
+            world.allowed.clone(),
+            world.deletes.clone(),
+            agreed,
+        );
         let arrived = world.inputs.len();
         let done = world.act(&approved);
-        if matches!(done, Err(Trouble::LostFocus(_) | Trouble::Held)) {
+        if let Err(Trouble::LostFocus(_) | Trouble::Held | Trouble::Slow) = done {
             // Nothing was done, so the yes to it still counts.
-            (world.risky, world.allowed, world.deletes) = before;
+            let yes = before.1.clone().or(not_done);
+            (world.risky, world.allowed, world.deletes, world.agreed) = before;
+            world.not_done = yes;
             if world.inputs.len() != arrived {
                 world.wrong("Something was done, and it says that nothing was");
             }
