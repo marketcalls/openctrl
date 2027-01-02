@@ -40,6 +40,8 @@ pub(super) struct Mp4<W> {
 }
 
 struct Track {
+    /// Its name in the file. The pictures have the first one.
+    number: u32,
     /// Nothing for pictures.
     channels: Option<u16>,
     /// Since the last piece.
@@ -66,8 +68,9 @@ struct Written {
 }
 
 impl Track {
-    fn new(channels: Option<u16>) -> Track {
+    fn new(number: u32, channels: Option<u16>) -> Track {
         Track {
+            number,
             channels,
             waiting: Vec::new(),
             start: 0,
@@ -90,14 +93,15 @@ impl<W: Write + Seek> Mp4<W> {
     /// An empty file, pictures of this size, and the channels of each track of sound. The encoder decides how many samples come before
     /// the sound.
     pub fn new(out: W, (width, height): (u32, u32), sounds: &[u16], before_sound: u32) -> Mp4<W> {
-        let sounds = sounds.iter().map(|it| Track::new(Some(*it)));
+        let sounds = (2..).zip(sounds);
+        let sounds = sounds.map(|(number, it)| Track::new(number, Some(*it)));
         Mp4 {
             out,
             length: 0,
             width,
             height,
             before_sound,
-            tracks: std::iter::once(Track::new(None)).chain(sounds).collect(),
+            tracks: std::iter::once(Track::new(1, None)).chain(sounds).collect(),
             sets: None,
             has_begun: false,
             pieces: 0,

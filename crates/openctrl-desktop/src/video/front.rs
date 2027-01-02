@@ -13,7 +13,7 @@ use std::path::Path;
 /// So much is moved at once.
 const PIECE: u64 = 4 << 20;
 /// A list is never that large: a whole day with 30 pictures a second and a sound needs about 30 MB.
-const LARGEST: u64 = 256 << 20;
+pub(super) const LARGEST: u64 = 256 << 20;
 
 /// `goes_on` hears how much is done, from 0 to 1, and its error ends the work. Then the file is broken, as after every other error,
 /// so this is only for one that has no name yet. A file that begins with its list stays as it is, and so does one in which the
@@ -59,38 +59,50 @@ fn move_piece(file: &mut File, start: u64, by: u64, piece: &mut [u8]) -> io::Res
 fn find(file: &mut File) -> io::Result<Option<(Range<u64>, Vec<u8>)>> {
     let length = file.metadata()?.len();
     let (mut place, mut begin) = (0, 0);
-    while place + 8 <= length {
-        file.seek(SeekFrom::Start(place))?;
-        let mut head = [0; 16];
-        // The last one may be shorter than this.
-        let known = (length - place).min(16) as usize;
-        file.read_exact(&mut head[..known])?;
-        let name = &head[4..8];
-        let size = match four(&head) {
-            Some(0) => length - place, // up to the end of the file
-            Some(1) => eight(&head[8..]).unwrap_or_default(),
-            size => u64::from(size.unwrap_or_default()),
-        };
-        if size < 8 || size > length - place {
-            return Err(ErrorKind::InvalidData.into());
-        }
-        match name {
+    while let Some((name, size)) = atom_at(file, place, length)? {
+        match &name {
             b"ftyp" => begin = place + size,
             // Nothing may come after it, because that would be written over.
             b"moov" if place == begin || place + size != length || size > LARGEST => {
                 return Ok(None);
             }
-            b"moov" => {
-                let mut list = vec![0; size as usize];
-                file.seek(SeekFrom::Start(place))?;
-                file.read_exact(&mut list)?;
-                return Ok(Some((begin..place, list)));
-            }
+            b"moov" => return Ok(Some((begin..place, read(file, place, size)?))),
             _ => {}
         }
         place += size;
     }
     Ok(None)
+}
+
+/// The name and the size of what begins at this place of a file with this length. Nothing at the end.
+pub(super) fn atom_at(
+    file: &mut File,
+    place: u64,
+    length: u64,
+) -> io::Result<Option<([u8; 4], u64)>> {
+    if place + 8 > length {
+        return Ok(None);
+    }
+    // The last one may be shorter than this.
+    let known = (length - place).min(16);
+    let mut head = read(file, place, known)?;
+    head.resize(16, 0);
+    let size = match four(&head) {
+        Some(0) => length - place, // up to the end of the file
+        Some(1) => eight(&head[8..]).unwrap_or_default(),
+        size => u64::from(size.unwrap_or_default()),
+    };
+    if size < 8 || size > length - place {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    Ok(Some(([head[4], head[5], head[6], head[7]], size)))
+}
+
+pub(super) fn read(file: &mut File, place: u64, size: u64) -> io::Result<Vec<u8>> {
+    let mut bytes = vec![0; size as usize];
+    file.seek(SeekFrom::Start(place))?;
+    file.read_exact(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// The list says where everything is. All of that will be further back. `false` if a place does not fit any more or if something is
@@ -137,7 +149,7 @@ fn places(content: &mut [u8]) -> Option<&mut [u8]> {
     content.get_mut(8..)
 }
 
-fn four(bytes: &[u8]) -> Option<u32> {
+pub(super) fn four(bytes: &[u8]) -> Option<u32> {
     bytes.first_chunk().map(|it| u32::from_be_bytes(*it))
 }
 
