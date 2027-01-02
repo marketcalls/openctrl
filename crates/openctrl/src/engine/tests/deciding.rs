@@ -129,6 +129,10 @@ fn what_one_source_picked_early_is_not_pressed_for_another() {
         let says = [Says::Press("New note"), Says::Press("New note"), Says::Done];
         let (tools, decisions) = tools(way, &says);
         has_key_of(&tools.0.keys, KeyOf::OpenAi);
+        if way == Deciding::Together {
+            // Otherwise the AI can be first, and on a busy computer it is.
+            *tools.0.thinks_for.lock().unwrap() = Duration::from_secs(30);
+        }
         let mut desk = begins(tools.clone());
         desk.engine.hears(NEW_NOTE, true);
         eventually(|| decisions.questions() == 1);

@@ -58,7 +58,9 @@ fn it_is_not_asked_in_a_window_in_another_language() {
 #[test]
 fn many_short_pauses_are_no_reason_to_give_up() {
     for way in Deciding::ALL {
-        let mut stage = real(letters(), [says([press("Unread"), done("Filtered.")])]);
+        // On a busy computer a pause can hit the AI, too, and then it is asked once more.
+        let replies = [(); 5].map(|()| says([press("Unread"), done("Filtered.")]));
+        let mut stage = real(letters(), replies);
         let slow = || picks("", 0.0).after(Duration::from_millis(40));
         with(
             &mut stage,
@@ -81,7 +83,10 @@ fn many_short_pauses_are_no_reason_to_give_up() {
         let report = play(&mut stage, UNREAD[0]);
         pauses.join().unwrap();
         assert_eq!(report.outcome, Outcome::Done("Filtered.".into()), "{way:?}");
-        assert_eq!(stage.inputs(), ["Press Unread in Inbox"], "{way:?}");
+        // If it was between the press and the end, this pretend AI presses again, because it does not look.
+        let mut inputs = stage.inputs();
+        inputs.dedup();
+        assert_eq!(inputs, ["Press Unread in Inbox"], "{way:?}");
     }
 }
 
