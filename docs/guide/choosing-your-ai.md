@@ -369,6 +369,9 @@ Your AI does that, as always.
 | OpenAI over OpenRouter | OpenRouter | Fourth |
 | Jev over OpenRouter | OpenRouter | Fifth |
 
+- **Which one is best?** In our test on a pretend computer, a click that was only described began within a second in 48 of 54 tries with
+  Gemini and in 22 of 36 with Jev. OpenAI's model was hardly ever sure enough, in 0 of 9, so your AI did nearly everything as
+  always. In the real app it is not measured yet.
 - **One key for both.** If you have entered a key of Google, OpenAI or OpenRouter for your AI, it is used for the decisions, too. You
   need no second one.
 - **The sign-in of your agent is no key.** Codex and Antigravity do not bring one for OpenAI or Google.

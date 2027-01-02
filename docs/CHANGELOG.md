@@ -128,7 +128,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **"Use the key I copied"** takes a key off the clipboard, tries it, and keeps it in the key store of your system. So nobody has to
   paste one. openctrl looks first whose key it is, and sends it to nobody else. Not tried with a real clipboard yet.
 - **If the service for decisions does not work,** you hear it once, and your AI does the order as always. The next source that you have a
-  key for takes its place, unless you chose the source yourself.
+  key for takes its place, unless you chose the source yourself. Without the internet an AI on your own computer goes on alone. After
+  you have added credit, say the way once more or change it in the settings, and openctrl tries the service again at once.
 - **A question is no order.** "Can I close this?", "can we delete that?" and "kya calculator band karna hai" get an answer now, and
   nothing is closed. "Can you close this?" still does it. And if the translation of what you said begins with "don't", nothing is done.
 - **"Open the photo" is the one that you see,** and no longer the app. The same goes for a contact, a book, a map, a reminder, a

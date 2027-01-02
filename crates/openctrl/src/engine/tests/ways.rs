@@ -108,6 +108,12 @@ impl Person {
         self.service.with.lock().unwrap().clear();
     }
 
+    /// So that "AI and decisions together" has one end, however busy the computer is. An AI that is stopped does not think on.
+    fn is_quicker_than_the_ai(&self, it: bool) {
+        let thinks = Duration::from_secs(if it { 30 } else { 0 });
+        *self.tools.0.thinks_for.lock().unwrap() = thinks;
+    }
+
     fn did(&mut self) -> Did {
         let end = self.hears_back();
         let with = self.service.with.lock().unwrap();
@@ -189,9 +195,8 @@ fn each_way_works_with_what_a_person_has() {
     ] {
         let mut person = Person::new(name, ai, key.as_slice());
         assert_eq!(person.makes_a_note(), by_the_ai(), "{name}: the standard");
-        // The AI is slower, so that "AI and decisions together" has one end.
-        *person.tools.0.thinks_for.lock().unwrap() = Duration::from_millis(300);
         for (way, words) in SAID {
+            person.is_quicker_than_the_ai(way == Deciding::Together && from.is_some());
             let answer = person.says(words);
             assert!(
                 answer.contains(&format!("“{}” is on", way.name())),
@@ -294,7 +299,12 @@ fn without_internet_the_person_hears_it_once() {
         let with_decisions = way.group() == DecidingWith::AiAndDecisions;
         person.says(words);
         *person.service.is_offline.lock().unwrap() = true;
+        // Both are asked at the same moment, and an AI that is done first needs nobody else.
+        let is_slow = way == Deciding::Together;
+        *person.tools.0.thinks_for.lock().unwrap() =
+            Duration::from_millis(if is_slow { 700 } else { 0 });
         let first = person.makes_a_note();
+        *person.tools.0.thinks_for.lock().unwrap() = Duration::ZERO;
         assert!(first.end.starts_with("Made it"), "{first:?}");
         assert_eq!(first.asked_ai, 2);
         let is_told = first.end.contains("there is no internet connection");
@@ -401,8 +411,8 @@ fn a_second_order_while_the_first_one_is_decided_goes_to_the_ai_with_it() {
         let mut person = Person::new(&format!("second-{way:?}"), "Codex", &[KeyOf::Google]);
         person.says(words);
         person.is_ready();
-        *person.service.takes.lock().unwrap() = Duration::from_millis(300);
-        *person.tools.0.thinks_for.lock().unwrap() = Duration::from_millis(600);
+        *person.service.takes.lock().unwrap() = Duration::from_millis(500);
+        *person.tools.0.thinks_for.lock().unwrap() = Duration::from_millis(700);
         person.desk.hears(NEW_NOTE);
         eventually(|| person.service.with.lock().unwrap().len() == 1);
         let wish = Wish::spoken("and call it plan", None);
@@ -412,5 +422,31 @@ fn a_second_order_while_the_first_one_is_decided_goes_to_the_ai_with_it() {
         let said = person.tools.0.said.lock().unwrap().clone();
         assert!(said.contains(NEW_NOTE), "{way:?}: {said}");
         assert!(said.contains("and call it plan"), "{way:?}: {said}");
+    }
+}
+
+/// The microphone is open for the next order, something makes a noise, and then the computer rests.
+#[test]
+fn nothing_goes_out_and_nothing_costs_while_nobody_orders_anything() {
+    for (way, words) in SAID {
+        let mut person = Person::new(&format!("rests-{way:?}"), "Google Gemini", &[KeyOf::Google]);
+        *person.tools.0.price.lock().unwrap() = 0.01;
+        person.says(words);
+        person.makes_a_note();
+        let went_out = |person: &Person| {
+            let with = person.service.with.lock().unwrap().len();
+            let paid = *person.tools.0.paid.lock().unwrap();
+            (asked(&person.tools), with, paid)
+        };
+        let before = went_out(&person);
+        for _ in 0..3 {
+            person.desk.engine.is_used(true);
+            person.desk.engine.hears("", false);
+            person.desk.engine.hears("", true);
+            a_while();
+            person.desk.engine.is_used(false);
+            a_while();
+        }
+        assert_eq!(went_out(&person), before, "{way:?}");
     }
 }

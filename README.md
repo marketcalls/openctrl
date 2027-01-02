@@ -81,6 +81,9 @@ The first start helps you with the rest. [Help with installing](docs/guide/insta
 - **A model on your own computer:** then nothing goes out to an AI
 - **None at all:** the simple commands work without one
 
+Your AI can decide everything alone, and that is the standard. With a key from Google, OpenAI or OpenRouter, a small and quick model
+can help it to pick buttons, so that clicks begin sooner. [Who decides](docs/guide/choosing-your-ai.md#who-decides)
+
 It also works the other way round. Your coding agent can use openctrl to work the apps on your screen, through
 [MCP](docs/guide/mcp.md). openctrl then does what the agent sends, without asking you, unless you switch the questions on.
 [Help with choosing](docs/guide/choosing-your-ai.md)

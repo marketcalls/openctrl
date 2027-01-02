@@ -51,14 +51,16 @@ This page says for each one which tests hold it, so that no release loses it aga
 | Simple orders at once | Everyday words with more behind them, or for somebody else, go to the AI | `close_this_is_the_page_or_the_window_and_nothing_else`, `words_for_somebody_else_are_none_for_openctrl` |
 | Simple orders at once | Everything complex goes to the AI, and so does whatever is in doubt | open |
 | Simple orders at once | Everything works with the AI alone, and a decision model only adds speed | `the_two_ways_with_the_ai_alone_ask_nobody_else`, `what_it_is_not_sure_of_is_for_the_ai`, `a_service_in_trouble_costs_no_order` |
-| Simple orders at once | The person chooses one of five ways to decide, in the settings and by voice, with any AI that they have: "AI only", "AI only, as before", "Decisions first", "AI and decisions together" and "Sort first". Each one is a real choice. "AI only" is the standard, and "AI + Decisions" is called "Recommended" | open |
+| Simple orders at once | The person chooses one of five ways to decide, in the settings and by voice, with any AI that they have: "AI only", "AI only, as before", "Decisions first", "AI and decisions together" and "Sort first". Each one is a real choice. "AI only" is the standard, and "AI + Decisions" is called "Recommended" | `each_way_works_with_what_a_person_has`, `everything_is_set_by_voice_alone`, `what_is_chosen_in_the_window_counts_from_the_next_order_on`, `there_are_five_ways_to_decide_in_two_groups`, `without_internet_the_person_hears_it_once` |
+| Simple orders at once | A way that is chosen while a task runs counts from the next order on, and the task goes on as it began. A second order while the first one is decided goes to the AI with it | `a_way_that_is_chosen_while_a_task_runs_counts_from_the_next_order_on`, `an_answer_that_comes_after_the_task_is_shown_all_the_same`, `a_second_order_while_the_first_one_is_decided_goes_to_the_ai_with_it` |
+| Simple orders at once | Coding agents over MCP, the editor and a recording are as before in all five ways | `how_openctrl_decides_changes_nothing_for_an_agent`, `how_openctrl_decides_changes_nothing_for_the_editor`, `a_recording_goes_on_while_a_decision_model_picks` |
 | Simple orders at once | The way to decide, the source of the decisions and its key are chosen by voice alone and without an AI, in English and nine languages of India. A longer sentence that begins like that is an order | `how_openctrl_decides_is_chosen_by_voice`, `the_ways_are_chosen_in_indian_languages_too`, `a_copied_key_is_tried_kept_and_taken_off_the_clipboard`, `nobody_gets_a_key_that_is_not_theirs`, `an_order_that_begins_like_a_choice_is_done`, `a_sentence_that_says_more_is_an_order` |
 | Simple orders at once | The sign-in of a coding agent is never used for the decisions. A key for an AI of the same company is | `a_coding_agent_as_the_ai_brings_no_key`, `a_key_is_kept_where_the_one_for_the_ai_is` |
-| Simple orders at once | An update changes nothing: the AI decides alone. With "AI only, as before" the AI is told what it was told before the two sentences. What was added for safety stays in all five ways | `after_an_update_the_ai_decides_alone`, `only_as_before_the_ai_is_not_told_that_openctrl_waits_by_itself`, `nothing_but_these_five_lines_is_different_as_before`, `what_is_not_there_is_not_replaced_by_something_similar`, `the_way_to_decide_that_was_chosen_counts_from_the_next_task_on` |
+| Simple orders at once | An update changes nothing: the AI decides alone. With "AI only, as before" the AI is told what it was told before the two sentences. What was added for safety stays in all five ways | `after_an_update_the_ai_decides_alone`, `the_ai_alone_hears_what_it_heard_before_there_was_a_choice`, `as_before_it_is_word_by_word_what_version_0_3_said_but_for_what_was_repaired`, `only_as_before_the_ai_is_not_told_that_openctrl_waits_by_itself`, `nothing_but_these_five_lines_is_different_as_before`, `what_is_not_there_is_not_replaced_by_something_similar`, `the_way_to_decide_that_was_chosen_counts_from_the_next_task_on` |
 | Simple orders at once | In every way, a decision model never presses what sends, pays, deletes, accepts, buys, signs in or sets something. If it is slow, silent or refuses the key, the AI does the order as always, once, and the person hears of it once | `what_counts_is_never_pressed_for_it`, `what_counts_goes_to_the_ai_and_the_usual_rules`, `nothing_similar_takes_the_place_of_what_is_not_there`, `a_service_in_trouble_costs_no_order`, `a_service_that_hangs_holds_nobody_up`, `the_person_hears_once_that_the_service_does_not_work` |
-| Simple orders at once | Decision models stand in the order Gemini, OpenAI, Jev, and Gemini is chosen at first | open |
+| Simple orders at once | Decision models stand in the order Gemini, OpenAI, Jev, and without a choice the first one with a key decides | `without_a_choice_the_first_model_with_a_key_decides`, `the_first_source_with_a_key_is_asked`, `what_the_person_chose_is_never_replaced_by_another_one` |
 | Simple orders at once | While somebody says a plain order or a sum, no AI is asked early | `the_ai_is_not_asked_early_for_what_needs_none` |
-| Simple orders at once | While nobody orders anything, nothing goes to an AI or a decision model, and nothing costs | open |
+| Simple orders at once | While nobody orders anything, nothing goes to an AI or a decision model, and nothing costs | `nothing_goes_out_and_nothing_costs_while_nobody_orders_anything`, `nobody_is_asked_while_nobody_orders_anything`, `the_ai_is_not_asked_early_for_what_needs_none` |
 
 ## What is missing in the open rows
 
@@ -100,12 +102,6 @@ Only where a part is there already. The other open rows have no test yet, or nob
 - **Whatever is in doubt goes to the AI:** two rows hold it for everyday words and sums. Nobody has looked for a test that holds it
   for all commands. An everyday order is also carried out at once if the AI has just asked something, and only a sum counts as the
   answer then.
-- **Five ways to decide:** the owner ordered on 2027-01-02 that all five are to be built, also "Sort first" and "AI and decisions together",
-  which were no better in the [test](../plans/instant-orders.md). All five are built, with their safety rules, the five sources with
-  their keys, the page in the settings and the choice by voice. Not tried in the real app or on Windows yet.
-- **The order Gemini, OpenAI, Jev:** `without_a_choice_the_first_model_with_a_key_decides`,
-  `what_the_person_chose_is_never_replaced_by_another_one`, `the_first_source_with_a_key_is_asked` and
-  `the_person_hears_once_what_is_wrong_and_who_decides_now` hold the rule.
-- **Nothing goes out while nobody orders anything:** `nobody_is_asked_while_nobody_orders_anything` and
-  `the_ai_is_not_asked_early_for_what_needs_none` hold it for an early start. What is missing is a test for an open
-  microphone without an order, and for the time in which the computer rests.
+
+The rows about the five ways are held by tests with a pretend AI, a pretend service and a pretend computer. They were not tried in the
+real app or on Windows yet. What talk in the room costs that is no order is not tested: openctrl may take it for one.

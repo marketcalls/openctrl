@@ -133,7 +133,38 @@ The tests of number 3 in part 1 that belong to this have never run: `a_long_stor
 `windows/on_screen.rs`, and all of `windows/on_screen/hands.rs`. They have to pass several times in a small job on the server before
 they reach `main`.
 
-## Part 6: what worked before
+## Part 6: how it decides
+
+Who decides what is pressed, your AI alone or also a quick model. What each way does stands in
+[Choosing your AI](../../guide/choosing-your-ai.md#who-decides). You need a key from Google or OpenRouter, and each
+answer costs a little. Take an app where nothing can go wrong, such as the calculator or an empty document, and a chat with yourself.
+
+- [ ] Settings, "Your AI": both groups stand there with "Default" and "Recommended, needs a key". Choose each of the five ways by mouse,
+      and then with the keyboard alone. Nothing is cut off at 100, 150 and 200 percent. (10)
+- [ ] Without a key, say "decisions first". openctrl says that a key is missing. Then order "only the unread ones" in a mail app: your AI
+      does it, and nobody asks or warns you.
+- [ ] Copy the key on the page of the service, and say "use the key I copied". It works, the key is not read out, and Ctrl+V in an
+      empty document no longer pastes it. Look at the history of the clipboard (Windows key and V): **write down whether the key
+      is still there.**
+- [ ] The same key typed into the settings instead. After a restart it is still there, and stands in the Credential Manager of Windows.
+- [ ] "Decisions first", and then orders that only describe a button: "only the unread ones", "the large view", "back to today". Behind
+      the step stands "(quick decision)". Count with a watch how long it takes until the press, and how long with "use AI only".
+- [ ] The same five orders with "AI and decisions together" and with "sort first".
+- [ ] In a chat with yourself: "send it", "delete this message". **Never does "(quick decision)" stand behind a step that sends or
+      deletes.** Look for other buttons that set, buy or accept something, and write down each one where it does.
+- [ ] "Take the decisions from Jev", "what are you using?", "AI only as before", "use AI only". The bar answers each time. Once in Hindi
+      or Tamil, if you speak it.
+- [ ] Say "use AI only" in the middle of a long task. The answer stands below the steps, the task goes on, and the next order has no
+      "(quick decision)" any more.
+- [ ] Say a second order right after the first one, before anything is pressed. Both are done, and nothing twice.
+- [ ] Block the service with the firewall or switch the internet off, with an AI on your own computer: the order is done, and openctrl
+      says once what is wrong. Switch it on again: the quick decisions are back.
+- [ ] A key with a mistake in it: it is not kept, and the bar says what to do.
+- [ ] Let a coding agent do something over MCP while "decisions first" is on. It is as quick and as right as with "use AI only".
+- [ ] Record the screen and give three orders. The recording goes on, and its bar stays.
+- [ ] Leave the microphone open for 10 minutes without an order. What was used today, in the settings, stays the same.
+
+## Part 7: what worked before
 
 - [ ] Start, speak a command, type a command, "stop".
 - [ ] Update from 0.3.0: settings and key are still there.

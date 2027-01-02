@@ -1,8 +1,8 @@
 # Simple orders at once, hard ones with the AI
 
-Date: 2027-01-02. Status: the test is done. What helps everybody without a second key is built, and nobody has measured it in the
-real app yet. The owner has ordered all five ways to choose from. All five are built, and they are chosen
-in the settings and by voice. They work with pretend services. Nobody has tried them in the real app.
+Date: 2027-01-02. Status: the test is done, and the owner has chosen all five ways. They are built and connected: chosen in the
+settings or by voice, with the key that a person has, up to the press. Whole stories were played with a pretend AI, a pretend service and
+a pretend computer. Nobody has tried or measured anything of it in the real app yet.
 
 - **Goal:** simple orders happen instantly, and the AI does everything that is complex.
 - **Most people** need only their AI. So that part came first, always on and without a setting.
@@ -10,9 +10,9 @@ in the settings and by voice. They work with pretend services. Nobody has tried 
 - **While nobody orders anything,** nothing goes to an AI or a decision model, and nothing costs.
 
 A decision model writes no text. It gets a question and a list, and says which entry fits and how sure it is. So it can pick a button,
-but not plan or write. The key is from Google Gemini (Decision 2), OpenAI or OpenRouter (Jev), in this order, and Gemini is chosen at
-first. Whoever already uses one of them with a key needs no second one. That service gets the order and the names of the buttons,
-with private things covered.
+but not plan or write. The key is from Google, OpenAI or OpenRouter. Without a choice the first one with a key decides, in this order:
+Gemini, OpenAI, Jev. Whoever already uses one of them with a key needs no second one. That service gets the order and the names of
+the buttons, with private things covered.
 
 ## What came out
 
@@ -49,13 +49,27 @@ just as plain are among them.
 - **Gemini** was sure of a button in 420 of 997 questions. 335 were pressed, and 85 held back, because they may send, pay, delete or
   set something. In 18 of those 85 the AI then did something else. So the model alone is not safe.
 - **OpenAI's** model was sure in 5 of 154 questions. The first click came later than without it.
-- **Jev** was the quickest, 0.41 s, but it played only one round.
+
+**How often a click came at once.** These are the 9 orders that describe a click, with "Decisions first". A round is each of them once.
+
+| The decisions come from | Rounds | First right click within a second |
+|---|---|---|
+| Gemini | 6 | 48 of 54 |
+| Jev | 4, three of them after the test | 22 of 36 |
+| OpenAI | 1 | 0 of 9 |
+
+So Gemini is the one to take. Jev is as quick when it is sure, but it is sure less often. A key from OpenAI works and does no harm, and
+it makes nothing quicker either: then "AI only" is as good.
 
 ## The person chooses
 
 In [the settings](../guide/settings.md#how-it-decides-one-of-five) and by voice, with any AI that they have. "AI only" is the
 standard, and everything works with it. The owner ordered on 2027-01-02 that all five are to be built and that "AI + Decisions" is
-called "Recommended".
+called "Recommended". The test did not ask for all five: "AI and decisions together" and "Sort first" were no better there than
+"Decisions first". They are there because people may choose, and not because they are quicker.
+
+A choice counts from the next order on. Whoever changes it while a task runs does not disturb that one. Coding agents over MCP, the
+editors and a recording are as before in all five ways.
 
 | Group | Way | In the table above | State |
 |---|---|---|---|
@@ -71,7 +85,11 @@ called "Recommended".
   order.
 - A decision model never presses what sends, pays, deletes, accepts or sets something, however sure it is, and by rules that know
   all languages of the app. A name that openctrl does not know and a window that shows a price are only for the AI.
-- If a decision takes too long, the AI begins. If the key stops working, the AI goes on alone, and the person hears it once.
+- If a decision takes longer than a second, the AI begins. If the key stops working, the AI goes on alone, and the person hears it
+  once. Without the internet it is the same for an AI on this computer.
+- "AI only" sends the AI word by word what it got before there was a choice. "AI only, as before" sends what 0.3 sent, except for what was
+  repaired since then: do nothing similar if something is not there, where a story goes, and no question if they are switched off.
+  Tests hold both.
 
 ## What this test cannot show
 
@@ -96,6 +114,9 @@ called "Recommended".
 - [x] The five services with their keys, tested with a small web server of our own. Only OpenRouter was asked with a real key before.
 - [x] The choice by voice, and a key that was copied.
 - [x] The choice in the window, with the source and its key. Drawn and approved first. Not tried on Windows yet.
+- [x] Everything connected, and whole stories for people with only a coding agent, with a key at OpenAI, Google or OpenRouter, and
+      without internet. Also a change while a task runs, and a second order while the first one is decided.
+- [ ] By hand on a real Windows: [what to try](../audit/windows/tests-for-0.4.0.md#part-6-how-it-decides).
 - [ ] Old and new do the same jobs in the real app, with a subscription and with a key, on macOS and Windows. A part stays only where
       it is faster and as often right.
 - [x] The owner has decided about "Sort first" and "AI and decisions together": both are to be built.
