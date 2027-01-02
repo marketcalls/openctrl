@@ -4,6 +4,8 @@
 //! All of this can take a moment, so it never runs on the UI thread. Nothing here presses a key.
 
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+mod free;
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 mod loan;
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 mod paper;

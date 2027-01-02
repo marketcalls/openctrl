@@ -23,12 +23,12 @@ pub fn write_new(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf>
 }
 
 /// In the place of this file. Or beside it under this name, if somebody has worked on it, an app shows it at this moment, or the system
-/// protects it. `is_ours` says at the last moment whether it is still what openctrl wrote. Gives back where the new one is.
+/// protects it. `is_ours` says at the last moment, and before every further try, whether it is still what openctrl wrote. Gives back where the new one is.
 pub fn write_over(
     file: &Path,
     name: &str,
     bytes: &[u8],
-    is_ours: impl FnOnce() -> bool,
+    is_ours: impl Fn() -> bool,
 ) -> io::Result<PathBuf> {
     let may = || is_closed(file, CLOSES) && is_ours();
     keep::put_over(file, name, bytes, may)

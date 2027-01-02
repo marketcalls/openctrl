@@ -82,7 +82,8 @@ pub fn patiently<T>(work: impl FnMut() -> io::Result<T>) -> io::Result<T> {
 /// In milliseconds. Mostly it is free again at once, and a large file takes a second or two.
 const PAUSES: [u64; 8] = [25, 25, 50, 100, 200, 400, 800, 900];
 
-fn again_while<T>(
+/// For [`PAUSES`], as long as `is_held` says so of the error.
+pub fn again_while<T>(
     is_held: impl Fn(&io::Error) -> bool,
     mut work: impl FnMut() -> io::Result<T>,
 ) -> io::Result<T> {

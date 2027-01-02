@@ -523,7 +523,7 @@ which is why the theme for the look "night" calls a light color dark.
 | `app(wished)` | The app with this name if the system knows it for such files, and otherwise the one that the person uses. `NOT_FOR_SLIDES` has the ids of those that do not count, because nobody can change a slide in them |
 | `open(file, app, signal)` | Gives the file to exactly this app. Without an app it shows the file in its folder. Judge the app by the safety rules before |
 | `folders()` | Where a new file goes: Documents first, and then two more, for a computer that keeps openctrl out of it |
-| `write_new`, `write_over` | Never half of a file. A file is written over only if nobody has worked on it and no app shows it |
+| `write_new`, `write_over` | Never half of a file, and after a crash no empty one with a real name either: `keep/free.rs` gives the finished file its name in one step. A file is written over only if nobody has worked on it and no app shows it, and that is asked before every try. In a deep folder on Windows a long name is cut off, so that the whole path stays below the 260 signs that many programs open |
 | `to_trash(file)` | For "undo that" |
 
 A Mac is asked by the kind of file, in `mac/system.rs`. Windows is asked in `windows/opens.rs`, which also gives the file to the app in

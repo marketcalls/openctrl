@@ -4,7 +4,7 @@ mod back;
 mod keeping;
 
 use super::fake::{Computer, studio};
-use super::{OneCommand, OnlyTells, Slides, called, file_name};
+use super::{OneCommand, OnlyTells, Slides, called, file_name, has_this_name};
 use openctrl_core::folder::Folder;
 use openctrl_core::screen::{Signal, Trouble};
 use openctrl_core::slides::{
@@ -404,5 +404,18 @@ fn a_name_gets_its_ending_once() {
         let written = write(&computer.slides().begins(None), &about(name, 1));
         assert_eq!(called(&written.file), file, "{name}");
         assert!(!written.is_beside, "{name}");
+    }
+}
+
+/// The AI would hear that there was a file with this name already.
+#[test]
+fn a_name_that_was_cut_off_is_still_the_name() {
+    for (file, name, is_it) in [
+        ("Water.pptx", "Water", true),
+        ("Water (2).pptx", "Water", false),
+        ("Water in the ci.pptx", "Water in the city", true),
+        ("Water in the ci (2).pptx", "Water in the city", false),
+    ] {
+        assert_eq!(has_this_name(Path::new(file), name), is_it, "{file}");
     }
 }

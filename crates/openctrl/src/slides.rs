@@ -222,11 +222,10 @@ impl Presenter for OneCommand {
         let name = &made.presentation.name;
         let put = self.slides.put(name, &made.bytes, before.as_ref());
         let file = put.map_err(NotWritten::Trouble)?;
-        let wanted = match &before {
-            Some(before) => before.file.file_name().map(Into::into),
-            None => Some(format!("{}.pptx", file_name(name)).into()),
+        let is_beside = match &before {
+            Some(before) => before.file.file_name() != file.file_name(),
+            None => !has_this_name(&file, name),
         };
-        let is_beside = file.file_name().map(Into::<PathBuf>::into) != wanted;
         let (now, is_kept) = self.slides.keeps(file, made, goes_on);
         let before = before.filter(|it| it.file == now.file);
         self.deed.wrote(before, now.clone());
@@ -334,6 +333,11 @@ impl Presenter for OnlyTells {
 /// As every system allows it, without the ending.
 fn file_name(name: &str) -> String {
     file::name(slides::without_ending(name)).unwrap_or_else(|| "Presentation".into())
+}
+
+/// Not if it got a number behind its name, because there was one already. In a deep folder on Windows, a long name is cut off.
+fn has_this_name(file: &Path, name: &str) -> bool {
+    file_name(name).starts_with(&called(file))
 }
 
 /// Made anew from what the picture shows, so it is upright, and it says nothing about where and with what it was taken.
