@@ -25,6 +25,7 @@ pub use ending::{
     is_a_while,
 };
 pub use fillers::SAID_ALL_THE_TIME;
+pub use sounds::sounds_like;
 
 pub use unfinished::goes_on;
 

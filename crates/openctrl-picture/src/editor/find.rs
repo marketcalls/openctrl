@@ -3,6 +3,7 @@
 use super::words::{nearly, plain, short, without_small};
 use crate::sheet::{Thing, ThingKind};
 use openctrl_core::editor::{Area, Point};
+use openctrl_core::indian::sounds_like;
 
 /// Something in the picture that can be meant.
 #[derive(Clone, Debug, PartialEq)]
@@ -57,7 +58,13 @@ pub fn named(said: &str, things: &[Thing], picture: &Area) -> Vec<Found> {
         fitting.map(|name| name.found(&lines)).collect()
     };
     let same = |one: &[String], other: &[String]| one == other;
-    let steps: [&dyn Fn() -> Vec<Found>; 9] = [
+    // "सेव" for "Save". It comes last, because other words sound alike, too. If there are several, the person says which one.
+    let sounds = |said: &[String], written: &[String]| {
+        let is_one =
+            |(said, written): (&String, &String)| said == written || sounds_like(said, written);
+        said.len() == written.len() && said.iter().zip(written).all(is_one)
+    };
+    let steps: [&dyn Fn() -> Vec<Found>; 12] = [
         &|| with(&|name| name == all),
         &|| with(&|name| without_small(name) == some || name.concat() == some.concat()),
         &|| with(&|name| name.starts_with(&all) || without_small(name).starts_with(&some)),
@@ -67,6 +74,9 @@ pub fn named(said: &str, things: &[Thing], picture: &Area) -> Vec<Found> {
         &|| over_two_lines(&some, &lines),
         &|| with(&|name| nearly(&some, &without_small(name)) || begins_nearly(&some, name)),
         &|| in_lines(&some, &lines, &|said, written| nearly(said, written)),
+        &|| with(&|name| sounds(&some, &without_small(name))),
+        &|| with(&|name| name.windows(some.len()).any(|part| sounds(&some, part))),
+        &|| in_lines(&some, &lines, &sounds),
     ];
     let found = steps.iter().map(|step| step()).find(|it| !it.is_empty());
     as_read(each_once(found.unwrap_or_default()))

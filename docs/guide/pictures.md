@@ -84,7 +84,8 @@ for words in a picture from a file as well.
 
 If a name is there twice, both get a number, and you say one. Where a thing has no name, say a place: "in the top left corner",
 "next to Save", "in the middle". If openctrl does not find what you named, say only the place, such as "on Save", or "show the
-numbers" and then the number that stands there.
+numbers" and then the number that stands there. In Hindi and Tamil the name is also found by its sound: "सेव पर तीर लगाओ" puts an arrow
+on "Save".
 
 ### Change it
 
