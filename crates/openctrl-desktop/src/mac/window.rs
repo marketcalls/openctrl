@@ -176,12 +176,8 @@ impl Windows {
         let mut shown: HashMap<u32, Vec<(Element, Window)>> = HashMap::new();
         let mut found = Vec::new();
         for window in windows {
-            let of_app = shown.entry(window.app.pid).or_insert_with(|| {
-                let all = Element::app(window.app.pid).many("AXWindows").into_iter();
-                let all = all.filter(is_window);
-                all.filter_map(|it| Some((it.clone(), self.describe(&it, &window.app).ok()?)))
-                    .collect()
-            });
+            let of_app = shown.entry(window.app.pid);
+            let of_app = of_app.or_insert_with(|| self.of_app(&window.app));
             let same = same_one(window, of_app.iter().map(|it| &it.1));
             let same = same.and_then(|index| of_app.get(index));
             let address = same.and_then(|(element, described)| {
@@ -190,6 +186,21 @@ impl Windows {
             found.push((window.number, address.unwrap_or(Err(Unreadable))));
         }
         found
+    }
+
+    /// All that it tells, each with its description.
+    fn of_app(&mut self, app: &Running) -> Vec<(Element, Window)> {
+        let all = Element::app(app.pid).many("AXWindows").into_iter();
+        let all = all.filter(is_window);
+        all.filter_map(|it| Some((it.clone(), self.describe(&it, app).ok()?)))
+            .collect()
+    }
+
+    /// The same window as its app knows it. As above, only the place and the title tell.
+    pub fn find(&mut self, window: &ShownWindow) -> Option<Element> {
+        let mut all = self.of_app(&window.app);
+        let same = same_one(window, all.iter().map(|it| &it.1))?;
+        Some(all.swap_remove(same).0)
     }
 
     /// All others on the screen, from the front to the back, and then the minimized ones. `only` is for tests, which must not

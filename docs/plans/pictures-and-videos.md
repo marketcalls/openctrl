@@ -1,7 +1,8 @@
 # Pictures and videos: take, edit, find again
 
-Date: 2027-01-01. Status: steps 2 to 7 are built for 0.4.0 and tested with made-up pictures and sound. Nothing was tried with a real
-screen, microphone or camera yet, and on Windows it has only been compiled. What is missing stands in [Still open](#still-open). The
+Date: 2027-01-01. Status: steps 2 to 7 are built for 0.4.0 and tested with made-up pictures and sound. On one Mac, tests have recorded
+the real screen and the sound of the computer, and have cut and saved that. Nothing was tried with a real microphone or camera yet,
+and on Windows it has only been compiled. What is missing stands in [Still open](#still-open). The
 owner asked for the complete set, with videos and their sound in the same version, and builds it on a Mac. Every tool, its settings
 and the screens stand in [the design](../design/pictures-and-videos.md).
 
@@ -174,9 +175,10 @@ Each row goes away in the commit that does it. What changes the look needs a dra
 
 | What | How it is today |
 |---|---|
-| Trying all of it | On a real screen with a real microphone and camera, on a Mac and on Windows 10 and 11: [what to try](../audit/windows/tests-for-0.4.0.md) |
+| Trying all of it | By voice and by hand, with a real microphone and camera, on a Mac and on Windows 10 and 11: [what to try](../audit/windows/tests-for-0.4.0.md) |
 | The window for cutting | It has more in it than its drawing. The owner sees both side by side and decides which one changes |
 | An area while a task runs | "Record the screen" and "record this window" begin beside a task, "record an area" does not: the darker screen would stand in the way of the task. openctrl says what to say instead |
+| A hidden app in the Dock of a Mac | A window that is minimized shows a small picture of itself there, also one of an app that has to stay out. In a video of the whole screen one sees that small picture, and probably in a picture, too. To cover it, openctrl has to find out where it is in the Dock |
 | A file for each picture | Decided was the library and a file in the folder for screenshots. Today, "take a picture" puts it only into the library, and "save it" makes the file. "Take a screenshot" does both. The owner decides whether that may stay |
 | Hindi and Tamil | Nobody who speaks them has checked the words |
 | Opening a file by its name | "Open a file" and adding a picture from a file show the dialog of the system, and openctrl does not look for a file by the name that somebody says. The dialog belongs to openctrl, and every look of it goes past its own windows. So nobody can choose a file there by voice, which breaks the rule that everything can be done without hands. It needs a list of files that fit what somebody says, such as "open the photo of the cabin from my downloads", and a drawing of that. The owner decides whether it comes before 0.4.0 |

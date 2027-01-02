@@ -514,7 +514,7 @@ The first table works everywhere, the second only while the library is in use.
 
 ## Videos
 
-From 0.4.0, for people only, and so far tried with made-up pictures and sound. What it is good for: [Videos](../guide/videos.md).
+From 0.4.0, for people only. How far it is tried, and what it is good for: [Videos](../guide/videos.md).
 
 ### To begin a recording
 

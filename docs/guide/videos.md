@@ -5,8 +5,9 @@ the first five seconds" and "save it". All of it works without a hand and withou
 
 This comes with 0.4.0. For still pictures see [Pictures](pictures.md).
 
-**How far it is tried:** from start to end with made-up pictures and made-up sound only. Not yet with a real screen, microphone or
-camera, and nothing of it on Windows. Begin with a short video and look at it before you rely on it.
+**How far it is tried:** on one Mac, tests have recorded a real window, the whole screen and the sound of the computer, and have cut
+and saved that. Your voice, the camera and the sentences were tried with made-up pictures and sound only, and nothing of it on
+Windows. Begin with a short video and look at it before you rely on it.
 
 ## Start a recording
 
@@ -112,7 +113,7 @@ buttons of the sign. You can also let openctrl work on something while you recor
 | After an hour | No recording is longer. The sign warns you ten minutes before |
 | After an hour in one pause | The same warning. After ten minutes in a pause, microphone and camera go off. They come back with "go on" |
 | The disk is almost full | 1 GB always stays free. The sign warns you before |
-| The window was closed, the computer was locked or went to sleep | The bar says why |
+| The window was closed, the computer was locked or went to sleep | The bar says why. A window that is only minimized does not end it: the video shows its last picture until it is back, and the sign says so |
 | openctrl was quit, or it broke down | The next start puts the video into your library and says so |
 
 **What was recorded until then is always kept.** If a recording with your voice ends by itself, openctrl carries out nothing for 20
@@ -250,7 +251,9 @@ back or show again what was hidden.
 - The bar, the sign and all other windows of openctrl
 - Password managers, wallets, banks and brokers as far as openctrl [knows them](safety.md), and the apps and sites that you hid in
   the [settings](settings.md). They are covered or missing from the first picture on, also if they come up in the middle. If
-  openctrl cannot tell quickly enough what is there, it leaves out that picture, and the sign says so if it takes longer
+  openctrl cannot tell quickly enough what is there, it leaves out that picture, and the sign says so if it takes longer. **One thing
+  of them can still be seen:** on a Mac, a window that is minimized has a small picture of itself in the Dock, and that is in a video
+  of the whole screen. So close such a window before, or record only one window
 - The sound of an app that you hid. Windows 10 cannot leave out the sound of a single app, and then the sign says that one can hear
   it
 - What you said to openctrl, as far as you do not bring it back
