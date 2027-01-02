@@ -46,6 +46,7 @@ mod sending;
 mod stopping;
 #[cfg(test)]
 pub mod tests;
+mod waiting;
 
 pub use cutting::{Beside, Plays, SAY_AGAIN};
 
@@ -77,10 +78,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Instant, SystemTime};
 
-/// How often to look whether the task is over that the bar belongs to.
-const LOOK_AGAIN: Duration = Duration::from_millis(500);
 const NOT_KNOWN: &str = "The picture is not open any more. Open it, and say “insert it” there.";
 const STOPPED: &str = "Stopped";
 const A_FAULT: &str = "This is a fault in openctrl. Say it once more.";
@@ -514,38 +513,6 @@ impl Studio {
             fix: None,
         };
         self.as_soon_as_free(problem, cx);
-    }
-
-    fn as_soon_as_free(&mut self, scene: Scene, cx: &mut Context<Self>) {
-        self.offered = None;
-        self.when_no_task_runs(cx, move |this, _| {
-            this.show().scene(scene);
-        });
-    }
-
-    /// At once most of the time, and otherwise as soon as the bar belongs to no task.
-    fn when_no_task_runs(
-        &mut self,
-        cx: &mut Context<Self>,
-        does: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
-    ) {
-        if !self.engine.is_working() {
-            does(self, cx);
-            return;
-        }
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(LOOK_AGAIN).await;
-                let works = this.read_with(cx, |this, _| this.engine.is_working());
-                match works {
-                    Ok(true) => {}
-                    Ok(false) => break,
-                    Err(_) => return,
-                }
-            }
-            let _ = this.update(cx, does);
-        })
-        .detach();
     }
 
     /// The window of a part is gone. With the last one, the memory goes.
