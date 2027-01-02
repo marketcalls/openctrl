@@ -214,6 +214,7 @@ fn a_recording_can_be_steered() {
         "बस",
         "बस करो",
         "bas",
+        "മതി",
     ] {
         assert_eq!(during(text), None, "{text}");
     }
