@@ -5,7 +5,7 @@ use openctrl_core::ai::{
     AiTrouble, DecisionModel, DecisionRequest, Goal, Pick, Picked, Sorted, Sure, Usage, Who,
 };
 use openctrl_core::decisions::DecisionsFrom;
-use openctrl_core::screen::{ControlId, Signal};
+use openctrl_core::screen::{ControlId, Signal, Trouble};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -78,6 +78,10 @@ impl FakeModel {
     }
 
     fn answer(&self, request: &DecisionRequest, signal: &Signal) -> Result<Sure<Pick>, AiTrouble> {
+        // The real service asks nobody after a stop either, and on a busy computer this thread can begin long after one.
+        if signal.check() == Err(Trouble::Stopped) {
+            return Err(AiTrouble::Stopped);
+        }
         *lock(&self.questions) += 1;
         lock(&self.decisions.asked).push(request.order.as_str().into());
         lock(&self.decisions.with).push((self.from, self.key.clone()));
