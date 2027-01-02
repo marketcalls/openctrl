@@ -19,9 +19,9 @@ file" is the name in [the settings file](../reference/settings-file.md), for tho
 
 If a change cannot be written to the file, a notice says "That was not saved" with the reason, and the change does not count.
 
-Some of it also works by voice or in the bar: "use Claude Code", "which AI are you using", "set the effort to high". The page Safety
-has no such command, and openctrl never touches its own windows. So nothing that is said, or read on the screen, moves a switch
-there.
+Some of it also works by voice or in the bar: "use Claude Code", "which AI are you using", "set the effort to high", "safe mode". If
+the page is open, it shows at once what you changed like that. openctrl never touches its own windows. So nothing that an AI reads
+on the screen changes anything there, and no coding agent can do it through openctrl.
 
 ## All settings at a glance
 
@@ -36,6 +36,7 @@ there.
 | | Effort | Automatic | `thinks` |
 | | Daily limit | $5.00 | `daily_limit` |
 | MCP | MCP server for coding agents | off | `agents` |
+| | Encrypted mail and messaging apps, for coding agents | none allowed | `messengers` |
 | Speech | What understands speech | This computer | `speech.by` |
 | | Language | that of the system, or with Sarvam "Whatever you speak" | `speech.language`, `speech.service_language` |
 | | Listen while the bar is open | on | `speech.hands_free` |
@@ -45,9 +46,8 @@ there.
 | | Microphone | Like the system | `speech.microphone` |
 | | Sites you say often | none | `speech.sites` |
 | Saved tasks | Do them again without the AI | on | `learn` |
-| Safety | Ask before paying, deleting and sending | off | `asks` |
+| Safety | When it asks you | YOLO mode | `asks` |
 | | Apps and sites openctrl stays out of | none added | `hidden` |
-| | Encrypted mail and messaging apps, for coding agents | none allowed | `messengers` |
 | Privacy | Hide openctrl while you share your screen (Windows) | on | `hides_from_others` |
 | Updates | Check once a day | on | `check_for_updates` |
 
@@ -185,14 +185,14 @@ long it thinks."
 
 ### Daily limit (menu)
 
-"$1.00", "$2.00", "$5.00" (at first), "$10.00", "$20.00", "$50.00" or "No limit". openctrl asks before a day costs more.
+"$1.00", "$2.00", "$5.00" (at first), "$10.00", "$20.00", "$50.00" or "No limit". openctrl tells you before a day costs more.
 
 | It says | When |
 |---|---|
-| "$0.42 used today. openctrl asks before going over." | openctrl knows the price of this model. The sum is an estimate from a price list |
-| "$0.42 used today. openctrl does not ask." | You chose "No limit" |
-| "openctrl does not know what this AI costs, so it can’t ask before a day gets expensive. Please look at your account with the service." | There is no price for it |
-| "This AI tells what it costs only when it has finished. openctrl counts that and asks before the next request, but a day can get more expensive than you allowed." | OpenCode |
+| "$0.42 used today. openctrl tells you before going over." | openctrl knows the price of this model. The sum is an estimate from a price list |
+| "$0.42 used today. There is no limit." | You chose "No limit" |
+| "openctrl does not know what this AI costs, so it can’t tell you before a day gets expensive. Please look at your account with the service." | There is no price for it |
+| "This AI tells what it costs only when it has finished. openctrl counts that and tells you before the next request, but a day can get more expensive than you allowed." | OpenCode |
 | "The plan that you have with this AI pays, so there is no price here and no limit to hold. When the plan has reached its own limit, openctrl says so." | Claude Code, Codex, Antigravity |
 
 ## MCP
@@ -202,17 +202,16 @@ openctrl. How to connect one, step by step: [MCP](mcp.md).
 
 ### MCP server for coding agents (switch, off at first)
 
-"Your agent, or any other program of yours, can then work the apps on this computer. It can also start programs, send, pay and
-delete there without a question to you. To stop it, say “stop”, or press Esc twice while it works. What you chose under “Your AI”
+"Your agent, or any other program of yours, can then work your apps and start programs. In YOLO mode it also sends, pays and
+deletes there without a question to you. To stop it, say “stop”, or press Esc twice while it works. What you chose under “Your AI”
 works without it."
 
-If "Ask before paying, deleting and sending" on the page "Safety" is on, the text is: "Your agent can then work the apps on this
-computer. openctrl asks you before anything is sent, paid or deleted, but can’t limit what the agent does with its own tools. What
-you chose under “Your AI” works without it."
+In [safe mode](#when-it-asks-you-two-choices-yolo-mode-at-first), the second sentence is: "In safe mode openctrl asks you before it
+sends, pays, deletes or changes access there, but can’t limit what the agent does with its own tools."
 
 Switching it off counts at once, also in the middle of what an agent does: a step that has begun ends, and the rest is left out. If
-you refused an agent and changed your mind, switch it off and on. Without questions you need not: openctrl asks you again when the
-agent [calls the next time](mcp.md#after-a-stop).
+you stopped an agent and changed your mind, switch it off and on, or say yes when the agent
+[calls the next time](mcp.md#after-a-stop).
 
 When it is on, these rows appear:
 
@@ -236,6 +235,19 @@ When it is on, these rows appear:
 
 On Windows, the path is that of `openctrl-agent.exe` in `%LOCALAPPDATA%\Programs\openctrl`, written out in full, and the commands
 have double quotes around it.
+
+### Encrypted mail and messaging apps
+
+"openctrl uses them for you like any other app. Coding agents may use none." There is nothing to switch on for yourself.
+
+This row stands on the page only while the MCP server is on. Up to version 0.3.0 it was on the page "Safety".
+
+The button "Allow one" is about coding agents that use openctrl over MCP. It leads to a page with two lists, "Apps" (those on this
+computer) and "Websites" (11 sites), with a switch for each. All are off at first: "What you ask for works in all of them. A coding
+agent that uses openctrl over MCP can read and use only what you allow here. In YOLO mode it sends there without a question to you."
+In safe mode it ends with "In safe mode openctrl asks you before it sends there."
+
+In version 0.1.0 the list counts for you, too, and openctrl asks before it uses such an app for the first time.
 
 ## Speech
 
@@ -394,39 +406,41 @@ If there is none: "Nothing is saved yet. Only tasks that are the same every time
 
 What openctrl never does, whatever you set here: [Safety](safety.md).
 
-### Ask before paying, deleting and sending (switch, off at first)
-
-In version 0.1.0 it is on at first. An update leaves it as it is. It counts for your own tasks and for coding agents that use
-openctrl over [MCP](mcp.md#does-openctrl-ask-you). Up to version 0.3.0, agents were asked about in both cases.
+### When it asks you (two choices, YOLO mode at first)
 
 | | |
 |---|---|
-| On | "Only what you already said word for word, and to whom, goes out without a question." |
-| Off | "openctrl does what you say at once, also if it heard you wrong. What you did not ask for is left out. You are not asked about a coding agent that uses openctrl over MCP either." |
+| YOLO mode, with the word "Default" | "Never. It does what you say, from start to end." |
+| Safe mode | "Before it sends, pays, deletes or changes access." |
+
+- **YOLO mode** counts for everybody who has chosen nothing. openctrl does what you said without a question and without a stop. At
+  the end it says what it did.
+- **Safe mode** stops once, before the last step, and only if that step sends, pays, deletes or changes who may see or use
+  something. Everything else goes on as in YOLO mode. The question says what, to whom and how much, and the button says what it
+  does, such as "Pay" and "Don’t pay". Answer with your voice, with a click, or with the key that stands on the button. "No" leaves
+  out this one step.
+
+Below it stands: "It counts for coding agents, too. Or say “YOLO mode” or “safe mode”." Only you can change it.
+Through openctrl, no [coding agent](mcp.md#does-openctrl-ask-you) can, and no text on the screen.
+
+Up to version 0.3.0 this was a switch with the name "Ask before paying, deleting and sending". If you had switched it on, safe mode
+is chosen.
+
+Below "In both modes" stand two lists that count in either case.
 
 ### Apps openctrl stays out of
 
-"Password managers and wallets, always. You added none." The button "Change" leads to a list with the field "Add an app". Type a
-part of the name, and up to four apps of your computer appear with "Add". Return adds the first one. "No app on this computer has
-that name." means what it says. "Remove" takes out one that you added. The ones that are always in the list cannot be taken out.
+"Password managers and wallets, always." If you added some, also "You added 2 more." The button "Change" leads to a list with the
+field "Add an app". Type a part of the name, and up to four apps of your computer appear with "Add". Return adds the first one. "No
+app on this computer has that name." means what it says. "Remove" takes out one that you added. The ones that are always in the list
+cannot be taken out.
 
 openctrl does not open, read or work in such an app.
 
 ### Sites openctrl stays out of
 
-"Banks, investing, payments and crypto, always. You added none." Works like the list of apps, with a field for an address such as
-`example.com`. A site counts with everything below it: `example.com` also covers `mail.example.com`.
-
-### Encrypted mail and messaging apps
-
-"openctrl uses them for you like any other app. Coding agents may use none." There is nothing to switch on for yourself.
-
-The button "Allow one" is about coding agents that use openctrl over MCP. It leads to a page with two lists, "Apps" (those on this
-computer) and "Websites" (11 sites), with a switch for each. All are off at first: "What you ask for works in all of them. A coding
-agent that uses openctrl over MCP can read and use only what you allow here, and it can send there without a question to you." If
-the questions are on, it ends with "and openctrl still asks you before it sends."
-
-In version 0.1.0 the list counts for you, too, and openctrl asks before it uses such an app for the first time.
+"Banks, investing, payments and crypto, always." Works like the list of apps, with a field for an address such as `example.com`. A
+site counts with everything below it: `example.com` also covers `mail.example.com`.
 
 ## Privacy
 

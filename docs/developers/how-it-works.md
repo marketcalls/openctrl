@@ -554,8 +554,9 @@ question in it at most 45.
   ones, or a new start would be a way around a stop.
 - **What the bar shows** comes through `Engine::visits`. The bar takes it once its window is there (`overlay/visits.rs`). Until then
   every call hears that openctrl is still starting. Otherwise it would end because nobody looks, and that is the same as a stop.
-- **The microphone** goes on for each question that wants a yes, because nobody has opened the bar for it, and off again behind it
-  (`Overlay::listens_for_a_yes`).
+- **The microphone** goes on for that question, and for the one that safe mode asks before the last step, because nobody has opened
+  the bar for it. It goes off again with the question (`Overlay::listens_for_a_yes`). A question that an agent asks by itself does
+  not switch it on.
 - **Words about the mode** never reach an agent. `Engine::answers_between` takes them out, and the call goes on (`engine/modes.rs`).
 - **What the person does between two calls** counts in the next one: the watch of a call (`Tools::watch`) stays for 2 minutes
   (`Agents::between`, `AGENT_THINKS`), or until the next call has its own. Without that, the next text would go to where they have

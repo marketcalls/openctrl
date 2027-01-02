@@ -17,11 +17,11 @@ use std::time::Duration;
 
 const ANOTHER_SERVICE: &str = "Another service";
 const ANOTHER_MODEL: &str = "Another model";
-/// In the place of a promise to ask before it gets expensive.
-const UNKNOWN_COSTS: &str = "openctrl does not know what this AI costs, so it can’t ask before a day gets expensive. \
+/// In the place of a promise to say so before it gets expensive.
+const UNKNOWN_COSTS: &str = "openctrl does not know what this AI costs, so it can’t tell you before a day gets expensive. \
                                  Please look at your account with the service.";
-const LATE_COSTS: &str = "This AI tells what it costs only when it has finished. openctrl counts that and asks before the next \
-                          request, but a day can get more expensive than you allowed.";
+const LATE_COSTS: &str = "This AI tells what it costs only when it has finished. openctrl counts that and tells you before the \
+                          next request, but a day can get more expensive than you allowed.";
 const PLAN_PAYS: &str = "The plan that you have with this AI pays, so there is no price here and no limit to hold. When the plan \
                          has reached its own limit, openctrl says so.";
 /// Many use their agent in the Linux inside Windows, where openctrl cannot start it.

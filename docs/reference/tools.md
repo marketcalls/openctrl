@@ -372,7 +372,7 @@ way around them.
 | `openctrl does not touch its own windows.` | |
 | `openctrl never works in password managers.` | Also `… in apps for sign-in codes.`, `… in wallets.` and `… in banks, brokers and payment services.` |
 | `Only you can answer the system’s questions about permissions and passwords.` | |
-| `Private messages are closed to coding agents until you allow this app in Settings.` | The person can allow it there, for each app: page "Safety", "Encrypted mail and messaging apps" |
+| `Private messages are closed to coding agents until you allow this app in Settings.` | The person can allow it there, for each app: page "MCP", "Encrypted mail and messaging apps" |
 | `You hid this app from openctrl.` / `You hid this website from openctrl.` | |
 | `openctrl does nothing on another computer, because from here it cannot see what it would press there.` | Apps that show the screen of another computer |
 | `openctrl stays away from the settings for security, privacy, passwords and accounts.` | Also `openctrl only works on settings pages that it knows, and stays away from security, privacy, passwords and accounts.` |

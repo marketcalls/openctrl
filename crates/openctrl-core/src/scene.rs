@@ -130,6 +130,8 @@ pub enum Action {
     Stop,
     Resume,
     Undo,
+    /// The window in which the order ended comes to the front. Nothing is done in it.
+    Show,
     Fix,
     /// The choice with this number, or the button of an [`Offer`](Scene::Offer).
     Choose(usize),

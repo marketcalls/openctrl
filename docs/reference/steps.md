@@ -239,7 +239,7 @@ Opens an app or brings it to the front.
 - **Use it** to begin in an app, and to come back to one that runs. It is quicker and surer than an icon.
 - **Needs** no number, so it can stand anywhere in a list.
 - **A question comes** if openctrl cannot tell for certain which app it is: `Use “X”?`
-- **Encrypted mail and messaging apps** stay closed to a coding agent until the person allows them in the settings, page "Safety":
+- **Encrypted mail and messaging apps** stay closed to a coding agent until the person allows them in the settings, page "MCP":
   `not done. "Private messages are closed to coding agents until you allow this app in Settings."`
 
 | Fails with | |

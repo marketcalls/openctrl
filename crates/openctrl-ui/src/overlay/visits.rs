@@ -28,9 +28,9 @@ pub(super) fn show_visits(
     })
 }
 
-/// Whether openctrl itself asks for a yes: before something is sent, paid or deleted, or whether an agent may go on after a stop. An
-/// agent cannot show a question like that in words of its own.
-fn wants_a_yes(scene: &Scene) -> bool {
+/// Whether openctrl itself waits for a yes that can be said: before the last step of an order in safe mode, or whether an agent may go
+/// on after a stop. An agent cannot show a question like that, so it cannot turn on the microphone with one of its own.
+fn waits_for_a_yes(scene: &Scene) -> bool {
     let Scene::Question {
         choices, by_voice, ..
     } = scene
@@ -38,7 +38,7 @@ fn wants_a_yes(scene: &Scene) -> bool {
         return false;
     };
     let is_yes = |it: &Choice| matches!(it.weight, Weight::Main | Weight::Danger);
-    matches!(by_voice, ByVoice::Plainly | ByVoice::Clearly) && choices.iter().any(is_yes)
+    *by_voice != ByVoice::Never && choices.iter().any(is_yes)
 }
 
 impl Overlay {
@@ -46,7 +46,7 @@ impl Overlay {
     /// is heard then, but only as long as it is there: what they say after it may be for somebody else.
     pub(super) fn listens_for_a_yes(&mut self, cx: &mut Context<Self>) {
         let words = self.words(cx);
-        if self.scene(cx, wants_a_yes) {
+        if self.scene(cx, waits_for_a_yes) {
             let hands_free = self.preferences.read(cx).settings().speech.hands_free;
             if hands_free && !self.has_let_go && !self.listens_soon(cx) {
                 self.listens_for_answer = words;

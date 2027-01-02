@@ -8,7 +8,7 @@ use crate::theme::Theme;
 use gpui::{
     Anchor, AnyElement, App, AppContext, BoxShadow, ClickEvent, Context, Div, Entity, EventEmitter,
     FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, ParentElement, Pixels, Point, Render, Role, ScrollHandle, SharedString,
+    MouseDownEvent, ParentElement, Pixels, Point, Render, Rgba, Role, ScrollHandle, SharedString,
     Stateful, StatefulInteractiveElement, Styled, Toggled, Window, anchored, deferred, div, point,
     prelude::FluentBuilder, px, rgba,
 };
@@ -127,6 +127,86 @@ pub fn choice_row(
     click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let line = if chosen { theme.action } else { theme.edge };
+    let radio = radio()
+        .border(px(if chosen { 2.0 } else { 1.0 }))
+        .border_color(line)
+        .when(chosen, |radio| radio.child(dot(theme.action)));
+    choice(name, text, icon, chosen, radio, theme)
+        .gap(px(12.0))
+        .p(px(if chosen { 13.0 } else { 14.0 })) // the line takes the rest
+        .border(px(if chosen { 2.0 } else { 1.0 }))
+        .border_color(line)
+        .on_click(click)
+}
+
+/// The same between other settings, where so many strong lines would be too much. Only the chosen one has one.
+pub fn choice_in_list(
+    name: &'static str,
+    text: &'static str,
+    icon: Icon,
+    chosen: bool,
+    theme: &Theme,
+    click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    quiet_choice(name, text, icon, chosen, None, theme).on_click(click)
+}
+
+/// The one of them that counts as long as nobody has chosen. It says so.
+pub fn choice_at_first(
+    name: &'static str,
+    text: &'static str,
+    icon: Icon,
+    chosen: bool,
+    theme: &Theme,
+    click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    quiet_choice(name, text, icon, chosen, Some("Default"), theme).on_click(click)
+}
+
+/// `word` stands quietly before the circle.
+fn quiet_choice(
+    name: &'static str,
+    text: &'static str,
+    icon: Icon,
+    chosen: bool,
+    word: Option<&'static str>,
+    theme: &Theme,
+) -> Stateful<Div> {
+    let radio = match chosen {
+        true => radio()
+            .bg(theme.action)
+            .child(dot(theme.surface).debug_selector(move || format!("{name} is chosen"))),
+        false => radio().border_1().border_color(theme.edge),
+    };
+    let (line, width) = match chosen {
+        true => (theme.action, 2.0),
+        false => (theme.line, 1.0),
+    };
+    let end = div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(14.0))
+        .children(word.map(|word| small(word, theme)))
+        .child(radio);
+    let about = word.map_or(text.to_string(), |word| format!("{word}. {text}"));
+    choice(name, text, icon, chosen, end, theme)
+        .aria_description(about)
+        .gap(px(14.0))
+        .px(px(17.0 - width))
+        .py(px(14.0 - width))
+        .border(px(width))
+        .border_color(line)
+}
+
+fn choice(
+    name: &'static str,
+    text: &'static str,
+    icon: Icon,
+    chosen: bool,
+    end: Div,
+    theme: &Theme,
+) -> Stateful<Div> {
     let toggled = if chosen {
         Toggled::True
     } else {
@@ -146,33 +226,31 @@ pub fn choice_row(
                 .child(name),
         )
         .child(small(text, theme));
-    let radio = div()
+    reachable(pressable(name, name), theme)
+        .role(Role::RadioButton)
+        .aria_toggled(toggled)
+        .aria_description(text)
+        .debug_selector(move || name.into())
+        .flex()
+        .items_center()
+        .rounded(px(10.0))
+        .child(icon.draw(px(20.0), theme.text))
+        .child(words)
+        .child(end)
+}
+
+fn radio() -> Div {
+    div()
         .size(px(18.0))
         .flex_none()
         .flex()
         .items_center()
         .justify_center()
         .rounded(px(9.0))
-        .border(px(if chosen { 2.0 } else { 1.0 }))
-        .border_color(line)
-        .when(chosen, |radio| {
-            radio.child(div().size(px(8.0)).rounded(px(4.0)).bg(theme.action))
-        });
-    reachable(pressable(name, name), theme)
-        .role(Role::RadioButton)
-        .aria_toggled(toggled)
-        .debug_selector(move || name.into())
-        .flex()
-        .items_center()
-        .gap(px(12.0))
-        .p(px(if chosen { 13.0 } else { 14.0 })) // the line takes the rest
-        .rounded(px(10.0))
-        .border(px(if chosen { 2.0 } else { 1.0 }))
-        .border_color(line)
-        .child(icon.draw(px(20.0), theme.text))
-        .child(words)
-        .child(radio)
-        .on_click(click)
+}
+
+fn dot(color: Rgba) -> Div {
+    div().size(px(8.0)).rounded(px(4.0)).bg(color)
 }
 
 /// What the person allowed in the system, and a button for what is missing.
@@ -449,42 +527,54 @@ impl Pick {
         cx.notify();
     }
 
+    fn option(
+        &self,
+        index: usize,
+        option: &SharedString,
+        marked: usize,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let theme = self.theme;
+        let selector = option.to_string();
+        let chosen = self.chosen == Some(index);
+        div()
+            .id(("option", index))
+            .role(Role::ListBoxOption)
+            .aria_label(option.clone())
+            .aria_selected(chosen)
+            .debug_selector(move || selector)
+            .h(px(30.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .pl(px(8.0))
+            .pr(px(14.0))
+            .rounded(px(6.0))
+            .whitespace_nowrap()
+            .when(index == marked, |row| row.bg(theme.quiet))
+            .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                if this.marked.is_some_and(|marked| marked != index) {
+                    this.marked = Some(index);
+                    cx.notify();
+                }
+            }))
+            .on_click(cx.listener(move |this, _, _, cx| this.take(index, cx)))
+            .child(
+                div()
+                    .size(icon::SIZE)
+                    .flex_none()
+                    .children(chosen.then(|| Icon::Check.draw(icon::SIZE, theme.text))),
+            )
+            .child(option.clone())
+    }
+
     fn menu(&self, marked: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = self.theme;
-        let options = self.options.iter().enumerate().map(|(index, option)| {
-            let selector = option.to_string();
-            let chosen = self.chosen == Some(index);
-            div()
-                .id(("option", index))
-                .role(Role::ListBoxOption)
-                .aria_label(option.clone())
-                .aria_selected(chosen)
-                .debug_selector(move || selector)
-                .h(px(30.0))
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .pl(px(8.0))
-                .pr(px(14.0))
-                .rounded(px(6.0))
-                .whitespace_nowrap()
-                .when(index == marked, |row| row.bg(theme.quiet))
-                .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                    if this.marked.is_some_and(|marked| marked != index) {
-                        this.marked = Some(index);
-                        cx.notify();
-                    }
-                }))
-                .on_click(cx.listener(move |this, _, _, cx| this.take(index, cx)))
-                .child(
-                    div()
-                        .size(icon::SIZE)
-                        .flex_none()
-                        .children(chosen.then(|| Icon::Check.draw(icon::SIZE, theme.text))),
-                )
-                .child(option.clone())
-        });
+        let options = self.options.iter().enumerate();
+        let options: Vec<_> = options
+            .map(|(index, option)| self.option(index, option, marked, cx))
+            .collect();
         let shadow =
             BoxShadow::new(px(0.0), px(8.0), rgba(0x1f112633).into()).blur_radius(px(24.0));
         div()

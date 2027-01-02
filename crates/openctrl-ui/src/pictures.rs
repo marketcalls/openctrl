@@ -5,6 +5,7 @@
 //! They land in `target/pictures/`, or in the folder that `OPENCTRL_PICTURES` names.
 #![allow(clippy::unwrap_used, reason = "a test ends when something is missing")]
 
+mod modes;
 mod sketches;
 
 use crate::bar::Bar;
@@ -209,7 +210,7 @@ fn draw(name: &str, accent: Option<Rgba>) {
     let renderer = gpui_platform::current_headless_renderer;
     let mut cx = HeadlessAppContext::with_platform(text, Arc::new(()), renderer);
     let board = |_: &mut Window, cx: &mut gpui::App| cx.new(|_| Board { accent });
-    let window = cx.open_window(size(px(1040.0), px(1500.0)), board).unwrap();
+    let window = cx.open_window(size(px(1040.0), px(1900.0)), board).unwrap();
     cx.run_until_parked();
     save(&mut cx, window.into(), name);
 }
@@ -748,6 +749,7 @@ fn settings_pages() {
         ("speech-service-key", View::Page(Page::Speech)),
         ("saved", View::Page(Page::Saved)),
         ("safety", View::Page(Page::Safety)),
+        ("safety-safe", View::Page(Page::Safety)),
         ("privacy", View::Page(Page::Privacy)),
         ("updates", View::Page(Page::Updates)),
         ("permissions", View::Permissions),
@@ -759,10 +761,14 @@ fn settings_pages() {
     ];
     for (look, appearance) in [("light", Appearance::Light), ("dark", Appearance::Dark)] {
         for (name, page) in pages {
+            let second = match name.starts_with("safety") {
+                true => "com.example.album",
+                false => "example.org",
+            };
             let mut home = FakeHome {
                 first: Settings {
                     appearance,
-                    hidden: vec!["com.example.diary".into(), "example.org".into()],
+                    hidden: vec!["com.example.diary".into(), second.into()],
                     ai: name.starts_with("ai").then(|| AiChoice {
                         provider: if name == "ai-search" {
                             "Router"
@@ -773,6 +779,7 @@ fn settings_pages() {
                         address: None,
                         model: "large".into(),
                     }),
+                    asks: name == "safety-safe",
                     agents: name == "mcp",
                     speech: openctrl_core::settings::Speech {
                         sites: vec!["example.com".into()],

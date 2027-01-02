@@ -29,7 +29,7 @@ An API key is a long password that an AI service gives you for programs. Which A
 
 | | "Connect your own agent" | "Connect with your API key" |
 |---|---|---|
-| Below the title | "It only thinks. What it wants to do goes through the same safety rules as everything else." | "openctrl asks before a day costs more than $5.00." |
+| Below the title | "It only thinks. What it wants to do goes through the same safety rules as everything else." | "openctrl tells you before a day costs more than $5.00." |
 | "Service" | The agent that was found on your computer is chosen already | Choose the company, such as OpenRouter, or "Another service" |
 | Then | "Sign-in" says whether you are signed in there. If not, sign in in that program. openctrl looks again every 4 seconds | Paste the key into the field "API key", and click "Connect". It is kept only if the service accepts it |
 | "Model" | One is chosen already, and you can change it | The same |
@@ -153,6 +153,9 @@ make a folder called Test on the desktop
 
 While it works, the bar shows the step and how many there are, such as "2 of 4". A click on that opens the list. You can go on
 speaking or typing: "Say “stop”, or what to change".
+
+At the end, the bar says what was done. If that took more than one step, the list is still there, as "4 of 4". Say "show steps", or
+click on it.
 
 **Without an AI,** the bar says "This needs an AI" and has the button "Choose an AI". If you have one of the four agents, you can
 also type `use Claude Code`, or the name of yours.

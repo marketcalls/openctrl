@@ -348,8 +348,8 @@ choose the effort".
 The row "Daily limit": $1.00, $2.00, $5.00, $10.00, $20.00, $50.00 or "No limit". At first it is $5.00. In `settings.json` it is
 `daily_limit`, in cents: `500`, and `null` for no limit.
 
-- Below it stands how much was used: "$0.42 used today. openctrl asks before going over." Or, without a limit: "$0.42 used today.
-  openctrl does not ask."
+- Below it stands how much was used: "$0.42 used today. openctrl tells you before going over." Or, without a limit: "$0.42 used
+  today. There is no limit."
 - When the day is over the limit, the card says: "This would cost more than you allowed" and "Your limit for a day is $5.00. If you
   say “go on”, I do the rest and do not stop for it again." Say "go on" or press "Keep going". That counts for this one task. The
   next one of the day stops once as well.
@@ -364,10 +364,10 @@ The row "Daily limit": $1.00, $2.00, $5.00, $10.00, $20.00, $50.00 or "No limit"
 
 - **Claude Code, Codex and Antigravity.** The settings say: "The plan that you have with this AI pays, so there is no price here and
   no limit to hold. When the plan has reached its own limit, openctrl says so."
-- **A service whose price is unknown.** The settings say: "openctrl does not know what this AI costs, so it can’t ask before a day
-  gets expensive. Please look at your account with the service." Nothing is counted, so the limit never applies.
-- **OpenCode.** The settings say: "This AI tells what it costs only when it has finished. openctrl counts that and asks before the
-  next request, but a day can get more expensive than you allowed." Do not rely on it.
+- **A service whose price is unknown.** The settings say: "openctrl does not know what this AI costs, so it can’t tell you before a
+  day gets expensive. Please look at your account with the service." Nothing is counted, so the limit never applies.
+- **OpenCode.** The settings say: "This AI tells what it costs only when it has finished. openctrl counts that and tells you before
+  the next request, but a day can get more expensive than you allowed." Do not rely on it.
 
 ### What an early start costs
 
