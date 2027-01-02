@@ -45,7 +45,7 @@ Counted on 2027-01-02:
 | 1375 | `crates/openctrl-core/src/safety/meaning.rs` |
 | 1345 | `crates/openctrl-core/src/safety/ordered.rs` |
 | 1249 | `crates/openctrl-ui/src/bar.rs` |
-| 1133 | `crates/openctrl-core/src/indian.rs` |
+| 1032 | `crates/openctrl-core/src/indian.rs` |
 | 1096 | `crates/openctrl/src/ears.rs` |
 | 1017 | `crates/openctrl-ui/src/overlay.rs` |
 

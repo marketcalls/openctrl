@@ -13,9 +13,12 @@ pub(crate) mod pictures;
 pub(crate) mod slides;
 pub(crate) mod sounds;
 pub(crate) mod taking;
+mod unfinished;
 pub(crate) mod writing;
 
 use crate::short::Short;
+
+pub use unfinished::goes_on;
 
 /// Ends a task when nothing else is said, or only [`DO`] with it. The words for "closed" are among them, because "closed, do"
 /// is how many people say it.
@@ -845,111 +848,6 @@ const ONLY: &[&str] = &[
     "ਸਿਰਫ਼",
     "صرف",
 ];
-
-/// The speaker will go on: "and", "then", "or", "but", "to" and "of", and "having done", as in "Chrome open பண்ணி".
-const GOES_ON: &[&str] = &[
-    "को",
-    "में",
-    "पर",
-    "से",
-    "का",
-    "की",
-    "के",
-    "ko",
-    "mein",
-    "ke",
-    "ki",
-    "मुझे",
-    "mujhe",
-    "बाद",
-    "baad",
-    "लेकिन",
-    "lekin",
-    "मगर",
-    "magar",
-    "par",
-    "కానీ",
-    "కాని",
-    "kaani",
-    "ಆದರೆ",
-    "aadre",
-    "പക്ഷേ",
-    "പക്ഷെ",
-    "pakshe",
-    "কিন্তু",
-    "kintu",
-    "पण",
-    "પણ",
-    "ਪਰ",
-    "ਨੂੰ",
-    "لیکن",
-    "مگر",
-    "तो",
-    "toh",
-    "कि",
-    "अगर",
-    "agar",
-    "मतलब",
-    "matlab",
-    "ku",
-    "kitta",
-    "ஆனா",
-    "ஆனால்",
-    "aana",
-    "அதாவது",
-    "அப்பறம்",
-    "apram",
-    "apuram",
-    "pannitu",
-    "pannittu",
-    "திறந்து",
-    "aur",
-    "phir",
-    "karke",
-    "और",
-    "फिर",
-    "या",
-    "करके",
-    "matrum",
-    "appuram",
-    "panni",
-    "மற்றும்",
-    "அப்புறம்",
-    "பிறகு",
-    "அல்லது",
-    "பண்ணி",
-    "mariyu",
-    "tarvata",
-    "chesi",
-    "మరియు",
-    "తర్వాత",
-    "లేదా",
-    "చేసి",
-    "mattu",
-    "ಮತ್ತು",
-    "ನಂತರ",
-    "ಅಥವಾ",
-    "pinne",
-    "പിന്നെ",
-    "അല്ലെങ്കിൽ",
-    "tarpor",
-    "আর",
-    "এবং",
-    "তারপর",
-    "आणि",
-    "किंवा",
-    "અને",
-    "ਅਤੇ",
-];
-
-/// Whether the speaker will go on after this word.
-pub fn goes_on(word: &str) -> bool {
-    // "To Sam" is one word in Tamil, and so is "having done" there and in Hindi. "कर" alone says to do it.
-    let ends = ["க்கு", "கிட்ட", "ிட்டு", "कर", "kku", "kitta"]
-        .iter()
-        .any(|end| word.ends_with(end));
-    is(GOES_ON, word) || ends && word != "कर"
-}
 
 /// A text without the "do" before it: "type करो hello" and "type kar do ki hello". "Type कर विभाग" is about taxes.
 pub fn after_do(text: &str) -> &str {
