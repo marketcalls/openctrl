@@ -106,7 +106,8 @@ asked, stand in [how-it-works.md](how-it-works.md#with-a-decision-model). No ser
 
 It can also cost time. A question that is of no use makes the order longer by as much as the answer takes, and a service that hangs by
 1.1 seconds. So "Decisions first" stops asking after two answers in a row that were of no use, and in every way after the first
-trouble. After two troubles in a row, or if the key is refused, the service is left alone for a minute. "AI and decisions together" loses no time, but both are paid.
+trouble. After two troubles in a row, or if the key is refused, the service is left alone for a minute. "AI and decisions together"
+loses no time, but both are paid.
 
 ## Beginning while the person still speaks
 
@@ -339,8 +340,8 @@ openctrl does the work later or slower, and does not fail.
 | `PAINTS`, at most three times | 30 ms | `openctrl-desktop/src/windows/act/click.rs` |
 | `WAKING`, `PATIENCE`, `MOMENT` | 1.5 s, 500 ms, 150 ms | `openctrl-desktop/src/windows/desk.rs` |
 
-`MOST` in `draft.rs`, and in `draft/decided.rs`, needs a word: if the early request was sent later than this after the real task was ready, it is no gain, and
-the task asks by itself.
+`MOST` in `draft.rs`, and in `draft/decided.rs`, needs a word: if the early request was sent later than this after the real task was
+ready, it is no gain, and the task asks by itself.
 
 ## Before you change something for speed
 
@@ -356,9 +357,9 @@ the task asks by itself.
       runner adds them up in `openctrl-bench/src/spent.rs`. What a decision model did is counted in `openctrl-bench/src/quick.rs`.
       `OPENCTRL_BENCH_DECIDES` chooses the way, so that all five can be compared.
 
-Tests that hold these things: `openctrl-core/src/early.rs`, `openctrl/src/engine/tests/early.rs`, `openctrl/src/engine/tests/deciding.rs`,
-`openctrl-drivers/src/tests/warming.rs`, `openctrl-drivers/src/tests/stopping.rs` and `openctrl-core/src/learned/tests.rs`. How to
-run them stands in [building-and-testing.md](building-and-testing.md).
+Tests that hold these things: `openctrl-core/src/early.rs`, `openctrl/src/engine/tests/early.rs`,
+`openctrl/src/engine/tests/deciding.rs`, `openctrl-drivers/src/tests/warming.rs`, `openctrl-drivers/src/tests/stopping.rs` and
+`openctrl-core/src/learned/tests.rs`. How to run them stands in [building-and-testing.md](building-and-testing.md).
 
 ## Known limits
 

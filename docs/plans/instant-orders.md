@@ -1,7 +1,8 @@
 # Simple orders at once, hard ones with the AI
 
 Date: 2027-01-02. Status: the test is done. What helps everybody without a second key is built, and nobody has measured it in the
-real app yet. The decision key is next, and the owner has ordered all five ways to choose from.
+real app yet. The owner has ordered all five ways to choose from. The core can do them all. The services for a decision model and the
+choice in the window and by voice are next.
 
 - **Goal:** simple orders happen instantly, and the AI does everything that is complex.
 - **Most people** need only their AI. So that part came first, always on and without a setting.
@@ -60,9 +61,9 @@ with it. The owner ordered on 2027-01-02 that all five are to be built and that 
 |---|---|---|---|
 | AI only | AI only | A1 | Built |
 | | AI only, as before | A0 | Built. What was added for safety since then stays |
-| AI + Decisions | Decisions first | D1 | Next. The fastest in the test |
-| | AI and decisions together | D4 | Next. No better than D1 in the test |
-| | Sort first | D2 | Next. Slower than A1 in longer orders in the test |
+| AI + Decisions | Decisions first | D1 | Built in the core, no service yet. The fastest in the test |
+| | AI and decisions together | D4 | Built in the core, no service yet. No better than D1 in the test |
+| | Sort first | D2 | Built in the core, no service yet. Slower than A1 in longer orders in the test |
 
 ## What holds in every mode
 
@@ -89,8 +90,10 @@ with it. The owner ordered on 2027-01-02 that all five are to be built and that 
       "done" counts, nothing similar in place of what is not there, and an early start with a translation. Tested with a pretend
       desktop, not tried on Windows yet. The benchmark can tell where the time goes.
 - [x] The five ways and the five sources as settings, both ways with the AI alone, and what the core and a service say to each other.
-- [ ] The decision key with "Decisions first", "AI and decisions together" and "Sort first". Its settings are
-      drawn and approved first.
+- [x] "Decisions first", "AI and decisions together" and "Sort first" in the core, with a rule of their own for what a decision model
+      may press, also while the person still speaks. Tested with a pretend decision model in English, Hindi and Tamil. No real one was
+      asked, and nothing was tried on Windows yet. The benchmark can choose the way and counts what came of it.
+- [ ] The five services with their keys. Their settings are drawn and approved first.
 - [ ] The choice in the window and by voice.
 - [ ] Old and new do the same jobs in the real app, with a subscription and with a key, on macOS and Windows. A part stays only where
       it is faster and as often right.

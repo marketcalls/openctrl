@@ -150,7 +150,7 @@ The core is tested without a screen, without a network and without an AI. In the
 | Part | Name | What it does |
 |---|---|---|
 | Desktop | `FakeDesktop`, `World`, `Pane`, `Thing` | Windows with controls. Each control has an `Effect`, such as `Send`, `Open` or `Switch` |
-| AI | `FakeAi`, `says([...])` | Gives prepared replies. They can break off, repeat themselves, make no sense or claim what is not true |
+| AI | `FakeAi`, `says([...])` | Gives prepared replies. They can break off, repeat themselves, make no sense or claim what is not true. With `thinks_until_stopped`, it is always slower than a decision model |
 | Decision model | `FakeDecisions`, `decides(from, [...])` | Gives prepared answers, each with how sure it is. It can also be sure of something wrong, or fail |
 | Person | `FakePerson` | Answers questions from a list, and says no when the list is empty. Can say something in between, tell it to wait, or leave |
 | All together | `Stage` | `stage(windows, replies)`, then `play("the words of the person")` |
@@ -179,6 +179,10 @@ fn a_request_is_carried_out_with_one_reply() {
 | `button(name, effect)`, `field(name, value)`, `text(words)` | Controls |
 | `stage.after(1, Moment::Think, \|w\| ...)` | Changes or looks at something at an exact moment |
 | `stage.person.yes`, `stage.person.answers`, `stage.person.questions` | What the person will say, and what they were asked |
+
+The app has its own for what surrounds a task: `FakeTools` in the tests of `openctrl/src/job.rs`, and a decision model in
+`openctrl/src/draft/decided/fake.rs`. A test puts `Decisions::saying([Says::Press("New note")])` into `decisions` of `FakeTools`, and
+the way into `decides`.
 
 **The fake world has rules of its own.** It writes down what must never happen, such as a click after Stop or a step without the
 yes that it needs. Every test fails if there is something on that list, also if it checks something else.

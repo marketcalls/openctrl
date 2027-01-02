@@ -104,5 +104,6 @@ Only where a part is there already. The other open rows have no test yet, or nob
   voice.
 - **The order Gemini, OpenAI, Jev:** `without_a_choice_the_first_model_with_a_key_decides` and
   `what_the_person_chose_is_never_replaced_by_another_one` hold the rule. But nothing looks for the keys yet.
-- **Nothing goes out while nobody orders anything:** one row holds it for an early start. What is missing is a test for an open
+- **Nothing goes out while nobody orders anything:** `nobody_is_asked_while_nobody_orders_anything` and
+  `the_ai_is_not_asked_early_for_what_needs_none` hold it for an early start. What is missing is a test for an open
   microphone without an order, and for the time in which the computer rests.
