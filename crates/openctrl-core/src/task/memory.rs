@@ -6,6 +6,7 @@ use super::conversation::Partner;
 use super::done::Deeds;
 use super::drafts::Drafts;
 use super::earlier::{self, Earlier, remembered};
+use super::ended_in::EndedIn;
 use super::files::Files;
 use super::page::Seen;
 use super::read_on::LongText;
@@ -127,6 +128,8 @@ pub struct Rest {
     pub(super) kept: Option<MaskedPicture>,
     /// Where it drew, played or clicked on what an app paints itself, and the person let it.
     pub(super) painted: Vec<Painted>,
+    /// As `Report` has it.
+    pub(super) ended_in: Option<EndedIn>,
     /// The text that was read last, if it was too long for one reply.
     pub(super) long_text: Option<LongText>,
     /// What it knows of the software that it writes.
@@ -311,6 +314,7 @@ impl Rest {
             tried: Vec::new(),
             unsure: Vec::new(),
             painted: Vec::new(),
+            ended_in: None,
             broken: Vec::new(),
             last: Last::Nothing,
             doubted: false,

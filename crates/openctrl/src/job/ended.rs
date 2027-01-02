@@ -4,7 +4,7 @@ use super::Job;
 use crate::ending::{Problem, problem};
 use crate::engine::numbers::Numbers;
 use crate::slides::Deed;
-use openctrl_core::task::End;
+use openctrl_core::task::{End, EndedIn};
 use openctrl_core::{Progress, Scene};
 
 pub struct Ended {
@@ -28,6 +28,8 @@ pub struct Ended {
     pub slides: Option<Deed>,
     /// It has done nothing new with them: it took them back, or brought them back after that.
     pub only_moved: bool,
+    /// As `Report` has it.
+    pub ended_in: Option<EndedIn>,
 }
 
 impl Ended {
@@ -44,6 +46,7 @@ impl Ended {
             must_be_read: false,
             slides: None,
             only_moved: false,
+            ended_in: None,
         }
     }
 

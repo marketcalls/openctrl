@@ -322,6 +322,7 @@ impl Agents {
             task.left = Some((task.number, job)); // the person can still say "go on"
         }
         task.number += 1;
+        task.ended_in = None;
         task.show = Some(show);
         task.now = Now::Working(buttons);
         Ok((task.number, face))
@@ -360,6 +361,9 @@ impl Agents {
         }
         if task.number == number {
             task.now = Now::Finished;
+            task.ended_in = did_something(&scene)
+                .then(|| guest.visit.ended_in())
+                .flatten();
             task.show(scene);
         }
     }
@@ -491,6 +495,11 @@ impl From<Problem> for Refused {
             scene: Box::new(problem.into()),
         }
     }
+}
+
+/// Whoever only looked has come to nothing that the person could want to see.
+fn did_something(scene: &Scene) -> bool {
+    matches!(scene, Scene::Done { progress, .. } if progress.finished() > 0)
 }
 
 fn done(face: &Face, text: String) -> Scene {

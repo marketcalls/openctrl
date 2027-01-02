@@ -204,6 +204,7 @@ Planned for 0.4.0 on macOS and Windows, nothing of it is built. Linux follows wi
 | After a fault of its own, openctrl starts again and brings the bar back to whoever spoke to it (built) | 1 |
 | Checks for a new version, by hand or once a day, and updates with one click; signed, never while busy; a broken update goes back to the old version; the bar comes back and listens to whoever spoke to it before | 1 |
 | Open the app's own settings, close its windows and move the bar by voice (built) | 1 |
+| At the end of an order, by voice or click: bring back the window in which it ended, and the list of what was done (built, not tried on a real screen yet) | 1 |
 | Change the app's own settings by command: the AI and its effort (built), spoken replies, background mode | 5 |
 | Search inside settings | 5 |
 | Updates can also install by themselves, if the user turns that on | 7 |

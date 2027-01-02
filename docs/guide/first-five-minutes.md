@@ -155,7 +155,7 @@ While it works, the bar shows the step and how many there are, such as "2 of 4".
 speaking or typing: "Say “stop”, or what to change".
 
 At the end, the bar says what was done. If that took more than one step, the list is still there, as "4 of 4". Say "show steps", or
-click on it.
+click on it. If you went to another window meanwhile, say "show it", or click on "Show it": the window in which it ended comes back.
 
 **Without an AI,** the bar says "This needs an AI" and has the button "Choose an AI". If you have one of the four agents, you can
 also type `use Claude Code`, or the name of yours.

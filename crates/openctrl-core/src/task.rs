@@ -8,6 +8,7 @@ mod conversation;
 mod done;
 mod drafts;
 mod earlier;
+mod ended_in;
 mod files;
 mod listen;
 mod memory;
@@ -83,6 +84,7 @@ use std::time::{Duration, Instant};
 pub use computer::{Computer, System};
 pub use done::Done;
 pub use earlier::{Earlier, End, Words};
+pub use ended_in::EndedIn;
 pub use memory::Rest;
 pub(crate) use picture::{read_after_question, written_for};
 pub(crate) use replay::Replay;
@@ -214,6 +216,8 @@ pub struct Report {
     pub for_later: Option<String>,
     /// Where on the screen it is what the answer is about. Only with `Outcome::Said`.
     pub about: Option<Place>,
+    /// Where the last step was done, for somebody who wants to see what came of it. Nothing if there is nothing to look at.
+    pub ended_in: Option<EndedIn>,
     /// Where text from somebody else was read, as `Told` has it. What the AI says at the end may come from there.
     pub read_in: Vec<String>,
     /// Where this task drew, played or clicked on what an app paints itself, as `Told` has it.

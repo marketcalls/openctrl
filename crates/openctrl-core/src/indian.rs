@@ -3,6 +3,7 @@
 
 pub(crate) mod album;
 pub mod asks;
+pub mod card;
 pub(crate) mod choosing;
 pub(crate) mod film;
 pub mod hearing;

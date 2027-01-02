@@ -5,6 +5,7 @@ use crate::own::{self, Own};
 use crate::scene_view::{Pressed, SHOW_IT, has_steps};
 use crate::updates::News;
 use gpui::{Context, Pixels, Window, point, px};
+use openctrl_core::indian::card;
 use openctrl_core::local::without_amount;
 use openctrl_core::short::Short;
 use openctrl_core::sketch::OnScreen;
@@ -31,8 +32,9 @@ fn buttons(scene: &Scene) -> Vec<(&str, Pressed)> {
 
 /// Whether somebody says what stands on this button, and nothing else.
 fn says_button(wish: &Wish, label: &str) -> bool {
+    let in_english = card::in_english(&wish.words);
     let label = without_fillers(label);
-    says(wish, |words| *words == label)
+    says(wish, |words| *words == label) || in_english.is_some_and(|it| without_fillers(it) == label)
 }
 
 fn says(wish: &Wish, are_meant: impl Fn(&[String]) -> bool) -> bool {

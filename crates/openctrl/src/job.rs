@@ -24,7 +24,7 @@ use openctrl_core::safety::Told;
 use openctrl_core::screen::{Desktop, InFront, Look, Signal, Trouble};
 use openctrl_core::slides::Presenter;
 use openctrl_core::task::{
-    Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Worker,
+    Budget, Computer, Earlier, End, EndedIn, Hands, Outcome, Report, Rest, System, Worker,
 };
 use openctrl_core::touch::{self, INTO_A_FIELD, Touch, Touched, Typed, may_go_on, says_thanks};
 use openctrl_core::{AboutMode, It, Mode, Part, Progress, Scene, Way, Wish};
@@ -99,6 +99,8 @@ enum AtOnce {
     Mode(AboutMode),
     /// How they get the other one back, after they have chosen this one.
     WayBack(Mode),
+    /// The window in which an order ended comes to the front.
+    Show(EndedIn),
     /// A picture of the screen, or what becomes of it.
     Picture(Command),
 }
@@ -151,6 +153,10 @@ impl Job {
 
     pub fn picture(wish: Wish, command: Command) -> Job {
         Job::at_once_or(wish, AtOnce::Picture(command))
+    }
+
+    pub fn shows(window: EndedIn) -> Job {
+        Job::at_once_or("show it".into(), AtOnce::Show(window))
     }
 
     /// They want to have back what came of the command before.
@@ -439,6 +445,7 @@ impl Job {
                 tools.ended(&report.outcome, true);
                 Some(Ended {
                     must_be_read: report.must_be_read,
+                    ended_in: report.ended_in.clone(),
                     ..Ended::with(ending::card(&report, progress, None), End::from(&*report))
                 })
             }
@@ -487,6 +494,7 @@ impl Job {
         Ended {
             job,
             must_be_read: report.must_be_read,
+            ended_in: report.ended_in,
             ..Ended::with(scene, end).with_slides(self.slides.clone())
         }
     }
@@ -543,6 +551,10 @@ impl Job {
                 None => Touched::Over(local.carry_out(told, &mut hands)),
             },
             AtOnce::Touch(touch) => touch.carry_out(told, system(), &mut hands, typed),
+            AtOnce::Show(window) => Touched::Over(match window.comes_to_the_front(&mut hands) {
+                Ok(()) => Outcome::Done("Here it is".into()),
+                Err(why) => why,
+            }),
             AtOnce::Ai(_) | AtOnce::Mode(_) | AtOnce::WayBack(_) | AtOnce::Picture(_) => {
                 return Ok(None); // done above
             }
@@ -1731,6 +1743,7 @@ pub mod tests {
             outcome,
             for_later: None,
             about: None,
+            ended_in: None,
             read_in: Vec::new(),
             painted: Vec::new(),
             so_far: SoFar {

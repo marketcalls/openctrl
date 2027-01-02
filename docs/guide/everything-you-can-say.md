@@ -262,6 +262,7 @@ call, so hold the key while you say this.
 | "which AI are you using?" | Its name, the model and the effort |
 | "YOLO mode", "turn on YOLO", "stop asking me" | openctrl asks nothing from now on. That is how it begins. What this means: [Safety](safety.md#yolo-mode-and-safe-mode) |
 | "safe mode", "switch to safe mode", "ask me before you send anything" | It asks once before it sends, pays, deletes or changes access |
+| "show it", "show steps" | At the end of an order: the window in which it ended, or the list of what was done |
 | "which mode is on?" | One of the two, and how to change it |
 | "stop listening" | The microphone goes off |
 | "bye", "that's all", "close the bar" | The bar closes |

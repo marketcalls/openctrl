@@ -2,6 +2,7 @@
 //! the person. Everything else is the same as in a task: the same steps, rules and questions.
 
 use super::done::Done;
+use super::ended_in::EndedIn;
 use super::memory::Rest;
 use super::no_questions::{FOR_AN_AGENT, NOT_ABOUT_SLIDES};
 use super::page::Seen;
@@ -81,6 +82,11 @@ impl Visit {
             paid: self.rest.paid.clone(),
             newest: self.rest.newest.clone(),
         }
+    }
+
+    /// As `Report` has it.
+    pub fn ended_in(&self) -> Option<EndedIn> {
+        self.rest.ended_in.clone()
     }
 
     /// The person let it go on after they had stopped it.

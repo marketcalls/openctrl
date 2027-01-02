@@ -2,6 +2,7 @@
 //! the bar, the answer for the AI and the rules for opening an app are the same as for every other step.
 
 use super::Outcome;
+use super::ended_in::EndedIn;
 use super::memory::Last;
 use super::page;
 use super::run::Run;
@@ -141,6 +142,9 @@ impl Run<'_, '_> {
             self.settle()?;
             let seen = self.look(self.picture.is_some())?;
             let is_there = is_there(&seen.look);
+            if is_there {
+                self.memory.ended_in = EndedIn::of(&seen.look);
+            }
             if is_there || Instant::now() >= end {
                 self.memory.see(seen);
                 self.memory.is_another_screen();

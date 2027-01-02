@@ -140,6 +140,7 @@ impl<'w, 'a> Replay<'w, 'a> {
             for_later: None,
             about: None,
             painted: self.run.memory.painted,
+            ended_in: self.run.memory.ended_in,
             read_in: self.run.memory.told.read_in,
             must_be_read: false,
             turns: 0,

@@ -500,7 +500,7 @@ impl<S: System> LocalEngine<S> {
 
 impl Task {
     /// As `begin` does it, for something that was not said and so has only one meaning.
-    fn makes_room(&mut self, wish: &Wish, show: Show) -> u64 {
+    pub(super) fn makes_room(&mut self, wish: &Wish, show: Show) -> u64 {
         self.over(End::nothing()); // what was done of it follows when it has really ended
         match std::mem::take(&mut self.now) {
             Now::Working(buttons) => buttons.press(Action::Stop),

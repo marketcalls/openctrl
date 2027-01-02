@@ -7,6 +7,7 @@ mod filming;
 mod modes;
 pub mod numbers;
 mod opening;
+mod showing;
 pub mod taking;
 
 use crate::ending::{answer, hint, problem, with_what_waits};
@@ -23,7 +24,7 @@ use openctrl_core::local::{self, Local};
 use openctrl_core::screen::{InFront, Signal, Trouble};
 use openctrl_core::short::{Short, goes_on_playing};
 use openctrl_core::taking::Take;
-use openctrl_core::task::{Earlier, End};
+use openctrl_core::task::{Earlier, End, EndedIn};
 use openctrl_core::touch::{self, Touch, Typed, says_no_thanks};
 use openctrl_core::{
     Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Weight, Wish,
@@ -114,6 +115,8 @@ struct Task {
     instead: Option<(SystemTime, Wish)>,
     /// What they asked for before that.
     before: Vec<Before>,
+    /// Where the last one ended, until something else begins.
+    ended_in: Option<EndedIn>,
     /// A task that ended early, with its number. Then a short command came in between, and it can still go on after that.
     left: Option<(u64, Box<Job>)>,
     /// The person types or speaks into the bar, and may be about to ask for something.
@@ -613,11 +616,17 @@ impl<S: System> Engine for LocalEngine<S> {
             (now, action) => {
                 task.now = now;
                 drop(task);
-                if action == Action::Undo {
-                    self.takes_back();
+                match action {
+                    Action::Undo => self.takes_back(),
+                    Action::Show => self.shows_it(),
+                    _ => {}
                 }
             }
         }
+    }
+
+    fn can_show(&self) -> bool {
+        self.has_a_window_to_show()
     }
 
     fn choose_aloud(&self, choice: usize) {
@@ -858,6 +867,7 @@ impl Worker {
                     false => Worked::Yes,
                 };
                 task.ended(ended.end, worked);
+                task.ended_in = ended.ended_in;
                 if let Some(last) = task.before.last_mut().filter(|it| it.number == number) {
                     last.wrote = ended.wrote;
                     last.entered = ended.entered;
@@ -1170,6 +1180,7 @@ impl Task {
     }
 
     fn ended(&mut self, end: End, worked: Worked) {
+        self.ended_in = None;
         let Some(wish) = self.wish.take() else { return };
         self.over_since = Some(Instant::now());
         let ago = Duration::ZERO;

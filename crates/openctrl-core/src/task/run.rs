@@ -330,6 +330,7 @@ impl<'w, 'a> Run<'w, 'a> {
         Report {
             read_in: self.memory.told.read_in.clone(),
             painted: self.memory.painted.clone(),
+            ended_in: self.memory.ended_in.clone(),
             about: self.about.filter(|_| matches!(outcome, Outcome::Said(_))),
             so_far: SoFar {
                 did: self.memory.did(),

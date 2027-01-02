@@ -298,6 +298,7 @@ fn somebody_elses_text_reaches_the_next_task_only_as_text_from_the_screen() {
         outcome: Outcome::Said(planted.into()),
         for_later: None,
         about: None,
+        ended_in: None,
         read_in: vec!["evil.example.org".into()],
         painted: vec![],
         must_be_read: false,

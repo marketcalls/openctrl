@@ -79,6 +79,14 @@ A task ends with one card. If your AI wrote the last words, the card shows them.
 | `I have no answer` | | | The AI answered with an empty text. Ask again |
 | `Something went wrong` | `This is a fault in openctrl. What was done before that stays done.` | | Please [report it](../guide/troubleshooting.md#send-a-useful-report) |
 
+At the end of an order there can also stand `Show it` and the number of steps, such as `6 of 6`. `Show it` brings back the window in
+which the order ended, and does nothing in it. Afterwards "undo that" is still about the order.
+
+| Text after `Show it` | Meaning |
+|---|---|
+| `Here it is` | The window is in front |
+| `I do not find that window of {app} any more` | It was closed, or the app has several windows now and none with this title |
+
 Texts below `I got stuck` that openctrl writes for any app. All others come from [the step itself](#why-a-step-did-not-work).
 
 | Text | When, and what to do |

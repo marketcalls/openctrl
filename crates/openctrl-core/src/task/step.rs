@@ -415,6 +415,7 @@ impl Run<'_, '_> {
             return Ok(false);
         }
         let settled = self.settle()?;
+        self.memory.works_in(action, None);
         let seen = self.look_beside(action)?;
         if self.is_theirs(&seen) {
             let is_certain = is_adjusted || is_drawn || is_selected || is_replaced;
@@ -456,6 +457,7 @@ impl Run<'_, '_> {
         let others = self.others_differ(action, &seen.look);
         self.remember_filled(action, &seen.look);
         self.remember_for_the_reply(action, last, settled, &seen.look);
+        self.memory.works_in(action, Some(&seen));
         self.memory.see(seen);
         self.memory.look_closer |= only_painted;
         // Without this, a drawing in many replies would look like a task that stands still.

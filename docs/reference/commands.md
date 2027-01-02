@@ -895,6 +895,7 @@ Spoken only, and all words have to fit. They also count up to 2 seconds after th
 
 | Card | Words |
 |---|---|
+| The end of an order | "show it", "दिखाओ", "காட்டு": brings back the window in which it ended, and does nothing in it. "Show steps", "स्टेप्स दिखाओ", "ஸ்டெப்ஸ் காட்டு" and "hide steps": the list of what was done |
 | A problem with a button | The name of the button, such as "open the settings" |
 | An answer | "copy", "copy that", "copy the text \| answer \| translation \| summary"; "close", "close it" |
 | Numbers | "hide" |
