@@ -51,12 +51,8 @@ impl ByVoice<'_> {
             }
             AboutDeciding::Way(way) => self.saves(way, self.set.decisions_from),
             AboutDeciding::From(source) => {
-                let way = match self.set.decides.group() {
-                    DecidingWith::AiAndDecisions => self.set.decides,
-                    // Nobody names a source to have it not asked.
-                    DecidingWith::AiOnly => Deciding::DecisionsFirst,
-                };
-                self.saves_with(way, source)
+                // Nobody names a source to have it not asked.
+                self.saves_with(self.way_with_decisions(), source)
             }
             AboutDeciding::WayFrom(way, source) => self.saves_with(way, source),
             AboutDeciding::AsBefore => {
@@ -71,6 +67,14 @@ impl ByVoice<'_> {
             AboutDeciding::CopiedKey(named) => self.takes(named, clipboard),
             AboutDeciding::AddKey(whose) => self.says_how_to_add(whose),
             AboutDeciding::ForgetKey(whose) => self.forgets(whose),
+        }
+    }
+
+    /// The one that is on, or the standard of these.
+    fn way_with_decisions(&self) -> Deciding {
+        match self.set.decides.group() {
+            DecidingWith::AiAndDecisions => self.set.decides,
+            DecidingWith::AiOnly => Deciding::DecisionsFirst,
         }
     }
 
@@ -235,16 +239,12 @@ impl ByVoice<'_> {
                 self.says_what_the_key_changes(whose)?
             ),
             Connected::WithoutCredit(trouble) => {
-                let way = match self.set.decides.group() {
-                    DecidingWith::AiAndDecisions => self.set.decides,
-                    DecidingWith::AiOnly => Deciding::DecisionsFirst,
-                };
                 self.health.has_told(first_with(whose), &trouble);
                 format!(
                     "Your {name} key has no credit. It is kept in {KEY_STORE}.{also} {is_gone} {} Add credit, and say \
                      \u{201c}{}\u{201d}.",
                     news::why_not(whose, trouble),
-                    way.name()
+                    self.way_with_decisions().name()
                 )
             }
         };
