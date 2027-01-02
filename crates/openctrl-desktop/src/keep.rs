@@ -4,6 +4,8 @@
 //! All of this can take a moment, so it never runs on the UI thread. Nothing here presses a key.
 
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+mod copied;
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 mod loan;
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 mod paper;
@@ -25,6 +27,9 @@ use std::path::{Path, PathBuf};
 #[cfg(all(any(target_os = "macos", target_os = "windows"), not(test)))]
 use std::sync::LazyLock;
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub use copied::copied_words;
+pub use copied::{Copied, NotCopied};
 pub(crate) use loan::{Lease, Stays};
 #[cfg(target_os = "windows")]
 pub(crate) use paper::{Laid, Paper, lay};
