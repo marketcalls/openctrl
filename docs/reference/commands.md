@@ -136,7 +136,11 @@ How `NAME` is matched. The first line that finds something counts:
 | 2 | The same without spaces, or with an "s" more or less at the end | "photo" for Photos, "voice memo" for VoiceMemos |
 | 3 | The words stand side by side in the name | "code" for "Some Code Editor" |
 | 4 | As 3, with an "s" more or less | |
+| 5 | Words in the name have the same letters, without spaces, hyphens and apostrophes, and only one app fits | "draw board" for "Some Drawboard 2027", "musicbox" for Music Box, "what's new" for Whatsnew |
+| 6 | It is a short form that everybody uses, and only one app fits: `calc` for calculator, `prefs` for preferences | "calc" for Calculator |
 
+- If more than one app fits in line 5 or 6, openctrl does not ask but gives the sentence to the AI.
+- Without `open`, the whole name has to be said, and as in line 5 it may be parted in another way: "note well" for Notewell.
 - Before the name, `up`, `the` and `my` can stand. `app`, `application` or `program` can stand before or behind it, also with
   `called` or `named`: "open the app called calculator". `a` and `an` count only before one of these words: "open an app called
   notes".

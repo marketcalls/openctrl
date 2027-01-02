@@ -170,7 +170,8 @@ fn exact(text: &str, apps: &[App]) -> Meaning {
     if wanted.is_empty() {
         return Meaning::Unknown;
     }
-    if let Some(app) = exactly(&plain(&wanted), apps) {
+    let name = plain(&wanted);
+    if let Some(app) = exactly(&name, apps).or_else(|| only_with_letters(&name, apps)) {
         return Meaning::Open(app.clone());
     }
     let is_said = |word: &&str| named && AROUND_PAGE.contains(&word.to_lowercase().as_str());
@@ -289,6 +290,31 @@ fn named_so(words: &[&str], apps: &[App]) -> Vec<App> {
     }
 }
 
+/// Speech to text writes "draw board" for Drawboard, "musicbox" for Music Box and "what's new" for Whatsnew.
+fn letters(name: &str) -> String {
+    let is_between = |c: char| c.is_whitespace() || ['\'', '\u{2019}', '-'].contains(&c);
+    name.replace(is_between, "")
+}
+
+/// The app whose whole name has these letters, however they are parted, if it is the only one.
+fn only_with_letters<'a>(name: &str, apps: &'a [App]) -> Option<&'a App> {
+    let said = letters(name);
+    let mut found = apps
+        .iter()
+        .filter(|app| letters(&app.name.to_lowercase()) == said);
+    found.next().filter(|_| found.next().is_none())
+}
+
+/// Whether some words of this name, one after the other, have these letters. The letters begin and end where a word does.
+fn has_letters(name: &str, said: &str) -> bool {
+    let words: Vec<_> = name.split_whitespace().map(letters).collect();
+    let mut from = 0..words.len();
+    from.any(|from| (from + 1..=words.len()).any(|to| words[from..to].concat() == said))
+}
+
+/// Short forms that everybody uses for one thing only. Any other beginning of a name can be meant for something else.
+const SHORT_FORMS: [(&str, &str); 2] = [("calc", "calculator"), ("prefs", "preferences")];
+
 /// The app with this name, or else all that have these words in their name.
 fn called(name: &str, apps: &[App]) -> Vec<App> {
     if let Some(app) = exactly(name, apps) {
@@ -314,6 +340,19 @@ fn called(name: &str, apps: &[App]) -> Vec<App> {
                 });
             }
         }
+    }
+    if !found.is_empty() {
+        return found;
+    }
+    // From here on the name is not as it is written. So it counts only if nothing else can be meant.
+    let said = letters(name);
+    found = all(&|app| has_letters(app, &said));
+    let long = SHORT_FORMS.iter().find(|(short, _)| *short == name);
+    if let (true, Some((_, long))) = (found.is_empty(), long) {
+        found = called(long, apps);
+    }
+    if found.len() > 1 {
+        found.clear();
     }
     found
 }
@@ -690,6 +729,105 @@ mod tests {
         assert!(matches!(several, Meaning::Several(apps) if apps.len() == 2));
         let one = understand("open film cutter 2026 pro", &both);
         assert!(matches!(one, Meaning::Open(app) if app.name.contains("2026")));
+    }
+
+    /// Speech to text writes one word as two, two as one, and sets an apostrophe where the name has none.
+    #[test]
+    fn a_name_counts_however_its_letters_are_parted() {
+        let named = |name: &str| App {
+            name: name.into(),
+            path: PathBuf::from(format!("/Apps/{name}.app")),
+        };
+        let apps = [
+            "Northwind Drawboard 2027",
+            "Whatsnew",
+            "Music Box",
+            "Sheet-Maker",
+            "Night Sky",
+            "Skyline Viewer",
+            "Skyline Maker",
+            "Notewell",
+            "Notewell Viewer",
+            "Inboxer",
+        ]
+        .map(named);
+        let opened = |text: &str| match understand(text, &apps) {
+            Meaning::Open(app) | Meaning::Do(Local::Close(app)) => app.name,
+            Meaning::Do(Local::Photograph(Some(app))) => app.name,
+            Meaning::Several(_) => "several".into(),
+            Meaning::Unknown => String::new(),
+            meaning => format!("{meaning:?}"),
+        };
+        for (text, app) in [
+            ("open draw board", "Northwind Drawboard 2027"),
+            ("Open the Draw Board app.", "Northwind Drawboard 2027"),
+            (
+                "switch to north wind draw board",
+                "Northwind Drawboard 2027",
+            ),
+            ("close draw board", "Northwind Drawboard 2027"),
+            ("draw board खोलो", "Northwind Drawboard 2027"),
+            (
+                "take a screenshot of draw board",
+                "Northwind Drawboard 2027",
+            ),
+            ("open what's new", "Whatsnew"),
+            ("open what’s new", "Whatsnew"),
+            ("open musicbox", "Music Box"),
+            ("open sheet maker", "Sheet-Maker"),
+            ("open nightsky", "Night Sky"),
+            // Alone only the whole name counts, and it is the only one.
+            ("whats new", "Whatsnew"),
+            ("musicbox", "Music Box"),
+            ("note well", "Notewell"),
+            ("open note well", "Notewell"),
+            // Only a part of the name, without a word that says what to do.
+            ("draw board", ""),
+            ("night skies", ""),
+            // The letters go on, or begin in the middle of a word.
+            ("open draw boards of Sam", ""),
+            ("open draw", ""),
+            ("open wind draw board", ""),
+            ("open in box", ""),
+            ("open night sky photos", ""),
+            ("open what's new in this page", ""),
+            // Both fit equally well.
+            ("open sky line", ""),
+            // And with the names as they are written, it asks as before.
+            ("open skyline", "several"),
+        ] {
+            assert_eq!(opened(text), app, "{text}");
+        }
+    }
+
+    /// Only a short form that everybody uses for one thing. Any other beginning may be meant for something else.
+    #[test]
+    fn a_short_form_opens_what_it_is_short_for_if_there_is_one() {
+        for text in ["open calc", "start the calc app", "Calc kholo"] {
+            assert_eq!(understood(text), "open Calculator", "{text}");
+        }
+        assert_eq!(understood("close calc"), "close Calculator");
+        for text in [
+            "calc",
+            "open cal",
+            "open calcu",
+            "open photo stud",
+            "open edit",
+            "open calc sheet",
+            "calc 18 and 20",
+        ] {
+            assert_eq!(understood(text), "unknown", "{text}");
+        }
+        let named = |name: &str| App {
+            name: name.into(),
+            path: PathBuf::from(format!("/Apps/{name}.app")),
+        };
+        // Who has an app that is called so means that one. With two calculators nobody knows.
+        let own = ["Calculator", "Free Calc"].map(named);
+        let meaning = understand("open calc", &own);
+        assert!(matches!(meaning, Meaning::Open(app) if app.name == "Free Calc"));
+        let two = ["Loan Calculator", "Tax Calculator"].map(named);
+        assert_eq!(understand("open calc", &two), Meaning::Unknown);
     }
 
     #[test]

@@ -96,6 +96,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   does, and nobody is in a call. Otherwise the AI gets them. So "stop the music" never starts a song.
 - **"Close this" closes the tab in a browser, and elsewhere the window.** "Make the video full screen" presses the button of the
   player. Not tried on Windows yet.
+- **An app is found also if its name was heard in two words or in one:** "open draw board" for Drawboard, "musicbox" for Music Box,
+  and "calc" for the calculator. Only if a single app fits.
 - **"Use Gemini" works,** and not only the whole name of the service.
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 
