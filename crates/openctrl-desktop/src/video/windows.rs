@@ -126,7 +126,7 @@ mod tests {
                     let sound = tone(440.0, 2, time_of(index), time_of(1));
                     it.sound(0, &sound).unwrap();
                 }
-                it.finish(Duration::ZERO).unwrap();
+                it.end(Duration::ZERO).unwrap();
                 let since = Instant::now();
                 let media = media::Media::start().unwrap();
                 let first = media.reader(&file).err().map(|it| it.to_string());

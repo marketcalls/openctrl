@@ -74,7 +74,7 @@ jobs:
         if: "!cancelled() && steps.build.outcome == 'success' && matrix.part == 1"
         timeout-minutes: 15
         run: |
-          cargo test --locked -p openctrl-desktop --lib -- ask_how_long --ignored --show-output
+          cargo test --locked -p openctrl-desktop --lib -- ask_how_long ask_what_a_copy --ignored --show-output
       - name: Videos and recordings, three times
         if: "!cancelled() && steps.build.outcome == 'success' && matrix.part == 1"
         timeout-minutes: 40

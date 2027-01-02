@@ -235,4 +235,40 @@ mod tests {
             assert!(card.open_memory(&memory, there).is_ok(), "{part:?}");
         }
     }
+
+    /// Only for trying: what a copy of more than there is does to the card.
+    #[test]
+    #[ignore = "a question"]
+    fn ask_what_a_copy_beyond_a_picture_does() {
+        for (wide, high) in [(64, 48), (65, 49), (852, 466)] {
+            let card = Card::open().unwrap();
+            let (small, memory) = (card.memory(64, 48).unwrap(), card.memory(852, 466).unwrap());
+            let part = D3D11_BOX {
+                left: 0,
+                top: 0,
+                front: 0,
+                right: wide,
+                bottom: high,
+                back: 1,
+            };
+            // SAFETY: only a question, and the system may say no.
+            let state = unsafe {
+                card.context.CopySubresourceRegion(
+                    &memory.texture,
+                    0,
+                    0,
+                    0,
+                    0,
+                    &small.texture,
+                    0,
+                    Some(&part),
+                );
+                card.context.Flush();
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                card.device.GetDeviceRemovedReason()
+            };
+            let opened = card.open_memory(&memory, (1, 1)).map(|_| ());
+            println!("ASK a copy of {wide}x{high} out of 64x48: {state:?}, then {opened:?}");
+        }
+    }
 }
