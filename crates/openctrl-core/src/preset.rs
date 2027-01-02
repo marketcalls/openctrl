@@ -288,8 +288,18 @@ pub fn names_one(name: &str) -> bool {
         "video",
         "recording",
     ];
+    ends_with(name, &KINDS)
+}
+
+/// "My lecture sound", for what was recorded without a picture. Only to be asked while a picture or a video is in front, because elsewhere
+/// it can be the sound of an alarm.
+pub fn names_a_sound(name: &str) -> bool {
+    ends_with(name, &["sound", "audio"])
+}
+
+fn ends_with(name: &str, kinds: &[&str]) -> bool {
     let words = bare(name);
-    let is_kind = |word: &String| KINDS.contains(&word.as_str());
+    let is_kind = |word: &String| kinds.contains(&word.as_str());
     words.last().is_some_and(is_kind) && !words.iter().all(is_kind)
 }
 
@@ -523,6 +533,8 @@ mod tests {
             "a picture",
             "picture",
             "my video",
+            // An app can have one, too. It counts only beside what openctrl recorded.
+            "my alarm sound",
             "picture of the cabin",
             "",
         ] {

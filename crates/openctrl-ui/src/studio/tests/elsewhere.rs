@@ -112,8 +112,9 @@ fn a_new_picture_is_not_the_one_that_is_open(cx: &mut TestAppContext) {
 /// After the first picture the editor is in front, and that is where the guide says to say this.
 #[gpui::test]
 fn the_names_of_ways_to_take_one_are_known_everywhere(cx: &mut TestAppContext) {
-    const SAID: [&str; 6] = [
+    const SAID: [&str; 7] = [
         "keep this as my report picture",
+        "keep this as my lecture sound",
         "remember this way as my weekly picture",
         "take my report picture",
         "show my presets",

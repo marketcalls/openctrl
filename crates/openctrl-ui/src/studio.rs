@@ -248,7 +248,9 @@ impl Studio {
         let presets = &self.preferences.read(cx).settings().presets;
         let names_a_way = |text: &String| match preset::read(text, presets) {
             // Otherwise it is the name of a look: "keep this as my soft style".
-            Some(preset::Said::Keep(name)) => preset::names_one(&name),
+            Some(preset::Said::Keep(name)) => {
+                preset::names_one(&name) || preset::names_a_sound(&name)
+            }
             said => said.is_some() || preset::forgets_an_unknown_one(text, presets).is_some(),
         };
         about_deciding(wish).is_some_and(|about| !about.is_a_guess())

@@ -515,7 +515,7 @@ The first table works everywhere, the second only while the library is in use.
 | "rename my report picture to weekly picture", "forget my report picture", "show my presets" | |
 
 They also count with a picture or a video in front. There "keep this as" needs a name that ends with picture, screenshot, photo, image,
-video or recording, because "keep this as my soft style" is about the look of a mark.
+video, recording, sound or audio, because "keep this as my soft style" is about the look of a mark.
 
 ## Videos
 
