@@ -1,14 +1,11 @@
 //! Hands keys and clicks over to Windows, and asks what the keyboard and the pointer are doing.
 
-use super::hook::Undisturbed;
 use super::input::{self, Button, Event, Input, marker};
 use super::points::{Area, on_square};
 use super::system::{self, exists};
-use crate::press;
 use openctrl_core::screen::Trouble;
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::HWND;
-use windows::Win32::Foundation::{LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{
     ClipCursor, DLGC_HASSETSEL, DLGC_WANTCHARS, GUI_INMENUMODE, GUI_POPUPMENUMODE,
@@ -22,18 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 pub fn post(input: &Input) -> Result<(), Trouble> {
     let displays = displays();
     let events: Vec<INPUT> = input.iter().map(|it| event(*it, displays)).collect();
-    let presses = input.iter().any(|it| matches!(it, Event::Mouse { .. }));
-    let turns = input.iter().any(|it| matches!(it, Event::Wheel { .. }));
-    let how = super::hook::HOW.load(std::sync::atomic::Ordering::SeqCst);
-    let _undisturbed = (how == 1 && (presses || turns)).then(Undisturbed::begin);
-    let at = input.iter().find_map(|it| match it {
-        Event::Mouse { at, .. } | Event::Wheel { at, .. } => Some(*at),
-        _ => None,
-    });
-    let _pinned = at.filter(|_| how == 2).and_then(Pinned::at);
-    if presses {
-        press::note_ours();
-    }
+    let _pinned = pressed_at(input).and_then(Pinned::at);
     // SAFETY: the list is valid, and the size is that of one of its entries.
     let sent = unsafe { SendInput(&events, size_of::<INPUT>() as i32) } as usize;
     match sent {
@@ -52,32 +38,44 @@ pub fn post(input: &Input) -> Result<(), Trouble> {
     }
 }
 
-/// Only for trying: Windows keeps the pointer at this pixel until this is dropped.
-struct Pinned(RECT);
+/// Where a button or the wheel does something. All events of one input go to the same place.
+fn pressed_at(input: &[Event]) -> Option<(i32, i32)> {
+    input.iter().find_map(|it| match it {
+        Event::Mouse { at, .. } | Event::Wheel { at, .. } => Some(*at),
+        _ => None,
+    })
+}
+
+/// Until this is dropped, no movement of the mouse takes the pointer away from one pixel.
+///
+/// Microsoft says that nothing comes in between the events of one `SendInput`. But on Windows 10 a movement of the person does, about
+/// once in 500 presses while the mouse moves. Then the press lands where their mouse is, although it carries its own place, and that
+/// can be another window. See number 21 in docs/audit/windows/faults.md.
+pub struct Pinned {
+    /// An app can have set limits of its own, such as a game.
+    before: RECT,
+}
 
 impl Pinned {
-    fn at((x, y): (i32, i32)) -> Option<Pinned> {
-        let (mut before, mut now) = (RECT::default(), RECT::default());
+    /// Nothing if Windows does not allow it. Then a press still carries its place, which is nearly always enough.
+    pub fn at((x, y): (i32, i32)) -> Option<Pinned> {
         let only = RECT {
             left: x,
             top: y,
             right: x + 1,
             bottom: y + 1,
         };
-        // SAFETY: the places are valid.
-        let done = unsafe { GetClipCursor(&mut before).and_then(|()| ClipCursor(Some(&only))) };
-        // SAFETY: as above.
-        let _ = unsafe { GetClipCursor(&mut now) };
-        static TOLD: std::sync::Once = std::sync::Once::new();
-        TOLD.call_once(|| eprintln!("TRY pinned {done:?}: {before:?} then {now:?}"));
-        done.ok().map(|()| Pinned(before))
+        let mut before = RECT::default();
+        // SAFETY: both areas are valid places.
+        unsafe { GetClipCursor(&mut before).and_then(|()| ClipCursor(Some(&only))) }.ok()?;
+        Some(Pinned { before })
     }
 }
 
 impl Drop for Pinned {
     fn drop(&mut self) {
-        // SAFETY: a valid area.
-        let _ = unsafe { ClipCursor(Some(&self.0)) };
+        // SAFETY: the area is a valid place.
+        let _ = unsafe { ClipCursor(Some(&self.before)) };
     }
 }
 

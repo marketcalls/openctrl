@@ -26,12 +26,6 @@ pub fn last_press() -> Press {
     presses().last(Instant::now())
 }
 
-/// openctrl presses a button of the mouse itself. On Windows nobody watches the mouse at that moment, see `windows/hook.rs`.
-#[cfg(target_os = "windows")]
-pub(crate) fn note_ours() {
-    presses().note_ours(Instant::now());
-}
-
 #[derive(Default)]
 struct Presses {
     #[cfg(any(target_os = "macos", target_os = "windows", test))]
@@ -90,14 +84,6 @@ impl Presses {
             Press::Person => self.person = Some(now),
             Press::Program => self.program = Some(now),
             Press::Unknown => {}
-        }
-    }
-
-    /// Only while somebody watches. Nobody would forget it afterwards.
-    #[cfg(any(target_os = "windows", test))]
-    fn note_ours(&mut self, now: Instant) {
-        if self.watching.is_there() {
-            self.note(Press::Program, now);
         }
     }
 }
@@ -170,18 +156,6 @@ mod tests {
         presses.note(Press::Program, start);
         presses.note(Press::Person, start + LATER);
         assert_eq!(presses.last(start + LATER), Press::Person);
-    }
-
-    #[test]
-    fn a_press_of_openctrl_itself_counts_only_while_somebody_watches() {
-        let start = Instant::now();
-        let mut presses = Presses::default();
-        presses.note_ours(start);
-        assert_eq!(presses.last(start), Press::Unknown);
-        presses.watching.one_more();
-        presses.note(Press::Person, start);
-        presses.note_ours(start);
-        assert_eq!(presses.last(start), Press::Program);
     }
 
     #[test]

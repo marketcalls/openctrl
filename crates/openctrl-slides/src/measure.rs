@@ -49,6 +49,15 @@ impl Face {
             look::TEXT_FONT
         }
     }
+
+    /// Where the font itself is missing, as on most computers with Linux, these were drawn with letters of just the same width.
+    fn just_as_wide(self) -> &'static str {
+        if self.is_of_titles {
+            "Gelasio"
+        } else {
+            "Liberation Sans, Arimo"
+        }
+    }
 }
 
 impl Measure {
@@ -126,7 +135,7 @@ impl Measure {
     fn shaped(&self, words: String, face: Face) -> Shaped {
         self.letters.shaped(&Style {
             words,
-            font: Some(face.font().to_owned()),
+            font: Some(format!("{}, {}", face.font(), face.just_as_wide())),
             bold: face.is_bold,
             ..self.style.clone()
         })
@@ -242,37 +251,5 @@ mod tests {
         assert!(!measure.keeps_words("ماءءء", TEXT, 10.0, 29.5));
         assert_eq!(measure.lines("one three", TEXT, 10.0, 30.0), 2);
         assert_eq!(measure.lines("", TEXT, 10.0, 30.0), 1);
-    }
-
-    /// Only for trying.
-    #[test]
-    fn how_wide_parts_are() {
-        let letters = Letters::new();
-        println!("TRY fonts {:?}", letters.names());
-        for family in [
-            "Arial",
-            "Liberation Sans",
-            "Arimo",
-            "DejaVu Sans",
-            "Noto Sans",
-            "Georgia",
-            "Liberation Serif",
-            "Gelasio",
-            "nothing",
-        ] {
-            for bold in [false, true] {
-                let words = "Abwasserbehandlungsanlage".to_owned();
-                let style = Style {
-                    words,
-                    font: Some(family.to_owned()),
-                    bold,
-                    ..Style::of(Tool::Text)
-                };
-                println!(
-                    "TRY {family}, bold {bold}: {}",
-                    letters.shaped(&style).lines(18.0, None).longest
-                );
-            }
-        }
     }
 }

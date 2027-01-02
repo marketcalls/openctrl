@@ -4,7 +4,6 @@
 //! administrator is in front. So before a task starts, openctrl sends itself a harmless key event with a marker, and looks
 //! whether the watcher sees it. While a task runs, the watcher puts itself back every second.
 
-use super::hook::{Hook, LOOK_AGAIN, Mouse};
 use super::input::marker;
 use super::notice::{Event, Held, Seen, TEST_KEY, press};
 use super::person::reached;
@@ -29,12 +28,13 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_INJECTED,
+    CallNextHookEx, GetMessageW, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, LLKHF_INJECTED,
     LLKHF_LOWER_IL_INJECTED, LLMHF_INJECTED, LLMHF_LOWER_IL_INJECTED, MSG, MSLLHOOKSTRUCT,
-    PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
-    WM_XBUTTONDOWN, WM_XBUTTONUP,
+    PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, SetWindowsHookExW,
+    UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WM_XBUTTONDOWN,
+    WM_XBUTTONUP,
 };
 
 /// How often the watcher puts itself back.
@@ -185,42 +185,40 @@ fn watch(seen: Sender<()>, started: &Sender<Option<u32>>, watched: &Watched) {
     }
     // SAFETY: `message` is a valid place. Windows calls the functions below while this waits.
     while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
-        match message.message {
-            WM_TIMER => hooks.renew(),
-            LOOK_AGAIN => hooks.renew_for_the_mouse(),
-            _ => {}
+        if message.message == WM_TIMER {
+            // The new one first, so that there is always one. What both see counts once, because the key is held already.
+            hooks = Hooks::set(notes_hands).unwrap_or(hooks);
         }
     }
     drop(hooks);
     WATCHER.set(None);
 }
 
-struct Hooks {
-    keys: Hook,
-    mouse: Option<Mouse>,
-}
+struct Hooks(Vec<HHOOK>);
 
 impl Hooks {
     fn set(mouse: bool) -> Option<Hooks> {
-        let keys = Hook::set(WH_KEYBOARD_LL, Some(on_key))?;
-        let mouse = match mouse {
-            true => Some(Mouse::watch(Some(on_mouse))?),
-            false => None,
-        };
-        Some(Hooks { keys, mouse })
-    }
-
-    fn renew(&mut self) {
-        // The new one first, so that there is always one. What both see counts once, because the key is held already.
-        if let Some(keys) = Hook::set(WH_KEYBOARD_LL, Some(on_key)) {
-            self.keys = keys;
+        let mut hooks = Hooks(Vec::new());
+        // SAFETY: both functions have the right shape and use only what belongs to this thread.
+        unsafe {
+            hooks
+                .0
+                .push(SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), None, 0).ok()?);
+            if mouse {
+                hooks
+                    .0
+                    .push(SetWindowsHookExW(WH_MOUSE_LL, Some(on_mouse), None, 0).ok()?);
+            }
         }
-        self.renew_for_the_mouse();
+        Some(hooks)
     }
+}
 
-    fn renew_for_the_mouse(&mut self) {
-        if let Some(mouse) = &mut self.mouse {
-            mouse.renew();
+impl Drop for Hooks {
+    fn drop(&mut self) {
+        for hook in &self.0 {
+            // SAFETY: set by this thread and taken off once.
+            let _ = unsafe { UnhookWindowsHookEx(*hook) };
         }
     }
 }
@@ -242,8 +240,6 @@ unsafe extern "system" fn on_key(code: i32, message: WPARAM, event: LPARAM) -> L
 }
 
 unsafe extern "system" fn on_mouse(code: i32, message: WPARAM, event: LPARAM) -> LRESULT {
-    #[cfg(test)]
-    tests::wait();
     if code == HC_ACTION as i32 {
         // SAFETY: with this code Windows passes the place of an event that lives during this call.
         let mouse = unsafe { &*(event.0 as *const MSLLHOOKSTRUCT) };
@@ -336,33 +332,10 @@ pub mod tests {
     use crate::{Press, last_press};
     use openctrl_core::screen::Trouble;
     use std::cell::Cell;
-    use std::sync::atomic::{AtomicU64, Ordering};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         INPUT_MOUSE, KEYBD_EVENT_FLAGS, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEINPUT,
         VK_ESCAPE,
     };
-
-    /// How many thousandths of a second the watcher takes for each event of the mouse.
-    static TAKES: AtomicU64 = AtomicU64::new(0);
-
-    pub(super) fn wait() {
-        let takes = TAKES.load(Ordering::SeqCst);
-        if takes > 0 {
-            thread::sleep(Duration::from_millis(takes));
-        }
-    }
-
-    /// Until this is dropped, the watcher is as slow as on a very busy computer.
-    pub fn dawdle(takes: Duration) -> impl Drop {
-        struct Dawdles;
-        impl Drop for Dawdles {
-            fn drop(&mut self) {
-                TAKES.store(0, Ordering::SeqCst);
-            }
-        }
-        TAKES.store(takes.as_millis() as u64, Ordering::SeqCst);
-        Dawdles
-    }
 
     #[test]
     fn no_event_within_the_limit_means_no_events() {

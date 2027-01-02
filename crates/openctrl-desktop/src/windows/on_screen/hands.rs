@@ -3,12 +3,10 @@
 
 use super::super::input::{Button, Event, clicks};
 use super::super::person::reached;
-use super::super::post::post;
+use super::super::post::{Pinned, post};
 use super::super::stop::StopWatch;
-use super::super::stop::tests::dawdle;
 use super::*;
 use crate::person::{did, last_click_into};
-use crate::{Press, last_press};
 use openctrl_core::hands::PersonDid;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
@@ -130,45 +128,46 @@ fn a_hand_that_moves_the_mouse_changes_no_click_and_pauses_nothing() {
     assert_eq!(did(), PersonDid::default());
 }
 
-/// Windows lets a movement of the person come in between a movement of openctrl and its press only while it asks a program that watches
-/// the mouse. So openctrl does not watch it then. Here nobody waits for the hand, and the watcher is slow, as on a busy computer.
+/// Here nobody waits for the hand. Without `Pinned`, about two of 1,000 presses went astray on Windows 10, by up to 49 pixels, and now
+/// and then one went to another window.
 #[test]
 #[ignore = "needs a screen"]
-fn a_press_lands_at_its_place_while_the_mouse_moves() {
+fn every_press_lands_at_its_place_while_the_mouse_moves() {
     let mut bench = Bench::new();
     let _watch = StopWatch::for_task(Signal::default()).unwrap();
-    let _slow = dawdle(Duration::from_millis(5));
     let look = bench.windows.look(true).unwrap();
     let free = control(&look, Role::Text, "Waiting").place;
     let scale = system::scale(bench.handle);
     let place = scale.pixel(free.x + free.width / 2.0, free.y + free.height / 2.0);
-    // All of them lie in the window of this test, so a press that goes astray does nothing either.
     let around = [(30, 0), (-20, 10), (0, 15), (25, -5)].map(|(x, y)| (place.0 + x, place.1 + y));
-    for (how, hand) in [
-        ("like a mouse", Hand::moves()),
-        ("like a pen", Hand::jumps(around.to_vec())),
-    ] {
-        let mut off = Vec::new();
-        for _ in 0..100 {
-            post(&clicks(Button::Left, place, 1)).unwrap();
-            // Nobody watched, and still no program can answer a question of openctrl this way.
-            assert_eq!(last_press(), Press::Program);
-            let others = bench.expect("up window");
-            let at = others.iter().find_map(|it| {
-                let (x, y) = it.strip_prefix("at ")?.split_once(' ')?;
-                Some((x.parse::<i32>().ok()?, y.parse::<i32>().ok()?))
-            });
-            let (x, y) = at.expect("the window tells where it was pressed");
-            off.push((x - place.0).abs().max((y - place.1).abs()));
-        }
-        drop(hand);
-        let farthest = off.iter().max().copied().unwrap_or_default();
-        let beside = off.iter().filter(|it| **it > 0).count();
-        println!(
-            "{how}: {beside} of 100 presses beside their place, the farthest by {farthest} pixels"
-        );
-        assert_eq!(beside, 0, "{how}");
+    let _hands = (Hand::moves(), Hand::jumps(around.to_vec()));
+    let there = format!("at {} {}", place.0, place.1);
+    let began = Instant::now();
+    for press in 1..=1000 {
+        post(&clicks(Button::Left, place, 1)).unwrap();
+        let before = bench.expect("up window");
+        let at: Vec<_> = before.iter().filter(|it| it.starts_with("at ")).collect();
+        assert_eq!(at, [&there], "press {press}");
     }
+    println!("1000 presses took {:?}", began.elapsed());
+}
+
+/// What the test above needs luck for.
+#[test]
+#[ignore = "needs a screen"]
+fn no_hand_takes_the_pointer_along_while_openctrl_presses() {
+    let bench = Bench::new();
+    let area = system::seen(bench.handle).unwrap();
+    let place = (area.left + 100, area.top + 100);
+    let pinned = Pinned::at(place).expect("Windows allows it");
+    for _ in 0..3 {
+        mouse_as_a_person((40, 20), MOUSEEVENTF_MOVE);
+        assert_eq!(pointer(), Some(place));
+    }
+    // Afterwards it is theirs again.
+    drop(pinned);
+    mouse_as_a_person((40, 20), MOUSEEVENTF_MOVE);
+    assert_ne!(pointer(), Some(place));
 }
 
 /// A movement in between would bend its way, so it waits for the hand, and never for long.
@@ -249,20 +248,10 @@ fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
     );
     // Whatever lies beside it, it is another window.
     let outside = (area.left - 40, inside.1);
-    for n in 0..6 {
-        let there = system::at(inside).map(|it| {
-            (
-                system::number(it),
-                system::class(it),
-                system::title(it),
-                system::thread_and_process(it),
-            )
-        });
-        println!("TRY {n}: at {inside:?} is {there:?}, wanted {window}, area {area:?}");
-        if there.is_some_and(|it| it.0 == window) {
-            break;
-        }
-        thread::sleep(Duration::from_millis(500));
+    // A window counts as the one in front a moment before it lies over the others.
+    let end = Instant::now() + LONG;
+    while !reached(inside).windows.contains(&window) && Instant::now() < end {
+        thread::sleep(Duration::from_millis(5));
     }
     assert!(reached(inside).windows.contains(&window));
     assert!(!reached(outside).windows.contains(&window));
@@ -286,74 +275,4 @@ fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
         last_click_into(|it| it == window).is_some()
     });
     assert!(is_noticed);
-}
-
-/// Only for trying.
-#[test]
-#[ignore = "needs a screen"]
-fn where_presses_land() {
-    use super::super::hook::HOW;
-    use std::collections::BTreeMap;
-    for round in 1..=3 {
-        for (what, is_watched, how, slow, many) in [
-            ("nobody watches", false, 0, 0, 300),
-            ("nobody watches, pinned", false, 2, 0, 300),
-            ("watched as before", true, 0, 0, 300),
-            ("lets go", true, 1, 0, 300),
-            ("pinned", true, 2, 0, 300),
-            ("watched as before, slow", true, 0, 5, 60),
-            ("lets go, slow", true, 1, 5, 60),
-            ("pinned, slow", true, 2, 5, 60),
-        ] {
-            let mut bench = Bench::new();
-            let _watch = is_watched.then(|| StopWatch::for_task(Signal::default()).unwrap());
-            let _slow = dawdle(Duration::from_millis(slow));
-            HOW.store(how, Ordering::SeqCst);
-            let look = bench.windows.look(true).unwrap();
-            let free = control(&look, Role::Text, "Waiting").place;
-            let scale = system::scale(bench.handle);
-            let place = scale.pixel(free.x + free.width / 2.0, free.y + free.height / 2.0);
-            let around =
-                [(30, 0), (-20, 10), (0, 15), (25, -5)].map(|(x, y)| (place.0 + x, place.1 + y));
-            for which in ["a mouse", "a pen", "both"] {
-                let _mouse = (which != "a pen").then(Hand::moves);
-                let _pen = (which != "a mouse").then(|| Hand::jumps(around.to_vec()));
-                let mut off = BTreeMap::<String, usize>::new();
-                let mut times = Vec::new();
-                for _ in 0..many {
-                    let began = Instant::now();
-                    post(&clicks(Button::Left, place, 1)).unwrap();
-                    times.push(began.elapsed());
-                    let mut got = Vec::new();
-                    while let Ok(line) = bench.events.recv_timeout(Duration::from_secs(1)) {
-                        let is_over = line == "up window";
-                        got.push(line);
-                        if is_over {
-                            break;
-                        }
-                    }
-                    let at = got.iter().find_map(|it| {
-                        let (x, y) = it.strip_prefix("at ")?.split_once(' ')?;
-                        Some((
-                            x.parse::<i32>().ok()? - place.0,
-                            y.parse::<i32>().ok()? - place.1,
-                        ))
-                    });
-                    let it = match at {
-                        Some((0, 0)) if got.iter().any(|it| it == "up window") => "there".into(),
-                        Some(at) => format!("{at:?}, {got:?}"),
-                        None => format!("elsewhere, {got:?}"),
-                    };
-                    *off.entry(it).or_default() += 1;
-                }
-                times.sort_unstable();
-                let (all, most) = (times.len(), times[times.len() - 1]);
-                println!(
-                    "TRY round {round}, {what}, {which}: {off:?} of {many}, one took {:?} in the middle and {most:?} at most",
-                    times[all / 2]
-                );
-            }
-            HOW.store(1, Ordering::SeqCst);
-        }
-    }
 }
