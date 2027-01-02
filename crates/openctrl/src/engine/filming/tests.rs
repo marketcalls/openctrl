@@ -1,10 +1,15 @@
 //! From the words of the person to the recorder, and who never gets there.
 
+use crate::draft::fake::{Decisions, Says};
 use crate::engine::taking::tests::Desk;
+use crate::films::tests::Running;
+use openctrl_core::decisions::{Deciding, DecidingWith};
 use openctrl_core::film::{Record, What, With};
 use openctrl_core::preset::{self, Way};
 use openctrl_core::{ForStudio, Scene, Wish};
 use openctrl_ui::{AboutVideo, Engine};
+use std::sync::Arc;
+use std::time::Duration;
 
 impl Desk {
     /// What the recorder was asked for since the last time.
@@ -90,4 +95,29 @@ fn why_it_does_not_begin_is_said() {
         (&*title, &*text),
         ("Nothing is recorded", "The disk is full.")
     );
+}
+
+/// Whoever shows on a recording how something is done gives orders all the time.
+#[test]
+fn a_recording_goes_on_while_a_decision_model_picks() {
+    for way in Deciding::ALL {
+        if way.group() == DecidingWith::AiOnly {
+            continue;
+        }
+        let mut desk = Desk::new();
+        *desk.tools.0.no_questions.lock().unwrap() = true;
+        let film = Arc::new(Running::new(Record::of(What::Screen)));
+        *desk.tools.0.films.running.lock().unwrap() = Some(film.clone());
+        // With "AI and decisions together" the AI is asked, too, and says nothing in time.
+        *desk.tools.0.thinks_for.lock().unwrap() = Duration::from_secs(5);
+        let service = Decisions::saying([Says::Press("New note"), Says::Done]);
+        desk.tools.with_decisions(way, &service);
+        let Scene::Done { text, .. } = desk.says("make a new note") else {
+            panic!("{way:?}")
+        };
+        assert_eq!(text, "Done", "{way:?}");
+        assert_eq!(*desk.tools.0.pressed.lock().unwrap(), 1, "{way:?}");
+        assert!(desk.recorded().is_empty(), "no second one begins");
+        assert!(film.told().is_empty(), "{way:?}");
+    }
 }

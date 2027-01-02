@@ -603,6 +603,7 @@ fn name(said: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::draft::fake::{Decisions, Says};
     use crate::engine::LocalEngine;
     use crate::engine::tests::FakeSystem;
     use crate::job::tests::FakeTools;
@@ -611,6 +612,7 @@ mod tests {
     use futures::channel::mpsc::UnboundedReceiver;
     use futures::executor::block_on;
     use openctrl_core::answer::ByVoice;
+    use openctrl_core::decisions::Deciding;
     use openctrl_core::{Action, Scene, Weight};
     use openctrl_desktop::link::Place;
     use openctrl_ui::Engine;
@@ -833,6 +835,27 @@ mod tests {
     fn steps(steps: impl IntoIterator<Item = Value>) -> Wants {
         Wants::DoSteps {
             steps: steps.into_iter().collect(),
+        }
+    }
+
+    /// The agent has decided already what is pressed. So its orders are the same in every way, and nobody else is asked or paid.
+    #[test]
+    fn how_openctrl_decides_changes_nothing_for_an_agent() {
+        let runs = Deciding::ALL.map(|way| {
+            let service = Decisions::saying([Says::Press("New note"), Says::Done]);
+            let mut desk = Desk::without_questions();
+            desk.tools.with_decisions(way, &service);
+            let seen = desk.call(see()).join().unwrap();
+            assert!(!seen.failed, "{}", seen.text);
+            assert!(matches!(desk.next(), Scene::Done { .. }));
+            let done = desk.does(steps([press()]));
+            let pressed = desk.pressed();
+            let asked = *desk.tools.0.asked.lock().unwrap();
+            assert_eq!((pressed, asked, service.questions()), (1, 0, 0), "{way:?}");
+            (seen.text, done)
+        });
+        for run in &runs {
+            assert_eq!(run, &runs[0]);
         }
     }
 
