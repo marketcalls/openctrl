@@ -530,6 +530,10 @@ fn while_it_is_wanted<T>(
                     false if line.is_gone() => Gone::GaveUp,
                     false => continue,
                 };
+                // The person may have pressed Stop since the look above, and the agent left because of that.
+                if signal.check() == Err(Trouble::Stopped) {
+                    return None;
+                }
                 signal.stop();
                 return Some(gone);
             }
