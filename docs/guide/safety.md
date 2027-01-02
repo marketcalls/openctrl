@@ -89,6 +89,8 @@ No setting, no order and no yes changes this. The card says why.
 | Open something that is no website, such as `file:` or `javascript:` | "openctrl only opens websites." |
 | Work in what you put on the list | "You hid this app from openctrl." "You hid this website from openctrl." |
 | Press its own buttons | "openctrl does not touch its own windows." |
+| Change its own settings in a file, in both modes | "openctrl does not change its own settings. Only you do that, in its window or by voice." |
+| End itself or take itself off the computer | "openctrl does not end itself. Only you do that, in its menu." |
 
 A few things are allowed in these places, because they only look or lead out:
 
@@ -125,13 +127,26 @@ It asks nothing there. These limits are left:
 | Running a script that is loaded from the internet at that moment | Only if you asked to install or run something |
 | A command after openctrl read a website, a mail or a file of somebody else | Only if it just looks, if it is in your own words, or if you spoke of a terminal, a coding agent or running something |
 | Saying yes to a program or a coding agent that wants to do one of these | Only if you asked for that, too |
-| Passwords, private keys, the keychain, the settings that protect the computer, and openctrl's own settings | Never |
+| Passwords, private keys, the keychain, the settings that protect the computer, and openctrl's own settings and program | Never. Its settings may be read |
 
 What your computer itself shows, such as your desktop, its settings, the list of running programs and the calculator, does not count
 as something of somebody else.
 
 **What this cannot do:** openctrl knows the common commands by their names. A script can do anything, and its name does not tell. So
 for work that matters, use a folder that is saved somewhere else, too, such as with git.
+
+**openctrl's own folder** is closed for every AI and every agent, in both modes, however a command leads there: with `~` or
+`%APPDATA%`, with stars, out of a variable, through a search, or after a `cd` that the terminal still shows. The same counts for the
+file in an editor, for the folder in a file window, and for a dialog that would save there. Who writes there could switch safe mode
+off. But openctrl sees only what stands on the screen. It does not notice
+
+- a script or a program that was written elsewhere and changes the file when it runs,
+- a path that a command only puts together while it runs, or that is hidden in letters nobody can read,
+- a folder that was chosen before the terminal was cleared, if its sign does not name it,
+- several lines that are pasted at once, because they run before they can be read,
+- a file in an editor that does not say what stands in it,
+- the number of its own process, as in `kill 1234`,
+- and whatever a coding agent does by itself, without openctrl.
 
 If a program asks for your password, such as `sudo`, you type it yourself.
 
@@ -149,7 +164,7 @@ If a program asks for your password, such as `sudo`, you type it yourself.
   still needs your yes or no.
 - **Only you can change it.** Your AI, a coding agent, a saved task, a page or a file cannot do it through openctrl, whatever stands in
   it. An agent that runs commands on your computer by itself goes past openctrl, and could write into
-  [its settings](mcp.md#switch-it-on).
+  [its settings](mcp.md#switch-it-on). A script that was written elsewhere could, too: [what openctrl does not notice](#terminals).
 - While the computer plays sound, the words for it do not count, so that no video can say them. If somebody else in the room says "YOLO
   mode" while openctrl listens, it counts as if you had said it. The bar says each time which mode is on.
 - The same is closed in both modes: [What openctrl never does](#what-openctrl-never-does). Stop works in both.

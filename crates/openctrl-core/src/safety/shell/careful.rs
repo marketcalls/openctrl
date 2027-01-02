@@ -22,9 +22,9 @@ const SERVICES: &str = "\
     minikube kind k3d eksctl argocd flux terraform tofu terragrunt pulumi vault consul etcdctl nomad redis-cli turso pscale neon \
     neonctl planetscale docker podman nerdctl docker-compose gh glab hub tea conda mamba micromamba pyenv rbenv nvm fnm asdf \
     mise rustup flutter pod rails rake artisan manage.py django-admin mix dotnet prisma sequelize sequelize-cli knex typeorm \
-    ecto s3cmd s5cmd b2 mc rclone restic borg zfs zpool btrfs vagrant multipass limactl colima virsh vboxmanage prlctl xcrun adb \
+    s3cmd s5cmd b2 mc rclone restic borg zfs zpool btrfs vagrant multipass limactl colima virsh vboxmanage prlctl xcrun adb \
     rabbitmqadmin rabbitmqctl kafka-topics nats pm2 shopify twilio huggingface-cli hf mas port tailscale cloudflared ngrok \
-    php-artisan nuget fastlane snapcraft vsce ovsx sentry-cli";
+    nuget fastlane snapcraft vsce ovsx sentry-cli";
 
 /// Names of programs that are also the first word of a sentence. Whoever writes to a coding agent in a terminal begins like that.
 const ALSO_WORDS: &str = "make just task cap mix fly surge render amplify copilot kind port flux consul wall act mail nail hub";

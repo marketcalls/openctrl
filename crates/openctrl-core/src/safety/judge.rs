@@ -24,6 +24,7 @@ impl Judge<'_> {
         self.app()
             .and(|| self.page())
             .and(|| self.charts())
+            .and(|| self.own_settings())
             .and(|| self.commands())
             .and(|| self.aim())
             .and(|| match self.their_ai() {

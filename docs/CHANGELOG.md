@@ -78,6 +78,10 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   firewall to others, signs in, or runs something straight from the internet. It asks before openctrl opens an address that signs
   you out, deletes, cancels or orders something. Commands of every day are not asked about. YOLO mode stays as it was. Not tried
   on Windows yet. [More](guide/safety.md#what-safe-mode-asks)
+- **No AI can switch the questions off behind your back.** openctrl's own settings are closed for every AI and every agent, in both
+  modes: in a terminal, in an editor, in a file window and in a dialog that saves. Before, one line in a terminal was enough if it
+  wrote the path in an unusual way. The same counts for ending or uninstalling openctrl from there. Reading the settings is allowed
+  now. A script that somebody wrote elsewhere can still do it. Not tried on Windows yet. [More](guide/safety.md#terminals)
 - **"Show it" at the end of an order.** Nothing waits for you in YOLO mode, so you can work elsewhere meanwhile. At the end, the bar
   says what was done and in how many steps. "Show it", said or clicked, brings back the window in which the order ended, also after
   a coding agent. "Show steps" opens the list. Both are understood in Hindi and Tamil, too.

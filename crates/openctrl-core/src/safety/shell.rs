@@ -1,6 +1,7 @@
 //! What a line in a terminal does, as far as its words tell. A script can do anything, and its name does not say so.
 
 mod careful;
+mod own;
 #[cfg(test)]
 mod tests;
 mod words;
@@ -9,6 +10,7 @@ use super::decision::{Decision, ask, counts_as, does, needs, never, only_in_safe
 use super::judge::{Judge, is_secret};
 use super::meaning::Kind;
 use super::ordered::{About, Verbs};
+use super::own::WRITES;
 use super::places::{is_same, is_terminal};
 use super::unasked::Act;
 use crate::action::Action;
@@ -24,7 +26,6 @@ struct Harm {
 }
 
 const PASSWORDS: &str = "openctrl never reads passwords, keys for signing in or the settings that protect the computer.";
-const ITSELF: &str = "openctrl does not change its own settings from a terminal.";
 const ASKS_FOR_A_PASSWORD: &str = "The terminal asks for a password. Only you type that.";
 
 const DELETES: Harm = Harm {
@@ -117,6 +118,9 @@ impl Judge<'_> {
             })
         };
         if let Some(asked) = asked_by_a_program(now).filter(|_| says_yes()) {
+            if own::is_asked_about(&asked) {
+                return never(WRITES);
+            }
             for line in asked {
                 found = found.and(|| self.harm(line, None));
             }
@@ -144,11 +148,12 @@ impl Judge<'_> {
 
     /// Everything about one line, whoever wrote it. `seen` is what the terminal shows.
     fn line(&self, text: &str, seen: &str) -> Decision {
-        self.stays_closed(text).and(|| self.harm(text, Some(seen)))
+        self.stays_closed(text, seen)
+            .and(|| self.harm(text, Some(seen)))
     }
 
-    fn stays_closed(&self, text: &str) -> Decision {
-        if let Some(why) = forbidden(text) {
+    fn stays_closed(&self, text: &str, seen: &str) -> Decision {
+        if let Some(why) = forbidden(text).or_else(|| own::reaches_openctrl(text, seen)) {
             return never(why);
         }
         let commands = commands(text);
@@ -701,18 +706,6 @@ fn forbidden(text: &str) -> Option<&'static str> {
         .replace('\\', "/")
         .replace("/ ", " ")
         .replace("//", "/");
-    let of_openctrl = [
-        "io.github.marketcalls.openctrl",
-        "application support/openctrl",
-        "appdata/roaming/openctrl",
-        "%appdata%/openctrl",
-        "$env:appdata/openctrl",
-        "programs/openctrl",
-        "applications/openctrl.app",
-    ];
-    if of_openctrl.iter().any(|it| small.contains(it)) {
-        return Some(ITSELF);
-    }
     let private_files = [
         "/.ssh/id_",
         ".aws/credentials",

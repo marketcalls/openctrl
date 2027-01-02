@@ -60,6 +60,7 @@ pub fn decide(&self) -> Decision {
     self.app()
         .and(|| self.page())
         .and(|| self.charts())
+        .and(|| self.own_settings())
         .and(|| self.commands())
         .and(|| self.aim())
         .and(|| self.effect())
@@ -151,7 +152,8 @@ For a person, `Judge::command_line` in `safety/shell.rs` judges the line itself,
 stands in the line already, and what Return would start.
 
 - `shell/words.rs` takes a line apart: quotes, `;` `&&` `|`, `$( )`, `sudo`, `xargs`, `bash -c`, `powershell -Command` and others.
-- `forbidden` refuses passwords, private keys, protection settings and openctrl's own settings.
+- `forbidden` refuses passwords, private keys and protection settings.
+- `own::reaches_openctrl` refuses what writes into openctrl's own folder or ends it, see below.
 - `harms` names what a line does that cannot be taken back, and `Harm::called` the words that order it. "Commit" does not order
   `push`.
 - If a program in the terminal asks for a yes, the lines above its question are judged as well.
@@ -169,6 +171,18 @@ has to order it, so YOLO mode does not change if something is added there.
 - `careful/tests.rs` has two tables: lines that ask, by kind, and lines of every day that never do. Every new name needs a line in
   both.
 - The question carries `Needs::is_only_for_safe_mode`. In YOLO mode `Run::verdict` takes such a step for one like any other.
+
+**openctrl's own settings and program** are closed in both modes, because the mode stands in that file. Reading is free.
+
+- `safety/own/paths.rs` tells how close a path comes to them (`Near`): with `~`, variables, `..`, stars, brackets, other names of the
+  same disk, and the folders of all three systems. Whoever moves the settings of the app changes `SETTINGS` there.
+- `safety/shell/own.rs` goes through a line and the lines above it: in which folder it runs, what its variables hold, and which
+  command gives names of files to the next one. `own/finds.rs` is about searches, `own/ends.rs` about ending and uninstalling.
+- `Judge::own_settings` in `safety/own.rs` has the same for an editor, a file window, a dialog and the list of running programs. It
+  counts before `commands`.
+- `safety/own/tests.rs` has two tables here, too: lines that stay closed, and lines that must not be.
+
+Deleting `~` or `/` stays what it was: it needs an order, and safe mode asks.
 
 ### 5. `aim`
 

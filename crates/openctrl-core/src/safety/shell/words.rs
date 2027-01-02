@@ -24,7 +24,14 @@ pub(super) struct Line {
     pub told: Option<String>,
     /// It runs on another computer or in a container.
     pub is_far: bool,
+    /// The values that are set before it: "A=1".
+    pub sets: Vec<String>,
+    /// Commands with the same number give their output to each other.
+    pub pipe: usize,
 }
+
+/// The output becomes a part of the line around it, as with `$( )`.
+pub(super) const INTO_THE_LINE: usize = usize::MAX;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Output {
@@ -74,8 +81,12 @@ fn take_apart(text: &str, (reach, is_far): (Reach, bool), depth: usize, found: &
     for line in simple {
         unwrap(Line { is_far, ..line }, reach, depth, found);
     }
+    let begin = found.len();
     for text in inner {
         take_apart(&text, (reach, is_far), depth - 1, found);
+    }
+    for line in &mut found[begin..] {
+        line.pipe = INTO_THE_LINE;
     }
 }
 
@@ -124,7 +135,8 @@ fn split(text: &str, reach: Reach) -> (Vec<Line>, Vec<String>) {
             }
             continue;
         }
-        let after_arrow = at >= 2 && letters[at - 2] == '>';
+        let before = at.checked_sub(2).map(|at| letters[at]);
+        let after_arrow = before == Some('>');
         match c {
             // Also inside of a word, as in "don't". Then nothing closes it, and the rest is one word.
             '\'' | '"' => {
@@ -144,6 +156,12 @@ fn split(text: &str, reach: Reach) -> (Vec<Line>, Vec<String>) {
             }
             '\n' | '\r' | ';' | '&' | '|' | '(' | ')' => {
                 taking.ends_line();
+                let is_pipe = match c {
+                    '|' => next != Some('|') && before != Some('|'),
+                    '&' => before == Some('|'),
+                    _ => matches!(c, '(' | ')'),
+                };
+                taking.pipe += usize::from(!is_pipe);
                 if c == '\n' {
                     at += taking.text_below(&letters[at..]);
                 }
@@ -180,6 +198,8 @@ enum Next {
 struct Taking {
     lines: Vec<Line>,
     line: Line,
+    /// The number of the commands that give their output to each other.
+    pipe: usize,
     word: Option<String>,
     next: Next,
     /// The sign that ends a text below, and the command that reads it.
@@ -212,7 +232,9 @@ impl Taking {
     fn ends_line(&mut self) {
         self.ends_word();
         self.next = Next::Word;
-        self.lines.push(std::mem::take(&mut self.line));
+        let line = std::mem::take(&mut self.line);
+        let pipe = self.pipe;
+        self.lines.push(Line { pipe, ..line });
     }
 
     /// An arrow or a bracket, with what comes behind it. Gives back how many letters of that belong to it.
@@ -306,12 +328,16 @@ fn end_of(letters: &[char], begin: usize, is_tick: bool) -> usize {
 /// Takes off what stands before the program, and looks into what another one is told to run.
 fn unwrap(mut line: Line, reach: Reach, depth: usize, found: &mut Vec<Line>) {
     let is_everywhere = reach == Reach::Everywhere;
-    leave_out_what_starts_it(&mut line.words, is_everywhere);
+    let sets = leave_out_what_starts_it(&mut line.words, is_everywhere);
+    if is_everywhere {
+        line.sets = sets;
+    }
     let words = &line.words;
     let name = name_of(words);
-    if words.is_empty() && line.into.is_empty() {
+    if words.is_empty() && line.into.is_empty() && line.sets.is_empty() {
         return;
     }
+    let begin = found.len();
     let small: Vec<_> = words.iter().map(|it| it.to_lowercase()).collect();
     let after = |is_it: &dyn Fn(&str) -> bool| {
         small
@@ -370,11 +396,14 @@ fn unwrap(mut line: Line, reach: Reach, depth: usize, found: &mut Vec<Line>) {
             }
         }
     }
+    for inner in &mut found[begin..] {
+        inner.pipe = line.pipe;
+    }
     found.push(line);
 }
 
-/// Takes away what only starts another command: `sudo -u kim`, `env A=1`, `caffeinate -d`.
-fn leave_out_what_starts_it(words: &mut Vec<String>, is_everywhere: bool) {
+/// Takes away what only starts another command: `sudo -u kim`, `env A=1`, `caffeinate -d`. Gives back the values that it sets.
+fn leave_out_what_starts_it(words: &mut Vec<String>, is_everywhere: bool) -> Vec<String> {
     const BEFORE: [&str; 26] = [
         "sudo",
         "doas",
@@ -407,13 +436,15 @@ fn leave_out_what_starts_it(words: &mut Vec<String>, is_everywhere: bool) {
     const WITH_VALUE: [&str; 14] = [
         "-u", "-g", "-h", "-p", "-C", "-T", "-n", "-I", "-L", "-P", "-d", "-s", "-E", "--user",
     ];
+    let mut sets = Vec::new();
     while let Some(first) = words.first() {
         let is_setting = first.split_once('=').is_some_and(|(name, _)| {
             !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
         });
         let name = name_of(words);
         if is_setting || first.is_empty() {
-            words.remove(0);
+            let set = words.remove(0);
+            sets.extend(is_setting.then_some(set));
             continue;
         }
         let starts_one = BEFORE.contains(&name.as_str())
@@ -442,4 +473,5 @@ fn leave_out_what_starts_it(words: &mut Vec<String>, is_everywhere: bool) {
             words.remove(0);
         }
     }
+    sets
 }
