@@ -205,6 +205,14 @@ fn asks(words: &[&str]) -> bool {
                 "you",
                 "get" | "take",
                 "the" | "your",
+                "decisions"
+            ]
+            | [
+                "where",
+                "do",
+                "you",
+                "get" | "take",
+                "the" | "your",
                 "decisions",
                 "from"
             ]

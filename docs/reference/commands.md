@@ -1308,7 +1308,7 @@ needs an AI, and no AI hears them.
 | `[use] AI only`, `only \| just use AI`, `use only AI \| only the AI \| just the AI \| the AI alone`, `let the AI decide`, `back to AI only` | "AI only" from now on |
 | `turn \| switch off the decisions`, `disable \| stop using \| don't use the decisions`, `no decisions` | "AI only", too. Instead of `the decisions` the name of a way with decisions counts as well |
 | `[use] AI only as \| like before`, `use only AI as before` | "AI only, as before" |
-| `[use] decisions first`, `use AI and decisions`, `use AI with decisions`, `AI + Decisions`, `use the decisions`, `use a decision model`, `turn \| switch on \| enable the decisions`, `switch to decisions` | "Decisions first" |
+| `[use] decisions first`, `use AI and decisions`, `use AI with decisions`, `AI + Decisions`, `AI plus decisions`, `use the decisions`, `use a decision model`, `turn \| switch on \| enable the decisions`, `switch to decisions` | "Decisions first" |
 | `[use] AI and decisions together`, `[use] AI and decisions at the same time` | "AI and decisions together" |
 | `[use] sort first` | "Sort first" |
 | `[use] WAY with SOURCE`, `decide with SOURCE` | Both at once: "use sort first with Gemini". Without a way it is "Decisions first" |

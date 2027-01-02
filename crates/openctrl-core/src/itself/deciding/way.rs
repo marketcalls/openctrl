@@ -115,8 +115,8 @@ fn chosen(words: &[&str]) -> Option<Named> {
         return Some((way, verb == Some(true)));
     }
     let way = match name {
-        // "AI + Decisions", as the window has it. The sign is no word.
-        ["ai", "decisions"] => Deciding::DecisionsFirst,
+        // "AI + Decisions", as the window has it. The sign is no word, and some say it.
+        ["ai", "decisions"] | ["ai", "plus", "decisions"] => Deciding::DecisionsFirst,
         _ => verb.and_then(|_| said_otherwise(name, words))?,
     };
     Some((way, false))
