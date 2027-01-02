@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 use windows::Win32::Media::MediaFoundation::{
-    IMFMediaType, IMFSample, IMFSourceReader, MF_E_INVALIDSTREAMNUMBER,
+    IMFMediaSource, IMFMediaType, IMFSample, IMFSourceReader, MF_E_INVALIDSTREAMNUMBER,
     MF_MT_AUDIO_BITS_PER_SAMPLE, MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND,
     MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_MINIMUM_DISPLAY_APERTURE,
     MF_MT_SUBTYPE, MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_YUV_MATRIX, MF_PD_DURATION,
@@ -23,7 +23,7 @@ use windows::Win32::Media::MediaFoundation::{
     MFVideoTransferMatrix_BT709, MFVideoTransferMatrix_BT2020_10, MFVideoTransferMatrix_BT2020_12,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
-use windows::core::GUID;
+use windows::core::{GUID, Interface};
 
 /// No usual file has more. Only so that a broken one cannot keep openctrl busy.
 const MOST_STREAMS: u32 = 64;
@@ -68,6 +68,7 @@ impl Source {
                 _ => {}
             }
         }
+        sounds.sort_by_key(|it| run.number_in_file(it.0));
         let (picture, kind) = picture.ok_or(Trouble::Unreadable)?;
         let (length, rate) = run.length_and_rate(picture, &kind)?;
         // The first picture says how large it really is, and that it can be read at all.
@@ -171,6 +172,21 @@ impl Run {
             }
         }
         all
+    }
+
+    /// What the file itself calls this one.
+    fn number_in_file(&self, stream: u32) -> Option<u32> {
+        let all = MF_SOURCE_READER_MEDIASOURCE.0 as u32;
+        let (mut place, mut found) = (std::ptr::null_mut(), None);
+        // SAFETY: the system writes an object of this type to the place.
+        unsafe {
+            let wanted = GUID::zeroed();
+            (self.reader.GetServiceForStream(all, &wanted, &IMFMediaSource::IID, &mut place)).ok()?;
+            let source = (!place.is_null()).then(|| IMFMediaSource::from_raw(place))?;
+            let about = source.CreatePresentationDescriptor().ok()?;
+            about.GetStreamDescriptorByIndex(stream, &mut Default::default(), &mut found).ok()?;
+            found?.GetStreamIdentifier().ok()
+        }
     }
 
     /// Reads only this one.
@@ -497,3 +513,6 @@ impl Iterator for Sounds {
         next
     }
 }
+
+#[cfg(test)]
+mod ask;
