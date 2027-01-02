@@ -725,6 +725,67 @@ fn tell_short(file: &Path) {
     }
 }
 
+/// Only for trying. Moves a piece to many places around the end of a block, and says at which of them Windows loses the rest.
+#[test]
+#[ignore = "only for trying"]
+fn ask_where_a_piece_may_lie() {
+    const BLOCK: usize = 512 * 1_024;
+    let folder = Folder::new();
+    let file = folder.file("crash.mp4");
+    let it = writer(&file, &format(SIZE, &[1, 2], Pace::Patient)).unwrap();
+    for index in 0..8 * RATE_OF_PICTURES {
+        let (from, to) = (time_of(index), time_of(index + 1));
+        it.picture(numbered(index, SIZE)).unwrap();
+        it.sound(0, &tone(440.0, 1, from, to - from)).unwrap();
+        it.sound(1, &tone(440.0, 2, from, to - from)).unwrap();
+    }
+    thread::sleep(Duration::from_secs(3));
+    let all = fs::read(&file).unwrap();
+    let (mut moofs, mut at) = (Vec::new(), 0);
+    while at + 8 <= all.len() {
+        let size = u32::from_be_bytes(all[at..at + 4].try_into().unwrap()) as usize;
+        if &all[at + 4..at + 8] == b"moof" {
+            moofs.push((at, size));
+        }
+        at += size;
+    }
+    let (third, head) = moofs[2];
+    println!("ASK place: {} bytes, pieces {moofs:?}", all.len());
+    let moved = folder.file("moved.mp4");
+    let free = |into: &mut Vec<u8>, until: usize| {
+        let size = until - into.len();
+        into.extend((size as u32).to_be_bytes());
+        into.extend(b"free");
+        into.resize(until, 0);
+    };
+    // Where the head begins, and where something empty before it begins if it is not the one that fills everything.
+    let length = |begins: usize, between: Option<usize>| {
+        let mut bytes = all[..third].to_vec();
+        if let Some(between) = between {
+            free(&mut bytes, between);
+        }
+        free(&mut bytes, begins);
+        bytes.extend(&all[third..]);
+        fs::write(&moved, bytes).unwrap();
+        Reader::open(&moved).map(|it| it.about().length.as_millis())
+    };
+    println!("ASK RESULT place: far away {:?}", length(BLOCK / 2, None));
+    for block in [1, 2, 3, 4, 7, 16] {
+        let end = block * BLOCK;
+        let near = [0, 1, 4, 7, 8, 9, 16, 100, 1_000];
+        let past = [-1, 0, 1, 4, 7, 8, 9, 16, 100];
+        let past = past.map(|it| (head as i64 + it) as usize);
+        let told = |left: &usize| (*left, length(end - left, None).unwrap_or(0));
+        let near: Vec<_> = near.iter().chain(&past).map(told).collect();
+        println!(
+            "ASK RESULT place: block {block}, head of {head} bytes begins before its end {near:?}"
+        );
+        let told = |left: usize| (left, length(end + 2_000, Some(end - left)).unwrap_or(0));
+        let empty: Vec<_> = (0..10).map(told).collect();
+        println!("ASK RESULT place: block {block}, only the name of an empty one {empty:?}");
+    }
+}
+
 /// Only for trying. One file that a crash has left, read again and again by several at once.
 #[test]
 #[ignore = "only for trying"]
@@ -773,7 +834,7 @@ fn ask_what_waits_on_a_busy_computer() {
     thread::scope(|scope| {
         for _ in 0..3 {
             scope.spawn(|| {
-                while began.elapsed() < Duration::from_secs(540) {
+                while began.elapsed() < Duration::from_secs(600) {
                     let one = std::panic::catch_unwind(a_crash_leaves_what_was_recorded);
                     println!("ASK RESULT crash: {}", one.is_ok());
                 }
