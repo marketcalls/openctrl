@@ -8,6 +8,7 @@ mod early;
 mod filming;
 pub mod numbers;
 mod opening;
+mod stopping;
 pub mod taking;
 
 use crate::ending::{answer, hint, problem, with_what_waits};
@@ -458,6 +459,9 @@ impl<S: System> Engine for LocalEngine<S> {
         let mut task = lock(&self.task);
         if action == Action::Stop {
             task.next.clear();
+            if let Some(stopped) = task.stops_what_has_just_ended() {
+                return task.show(only_says(stopped));
+            }
         }
         // Whatever comes next, the same button never counts twice.
         match (std::mem::take(&mut task.now), action) {
@@ -589,7 +593,7 @@ impl<S: System> Engine for LocalEngine<S> {
     fn add(&self, wish: &Wish) -> bool {
         match wish.short() {
             Some(Short::Stop) => {
-                self.press(Action::Stop); // if it has just ended by itself, that is what they wanted, too
+                self.press(Action::Stop); // also if it has just ended by itself: then that is what they wanted, too
                 return true;
             }
             Some(Short::Afresh) if self.is_working() => {
@@ -948,27 +952,6 @@ impl Task {
             }
         };
         Begun::Says(says.into())
-    }
-
-    fn has_agent(&self) -> bool {
-        let mut agents = self.agents.values();
-        agents.any(|agent| agent.is_within(AGENT_THINKS))
-    }
-
-    /// All of them, if one may be about to go on: nobody can tell which one the person means. Gives back what to say then.
-    fn stops_the_agents(&mut self) -> Option<String> {
-        if !self.has_agent() {
-            return None;
-        }
-        self.agents_stopped = Some(Instant::now());
-        let agents = std::mem::take(&mut self.agents).into_values();
-        let mut names: Vec<_> = agents.map(|agent| agent.name).collect();
-        names.sort_unstable();
-        names.dedup();
-        Some(match &names[..] {
-            [name] => format!("Stopped. {name} does nothing more until you allow it"),
-            _ => "Stopped. Your coding agents do nothing more until you allow them".into(),
-        })
     }
 
     /// "Pause the music", and then "continue". A task that stopped long before stays as it is.

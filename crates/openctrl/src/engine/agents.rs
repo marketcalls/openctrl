@@ -1291,6 +1291,38 @@ mod tests {
         assert!(desk.engine.has_agent());
     }
 
+    /// The bar showed that the agent works when they began to speak, or while their hand went to the button. Its last step ended meanwhile,
+    /// and then "stop" is still for the agent, which goes on thinking.
+    #[test]
+    fn a_stop_right_after_the_last_step_reaches_the_agent() {
+        let mut desk = Desk::allowed();
+        let says = |word: &'static str| {
+            move |desk: &Desk| assert!(desk.engine.add(&Wish::spoken(word, None)), "{word}")
+        };
+        let ways: [Box<dyn Fn(&Desk)>; 4] = [
+            Box::new(|desk| desk.engine.press(Action::Stop)),
+            Box::new(says("stop")),
+            Box::new(says("रुको")),
+            Box::new(says("நிறுத்து")),
+        ];
+        for (times, stops) in ways.iter().enumerate() {
+            desk.presses_once();
+            stops(&desk);
+            assert!(!desk.engine.has_agent(), "the agent goes on");
+            let Scene::Done { text, .. } = desk.next() else {
+                panic!("nobody hears that it has stopped")
+            };
+            let stopped = "Stopped. A coding agent does nothing more until you allow it";
+            assert_eq!(text, stopped);
+            let call = desk.call(steps([press()]));
+            assert_eq!(desk.asks(), GO_ON);
+            assert_eq!(desk.pressed(), 2 * times + 1);
+            desk.engine.press(Action::Choose(0));
+            assert!(!call.join().unwrap().failed);
+            assert!(matches!(desk.next(), Scene::Done { .. }));
+        }
+    }
+
     /// Whoever says no to that has said the last word.
     #[test]
     fn after_stop_and_a_no_the_agent_does_not_ask_again() {
