@@ -1,6 +1,7 @@
 //! Tests that the pages in `docs` say what the code does. People and coding agents work with them without looking at the code.
 
 use crate::preset::Way;
+use crate::safety::{Slides, slides_ordered};
 use crate::settings::Settings;
 use crate::steps;
 use serde_json::{Value, json};
@@ -107,6 +108,32 @@ fn every_example_of_the_settings_file_is_read_without_damage() {
         complete += usize::from(names(&whole) == names(&first));
     }
     assert_eq!(complete, 1);
+}
+
+/// People say these sentences as they stand there. Each has to count as an order, or the AI may answer with an outline, and a page that was
+/// read before could hold the slides back.
+#[test]
+fn every_sentence_of_the_page_about_presentations_orders_slides() {
+    let text = page("guide/presentations.md");
+    for (heading, ordered) in [
+        ("## Make one", Slides::Makes),
+        ("## Change it", Slides::Changes),
+    ] {
+        let sentences = quoted(&text, heading);
+        assert!(sentences.len() > 6, "{heading}");
+        for said in sentences {
+            assert_eq!(slides_ordered(&said), ordered, "{said}");
+        }
+    }
+}
+
+/// The words in quotes at the beginning of the rows of the first table below this heading.
+fn quoted(text: &str, heading: &str) -> Vec<String> {
+    let start = text.find(&format!("\n{heading}\n")).expect(heading);
+    let lines = text[start..].lines().skip_while(|it| !it.starts_with('|'));
+    let table = lines.take_while(|it| it.starts_with('|'));
+    let said = |line: &str| Some(line.strip_prefix("| \"")?.split('"').next()?.to_owned());
+    table.filter_map(said).collect()
 }
 
 #[test]

@@ -18,7 +18,7 @@ const ADDS: &str = "add, insert, put, include, append";
 const CHANGES: &str = "change, edit, update, improve, rework, redo, revise, rewrite, shorten, extend, expand, translate, correct, \
                        fix, simplify, polish, finish, complete, reorder";
 /// What is only meant for slides. "Delete the presentation" is about the file.
-const SORTS: &str = "delete, remove, duplicate, split, merge, swap, move, replace";
+const SORTS: &str = "delete, remove, take out, take away, get rid of, drop, duplicate, split, merge, swap, move, replace";
 /// What is done to something that stands on a slide, besides what is above.
 const WORKS: &str =
     "enlarge, resize, increase, decrease, reduce, crop, paste, place, center, align, set";
@@ -170,7 +170,8 @@ impl Request {
 
     fn changes_slides(&self, at: usize) -> Option<Said> {
         let length = [CHANGES, ADDS, SORTS, TURNS, WORKS, MAKES].iter();
-        let length = length.filter_map(|verbs| self.verb_of(at, verbs)).next()?;
+        let mut length = length.filter_map(|verbs| self.verb_of(at, verbs));
+        let length = (length.next()).or_else(|| self.takes_one_out(at).then_some(1))?;
         let wish = self.is_wanted(at, length)?;
         let next = at + length;
         if wish == Wish::Forbidden {
@@ -181,6 +182,7 @@ impl Request {
         let changes = self.changes_them(at, next)
             || self.turns_into_slides(at, next)
             || self.works_on_slides(at, next)
+            || self.takes_one_out(at)
             || self.is_on_a_slide(at);
         changes.then_some(match wish {
             Wish::Told => Said::Told,
@@ -202,6 +204,18 @@ impl Request {
         is_one_of(CHANGES) && !goes_on
             || is_one_of(ADDS) && slides.is_single && slides.is_new
             || is_one_of(SORTS) && slides.is_single && !goes_on
+    }
+
+    /// "Take slide 4 out", "take the last slide away". Not "take slide 4 out of the printer".
+    fn takes_one_out(&self, verb: usize) -> bool {
+        let Some(slides) = self.slides_at(verb + 1).filter(|it| it.is_single) else {
+            return false;
+        };
+        let out = slides.end + 1;
+        let goes_on = self.after(out) == "of";
+        self.text(verb) == "take"
+            && is_in("out away", self.text(out))
+            && (!goes_on || self.slides_at(out + 2).is_some())
     }
 
     /// The words behind the verb that are said in one breath with it, and to the same ears. Not in "write down what he says in the
