@@ -482,7 +482,7 @@ If a long page is not complete, you get what there is, with one of these:
 | `No microphone is connected`, `No camera is connected` | It records without it, and the sign says so |
 | `The disk is nearly full. Make some room on it and try again` | 1 GB has to stay free |
 | `The computer is too busy to record now. Close something and say it again.` | |
-| `Windows does not let openctrl use the camera. In the settings of Windows, under Privacy and Camera, switch on “Camera access” and “Let desktop apps access your camera”` | |
+| `Windows does not let openctrl use the camera. In the settings of Windows, under Privacy and Camera, switch on the camera for this device, then for apps, and then for desktop apps` | Each of the three switches can be moved only when those above it are on |
 | `This edition of Windows comes without its part for videos.` | The message goes on with where to add the Media Feature Pack |
 
 | On the sign | Meaning |

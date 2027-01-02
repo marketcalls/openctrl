@@ -5,8 +5,10 @@ use super::super::input::{Button, Event, clicks};
 use super::super::person::reached;
 use super::super::post::post;
 use super::super::stop::StopWatch;
+use super::super::stop::tests::dawdle;
 use super::*;
 use crate::person::{did, last_click_into};
+use crate::{Press, last_press};
 use openctrl_core::hands::PersonDid;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
@@ -99,10 +101,12 @@ fn a_hand_that_moves_the_mouse_changes_no_click_and_pauses_nothing() {
     let signal = Signal::default();
     let watch = StopWatch::for_task(signal.clone()).unwrap();
     let hand = Hand::moves();
-    let look = bench.windows.look(true).unwrap();
-    let send = control(&look, Role::Button, "Send").place;
-    let (x, y) = (send.x + send.width / 2.0, send.y + send.height / 2.0);
     for how in [Click::Once; 3] {
+        // A task waits and takes a new picture after each click, too. In the one before it, "Send" has no frame of the keyboard yet.
+        bench.windows.settle(LONG);
+        let look = bench.windows.look(true).unwrap();
+        let send = control(&look, Role::Button, "Send").place;
+        let (x, y) = (send.x + send.width / 2.0, send.y + send.height / 2.0);
         let click = Action::ClickAt { x, y, how };
         let began = Instant::now();
         let done = bench.run_until(&look, click, &signal);
@@ -112,6 +116,7 @@ fn a_hand_that_moves_the_mouse_changes_no_click_and_pauses_nothing() {
         let pressed = others.iter().filter(|it| it.starts_with("pressed"));
         assert_eq!(pressed.count(), 0, "{others:?}");
     }
+    let look = bench.look();
     let name = id(&look, Role::TextField, "Name");
     let typed = Action::Type(name, "Hello".into());
     assert_eq!(bench.run_until(&look, typed, &signal), Ok(None));
@@ -125,13 +130,14 @@ fn a_hand_that_moves_the_mouse_changes_no_click_and_pauses_nothing() {
     assert_eq!(did(), PersonDid::default());
 }
 
-/// Whether what the person does can come in between a movement of openctrl and its press, is for Windows to say. So this prints how far
-/// the presses were from their place, while a task is watched and nobody waits for the hand. The guide must not promise more than that.
+/// Windows lets a movement of the person come in between a movement of openctrl and its press only while it asks a program that watches
+/// the mouse. So openctrl does not watch it then. Here nobody waits for the hand, and the watcher is slow, as on a busy computer.
 #[test]
 #[ignore = "needs a screen"]
-fn a_press_arrives_while_the_mouse_moves_and_this_prints_how_far_from_its_place() {
+fn a_press_lands_at_its_place_while_the_mouse_moves() {
     let mut bench = Bench::new();
     let _watch = StopWatch::for_task(Signal::default()).unwrap();
+    let _slow = dawdle(Duration::from_millis(5));
     let look = bench.windows.look(true).unwrap();
     let free = control(&look, Role::Text, "Waiting").place;
     let scale = system::scale(bench.handle);
@@ -145,6 +151,8 @@ fn a_press_arrives_while_the_mouse_moves_and_this_prints_how_far_from_its_place(
         let mut off = Vec::new();
         for _ in 0..100 {
             post(&clicks(Button::Left, place, 1)).unwrap();
+            // Nobody watched, and still no program can answer a question of openctrl this way.
+            assert_eq!(last_press(), Press::Program);
             let others = bench.expect("up window");
             let at = others.iter().find_map(|it| {
                 let (x, y) = it.strip_prefix("at ")?.split_once(' ')?;
@@ -159,6 +167,7 @@ fn a_press_arrives_while_the_mouse_moves_and_this_prints_how_far_from_its_place(
         println!(
             "{how}: {beside} of 100 presses beside their place, the farthest by {farthest} pixels"
         );
+        assert_eq!(beside, 0, "{how}");
     }
 }
 
