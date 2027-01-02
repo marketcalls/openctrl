@@ -287,7 +287,12 @@ No key is pressed for a presentation, so no rule about buttons sees it. `task/sl
   (`indian/sounds.rs`). The names come from the system (`Presenter::names_of_apps`), and no list of them stands in the code. "P p t" and
   "present station", as speech to text writes them, count as well (`safety/slides/heard.rs`).
 
-What was hidden from the AI goes into the file only if the person gave it, or if it stood in this presentation before.
+What was hidden from the AI goes into the file only if the person gave it, or if it stood in this presentation before. What it was is kept
+along with the slides (`Presentation::private`), because on a slide nothing says any more that "tulip" is a password. Every later task
+gives it to its `Masker` before the AI reads the slides, and before it sees the window that shows them.
+
+A change names slides by their numbers. So `Shelf` keeps how the AI saw them last. If the person has changed them through openctrl since,
+nothing is done, and the AI gets the new ones.
 
 ### The first risky step, and every one after it
 

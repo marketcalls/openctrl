@@ -1144,6 +1144,7 @@ What it can do in place of a step that was left out:
 | `"{wished}" is not here or shows no presentations. Tell the person which app it is.` | Behind it, if another app was named |
 | `done. This is "{name}", with {n} slides and the look "{look}":` | Reading |
 | `Somebody has worked on the file since, and that does not stand here. Look at it in its app if it matters.` | Behind the slides, after reading |
+| `Nothing was changed, because somebody else has changed this presentation since you last saw it, and its slides have other numbers or other words now. Send what is still to be changed once more, with the numbers that stand here. This is "{name}", with {n} slides and the look "{look}":` | With all slides behind it. The person may have said "take out slide 2" in the meantime |
 | `This presentation cannot be read.` | What openctrl kept of it is damaged |
 | `done. It was like this before, so nothing was written.` | |
 | `No app on this computer shows presentations.`, `openctrl stays out of the app that shows presentations.` | Followed by where it is saved, and that the person has to hear that |

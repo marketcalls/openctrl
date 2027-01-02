@@ -1107,7 +1107,8 @@ impl Run<'_, '_> {
         let words = self.memory.told.words.as_deref().unwrap_or_default();
         if !words.contains(text.trim()) {
             let look = self.shown.look.clone();
-            self.has_read_in(&look);
+            let slides = self.own_slides(&look);
+            self.has_read_in(&look, slides.as_ref());
         }
         let mut hash = DefaultHasher::new();
         text.hash(&mut hash);

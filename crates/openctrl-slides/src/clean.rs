@@ -8,6 +8,7 @@ pub fn presentation(presentation: &Presentation) -> Presentation {
         name: text(&presentation.name).replace('\n', " "),
         look: presentation.look,
         slides: presentation.slides.iter().cloned().map(slide).collect(),
+        private: presentation.private.clone(),
     }
 }
 

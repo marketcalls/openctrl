@@ -86,24 +86,25 @@ impl Run<'_, '_> {
         })
     }
 
-    /// Whoever reads what openctrl wrote onto slides itself reads no text of somebody else, as long as nobody has changed the file. For
-    /// everything but slides it counts like any other text, because an AI may have got it from a page.
-    pub(in crate::task) fn shows_own_slides(&mut self, look: &Look) -> bool {
-        let (Some(presenter), Some(window)) = (self.worker.presenter, &look.window) else {
-            return false;
-        };
+    /// The presentation of openctrl that stands in front, before anything of it goes to an AI. What was hidden in it is hidden again.
+    pub(in crate::task) fn own_slides(&mut self, look: &Look) -> Option<Kept> {
+        let (presenter, window) = (self.worker.presenter?, look.window.as_ref()?);
         let apps = Apps::of(Some(presenter));
         if !apps.have(&window.app) {
-            return false;
+            return None;
         }
-        let all = presenter.kept();
-        let Some(kept) = shown_in(window, &all, &apps).filter(|it| it.is_untouched) else {
-            return false;
-        };
-        if !self.memory.told.read_others {
+        let kept = shown_in(window, &presenter.kept(), &apps)?.clone();
+        self.memory.masker.knows(&kept.presentation.private);
+        Some(kept)
+    }
+
+    /// Whoever reads what openctrl wrote onto slides itself reads no text of somebody else, as long as nobody has changed the file. For
+    /// everything but slides it counts like any other text, because an AI may have got it from a page.
+    pub(in crate::task) fn has_read_slides(&mut self, kept: &Kept) -> bool {
+        if kept.is_untouched && !self.memory.told.read_others {
             self.memory.shelf.in_front = Some(kept.file.clone());
         }
-        true
+        kept.is_untouched
     }
 }
 

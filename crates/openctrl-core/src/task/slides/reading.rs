@@ -11,6 +11,19 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 impl Run<'_, '_> {
     pub(super) fn reads(&mut self, presenter: &dyn Presenter, kept: &Kept) -> Tried {
+        let told = self.what_stands_in(presenter, kept)?;
+        let changed = if kept.is_untouched { "" } else { SOMEBODY_ELSE };
+        did(format!("done. {told}{changed}"))
+    }
+
+    /// Instead of a change whose numbers may mean other slides by now.
+    pub(super) fn shows_the_new_ones(&mut self, presenter: &dyn Presenter, kept: &Kept) -> Tried {
+        let told = self.what_stands_in(presenter, kept)?;
+        Err(format!("{CHANGED_SINCE} {told}"))
+    }
+
+    /// From now on the AI knows it like this.
+    fn what_stands_in(&mut self, presenter: &dyn Presenter, kept: &Kept) -> Result<String, String> {
         let is_own = self.memory.shelf.at(&kept.file).is_some();
         if !is_own {
             // Whoever may change it before reading it may do so afterwards, whatever else the task reads until then.
@@ -21,6 +34,7 @@ impl Run<'_, '_> {
             self.memory.told.has_read_none_of_others(None);
         }
         let masker = &mut self.memory.masker;
+        masker.knows(&kept.presentation.private);
         let name = page::quote(name_of(&kept.file), page::NAME, masker);
         let presentation = &kept.presentation;
         // What is private is often clear only from what stands beside it. Once it is known, it is hidden everywhere.
@@ -36,14 +50,14 @@ impl Run<'_, '_> {
         let mut hash = DefaultHasher::new();
         (&name, &part).hash(&mut hash);
         self.memory.learned |= self.memory.read.insert(hash.finish());
+        self.memory.shelf.sees(&kept.file, presentation);
         let told = format!(
-            "done. This is {name}, with {} and the look \"{}\":\n{}\n{rest}",
+            "This is {name}, with {} and the look \"{}\":\n{}\n{rest}",
             slides(presentation.slides.len()),
             presentation.look.word(),
             page::lines(&part, usize::MAX)
         );
-        let changed = if kept.is_untouched { "" } else { SOMEBODY_ELSE };
-        did(format!("{}{changed}", told.trim_end()))
+        Ok(told.trim_end().to_owned())
     }
 }
 
@@ -84,4 +98,6 @@ fn for_the_ai(slide: &Slide, masker: &mut Masker) -> Result<String, serde_json::
 }
 
 const CANNOT_BE_READ: &str = "This presentation cannot be read.";
+const CHANGED_SINCE: &str = "Nothing was changed, because somebody else has changed this presentation since you last saw it, and its slides have \
+    other numbers or other words now. Send what is still to be changed once more, with the numbers that stand here.";
 const SOMEBODY_ELSE: &str = "\nSomebody has worked on the file since, and that does not stand here. Look at it in its app if it matters.";

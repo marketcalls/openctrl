@@ -232,6 +232,7 @@ mod tests {
                 title: "Water runs".into(),
                 ..Slide::default()
             }],
+            ..Presentation::default()
         }
     }
 

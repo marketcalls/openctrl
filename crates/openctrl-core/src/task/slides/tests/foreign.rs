@@ -122,6 +122,55 @@ fn a_private_value_is_filled_in_and_hidden_again() {
     contains(&stage.told_ai(2), "HIDDEN_CARD_1");
 }
 
+/// On the slide nothing says any more that "tulip" is a password. Only the person had said it, in another task.
+#[test]
+fn what_was_hidden_once_stays_hidden_in_every_later_task() {
+    for (words, value, hidden) in [
+        (
+            "the wifi password is tulipriver42",
+            "tulipriver42",
+            "HIDDEN_PASSWORD",
+        ),
+        ("the password is tulip", "tulip", "HIDDEN_PASSWORD"),
+        ("the code for the door is 4711", "4711", "HIDDEN_CODE"),
+        ("my PIN is 4711", "4711", "HIDDEN_CODE"),
+        (
+            "my account number is 12345678",
+            "12345678",
+            "HIDDEN_ACCOUNT",
+        ),
+    ] {
+        let mut slides = titled(1..=2);
+        slides[0].title = hidden.into();
+        slides[1].points = vec!["Network: Garden".into(), hidden.into()];
+        let guests = order(Order::Make(Portion {
+            name: "Guests".into(),
+            slides,
+            ..Portion::default()
+        }));
+        let (mut stage, presents) = desk([
+            says([guests, done("It is open.")]),
+            says([
+                order(change(None, vec![retitles(2, "For you")])),
+                order(Order::Read { name: None }),
+            ]),
+            says([done("It is done.")]),
+        ]);
+        let made = format!("make a presentation for our guests, {words}");
+        stage.play(&made);
+        next_task(&mut stage, "write \"For you\" above slide 2", &made, 60);
+        let file = presents.kept.borrow()[0].presentation.clone();
+        assert_eq!(file.slides[0].title, value, "{words}");
+        assert_eq!(file.slides[1].points[1], value, "{words}");
+        // It stands on the screen and on the slides, and the AI sees neither.
+        for request in 0..stage.requests() {
+            let asked = &stage.ai.asked.borrow()[request];
+            assert!(!asked.contains(value), "{words}: {asked}");
+        }
+        contains(&stage.told_ai(2), &format!("{hidden}_1"));
+    }
+}
+
 /// What only the screen shows goes nowhere.
 #[test]
 fn a_private_value_from_the_screen_does_not_get_into_the_slides() {

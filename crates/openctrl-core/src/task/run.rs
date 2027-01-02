@@ -30,6 +30,7 @@ use crate::screen::{
     Control, ControlId, Desktop, Look, Place, Running, Settled, Target, Trouble, Window, WindowId,
     Word,
 };
+use crate::slides::Kept;
 use crate::spoken::joined;
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
@@ -560,9 +561,10 @@ impl<'w, 'a> Run<'w, 'a> {
     }
 
     /// Somebody wrote what stands in the window in front, and mostly nobody knows who.
-    pub(super) fn has_read_in(&mut self, look: &Look) {
+    /// `slides` are those of openctrl that stand there.
+    pub(super) fn has_read_in(&mut self, look: &Look, slides: Option<&Kept>) {
         let place = place_of(&look.front, look.window.as_ref());
-        match self.shows_own_slides(look) {
+        match slides.is_some_and(|kept| self.has_read_slides(kept)) {
             true => self.memory.told.has_read_none_of_others(place),
             false => self.memory.told.has_read(place),
         }
@@ -570,12 +572,13 @@ impl<'w, 'a> Run<'w, 'a> {
 
     /// Adds what happened and what is on the screen to the conversation.
     pub(super) fn tell(&mut self, seen: &Seen) {
+        let slides = self.own_slides(&seen.look);
         let described = page::describe(seen, &mut self.memory.masker);
         let about_picture = self.cover(seen);
         let words = self.memory.told.words.as_deref().unwrap_or_default();
         // Nobody can say who wrote or painted what is in a picture.
         if self.picture.is_some() || page::foreign(&seen.look, words) {
-            self.has_read_in(&seen.look);
+            self.has_read_in(&seen.look, slides.as_ref());
         }
         let memory = &mut self.memory;
         let brief = memory.brief();

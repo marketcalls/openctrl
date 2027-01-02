@@ -90,6 +90,7 @@ impl Texts {
                 title(self.title),
                 title(self.last),
             ],
+            ..Presentation::default()
         }
     }
 }

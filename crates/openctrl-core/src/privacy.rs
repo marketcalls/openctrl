@@ -18,6 +18,7 @@ use find::{Found, Kind, Known};
 use placeholder::Lookalike;
 use plain::Plain;
 use reader::Reader;
+use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
@@ -46,6 +47,27 @@ impl Masked {
 impl fmt::Debug for Masked {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "Masked({} bytes)", self.0.len())
+    }
+}
+
+/// Something private that stands in what openctrl keeps, such as a presentation. What it is, only the words of the person said, and the
+/// next task does not know them. So whoever keeps it gives it to the next [`Masker`].
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Private {
+    kind: Kind,
+    value: String,
+}
+
+impl Private {
+    pub(crate) fn stands_in(&self, text: &str) -> bool {
+        text.contains(&self.value)
+    }
+}
+
+/// Without the value, because this can end up in a log.
+impl fmt::Debug for Private {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "Private({})", self.kind.name())
     }
 }
 
@@ -260,6 +282,27 @@ impl Masker {
             Kind::Card | Kind::Code | Kind::Id | Kind::Account => own.replace(is_gap, ""),
             Kind::Password | Kind::Key | Kind::Text => own,
         })
+    }
+
+    /// What is hidden behind the placeholders in this text, for whoever keeps the text with the values in it.
+    pub(crate) fn private_in(&self, text: &str) -> Vec<Private> {
+        let all = placeholder::all(text, &self.mark.0).into_iter();
+        let hidden = all.filter_map(|it| self.hidden.get(it.number?.1.checked_sub(1)?));
+        hidden
+            .map(|it| Private {
+                kind: it.kind,
+                value: self.own(it).unwrap_or_else(|| it.written.clone()),
+            })
+            .collect()
+    }
+
+    /// From now on it is hidden wherever it stands, also alone and if it is a common word. Nothing of it is ever typed for that.
+    pub(crate) fn knows(&mut self, all: &[Private]) {
+        for private in all {
+            let seen = Plain::new(&private.value);
+            self.known.learn(private.kind, seen.text(), true);
+        }
+        self.known.get_ready();
     }
 
     /// `own` gives the value, if it may be filled in. `write` gets each of them, and whether nothing else stands in the text.

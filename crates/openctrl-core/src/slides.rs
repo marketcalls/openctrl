@@ -10,6 +10,7 @@ mod taken;
 mod tests;
 
 use crate::folder::Folder;
+use crate::privacy::Private;
 use crate::screen::{Running, Signal, Trouble};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -35,13 +36,16 @@ pub const MOST_CHANGES: usize = MOST_SLIDES;
 /// Letters.
 pub const LONGEST_NAME: usize = 100;
 
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Presentation {
     /// It stands at the bottom of the slides, and the file is called like it as far as a file can be.
     pub name: String,
     #[serde(default)]
     pub look: Look,
     pub slides: Vec<Slide>,
+    /// What stands on them and was hidden from the AI. It is no part of the file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub private: Vec<Private>,
 }
 
 /// What the AI wants done with a presentation.
@@ -127,6 +131,7 @@ impl Presentation {
             name: portion.name,
             look: portion.look.unwrap_or_default(),
             slides: portion.slides,
+            ..Presentation::default()
         }
     }
 
@@ -138,6 +143,7 @@ impl Presentation {
             name: self.name.clone(),
             look: portion.look.unwrap_or(self.look),
             slides: slides.collect(),
+            private: self.private.clone(),
         }
         .fits()
     }
@@ -149,6 +155,7 @@ impl Presentation {
             name: self.name.clone(),
             look: self.look,
             slides: change::apply(&self.slides, changes)?,
+            private: self.private.clone(),
         }
         .fits()
     }

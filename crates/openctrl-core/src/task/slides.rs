@@ -20,6 +20,7 @@ use super::words::{self, NAME, short};
 use crate::action::Action;
 use crate::answer::one_number;
 use crate::folder::Folder;
+use crate::privacy::Private;
 use crate::safety::Slides;
 use crate::screen::{Look, Running, Trouble};
 use crate::slides::{
@@ -112,28 +113,37 @@ impl Run<'_, '_> {
             return Ok(Err(why));
         }
         let only_looks = matches!(order, Order::Read { .. });
-        if !only_looks && let Err(why) = self.prepares(&mut order, kept.as_ref(), presenter) {
-            return Ok(Err(why.into()));
-        }
+        let private = match only_looks {
+            true => Vec::new(),
+            false => match self.prepares(&mut order, kept.as_ref(), presenter) {
+                Ok(private) => private,
+                Err(why) => return Ok(Err(why.into())),
+            },
+        };
         match (order, kept) {
-            (Order::Make(portion), _) => self.makes(presenter, portion),
-            (Order::Change(changes), Some(kept)) => self.changes(presenter, &kept, &changes),
+            (Order::Change(_), Some(kept)) if self.memory.shelf.has_seen_another(&kept) => {
+                Ok(self.shows_the_new_ones(presenter, &kept))
+            }
+            (Order::Make(portion), _) => self.makes(presenter, portion, private),
+            (Order::Change(changes), Some(kept)) => {
+                self.changes(presenter, &kept, &changes, private)
+            }
             (Order::Read { .. }, Some(kept)) => Ok(self.reads(presenter, &kept)),
             (_, None) => Ok(Err(NONE.into())),
         }
     }
 
-    /// Whether these slides may be written, with everything in them that was hidden from the AI. An error is the reason for it.
+    /// Whether these slides may be written, with everything in them that was hidden from the AI, and what that is. An error is the reason
+    /// for it.
     fn prepares(
         &self,
         order: &mut Order,
         kept: Option<&Kept>,
         presenter: &dyn Presenter,
-    ) -> Result<(), &'static str> {
+    ) -> Result<Vec<Private>, &'static str> {
         let there = kept.map(|kept| reading::texts(&kept.presentation));
-        if !self.fills_in(order, &there.unwrap_or_default()) {
-            return Err(NOT_FILLED);
-        }
+        let there = there.unwrap_or_default();
+        let private = self.fills_in(order, &there).ok_or(NOT_FILLED)?;
         match (&*order, kept) {
             (Order::Make(portion), _) if !self.may_make(presenter, portion) => {
                 return Err(NOT_ORDERED);
@@ -148,19 +158,22 @@ impl Run<'_, '_> {
                 *picture = Picture::Kept(newest.clone());
             }
         }
-        Ok(())
+        Ok(private)
     }
 
-    /// With the real values instead of their placeholders. `there` stands in the presentation already, and may go on standing in it.
-    fn fills_in(&self, order: &mut Order, there: &str) -> bool {
+    /// With the real values instead of their placeholders. `there` stands in the presentation already, and may go on standing in it. Gives
+    /// back what was hidden, and nothing if a value may not be filled in.
+    fn fills_in(&self, order: &mut Order, there: &str) -> Option<Vec<Private>> {
         let masker = &self.memory.masker;
-        order.texts().into_iter().all(|text| {
-            let filled = match there.is_empty() {
+        let mut private = Vec::new();
+        for text in order.texts() {
+            private.extend(masker.private_in(text));
+            *text = match there.is_empty() {
                 true => masker.fill_in(text),
                 false => masker.fill_in_again(text, there),
-            };
-            filled.map(|filled| *text = filled).is_some()
-        })
+            }?;
+        }
+        Some(private)
     }
 
     /// The one with this name. Some are called the same, and then it is the newest of those.
@@ -184,6 +197,8 @@ impl Run<'_, '_> {
             return Err(NONE.into());
         }
         let masker = &mut self.memory.masker;
+        all.iter()
+            .for_each(|it| masker.knows(&it.presentation.private));
         let names = all.iter().take(MOST_NAMES);
         let names: Vec<_> = names
             .map(|it| page::quote(name_of(&it.file), page::NAME, masker))
@@ -208,7 +223,12 @@ impl Run<'_, '_> {
         ))
     }
 
-    fn makes(&mut self, presenter: &dyn Presenter, portion: Portion) -> Result<Tried, Outcome> {
+    fn makes(
+        &mut self,
+        presenter: &dyn Presenter,
+        portion: Portion,
+        private: Vec<Private>,
+    ) -> Result<Tried, Outcome> {
         let (more, app) = (portion.more, portion.app.clone());
         let stays_closed = portion.stays_closed || self.memory.told.wants_it_closed();
         let known = self.memory.shelf.called(&portion.name);
@@ -228,6 +248,7 @@ impl Run<'_, '_> {
             },
             None => Presentation::new(portion),
         };
+        let whole = remembers(whole, private);
         let written = match self.writes(presenter, &whole, before, more, many)? {
             Ok(written) => written,
             Err(why) => return Ok(Err(why)),
@@ -262,6 +283,7 @@ impl Run<'_, '_> {
         presenter: &dyn Presenter,
         kept: &Kept,
         changes: &Changes,
+        private: Vec<Private>,
     ) -> Result<Tried, Outcome> {
         let whole = match kept.presentation.changed(&changes.all) {
             Ok(whole) => whole,
@@ -287,6 +309,7 @@ impl Run<'_, '_> {
             },
             None => whole,
         };
+        let whole = remembers(whole, private);
         let before = (!is_spared).then(|| kept.clone());
         let written = match self.writes(presenter, &whole, before, grows, many)? {
             Ok(written) => written,
@@ -592,6 +615,18 @@ impl Run<'_, '_> {
 fn is_called(app: &str, wished: &str) -> bool {
     let (app, wished) = (plain_words(app), plain_words(wished));
     wished.iter().all(|word| app.contains(word))
+}
+
+/// With what was hidden in it, as long as it stands there.
+fn remembers(mut presentation: Presentation, new: Vec<Private>) -> Presentation {
+    let texts = format!("{}\n{}", presentation.name, reading::texts(&presentation));
+    for private in new {
+        if !presentation.private.contains(&private) {
+            presentation.private.push(private);
+        }
+    }
+    presentation.private.retain(|it| it.stands_in(&texts));
+    presentation
 }
 
 fn left_as_it_is(many: usize) -> String {

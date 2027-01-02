@@ -102,6 +102,7 @@ fn presentation(name: &str, title: &str) -> Presentation {
                 ..Slide::default()
             },
         ],
+        ..Presentation::default()
     }
 }
 

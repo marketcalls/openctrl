@@ -180,6 +180,7 @@ fn of_slides(slides: Vec<Slide>) -> Presentation {
         name: "Water pollution".into(),
         look: Look::Day,
         slides,
+        ..Presentation::default()
     }
 }
 

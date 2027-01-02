@@ -14,6 +14,7 @@ fn presentation(titles: &[&str]) -> Presentation {
         name: "Water".into(),
         look: Look::Night,
         slides: titles.iter().map(|it| slide(it)).collect(),
+        ..Presentation::default()
     }
 }
 

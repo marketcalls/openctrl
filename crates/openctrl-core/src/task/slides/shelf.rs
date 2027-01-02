@@ -3,7 +3,7 @@
 use crate::Wish;
 use crate::folder::Folder;
 use crate::safety::Slides;
-use crate::slides::{Kept, Order, Presentation};
+use crate::slides::{Kept, Order, Presentation, Slide};
 use crate::spoken::plain_words;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -42,6 +42,8 @@ pub(in crate::task) struct Shelf {
     pub(in crate::task) broke_off: bool,
     /// When this task has written slides. So it may go on with that after a page or a mail.
     written: Option<Instant>,
+    /// Every one that the AI has written or read, with its slides as it saw them last. It names them by their numbers.
+    seen: Vec<(PathBuf, Vec<Slide>)>,
     /// Those that it has read while it was allowed to change them.
     meant: Vec<PathBuf>,
     /// The one that stood in front of the person, before the task read a text of somebody else.
@@ -99,6 +101,17 @@ impl Shelf {
         self.works.last().map(|it| it.file.as_path())
     }
 
+    pub(super) fn sees(&mut self, file: &Path, presentation: &Presentation) {
+        self.seen.retain(|(known, _)| known != file);
+        self.seen.push((file.into(), presentation.slides.clone()));
+    }
+
+    /// Whether somebody else has changed it since, such as the person with a command of their own.
+    pub(super) fn has_seen_another(&self, kept: &Kept) -> bool {
+        let mut seen = self.seen.iter();
+        seen.any(|(file, slides)| *file == kept.file && *slides != kept.presentation.slides)
+    }
+
     pub(super) fn means(&mut self, file: &Path) {
         self.meant.push(file.into());
     }
@@ -120,6 +133,7 @@ impl Shelf {
 
     /// The newest stands at the end.
     pub(super) fn put(&mut self, work: Work) {
+        self.sees(&work.file, &work.presentation);
         self.works.retain(|it| it.file != work.file);
         self.works.push(work);
         self.written = Some(Instant::now());

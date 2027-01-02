@@ -145,6 +145,37 @@ fn what_was_taken_back_can_be_made_again() {
     assert_eq!(presents.titles("Maps"), expected);
 }
 
+/// The person said "take out slide 2" in between. The numbers that the agent has in mind stand for others now.
+#[test]
+fn what_changed_in_between_is_shown_before_anything_else_changes() {
+    let takes_out = |slide| change(None, vec![Change::Remove { slide }]);
+    for reads in [false, true] {
+        let (mut agent, presents) = Agent::new();
+        agent.sends([portion("Water", 1..=4, false)]);
+        if reads {
+            agent.sends([takes_out(4), Order::Read { name: None }]);
+        }
+        let many = presents.titles("Water").len();
+        presents.kept.borrow_mut()[0].presentation.slides.remove(1);
+        let heard = agent.sends([takes_out(3)]);
+        assert!(heard.failed);
+        assert_eq!(presents.titles("Water").len(), many - 1);
+        contains(heard.text.as_str(), "since you last saw it");
+        contains(heard.text.as_str(), "| 2 {\"title\":\"Fact 3\"");
+        // Now it knows them.
+        let heard = agent.sends([takes_out(2)]);
+        assert!(!heard.failed, "{heard:?}");
+        assert!(!presents.titles("Water").contains(&"Fact 3".to_owned()));
+    }
+    // Whoever has seen nothing of it goes by what the person said.
+    let (mut agent, presents) = Agent::new();
+    agent.sends([portion("Water", 1..=4, false)]);
+    agent.visit = Visit::new("Another agent");
+    presents.kept.borrow_mut()[0].presentation.slides.remove(1);
+    assert!(!agent.sends([takes_out(3)]).failed);
+    assert_eq!(presents.titles("Water"), ["Fact 1", "Fact 3"]);
+}
+
 /// Nobody has heard its person, so here only the words of the question count.
 #[test]
 fn an_agent_cannot_have_the_person_asked_about_slides() {

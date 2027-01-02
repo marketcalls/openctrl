@@ -1013,6 +1013,8 @@ Changes slides of a presentation that openctrl made, also an hour or a day later
 - An empty text or an empty list takes away what is there, and `"picture": "none"` the picture.
 - openctrl closes the window that shows the presentation, writes the file and opens it again.
 - If somebody has worked on the file in the meantime, it stays as it is and the new one comes beside it. The answer says so.
+- If the slides were changed through openctrl since you last saw them, nothing happens, and the answer shows you how they are now.
+  Send what is still to be changed once more.
 - A presentation that openctrl did not make is changed in its app, with the other steps.
 
 ### read_slides

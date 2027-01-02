@@ -36,6 +36,7 @@ fn of_slides(slides: Vec<Slide>) -> Presentation {
         name: "Test".into(),
         look: Look::Day,
         slides,
+        ..Presentation::default()
     }
 }
 

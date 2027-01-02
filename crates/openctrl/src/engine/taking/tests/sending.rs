@@ -121,6 +121,7 @@ fn the_picture_that_goes_along_is_the_one_on_the_slide() {
         name: "Water".into(),
         look: Default::default(),
         slides: vec![slide("It runs downhill")],
+        ..Presentation::default()
     };
     command
         .write(&water, None, false, &Signal::default())

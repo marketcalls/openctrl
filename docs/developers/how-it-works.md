@@ -313,6 +313,8 @@ with a new look at the screen.
 written and when, and a `Presenter` does it. What is true of every step beside the screen, such as the bar, the answer for the AI
 and waiting until an app is in front, stands in `task/offscreen.rs` and is shared with the files of software.
 
+- **The name has to stand there.** `slides/shows.rs` looks at the window in front. Only the name of the file in it counts as open. What
+  is in front otherwise, the AI hears, and it has to look.
 - **One file.** Portions with `more` go into the same file, and `Shelf` (`task/slides/shelf.rs`) knows which one. Each portion is
   written at once, with everything before it, so nothing is lost if the next one fails.
 - **Opened once.** After the last portion, or when the task ends early for any reason but Stop and a second no. If no app shows

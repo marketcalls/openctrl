@@ -309,7 +309,7 @@ Switch the daily look off in the settings, on the page "Updates".
 | `settings-damaged.json` | The old settings, if the file could not be read |
 | `learned.json` | [Saved tasks](saved-tasks.md): your words, what was typed, names of buttons |
 | `learned-kept.json` | The same from another version, if this one could not read it |
-| `slides` | The content of the last 20 presentations that openctrl made, with their notes and pictures, and where their files are |
+| `slides` | The content of the last 20 presentations that openctrl made, with their notes and pictures, what on them was hidden from the AI, and where their files are |
 | `spent-today.json` | The day, and how many dollars the AI has cost |
 | `looked-for-updates` | Empty. Only its date counts |
 | `last-spoken-language` | A code such as `ta-IN` |

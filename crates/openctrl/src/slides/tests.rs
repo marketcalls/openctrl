@@ -31,6 +31,7 @@ fn about(name: &str, slides: usize) -> Presentation {
         slides: (1..=slides)
             .map(|it| slide(&format!("Part {it}")))
             .collect(),
+        ..Presentation::default()
     }
 }
 

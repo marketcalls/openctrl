@@ -19,6 +19,7 @@ fn makes(desk: &mut Desk, computer: &Computer, name: &str) -> slides::Deed {
         name: name.into(),
         look: Default::default(),
         slides: vec![slide("It runs downhill")],
+        ..Presentation::default()
     };
     let written = command.write(&presentation, None, false, &Signal::default());
     assert!(written.is_ok());
