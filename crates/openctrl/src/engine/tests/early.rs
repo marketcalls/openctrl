@@ -332,6 +332,9 @@ fn the_ai_is_not_asked_early_for_what_needs_none() {
     *tools.0.call.lock().unwrap() = Some(vec!["Meeting".into()]);
     for words in [
         "scroll down",
+        "make the page smaller",
+        "please stop the music",
+        "what is 12 plus 30",
         "open photo studio",
         "open the web browser",
         "make a",
@@ -558,4 +561,50 @@ fn a_remembered_task_needs_no_ai_and_does_not_open_twice() {
         2,
         "as often as before"
     );
+}
+
+/// An early answer can end with "done" like every other, and nobody has seen then what the press brings up. Whether it was ordered,
+/// the translation tells as well, which comes after that answer.
+#[test]
+fn an_early_done_counts_only_behind_what_was_ordered() {
+    for (words, english, times) in [
+        ("write down the names of today", None, 2),
+        ("open the newest note of today", None, 1),
+        (
+            "zapiši današnja imena odmah",
+            Some("Write down the names of today"),
+            2,
+        ),
+        (
+            "otvori najnoviju bilješku odmah",
+            Some("Open the newest note right now"),
+            1,
+        ),
+    ] {
+        let tools = FakeTools::saying([
+            vec![press(), AiStep::Done("Made it".into())],
+            vec![AiStep::Done("Looked at it".into())],
+        ]);
+        *tools.0.leads_to_a_bill.lock().unwrap() = true;
+        let mut desk = begins(tools.clone());
+        desk.engine.hears(words, true);
+        eventually(|| asked(&tools) == 1);
+        a_while();
+        assert_eq!(pressed(&tools), 0, "{words}");
+        match english {
+            Some(english) => desk.hears_with(words, english),
+            None => desk.hears(words),
+        }
+        let answer = if times == 1 {
+            "Made it"
+        } else {
+            "Looked at it"
+        };
+        assert_eq!(desk.answer(), answer, "{words}");
+        assert_eq!((asked(&tools), pressed(&tools)), (times, 1), "{words}");
+        if times == 2 {
+            let told = tools.0.heard.lock().unwrap().join("\n");
+            assert!(told.contains("that you have not seen"), "{told}");
+        }
+    }
 }

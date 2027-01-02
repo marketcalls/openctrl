@@ -1159,6 +1159,8 @@ pub mod tests {
         pub no_questions: Mutex<bool>,
         /// There is something to pay in the window, and nothing to delete.
         pub has_a_bill: Mutex<bool>,
+        /// The next press brings up another page, with that on it.
+        pub leads_to_a_bill: Mutex<bool>,
         /// Otherwise it is a person.
         pub a_program_presses: Mutex<bool>,
         /// The person presses Stop as soon as something was pressed.
@@ -1720,6 +1722,10 @@ pub mod tests {
             *self.0.pressed.lock().unwrap() += 1;
             let changes = std::mem::take(&mut *self.0.changes.lock().unwrap());
             *self.0.title.lock().unwrap() += &changes;
+            if std::mem::take(&mut *self.0.leads_to_a_bill.lock().unwrap()) {
+                *self.0.title.lock().unwrap() += " and a bill";
+                *self.0.has_a_bill.lock().unwrap() = true;
+            }
             if *self.0.stops.lock().unwrap() {
                 signal.stop();
             }
