@@ -116,14 +116,16 @@ mod desktop {
     use openctrl_core::hands::PersonDid;
     use openctrl_core::safety::{Approved, Rules};
     use openctrl_core::screen::{
-        ControlId, Desktop, InFront, Look, Picture, Settled, Signal, Target, Trouble, WindowId,
-        Word,
+        ControlId, Desktop, InFront, Left, Look, Picture, Settled, Signal, Target, Trouble,
+        WindowId, Word,
     };
     use std::path::Path;
     use std::time::{Duration, Instant};
 
     /// For one look and for one search. Each part of them has a limit of its own, and this holds if one of those does not.
     const LIMIT: Duration = Duration::from_secs(12);
+    /// For a desk that has nothing to do.
+    const AT_REST: Duration = Duration::from_secs(1);
 
     /// Reads the apps on this computer and works in them. Everything happens on a thread of its own.
     pub struct Windows {
@@ -262,6 +264,67 @@ mod desktop {
 
         fn person_left(&mut self) {
             self.session.person_left();
+        }
+
+        /// The desk itself goes on, because everything that it knows belongs to its thread. Not if an app that hangs holds it up,
+        /// or it would hold up the next one as well.
+        fn leaves(&mut self) -> Option<Left> {
+            self.worker
+                .ask(Some(AT_REST), None, super::desk::Desk::ends_the_call)
+                .ok()?;
+            Some(Box::new(self.worker.clone()))
+        }
+
+        fn goes_on_with(&mut self, left: Left) {
+            if let Ok(worker) = left.downcast::<Worker>() {
+                self.worker = *worker;
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::thread;
+
+        /// Any of its notes will do.
+        fn knows(windows: &mut Windows, number: u32) -> bool {
+            let is_it = move |it: &(u32, Option<u64>)| it.0 == number;
+            let known = windows.worker.ask(Some(LIMIT), None, move |desk| {
+                desk.english.iter().any(is_it)
+            });
+            known.expect("the desk answers")
+        }
+
+        /// Every call of a coding agent has a desktop of its own, and comes on a thread of its own.
+        #[test]
+        fn the_next_desktop_knows_what_this_one_knew() {
+            let mut first = Windows::only(std::process::id());
+            let noted = first
+                .worker
+                .ask(Some(LIMIT), None, |desk| desk.english.push((7, None)));
+            assert_eq!(noted, Ok(()));
+            // On a busy computer, a desk at rest can be late as well.
+            let left = (0..20).find_map(|_| first.leaves());
+            let left = left.expect("a desk at rest");
+            drop(first);
+            let next = thread::spawn(move || {
+                let mut next = Windows::only(std::process::id());
+                let before = knows(&mut next, 7);
+                next.goes_on_with(left);
+                (before, knows(&mut next, 7))
+            });
+            assert_eq!(next.join().unwrap(), (false, true));
+        }
+
+        #[test]
+        fn a_desk_that_an_app_holds_up_is_not_left_to_the_next_one() {
+            let mut windows = Windows::only(std::process::id());
+            let late = windows
+                .worker
+                .ask(Some(Duration::ZERO), None, |_| thread::sleep(AT_REST * 10));
+            assert_eq!(late, Err(Silence::Late));
+            assert!(windows.leaves().is_none());
         }
     }
 }

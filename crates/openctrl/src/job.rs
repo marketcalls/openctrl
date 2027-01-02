@@ -919,7 +919,7 @@ pub mod tests {
     use openctrl_core::projects::{Projects, Shown, Workshop};
     use openctrl_core::safety::{Approved, Rules};
     use openctrl_core::screen::{
-        Control, ControlId, InFront, Picture, Place, Role, Running, Settled, Target, Trouble,
+        Control, ControlId, InFront, Left, Picture, Place, Role, Running, Settled, Target, Trouble,
         Window, WindowId, Word,
     };
     use openctrl_core::settings::Settings;
@@ -937,7 +937,11 @@ pub mod tests {
 
     /// A notes app with one button, an AI that says what the test wrote down, and a purse.
     #[derive(Clone, Default)]
-    pub struct FakeTools(pub Arc<Inside>);
+    pub struct FakeTools(
+        pub Arc<Inside>,
+        /// As a desktop: whether it has looked, or goes on with the looks of another one. Before that, a number leads nowhere.
+        bool,
+    );
 
     #[derive(Default)]
     pub struct Inside {
@@ -1310,7 +1314,7 @@ pub mod tests {
             if let Some(computer) = self.0.computer.lock().unwrap().clone() {
                 return Ok(Box::new(computer));
             }
-            Ok(Box::new(self.clone()))
+            Ok(Box::new(FakeTools(self.0.clone(), false)))
         }
 
         fn rules(&self) -> Result<Rules, Problem> {
@@ -1519,6 +1523,7 @@ pub mod tests {
             if *self.0.cannot_look.lock().unwrap() {
                 return Err(Trouble::NoAnswer);
             }
+            self.1 = true;
             thread::sleep(*self.0.looks_for.lock().unwrap());
             let place = |y, width, height| Place {
                 x: 0.0,
@@ -1599,13 +1604,21 @@ pub mod tests {
             })
         }
 
+        fn leaves(&mut self) -> Option<Left> {
+            Some(Box::new(self.1))
+        }
+
+        fn goes_on_with(&mut self, left: Left) {
+            self.1 = *left.downcast().unwrap();
+        }
+
         fn find(&mut self, action: &Action, look: &Look) -> Result<Target, Trouble> {
             let id = match action {
                 Action::Press(id) | Action::Type(id, _) | Action::Key(id, _) => *id,
                 Action::Replace { control, .. } | Action::Select(control, _) => *control,
                 Action::ClickAt { .. } => ControlId(0),
                 Action::Adjust(_) | Action::OpenUrl(_) => return Ok(Target::default()),
-                Action::FocusWindow(_) => {
+                Action::FocusWindow(_) if self.1 => {
                     return Ok(Target {
                         app: app(),
                         window: look.window.clone(),
@@ -1632,6 +1645,9 @@ pub mod tests {
                 }
                 _ => return Err(Trouble::Gone),
             };
+            if !self.1 {
+                return Err(Trouble::Gone);
+            }
             Ok(Target {
                 app: app(),
                 window: look.window.clone(),

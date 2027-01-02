@@ -14,7 +14,7 @@ use openctrl_core::Scene;
 use openctrl_core::agent::{Call, Reply, SHOW, SPEAKS, Wants};
 use openctrl_core::ai::Step;
 use openctrl_core::safety::{ForAgent, Rules};
-use openctrl_core::screen::{Running, Signal, Trouble};
+use openctrl_core::screen::{Left, Running, Signal, Trouble};
 use openctrl_core::steps::{read_step, why_not};
 use openctrl_core::task::{Done, Hands, Heard, Limit, Visit};
 use openctrl_core::touch::Typed;
@@ -69,6 +69,9 @@ pub struct Agents {
     /// By all of them together, for the same reason.
     done: Mutex<Done>,
     last: LastAgent,
+    /// What the desktop of the last call left. Every call has one of its own, and an agent names controls and windows by the numbers from
+    /// its call before. For all agents together, so that a window has the same number for each of them.
+    left: Mutex<Option<Left>>,
     /// Notes what the hands of the person do between two calls. Whoever clicks somewhere while the agent thinks would otherwise get its
     /// next text there.
     between: Idle<Box<dyn Any + Send>>,
@@ -128,6 +131,7 @@ impl Agents {
             stopped: Mutex::default(),
             done: Mutex::default(),
             last,
+            left: Mutex::default(),
             between: Idle::new(AGENT_THINKS),
             show,
             longest: LONGEST,
@@ -390,6 +394,9 @@ impl Agents {
             ..tools.rules()?
         };
         let slides = tools.slides().map(|it| it.begins(self.growing(guest)));
+        if let Some(left) = lock(&self.left).take() {
+            desktop.goes_on_with(left);
+        }
         let mut hands = Hands {
             desktop: &mut *desktop,
             person: face,
@@ -404,6 +411,7 @@ impl Agents {
             Work::Steps(steps) => hands.work(&mut guest.visit, steps),
             Work::Ask(question, choices) => hands.ask(&mut guest.visit, question, choices),
         };
+        *lock(&self.left) = desktop.leaves();
         self.between.keep(watch);
         let name = &guest.name;
         let text = match face.progress().finished() {
@@ -1866,6 +1874,21 @@ mod tests {
         desk.next();
         desk.does(steps([press()]));
         assert_eq!(desk.pressed(), 2);
+    }
+
+    /// Every call has a desktop of its own, and the numbers of the last answer still count in it, also if somebody else worked meanwhile.
+    #[test]
+    fn a_number_counts_in_the_next_call() {
+        let mut desk = Desk::without_questions();
+        let focus = json!({ "do": "focus_window", "window": 1 });
+        desk.does(see());
+        desk.does(steps([press()]));
+        desk.does(steps([focus, press()]));
+        desk.the_other_one_calls();
+        desk.does(see());
+        desk.the_other_one_calls();
+        desk.does(steps([press()]));
+        assert_eq!(desk.pressed(), 3);
     }
 
     /// An agent that was started anew knows nothing of what it did before.
