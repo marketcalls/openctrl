@@ -12,6 +12,7 @@ This page says for each one which tests hold it, so that no release loses it aga
 
 | Order | What exactly | Held by |
 |---|---|---|
+| Hands-free from start to end | At the end of an order, "show it" brings back the window in which it ended. Words said while something ends are not lost | `show_it_brings_back_the_window_of_the_order`, `show_it_brings_back_the_window_of_a_coding_agent`, `the_buttons_at_the_end_are_known_in_hindi_and_tamil`, `who_speaks_while_something_ends_is_heard` |
 | Hands-free from start to end | Every job can be begun, corrected, stopped and finished by voice alone | open |
 | Hands-free from start to end | Every job can be done over MCP alone | open |
 | No confirmations | YOLO mode is the standard, also after an update for everybody who never switched the questions on. In it, openctrl waits for no yes, only an agent that the person has stopped needs one to go on. No number of turns and no price of a single order ends a task that gets on. The limit of a day and the questions of the AI have rows of their own | `nobody_is_asked_for_a_yes_at_first`, `without_safe_mode_nobody_is_asked`, `whoever_wants_no_questions_gets_what_they_ordered_and_nothing_else`, `a_task_that_gets_on_has_no_last_turn`, `no_order_stops_for_what_it_costs_while_the_day_has_room` |
