@@ -238,13 +238,44 @@ mod tests {
     #[ignore = "only for trying"]
     #[expect(deprecated)]
     fn why_it_cannot_be_read() {
-        let picture = window(&[("Hello Sam", 40.0, 30.0), ("Total 482913", 300.0, 200.0)], 14.0);
-        for (level, name) in [(VNRequestTextRecognitionLevel::Accurate, "accurate"), (VNRequestTextRecognitionLevel::Fast, "fast")] {
+        let picture = window(
+            &[("Hello Sam", 40.0, 30.0), ("Total 482913", 300.0, 200.0)],
+            14.0,
+        );
+        use objc2::runtime::{AnyObject, NSObject};
+        use objc2::{ClassType, msg_send};
+        // SAFETY: only asks what this system has.
+        let revisions: Retained<NSObject> =
+            unsafe { msg_send![VNRecognizeTextRequest::class(), supportedRevisions] };
+        println!("TRY revisions {revisions:?}");
+        let has = |revision: usize| -> bool {
+            // SAFETY: only asks whether a number is in it.
+            unsafe { msg_send![&revisions, containsIndex: revision] }
+        };
+        let request = VNRecognizeTextRequest::new();
+        // SAFETY: only asks, and nothing is written for an error.
+        let devices: Option<Retained<NSObject>> = unsafe {
+            msg_send![&request, supportedComputeStageDevicesAndReturnError: std::ptr::null_mut::<*mut AnyObject>()]
+        };
+        println!("TRY devices {devices:?}");
+        for (level, name) in [
+            (VNRequestTextRecognitionLevel::Accurate, "accurate"),
+            (VNRequestTextRecognitionLevel::Fast, "fast"),
+        ] {
             for cpu in [false, true] {
-                for automatic in [true, false] {
+                for (automatic, revision) in
+                    [(true, 0), (false, 0), (false, 1), (false, 2), (true, 3)]
+                {
+                    if revision > 0 && !has(revision) {
+                        continue;
+                    }
                     for again in 0..2 {
                         let begin = Instant::now();
                         let request = VNRecognizeTextRequest::new();
+                        if revision > 0 {
+                            // SAFETY: only sets a number that is one of the allowed ones.
+                            unsafe { request.setRevision(revision) };
+                        }
                         request.setRecognitionLevel(level);
                         request.setUsesLanguageCorrection(false);
                         request.setAutomaticallyDetectsLanguage(automatic);
@@ -256,13 +287,29 @@ mod tests {
                             &NSData::with_bytes(&picture.png),
                             &NSDictionary::new(),
                         );
-                        let requests = NSArray::from_retained_slice(&[Retained::into_super(Retained::into_super(request.clone()))]);
+                        let requests = NSArray::from_retained_slice(&[Retained::into_super(
+                            Retained::into_super(request.clone()),
+                        )]);
                         let done = handler.performRequests_error(&requests);
                         let why = done.as_ref().err().map(|it| {
-                            (it.domain().to_string(), it.code(), it.localizedDescription().to_string(), format!("{:?}", it.userInfo()))
+                            (
+                                it.domain().to_string(),
+                                it.code(),
+                                it.localizedDescription().to_string(),
+                                format!("{:?}", it.userInfo()),
+                            )
                         });
-                        let found: Option<Vec<String>> = request.results().map(|all| all.iter().filter_map(|it| Some(it.topCandidates(1).firstObject()?.string().to_string())).collect());
-                        println!("TRY {name}, cpu {cpu}, automatic {automatic}, try {again}: {why:?}, found {found:?}, {:?}", begin.elapsed());
+                        let found: Option<Vec<String>> = request.results().map(|all| {
+                            all.iter()
+                                .filter_map(|it| {
+                                    Some(it.topCandidates(1).firstObject()?.string().to_string())
+                                })
+                                .collect()
+                        });
+                        println!(
+                            "TRY {name}, cpu {cpu}, automatic {automatic}, revision {revision}, try {again}: {why:?}, found {found:?}, {:?}",
+                            begin.elapsed()
+                        );
                     }
                 }
             }

@@ -243,4 +243,29 @@ mod tests {
         assert_eq!(measure.lines("one three", TEXT, 10.0, 30.0), 2);
         assert_eq!(measure.lines("", TEXT, 10.0, 30.0), 1);
     }
+
+    /// Only for trying.
+    #[test]
+    fn how_wide_parts_are() {
+        let measure = Measure::new(&Letters::new());
+        let drawn = |text: &str| measure.shaped(text.into(), TEXT).lines(10.0, None).longest;
+        for text in [
+            "1",
+            "1\u{fe0f}",
+            "\u{20e3}",
+            "1\u{20e3}",
+            "1\u{fe0f}\u{20e3}",
+            "\u{1f535}",
+            "\u{1f1ee}",
+            "\u{1f1ee}\u{1f1f3}",
+            "\u{1f468}",
+            "\u{1f3fd}",
+        ] {
+            println!(
+                "TRY {text:?}: drawn {}, measured {}",
+                drawn(text),
+                measure.width(text, TEXT, 10.0)
+            );
+        }
+    }
 }

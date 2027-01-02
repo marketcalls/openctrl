@@ -212,6 +212,56 @@ fn the_settings_say_which_page_is_open() {
     assert!(titles.contains(&title(&look)), "{}", title(&look));
 }
 
+#[test]
+#[ignore = "opens the settings of Windows"]
+fn what_the_page_about_the_camera_says() {
+    let opened = open(FRAME, || explorer("ms-settings:privacy-webcam"));
+    let frame = system::thread_and_process(opened.0).1;
+    let app = wait_for(|| Some(system::app_of(opened.0)).filter(|it| *it != frame));
+    let mut windows = Windows::only(app.expect("the frame stays empty"));
+    look_until(&mut windows, |it| title(it).contains("Camera"));
+    thread::sleep(Duration::from_secs(3));
+    let tell = |windows: &mut Windows, when: &str| {
+        let look = windows.look(false).unwrap();
+        println!("TRY {when}: {}", title(&look));
+        for it in &look.controls {
+            println!(
+                "TRY   {:?} {:?} value {:?} enabled {} at {:?}",
+                it.role, it.name, it.value, it.enabled, it.place
+            );
+        }
+        look
+    };
+    let look = tell(&mut windows, "as it is");
+    let all = look
+        .controls
+        .iter()
+        .find(|it| it.name.starts_with("Let apps") || it.name.starts_with("Allow apps"));
+    println!("TRY the switch for all apps: {all:?}");
+    let key =
+        r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam";
+    for (place, state) in [("HKCU", "Allow"), ("HKLM", "Deny"), ("HKLM", "Allow")] {
+        {
+            let key = &format!(r"{place}\{key}");
+            let set = Command::new("reg.exe")
+                .args(["add", key, "/v", "Value", "/t", "REG_SZ", "/d", state, "/f"])
+                .output();
+            println!("TRY {state} {key}: {:?}", set.map(|it| it.status));
+        }
+        thread::sleep(Duration::from_secs(2));
+        explorer("ms-settings:display");
+        look_until(&mut windows, |it| !title(it).contains("Camera"));
+        explorer("ms-settings:privacy-webcam");
+        look_until(&mut windows, |it| title(it).contains("Camera"));
+        thread::sleep(Duration::from_secs(2));
+        tell(&mut windows, &format!("{place} {state}"));
+        println!(
+            "TRY openctrl may: {:?}",
+            crate::film::what_is_there().camera
+        );
+    }
+}
+
 /// Windows puts such an app to sleep when it is closed. It keeps the frame for a while and only hides it.
 #[test]
 #[ignore = "opens the settings of Windows"]

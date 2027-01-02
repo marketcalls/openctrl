@@ -272,3 +272,56 @@ fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
     });
     assert!(is_noticed);
 }
+
+/// Only for trying.
+#[test]
+#[ignore = "needs a screen"]
+fn where_presses_land() {
+    use super::super::hook::KEEPS;
+    for (what, is_watched, keeps, slow, many) in [
+        ("nobody watches", false, true, 0, 300),
+        ("watched as before", true, true, 0, 300),
+        ("lets go", true, false, 0, 300),
+        ("watched as before, slow", true, true, 5, 100),
+        ("lets go, slow", true, false, 5, 100),
+    ] {
+        let mut bench = Bench::new();
+        let _watch = is_watched.then(|| StopWatch::for_task(Signal::default()).unwrap());
+        let _slow = dawdle(Duration::from_millis(slow));
+        KEEPS.store(keeps, Ordering::SeqCst);
+        let look = bench.windows.look(true).unwrap();
+        let free = control(&look, Role::Text, "Waiting").place;
+        let scale = system::scale(bench.handle);
+        let place = scale.pixel(free.x + free.width / 2.0, free.y + free.height / 2.0);
+        let around =
+            [(30, 0), (-20, 10), (0, 15), (25, -5)].map(|(x, y)| (place.0 + x, place.1 + y));
+        for (how, hand) in [
+            ("like a mouse", Hand::moves()),
+            ("like a pen", Hand::jumps(around.to_vec())),
+        ] {
+            let mut off = std::collections::BTreeMap::<(i32, i32), usize>::new();
+            let mut times = Vec::new();
+            for _ in 0..many {
+                let began = Instant::now();
+                post(&clicks(Button::Left, place, 1)).unwrap();
+                times.push(began.elapsed());
+                let others = bench.expect("up window");
+                let at = others.iter().find_map(|it| {
+                    let (x, y) = it.strip_prefix("at ")?.split_once(' ')?;
+                    Some((x.parse::<i32>().ok()?, y.parse::<i32>().ok()?))
+                });
+                let (x, y) = at.expect("the window tells where it was pressed");
+                *off.entry((x - place.0, y - place.1)).or_default() += 1;
+            }
+            drop(hand);
+            times.sort_unstable();
+            let beside: usize = off.iter().filter(|it| *it.0 != (0, 0)).map(|it| it.1).sum();
+            println!(
+                "TRY {what}, {how}: {beside} of {many} beside, {off:?}, one took {:?} in the middle and {:?} at most",
+                times[times.len() / 2],
+                times[times.len() - 1]
+            );
+        }
+        KEEPS.store(false, Ordering::SeqCst);
+    }
+}
