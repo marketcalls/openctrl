@@ -97,6 +97,8 @@ struct Task {
     next: VecDeque<Next>,
     /// They only said that the last command was wrong. What they say next is what they want instead.
     instead: Option<(SystemTime, Wish)>,
+    /// When they chose how openctrl shall decide while a task ran. Nothing if they have said something else since.
+    chose_beside: Option<SystemTime>,
     /// What they asked for before that.
     before: Vec<Before>,
     /// A task that ended early, with its number. Then a short command came in between, and it can still go on after that.
@@ -929,6 +931,9 @@ impl Task {
         self.over(End::nothing()); // what was done of it follows when it has really ended
         let last = std::mem::take(&mut self.now);
         let no = self.instead.take();
+        if !touch::takes_back(wish.in_english()) {
+            self.chose_beside = None;
+        }
         // Nobody looks at the one before any more, so it must not go on by itself.
         if let Now::Working(buttons) = &last {
             buttons.press(Action::Stop);
@@ -1098,6 +1103,9 @@ impl Task {
     /// Whether they said right before how openctrl shall decide. In the apps, nothing was done then. What a coding agent has done since is
     /// newer.
     fn chose_a_way_last(&self) -> bool {
+        if self.chose_a_way_beside() {
+            return true;
+        }
         let Some(last) = self.before.last().filter(|it| it.is_within(JUST_DONE)) else {
             return false;
         };
@@ -1243,6 +1251,7 @@ fn start<S: System>(
         Meaning::Touch(touch) => {
             let is_about_the_last = touch::takes_back(wish.in_english());
             if is_about_the_last && lock(task).chose_a_way_last() {
+                lock(task).chose_beside = None; // once
                 return worker.work(task, number, Job::chooses_as_before(wish.clone()));
             }
             let (agent, last, before) = match lock(task) {

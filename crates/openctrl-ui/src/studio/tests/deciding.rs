@@ -190,6 +190,33 @@ fn undo_that_is_about_the_choice_and_then_about_the_library(cx: &mut TestAppCont
     assert_eq!(desk.engine.submitted.take(), [""; 0]);
 }
 
+/// The task goes on, and the arrow stays until they say it once more.
+#[gpui::test]
+fn undo_that_is_about_a_choice_beside_a_task_first(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    desk.says("take a picture", cx);
+    desk.engine_shows(picture(), cx);
+    let sheet = |cx: &mut TestAppContext| {
+        desk.studio
+            .update(cx, |studio, cx| studio.on_desk(cx).map(|(_, it)| it))
+            .unwrap()
+    };
+    let empty = sheet(cx);
+    desk.hears("draw an arrow in the middle", cx);
+    let marked = sheet(cx);
+    desk.works(cx);
+    desk.engine.is_about_itself.set(true);
+    desk.hears("use decisions first", cx);
+    assert_eq!(desk.engine.between.take(), ["use decisions first"]);
+    desk.hears("undo that", cx);
+    assert_eq!(desk.engine.between.take(), ["undo that"]);
+    assert!(sheet(cx).looks_like(&marked), "the arrow stays");
+    desk.engine.is_about_itself.set(false);
+    desk.hears("undo that", cx);
+    assert!(sheet(cx).looks_like(&empty), "and now it goes");
+    assert!(desk.engine.added.take().is_empty());
+}
+
 /// Most of it openctrl does alone, and what an AI would have thought meanwhile is paid.
 #[gpui::test]
 fn words_for_a_recording_are_not_told_early(cx: &mut TestAppContext) {

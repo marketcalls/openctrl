@@ -580,6 +580,7 @@ impl Task {
         }
         self.next.clear();
         self.instead = None;
+        self.chose_beside = None;
         self.number += 1;
         self.wish = Some(wish.clone());
         self.show = Some(show);

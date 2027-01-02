@@ -1320,7 +1320,7 @@ needs an AI, and no AI hears them.
 | `use \| take \| keep \| add \| save \| store \| remember the key [that] I [have] [just] copied [for \| from COMPANY]`, `use the COMPANY key I copied`, `use my copied key`, `use the key from \| on the clipboard`, `I [have] [just] copied the key`, `the key I copied` | Tries the key, keeps it, and takes it off the clipboard. `API key` is the same as `key` |
 | `add my \| a [COMPANY] key`, `how do I add a key`, `use \| I have a COMPANY key` | Says how: copy it, and "use the key I copied" |
 | `forget \| remove \| throw away my \| the COMPANY key`, `forget the key for \| of COMPANY` | Deletes it from the key store |
-| `undo that`, right after a way or a source was chosen | The way and the source from before. What was made before that stays: a presentation, a saved picture, and what was last done in the window of a picture or a video. The next "undo that" is about it |
+| `undo that`, right after a way or a source was chosen | The way and the source from before. What was made before that stays: a presentation, a saved picture, and what was last done in the window of a picture or a video. The next "undo that" is about it. The same if you chose while a task ran, also after it has ended, unless you said something else to it since |
 
 - While a task runs, they are no addition to it, and the AI does not hear them. The answer stands below the steps, and what was chosen
   counts from the next order on. A task that waits, because you said "wait", waits on. Only while the task asks something they count
