@@ -1,6 +1,8 @@
 //! The settings window. It shows only what already works.
 
 mod ai;
+mod chats;
+mod safety;
 mod saved;
 mod speech;
 mod updates;
@@ -24,7 +26,6 @@ use gpui::{
     div, point, prelude::FluentBuilder, px, size,
 };
 use openctrl_core::Address;
-use openctrl_core::safety::messenger_sites;
 use openctrl_core::settings::Appearance;
 use std::time::Duration;
 
@@ -416,42 +417,6 @@ impl SettingsWindow {
     }
 }
 
-/// What the switch for the questions means. It counts for coding agents as well.
-fn about_questions(asks: bool) -> &'static str {
-    match asks {
-        true => {
-            "Only what you already said word for word, and to whom, goes out without a question."
-        }
-        false => {
-            "openctrl does what you say at once, also if it heard you wrong. What you did not ask for is left out. You are not asked \
-             about a coding agent that uses openctrl over MCP either."
-        }
-    }
-}
-
-/// About chat apps and sites.
-fn what_allowing_means(asks: bool) -> &'static str {
-    match asks {
-        true => {
-            "What you ask for works in all of them. A coding agent that uses openctrl over MCP can read and use only what you allow \
-             here, and openctrl still asks you before it sends."
-        }
-        false => {
-            "What you ask for works in all of them. A coding agent that uses openctrl over MCP can read and use only what you allow \
-             here, and it can send there without a question to you."
-        }
-    }
-}
-
-fn chat_apps(allowed: usize) -> String {
-    match allowed {
-        0 => "openctrl uses them for you like any other app. Coding agents may use none.".into(),
-        count => {
-            format!("openctrl uses them for you like any other app. Coding agents may use {count}.")
-        }
-    }
-}
-
 /// The site of an address, as a person means it: everything there, with and without "www".
 fn site(text: &str) -> Option<String> {
     let address = Address::read(text.trim())?.ok()?;
@@ -542,59 +507,6 @@ impl SettingsWindow {
         rows(list, theme)
     }
 
-    fn safety(&self, cx: &mut Context<Self>) -> Div {
-        let asks = self.preferences.read(cx).settings().asks;
-        let change = cx.listener(move |this, _, _, cx| {
-            this.change(cx, |settings| settings.asks = !asks);
-        });
-        let theme = &self.theme;
-        let settings = self.preferences.read(cx).settings();
-        let sites = settings.hidden.iter().filter(|entry| is_site(entry, self));
-        let sites = sites.count();
-        let apps = settings.hidden.len() - sites;
-        let messengers = settings.messengers.len();
-        let added = |count: usize| match count {
-            0 => "You added none.".to_string(),
-            count => format!("You added {count} more."),
-        };
-        let list = vec![
-            row(
-                "Apps openctrl stays out of",
-                format!("Password managers and wallets, always. {}", added(apps)),
-                theme,
-                self.leads_to("Change", "Change the apps", View::HiddenApps, cx),
-            ),
-            row(
-                "Sites openctrl stays out of",
-                format!(
-                    "Banks, investing, payments and crypto, always. {}",
-                    added(sites)
-                ),
-                theme,
-                self.leads_to("Change", "Change the sites", View::HiddenSites, cx),
-            ),
-            row(
-                "Encrypted mail and messaging apps",
-                chat_apps(messengers),
-                theme,
-                self.leads_to("Allow one", "Allow one", View::Messengers, cx),
-            ),
-        ];
-        const NAME: &str = "Ask before paying, deleting and sending";
-        let first = row(
-            NAME,
-            about_questions(asks),
-            theme,
-            switch(NAME, asks, theme, change),
-        );
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(16.0))
-            .child(rows(vec![first], theme))
-            .child(rows(list, theme))
-    }
-
     fn privacy(&self, cx: &mut Context<Self>) -> Div {
         let hides = self.preferences.read(cx).settings().hides_from_others;
         let change = cx.listener(move |this, _, _, cx| {
@@ -641,40 +553,6 @@ impl SettingsWindow {
             .child(rows(vec![shared], theme))
     }
 
-    fn hidden_apps(&self, cx: &mut Context<Self>) -> Div {
-        let hidden = self.preferences.read(cx).settings().hidden.clone();
-        let apps = hidden.into_iter().filter(|entry| !is_site(entry, self));
-        let list = apps.map(|id| {
-            let known = self.apps.iter().flatten().find(|app| app.id == id);
-            let name = known.map_or(id.clone(), |app| app.name.clone());
-            self.entry(name, id, cx)
-        });
-        let list = list.collect();
-        let text = self.add.read(cx).text().to_string();
-        let found = self.matching(&text, cx).into_iter().map(|app| {
-            let name = format!("Add {}", app.name);
-            let add = self.button("Add", name, cx, move |this, _, cx| {
-                this.add.update(cx, |add, cx| add.clear(cx));
-                this.put_in_list(app.id.clone(), cx);
-            });
-            row(app.name, "", &self.theme, add)
-        });
-        let found = found.collect();
-        self.list_with_field("Password managers and wallets are always in it.", list)
-            .child(rows(found, &self.theme))
-    }
-
-    fn hidden_sites(&self, cx: &mut Context<Self>) -> Div {
-        let hidden = self.preferences.read(cx).settings().hidden.clone();
-        let sites = hidden.into_iter().filter(|entry| is_site(entry, self));
-        let list = sites.map(|site| self.entry(site.clone(), site, cx));
-        let list = list.collect();
-        self.list_with_field(
-            "Banks, investing, payments and crypto are always in it.",
-            list,
-        )
-    }
-
     fn usual_sites(&self, cx: &mut Context<Self>) -> Div {
         let sites = self.preferences.read(cx).settings().speech.sites.clone();
         let list = sites
@@ -717,54 +595,6 @@ impl SettingsWindow {
             .child(field(self.add.clone(), theme))
             .children(wrong)
             .child(rows(list, theme))
-    }
-
-    fn messengers(&self, cx: &mut Context<Self>) -> Div {
-        let theme = &self.theme;
-        let settings = self.preferences.read(cx).settings();
-        let (on, asks) = (settings.messengers.clone(), settings.asks);
-        let entry = |name: String, id: String| {
-            let (label, on) = (name.clone(), on.contains(&id));
-            let click = cx.listener(move |this, _, _, cx| {
-                this.change(cx, |settings| {
-                    settings.messengers.retain(|other| *other != id);
-                    if !on {
-                        settings.messengers.push(id.clone());
-                    }
-                });
-            });
-            row(name, "", theme, switch(label, on, theme, click))
-        };
-        let apps = self.apps.iter().flatten().filter(|app| app.messenger);
-        let apps: Vec<_> = apps
-            .map(|app| entry(app.name.clone(), app.id.clone()))
-            .collect();
-        let sites = messenger_sites().into_iter();
-        let sites = sites.map(|host| entry(host.into(), host.into())).collect();
-        let found = match (&self.apps, apps.is_empty()) {
-            (None, _) => Some("Looking for them."),
-            (_, true) => Some("There is none on this computer."),
-            _ => None,
-        };
-        let found = found.map(|found| small(found, theme));
-        let heading = |text: &'static str| {
-            div()
-                .pt(px(14.0))
-                .text_size(px(14.0))
-                .line_height(px(20.0))
-                .font_weight(SEMIBOLD)
-                .child(text)
-        };
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
-            .child(small(what_allowing_means(asks), theme))
-            .child(heading("Apps"))
-            .children(found)
-            .child(rows(apps, theme))
-            .child(heading("Websites"))
-            .child(rows(sites, theme))
     }
 
     fn side(&self, cx: &mut Context<Self>) -> Div {
@@ -840,12 +670,6 @@ impl SettingsWindow {
                     .child(self.view.title()),
             )
     }
-}
-
-/// The list holds both. Ids of apps and hosts of sites look alike, so what is an app on this computer counts as one.
-fn is_site(entry: &str, window: &SettingsWindow) -> bool {
-    let known = window.apps.iter().flatten().any(|app| app.id == entry);
-    !known && site(entry).as_deref() == Some(entry)
 }
 
 impl Render for SettingsWindow {
@@ -938,11 +762,11 @@ pub mod tests {
     use openctrl_core::settings::{Keys, Settings, SpeechBy};
     use std::rc::Rc;
 
-    struct Desk {
-        home: Rc<FakeHome>,
+    pub(in crate::settings) struct Desk {
+        pub home: Rc<FakeHome>,
         updater: Rc<FakeUpdater>,
-        preferences: Entity<Preferences>,
-        window: WindowHandle<SettingsWindow>,
+        pub preferences: Entity<Preferences>,
+        pub window: WindowHandle<SettingsWindow>,
     }
 
     pub fn known_apps() -> Vec<KnownApp> {
@@ -959,7 +783,7 @@ pub mod tests {
     }
 
     impl Desk {
-        fn new(cx: &mut TestAppContext) -> Desk {
+        pub fn new(cx: &mut TestAppContext) -> Desk {
             Desk::with(FakeUpdater::default(), cx)
         }
 
@@ -989,26 +813,26 @@ pub mod tests {
             }
         }
 
-        fn view<'a>(&self, cx: &'a mut TestAppContext) -> &'a mut VisualTestContext {
+        pub fn view<'a>(&self, cx: &'a mut TestAppContext) -> &'a mut VisualTestContext {
             VisualTestContext::from_window(self.window.into(), cx).into_mut()
         }
 
-        fn click(&self, name: &'static str, cx: &mut TestAppContext) {
+        pub fn click(&self, name: &'static str, cx: &mut TestAppContext) {
             let view = self.view(cx);
             let place = view.debug_bounds(name).expect(name).center();
             view.simulate_click(place, Modifiers::none());
             view.run_until_parked();
         }
 
-        fn shows(&self, name: &'static str, cx: &mut TestAppContext) -> bool {
+        pub fn shows(&self, name: &'static str, cx: &mut TestAppContext) -> bool {
             self.view(cx).debug_bounds(name).is_some()
         }
 
-        fn keys(&self, keys: &str, cx: &mut TestAppContext) {
+        pub fn keys(&self, keys: &str, cx: &mut TestAppContext) {
             cx.simulate_keystrokes(AnyWindowHandle::from(self.window), keys);
         }
 
-        fn write(&self, text: &str, cx: &mut TestAppContext) {
+        pub fn write(&self, text: &str, cx: &mut TestAppContext) {
             cx.simulate_input(self.window.into(), text);
             cx.run_until_parked();
         }
@@ -1017,7 +841,7 @@ pub mod tests {
             self.updater.did.lock().unwrap().clone()
         }
 
-        fn settings(&self, cx: &TestAppContext) -> Settings {
+        pub fn settings(&self, cx: &TestAppContext) -> Settings {
             self.preferences
                 .read_with(cx, |preferences, _| preferences.settings().clone())
         }
@@ -1266,18 +1090,6 @@ pub mod tests {
         desk.click("Saved tasks", cx);
         desk.click("Do them again without the AI", cx);
         assert!(!desk.settings(cx).learn);
-    }
-
-    #[gpui::test]
-    fn a_messenger_is_allowed_one_by_one(cx: &mut TestAppContext) {
-        let desk = Desk::new(cx);
-        desk.click("Safety", cx);
-        desk.click("Allow one", cx);
-        assert!(!desk.shows("Calendar", cx));
-        desk.click("Letters", cx);
-        assert_eq!(desk.settings(cx).messengers, ["com.example.letters"]);
-        desk.click("Letters", cx);
-        assert!(desk.settings(cx).messengers.is_empty());
     }
 
     #[gpui::test]
@@ -1708,18 +1520,6 @@ pub mod tests {
     }
 
     #[gpui::test]
-    fn a_person_can_switch_the_questions_on(cx: &mut TestAppContext) {
-        const SWITCH: &str = "Ask before paying, deleting and sending";
-        let desk = Desk::new(cx);
-        desk.click("Safety", cx);
-        assert!(!desk.settings(cx).asks);
-        desk.click(SWITCH, cx);
-        assert!(desk.settings(cx).asks);
-        desk.click(SWITCH, cx);
-        assert!(!desk.settings(cx).asks);
-    }
-
-    #[gpui::test]
     fn spoken_commands_start_at_once_unless_the_person_wants_to_read_them_first(
         cx: &mut TestAppContext,
     ) {
@@ -1921,68 +1721,5 @@ pub mod tests {
         desk.click("Language", cx);
         desk.click("Whatever you speak", cx);
         assert_eq!(desk.settings(cx).speech.service_language, None);
-    }
-
-    /// Nobody should look for a switch here because they want to use their own chats.
-    #[test]
-    fn the_list_of_chat_apps_is_only_about_coding_agents() {
-        for (count, allowed) in [(0, "may use none."), (2, "may use 2.")] {
-            let text = chat_apps(count);
-            assert!(text.contains("for you like any other app"), "{text}");
-            assert!(text.ends_with(allowed), "{text}");
-        }
-        for asks in [true, false] {
-            assert!(what_allowing_means(asks).contains("What you ask for works in all of them"));
-        }
-    }
-
-    /// Whoever lets an agent in has to know whether somebody will ask them.
-    #[test]
-    fn every_page_says_what_the_switch_for_the_questions_means_for_agents() {
-        let texts = |asks| {
-            [
-                about_questions(asks),
-                what_allowing_means(asks),
-                ai::about_agents(asks),
-            ]
-        };
-        for text in texts(false) {
-            assert!(text.contains("agent"), "{text}");
-            assert!(
-                !text.contains("openctrl asks") && !text.contains("still ask"),
-                "{text}"
-            );
-        }
-        let [_, chats, agents] = texts(true);
-        assert!(chats.contains("still asks you before it sends"), "{chats}");
-        assert!(
-            agents.contains("asks you before anything is sent"),
-            "{agents}"
-        );
-        // Not everybody reads this page before they let an agent in.
-        let without = ai::about_agents(false);
-        // Nothing tells an agent from another program of theirs, and Esc counts only while something is being done.
-        for says in [
-            "without a question to you",
-            "any other program of yours",
-            "start programs",
-            "say “stop”",
-            "Esc twice while it works",
-        ] {
-            assert!(without.contains(says), "{says}");
-        }
-    }
-
-    /// Many people use their messages in the browser.
-    #[gpui::test]
-    fn a_website_for_messages_can_be_allowed_as_well(cx: &mut TestAppContext) {
-        let desk = Desk::new(cx);
-        desk.click("Safety", cx);
-        desk.click("Allow one", cx);
-        let first = openctrl_core::safety::messenger_sites()[0];
-        desk.click(first, cx);
-        assert_eq!(desk.settings(cx).messengers, [first]);
-        desk.click(first, cx);
-        assert!(desk.settings(cx).messengers.is_empty());
     }
 }
