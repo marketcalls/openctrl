@@ -11,7 +11,7 @@ mod tests;
 
 use number::{Fraction, Groups, Writing, Written};
 
-pub(crate) use read::read;
+pub(crate) use read::{parts_digits, read};
 
 /// As it was said, with every number as the person wrote it.
 #[derive(Clone, Debug, PartialEq)]

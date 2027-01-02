@@ -469,12 +469,26 @@ fn everyday_words_are_about_the_picture_and_a_sum_is_a_sum(cx: &mut TestAppConte
         story.hears(words, cx);
         assert!(story.engine().submitted.borrow().is_empty(), "{words}");
     }
-    story.hears("12 plus 30", cx);
-    assert_eq!(story.engine().submitted.take(), ["12 plus 30"]);
-    assert_eq!(story.marks(cx), [""; 0], "and not a place or a number");
+    let sums = [
+        "12 plus 30",
+        "one plus one",
+        "add one and two",
+        "twenty one plus four",
+        "add 3 to 5",
+    ];
+    for sum in sums {
+        story.hears(sum, cx);
+        assert_eq!(story.engine().submitted.take(), [sum]);
+        assert_eq!(story.marks(cx), [""; 0], "{sum}: a place or a number");
+    }
     assert!(
         story.engine().orders.borrow().is_empty(),
         "nobody asks an AI"
     );
     assert_eq!(Story::windows(cx).len(), 1);
+    // There is a number 1 on the picture now, and it gets the 3 beside it.
+    story.hears("put an arrow on Save", cx);
+    story.hears("add 3 to 1", cx);
+    assert!(story.engine().submitted.take().is_empty());
+    assert_eq!(story.marks(cx).len(), 2);
 }

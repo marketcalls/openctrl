@@ -286,6 +286,15 @@ fn the_most_common_sentences_work_in_hindi_and_tamil() {
     );
 }
 
+#[test]
+fn a_size_has_the_same_sign_as_a_sum() {
+    all_mean(
+        &[Order::Size(12.0, 12.0)],
+        "12 by 12|12 x 12|twelve by twelve",
+    );
+    all_mean(&[Order::Window(3)], "3|3.|window 3|number 3");
+}
+
 /// These are for somebody else, and the area stays as it is.
 #[test]
 fn what_means_something_else_is_left_alone() {
@@ -306,6 +315,13 @@ fn what_means_something_else_is_left_alone() {
         "wait 20 minutes",
         "not bigger",
         "take it to the bank",
+        // Sums, and without their signs they would be numbers of windows.
+        "8 + 3",
+        "1+1",
+        "2 * 4",
+        "3.5",
+        "12 times 12",
+        "what is 1 + 1",
         "कैलकुलेटर खोलो",
         "கால்குலேட்டர் திற",
     ] {

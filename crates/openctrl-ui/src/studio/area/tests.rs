@@ -608,8 +608,15 @@ fn a_sum_is_answered_and_the_area_stays(cx: &mut TestAppContext) {
     let desk = chooses(cx);
     desk.hears("window one", cx);
     desk.engine.submitted.take();
-    desk.hears("12 plus 30", cx);
-    assert_eq!(desk.line(cx), "12 + 30 = 42");
+    // None of them is a window or a size.
+    for (sum, answer) in [
+        ("1 + 1", "1 + 1 = 2"),
+        ("12 times 12", "12 × 12 = 144"),
+        ("12 plus 30", "12 + 30 = 42"),
+    ] {
+        desk.hears(sum, cx);
+        assert_eq!(desk.line(cx), answer);
+    }
     assert!(is_open(&desk, cx));
     assert!(area(&desk, cx).is_some());
     assert!(desk.engine.submitted.borrow().is_empty());

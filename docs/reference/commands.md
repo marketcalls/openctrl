@@ -490,7 +490,7 @@ next command knows it: after "18 minus 23", "add 11 to that" is a task for the A
 - **Money** of one kind: "$5 + $7", "three times ₹200", "20% of 80 €". "$5 + 3 €" goes to the AI.
 
 Left to the AI, because they are no sums or can be something else: "add 8+3 in the calculator" and "type 8+3" (there the app is
-meant), "12-30" and "10 - 12" (a range), "3.5 - 4.0" (two versions), "12/5/2026", "1-800-555-0100", "4 x 4", "24/7", "500 - 20%" (of
+meant), "12-30" and "10 - 12" (a range), "3.5 - 4.0" (two versions), "12/5/2026", "1-800-555-0100", "4 x 4", "what is 4x4" (a kind of car), "24/7", "500 - 20%" (of
 what?), "5 km + 3 km", "2 plus 3 times 4" said aloud (nobody hears brackets), "add 3 eggs and 4 apples".
 
 A sum can also belong to what was said before, and then openctrl does not answer it alone:
@@ -502,7 +502,9 @@ A sum can also belong to what was said before, and then openctrl does not answer
 | Spoken within a minute after a dictated text | As with every sentence there: it is written, or done, and then openctrl works it out |
 | While a task or a coding agent is at work, spoken | The task or the agent hears it, like all you say then |
 | While something still opens, next to another sentence for the AI | The AI gets both as one |
-| While you choose an area of the screen for a picture or a video | The answer stands in the bar, and the area stays |
+| While you choose an area of the screen for a picture or a video | The answer stands in the bar, and the area stays. "12 by 12" and "12 x 12" are a size there |
+| While numbers stand on the screen | openctrl works it out. "1 + 1" is not the number 11 |
+| While a picture is open | openctrl works it out. Only if a mark has the number 5, or a 5 can be read on the picture, "add 3 to 5" puts the step 3 there |
 
 ## Click and choose by name
 

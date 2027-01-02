@@ -6,6 +6,25 @@ use crate::everyday::fits;
 use crate::indian;
 use crate::privacy::digit;
 
+/// Whether two digits belong to a sum or to a broken number, as in "1 + 1" and "3.5". Whoever looks for the number of something and
+/// reads only the words would find 11 and 35.
+pub(crate) fn parts_digits(text: &str) -> bool {
+    let all: Vec<char> = text.chars().collect();
+    let has_digit = |c: Option<&char>| c.is_some_and(|it| it.is_numeric());
+    let is_it = |(at, c): (usize, &char)| {
+        let (before, after) = (&all[..at], &all[at + 1..]);
+        if *c == '.' {
+            return has_digit(before.last()) && has_digit(after.first());
+        }
+        let is_sign = ['+', '-', '−', '–', '*', '×', '/', '÷'].contains(c);
+        let is_part = |c: &&char| !c.is_whitespace();
+        is_sign
+            && has_digit(before.iter().rev().find(is_part))
+            && has_digit(after.iter().find(is_part))
+    };
+    all.iter().enumerate().any(is_it)
+}
+
 /// A number, a word or a sign of the sentence.
 #[derive(Clone, Debug, PartialEq)]
 enum Piece {
@@ -407,13 +426,12 @@ fn with_numbers(pieces: &[Piece]) -> Vec<Piece> {
 
 /// What the first words say, and how many they are.
 fn named(words: &[String]) -> Option<(Piece, usize)> {
-    const SIGNS: [(&[&str], Sign); 6] = [
+    const SIGNS: [(&[&str], Sign); 5] = [
         (&["plus"], Sign::Plus),
         (&["minus"], Sign::Minus),
         (&["times"], Sign::Times),
         (&["multiplied", "by"], Sign::Times),
         (&["divided", "by"], Sign::Over),
-        (&["x"], Sign::Times),
     ];
     let begins = |of: &[&str]| words.len() >= of.len() && of.iter().zip(words).all(|(a, b)| a == b);
     if begins(&["percent"]) {
@@ -423,13 +441,7 @@ fn named(words: &[String]) -> Option<(Piece, usize)> {
         return Some((Piece::Percent, 2));
     }
     if let Some((of, sign)) = SIGNS.iter().find(|(of, _)| begins(of)) {
-        // "4 x 4" is written, and nobody says it so.
-        let look = if begins(&["x"]) {
-            Look::Apart
-        } else {
-            Look::Word
-        };
-        return Some((Piece::Sign(*sign, look), of.len()));
+        return Some((Piece::Sign(*sign, Look::Word), of.len()));
     }
     let first = one_number(words.first()?)?;
     let one = words.get(1).and_then(|word| one_number(word));
@@ -486,6 +498,10 @@ fn pieces(text: &str) -> Option<Vec<Piece>> {
     while let Some(&c) = letters.get(at) {
         let next = letters.get(at + 1).copied().unwrap_or(' ');
         let before = at.checked_sub(1).map_or(' ', |it| letters[it]);
+        let look = match before.is_whitespace() && next.is_whitespace() {
+            true => Look::Apart,
+            false => Look::Close,
+        };
         if as_digit(c).is_some() {
             let (number, length) = number(&letters[at..]);
             let money = None;
@@ -503,17 +519,15 @@ fn pieces(text: &str) -> Option<Vec<Piece>> {
             let is_rupees = word.eq_ignore_ascii_case("rs");
             at += usize::from(is_rupees && letters.get(at) == Some(&'.'));
             let word = word.to_lowercase().replace(['\'', '\u{2019}'], "");
-            all.push(match is_rupees {
-                true => Piece::Money('₹'),
-                false => Piece::Word(word),
+            all.push(match &word[..] {
+                "rs" => Piece::Money('₹'),
+                // "4 x 4" is written, and nobody says it so. "4x4" is also a kind of car.
+                "x" => Piece::Sign(Sign::Times, look),
+                _ => Piece::Word(word),
             });
             continue;
         }
         at += 1;
-        let look = match before.is_whitespace() && next.is_whitespace() {
-            true => Look::Apart,
-            false => Look::Close,
-        };
         all.push(match c {
             c if c.is_whitespace() => continue,
             '+' => Piece::Sign(Sign::Plus, look),

@@ -9,6 +9,7 @@ use super::{Kind, Of, Order, Part};
 use crate::answer::{nth, only_number};
 use crate::indian::choosing;
 use crate::spoken::plain_words;
+use crate::sum;
 use crate::taking::Then;
 use crate::taking::read::{SCREENS, amount, unit, wait};
 use crate::taking::read::{without_pointer, without_then, without_wait};
@@ -20,6 +21,8 @@ const MOST_WORDS: usize = 30;
 
 /// In the order in which they are to be done. Nothing if a part of the sentence has no meaning here.
 pub fn read(text: &str) -> Option<Vec<Order>> {
+    // "8 + 3" is no window 83, and "12 times 12" no size.
+    (!sum::parts_digits(text) && sum::read(text).is_none()).then_some(())?;
     let orders = in_english(text);
     let is_certain = |orders: &Vec<Order>| !orders.iter().any(|it| matches!(it, Order::Named(_)));
     if orders.as_ref().is_some_and(is_certain) {
