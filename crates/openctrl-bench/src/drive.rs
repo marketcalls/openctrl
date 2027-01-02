@@ -262,7 +262,8 @@ mod tests {
         assert!(matches!(app.hear(limit), Heard::Line(_, line) if line.contains("question")));
         app.tell(r#"{"answer":3,"yes":true}"#);
         assert!(matches!(app.hear(limit), Heard::Line(_, line) if line.contains(r#""answer":3"#)));
-        assert_eq!(app.hear(limit), Heard::Ended);
+        // A program that another test starts at the same moment can hold this line until it ends, which takes up to five seconds.
+        assert_eq!(app.hear(limit * 6), Heard::Ended);
         app.tell("nobody is there any more");
     }
 
