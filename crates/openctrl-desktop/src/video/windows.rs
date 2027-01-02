@@ -108,4 +108,65 @@ mod tests {
         let other = said(windows::Win32::Media::MediaFoundation::MF_E_INVALIDMEDIATYPE);
         assert!(other.to_string().contains("0xC00D36B4"), "{other}");
     }
+
+    /// Only for trying. Where the time goes when many videos are written on a busy computer, and whether one is never closed.
+    #[test]
+    #[ignore = "only for trying"]
+    fn ask_where_the_time_goes() {
+        use crate::video::tests::{tone, writer};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Instant;
+        let (folder, is_over) = (Folder::new(), AtomicBool::new(false));
+        let size = (320, 240);
+        std::thread::scope(|scope| {
+            let cores = std::thread::available_parallelism().map_or(4, usize::from);
+            for _ in 0..cores * 3 {
+                scope.spawn(|| {
+                    let mut it = 1_u64;
+                    while !is_over.load(Ordering::Relaxed) {
+                        it = std::hint::black_box(it.wrapping_mul(6_364_136_223_846_793_005) + 1);
+                    }
+                });
+            }
+            let media = media::Media::start().unwrap();
+            let all = Instant::now();
+            for round in 0..60 {
+                if all.elapsed() > Duration::from_secs(420) {
+                    println!("ASK time: enough");
+                    break;
+                }
+                let file = folder.file(&format!("{round}.mp4"));
+                let (mut times, mut since) = (Vec::new(), Instant::now());
+                let mut next = |what: &str| {
+                    times.push(format!("{what} {:?}", since.elapsed()));
+                    since = Instant::now();
+                };
+                let it = writer(&file, &format(size, &[2], Pace::Live)).unwrap();
+                next("made");
+                for index in 0..10 {
+                    it.picture(numbered(index, size)).unwrap();
+                    let sound = tone(440.0, 2, time_of(index), time_of(1));
+                    it.sound(0, &sound).unwrap();
+                }
+                next("given");
+                it.end(Duration::ZERO).unwrap();
+                next("written");
+                let (began, mut last) = (Instant::now(), None);
+                while began.elapsed() < Duration::from_secs(30) {
+                    last = media.reader(&file).err();
+                    if last.is_none() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                next("could be read");
+                drop(it);
+                next("closed");
+                let never =
+                    last.map(|it| format!("NEVER {it}, now {:?}", media.reader(&file).err()));
+                println!("ASK time {round}: {times:?} {}", never.unwrap_or_default());
+            }
+            is_over.store(true, Ordering::Relaxed);
+        });
+    }
 }

@@ -103,7 +103,7 @@ impl Writer {
     }
 
     /// The thread can have the file open for a moment longer.
-    fn end(&self, until: Duration) -> Result<(), Trouble> {
+    pub(super) fn end(&self, until: Duration) -> Result<(), Trouble> {
         #[cfg(test)]
         if let Some(trouble) = tests::trouble_at_the_end(&self.file) {
             self.line.give_up(trouble);
