@@ -416,15 +416,28 @@ looked at that. What tells it on both systems:
 
 - Another window has another number. If the one in front was closed, the one behind it comes up by itself and is not new.
 - Another page has another address in a browser, without what stands behind "?". Elsewhere it has another title. In both cases there
-  must also be something new to press or to fill in. Behind "Next" and "Continue", that alone is enough, because the next part of a
-  form often keeps its address and its title.
-- A switch, a tab, a choice or a field changes the same page, and a filter only changes its list.
+  must also be something new to press or to fill in. Behind "Next" and "Continue", one of both is enough: a page that still loads has
+  nothing to press yet, and the next part of a form often keeps its address and its title. There, a choice in a row of its own counts as
+  well, because an offer often has one.
+- A switch, a tab, a choice or a field changes the same page, and a filter only changes its list. A button that only gets another name,
+  such as "Pause" for "Play", opens nothing.
+- A dialog inside a page counts behind every button, and a screen that still moves counts behind "Next" and "Continue".
 
-It costs one more request, so it does not count for a page that the AI has seen in this task, for a button that closes or takes away
-something, for a page that says "thank you" or "confirmed" and has nothing to go on with, and if the request ends with opening just
-that: "open the settings", "go to the basket", "fill it in and go on". A page that wants a password is always looked at. The words
-for all this are English. A request in an Indian language counts if it was translated, or if it is as plain as "settings kholo".
-With other words, the worst is one request more.
+It costs one more request, so it does not count:
+
+- for a page that the AI has seen in this task, and for a button that closes or takes away something,
+- if the request ends with opening just that: "open the settings", "go to the basket", "fill it in and go on". The verb has to stand at
+  the beginning, because "the show" and "a watch" open nothing. A dialog has to be called what was ordered, and nothing else: with
+  "open the report", one that is called "The report is damaged" is looked at,
+- if the press is the order itself, as with "start the stopwatch", "answer the call" or "play the next episode", and the page then wants
+  nothing more: no choice, no answer and no press that leads on,
+- behind "Send" and "Post", if what was written is gone and the page neither wants something nor says that something went wrong,
+- for a page that says "thank you" or "confirmed", if nothing is left there but ways out, such as "Print" and "My orders". Shops say
+  "thank you" on every page.
+
+A page that wants a password is always looked at. The words for all this are English. A request in an Indian language counts if it was
+translated, or if it ends with a plain "kholo" or "dikhao". With other words or in another language, the worst is one request more. So
+it is with "check the mail" and "find the mail", because whoever says that usually wants to hear something about it.
 
 **A field that changes the text.** Some fields cut a number or read a date in their own way. If a field with one line holds
 something else than what was written, the reply ends there, and the AI hears what the field holds now. Many fields change a text
@@ -577,11 +590,17 @@ Rules live in `core` and judge the real control found on screen, never the model
     somebody, is left out if it belongs to another room, person or file than the one named. The AI hears why and goes on. Nobody is
     asked, also not with the questions on.
     - This holds only if it is certain. openctrl has to understand every word of the order except the name of the thing. So "all",
-      "the other one", "but", "I'm in the kitchen" and whatever was added later hold nothing back.
-    - Rooms come from a short list in English, Hindi and Tamil. The page must know the room that was named, and the thing must
-      stand in one that is certainly another. A hall can be a living room, and "bathroom" sounds like "bedroom".
-    - A name counts only with two words or more, and if it stands in another row with the same button. One word alone can be a
-      nickname. A file counts if its name was said with the ending. Nothing that sounds alike or has other letters is held back.
+      "the other one", "but", "I'm in the kitchen" and whatever was added later hold nothing back. A "good morning" before it and a
+      "thank you" behind it change nothing.
+    - Rooms come from a short list in English, Hindi and Tamil. In other languages it counts only if the order was translated. The
+      page must know the room that was named, and the thing must stand in one that is certainly another. A hall can be a living
+      room, and "bathroom" sounds like "bedroom".
+    - Some pages show the room of a thing only by its place. Then a name in the same line counts, or a heading over it. Names that
+      stand below their things, columns, and a list of rooms at the side with the things of one room beside it say nothing. Neither
+      does any name if the window is called like the room that was named.
+    - A name counts only with two words or more, and if it stands in another row of the same list, with the same button. One word
+      alone can be a nickname, and "mobile 555 0100" is a number and nobody else. A file counts if its name was said with the
+      ending. Nothing that sounds alike or has other letters is held back.
     - For a switch, the press must do what was ordered, only to the wrong one. To play music in the kitchen, the living room may
       have to go off first.
     - Nobody knows what a coding agent was asked for, so nothing of this counts for agents.

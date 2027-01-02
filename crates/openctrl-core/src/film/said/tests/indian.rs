@@ -145,12 +145,25 @@ fn a_video_is_cut() {
     }
 }
 
+/// Behind a verb of Bengali, "na" says not to do it.
+#[test]
+fn na_can_turn_an_order_round() {
+    for text in ["undo koro na", "save koro na", "copy koro na"] {
+        let said = understand(text, &seen());
+        assert!(!matches!(said, Said::Orders(_)), "{text}: {said:?}");
+    }
+    let undone = understand("undo", &seen());
+    assert_eq!(understand("undo karo na", &seen()), undone);
+}
+
 #[test]
 fn a_recording_can_be_steered() {
     for (text, meant) in [
         ("रुको", During::Stop),
         ("रिकॉर्डिंग बंद करो", During::Stop),
         ("நிறுத்து", During::Stop),
+        ("niruthu", During::Stop),
+        ("வேண்டாம் நிறுத்து", During::Stop),
         ("பதிவை நிறுத்து", During::Stop),
         ("पॉज़ करो", During::Pause),
         ("பாஸ் பண்ணு", During::Pause),
@@ -162,8 +175,16 @@ fn a_recording_can_be_steered() {
     ] {
         assert_eq!(during(text), Some(meant), "{text}");
     }
-    for text in ["मशीन बंद करो", "इस पेज को याद रखो"]
-    {
+    for text in [
+        "मशीन बंद करो",
+        "इस पेज को याद रखो",
+        // "No, not needed" is what somebody says who explains something, as "never mind" in English.
+        "வேண்டாம்",
+        "வேணாம்",
+        "vendam",
+        "illa venam",
+        "recording band koro na",
+    ] {
         assert_eq!(during(text), None, "{text}");
     }
 }

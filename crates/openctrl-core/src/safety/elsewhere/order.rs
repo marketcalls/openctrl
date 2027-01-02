@@ -15,6 +15,34 @@ const SAYS_MORE: &str = "all every everything everywhere everybody everyone both
     sab sabhi saare sare saari dono doosra doosri dusra dusri wahi mat nahi nahin na agar lekin par jo hum phir bhi yeh ye woh wo \
     ellam ellaam ella rendu rendum innoru matha mattha vendam vendaam naan adhu idhu inga anga";
 
+/// What people say around an order, out of kindness. Some of these words would say more in the middle of it: "so" and "not".
+const KIND: [&str; 24] = [
+    "good morning",
+    "good afternoon",
+    "good evening",
+    "good night",
+    "hello",
+    "hi",
+    "hey",
+    "thank you very much",
+    "thank you so much",
+    "thank you",
+    "thanks a lot",
+    "thanks so much",
+    "many thanks",
+    "thanks",
+    "please",
+    "namaste",
+    "shukriya",
+    "dhanyavaad",
+    "nandri",
+    "vanakkam",
+    "धन्यवाद",
+    "शुक्रिया",
+    "नमस्ते",
+    "நன்றி",
+];
+
 /// Words that change nothing in what is meant.
 const SAYS_NOTHING: &str = "please kindly can could would will you hey ok okay just now quickly the a an my our that which there here to at \
     in inside into of from with for on up down by called named \
@@ -67,7 +95,8 @@ pub(super) fn read(text: &str) -> Option<Order> {
 
 /// Whether a word of it says more than a plain order, or takes something out. In any part of what they said.
 pub(super) fn says_more(text: &str) -> bool {
-    plain_words(text).iter().any(|word| is_in(SAYS_MORE, word))
+    let mut words = clauses(text).into_iter().flatten();
+    words.any(|word| is_in(SAYS_MORE, &word))
 }
 
 /// Whether it is about switching something on or off, also if the rest of it is not understood. "On" alone says little: "click on
@@ -86,7 +115,7 @@ pub(super) fn switches(text: &str) -> bool {
     })
 }
 
-/// At the signs of a sentence and at "and".
+/// At the signs of a sentence and at "and", and without what is only kind.
 fn clauses(text: &str) -> Vec<Vec<String>> {
     const ENDS: [char; 8] = ['.', ',', ';', ':', '!', '?', '।', '\n'];
     let mut all = vec![Vec::new()];
@@ -107,8 +136,20 @@ fn clauses(text: &str) -> Vec<Vec<String>> {
             all.push(Vec::new());
         }
     }
+    all.iter_mut().for_each(only_the_order);
     all.retain(|words| !words.is_empty());
     all
+}
+
+/// Takes the kind words away at the beginning and at the end.
+fn only_the_order(words: &mut Vec<String>) {
+    let kind = KIND.map(plain_words);
+    while let Some(it) = kind.iter().find(|it| words.starts_with(it)) {
+        words.drain(..it.len());
+    }
+    while let Some(it) = kind.iter().find(|it| words.ends_with(it)) {
+        words.truncate(words.len() - it.len());
+    }
 }
 
 fn clause(words: &[String]) -> Option<Order> {

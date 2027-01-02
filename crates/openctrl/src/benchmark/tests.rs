@@ -675,6 +675,7 @@ fn known_waits_stand_in_the_stretch_to_which_they_belong() {
     assert!(first.looks_ms >= Some(LOOK - EARLY), "{first:?}");
     assert!(first.thinks_ms >= Some(THINK - EARLY), "{first:?}");
     assert_eq!(first.hears_ms, None, "nobody spoke");
+    assert!(first.with_ai, "{first:?}");
     let all = [
         first.begins_ms,
         first.looks_ms,

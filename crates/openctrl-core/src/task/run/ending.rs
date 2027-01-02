@@ -311,7 +311,7 @@ impl Run<'_, '_> {
         let window = |seen: &Seen| seen.look.window.clone();
         let new_dialog = window(&self.memory.newest)
             .filter(|new| new.dialog && window(&self.shown).is_none_or(|old| old.id != new.id))
-            .filter(|new| !self.is_dialog_ordered(&new.title));
+            .filter(|new| !self.is_dialog_ordered(new));
         let asks = |seen: &Seen| matches!(seen.hidden, Some(Hidden::Asks(_)));
         let (why, notice) = match self.memory.last {
             Last::Changed if asks(&self.memory.newest) && !asks(&self.shown) => (

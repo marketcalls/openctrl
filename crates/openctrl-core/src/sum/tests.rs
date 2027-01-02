@@ -56,6 +56,9 @@ fn a_sum_needs_no_ai() {
             ("multiply 6 by 7", "6 × 7 = 42"),
             ("6 times 7", "6 × 7 = 42"),
             ("what is 6 x 7", "6 × 7 = 42"),
+            ("how much is 6x7", "6 × 7 = 42"),
+            ("calculate 6x7", "6 × 7 = 42"),
+            ("6x7=", "6 × 7 = 42"),
             ("6 * 7", "6 × 7 = 42"),
             ("divide 90 by 4", "90 ÷ 4 = 22.5"),
             ("90 divided by 4", "90 ÷ 4 = 22.5"),
@@ -208,6 +211,7 @@ fn what_only_looks_like_a_sum_is_for_the_ai() {
     none_is(
         "18 - 23|3.5 - 4.0|12-30|9-5|10 - 12 - 2026|2026-01-02|12/05/2026|12/5/2026 + 3|1/2|24/7|what is 24/7|what is 9-11|\
          what is 9/11|10:30 + 45|+49 30 1234567|+49 + 30|98765 43210|555-1234 + 1|1-800-555 + 3|1920x1080|1920 × 1080|4 x 4|\
+         what is 4x4|what is 2x4|what is 1920x1080|what's 4×4|\
          version 2 + 1|C++|3 + 2 bedrooms|5 km + 3 km|5 kg plus 3|12km + 3|2nd + 3|20° + 3|8 plus|plus 3|8|8 3|1,2,3|12 450 + 3|\
          what is 8|what is plus|2^3 + 1|8 + three people|one plus|12 and 30|press 2 plus 3|volume 20 + 10|room 12 + 14",
     );

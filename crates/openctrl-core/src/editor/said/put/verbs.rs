@@ -11,7 +11,9 @@ use crate::editor::said::open::written;
 use crate::editor::said::phrase::{Phrase, Reader};
 use crate::editor::said::place::{Wanted, thing, two};
 use crate::editor::said::which::surely;
+use crate::editor::said::words::Word;
 use crate::editor::{Amount, At, Cover, Form, Order, Setting, Side, Tool};
+use crate::indian;
 use crate::touch::is_to_be_written;
 
 pub(super) fn read(p: Phrase) -> Option<Vec<Order>> {
@@ -53,6 +55,9 @@ fn write(mut p: Phrase) -> Option<Vec<Order>> {
     if !is_verb && !p.eat("put|add|place|insert") {
         return None;
     }
+    if is_verb {
+        skip_do(&mut p);
+    }
     let is_quoted = p.begins_with_quotes();
     if !is_quoted {
         // "Write it", "write a summary" and "write to Sam" say what to write about, and not the words.
@@ -79,6 +84,16 @@ fn write(mut p: Phrase) -> Option<Vec<Order>> {
     let words = written(&mut p, &|rest| tail(rest, state).is_some())?;
     let first = vec![Setting::Words(words.into())];
     Some(orders(Tool::Text, first, None, tail(p, state)?))
+}
+
+/// "Type karo hello" writes "hello".
+fn skip_do(p: &mut Phrase) {
+    let said = p.said();
+    let without = said.len() - indian::after_do(said).len();
+    let rest = p.rest();
+    let Some(first) = rest.first() else { return };
+    let is_gone = |word: &&Word| word.place.start < first.place.start + without;
+    p.at += rest.iter().take_while(is_gone).count();
 }
 
 /// "My name", "it into my notes", "on the button hello", "hello and press enter", "Sam at example dot com". Some of it is no text,

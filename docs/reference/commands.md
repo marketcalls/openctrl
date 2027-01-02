@@ -101,6 +101,13 @@ A command is tried as it is first, and then once more without these words.
 | Before a command, any number of them | please, kindly, hey, hi, hello, ok, okay, now, so, just, also, and, then, yes, no, well, um, uh, actually, let's, can you, could you, would you, will you, can we, can I, I want to, I want you to, I need to, I need you to, I would like to, I would like you to, I'd like to, I'd like you to, I wanna, go ahead and, try to, help me, next, quickly, first, again, wait, sorry, excuse me, I said, would you mind, do you mind |
 | Behind a command, any number of them | please, for me, now, right now, thanks, thank you, quickly, ok, okay, if you can, if you could |
 
+"Can I" and "can we" before close, quit, exit, kill, force, end, delete, remove, erase, clear, discard, throw, cut, save, replace,
+print, undo, redo or send is a question, and the AI answers it: "can I close this?". "Can we stop the music" is an order. So is
+everything with "can you".
+
+If the translation of what you said begins with "don't", "do not" or "never", or is such a question, the AI gets it, whatever your
+own words look like.
+
 Besides, some words are ignored anywhere in a sentence, but only in these groups:
 
 | Group | Ignored anywhere |
@@ -148,6 +155,12 @@ How `NAME` is matched. The first line that finds something counts:
 - These 14 words mean a thing in the window, and not an app, if `the`, `this`, `that` or `my` stands before them: link, file,
   folder, image, picture, video, document, attachment, message, email, chat, note, tab, page, and the same with an "s". "Open the
   link" goes to the AI. With `my` and an "s" it is the app: "open my notes". An app that is called exactly so always opens.
+- The same with these 7, but only without an "s", because the app is called after many of them: photo, contact, book, map, reminder,
+  shortcut, team. "Open the photo" is for the AI, and "open the photos" opens the app. So does "open photo".
+- These words alone open no app that only has them in its name: image, time, access, store, app, apps, page, screenshots, contact,
+  book, map, reminder, shortcut, team. So "open image" does not open an Image Viewer.
+- `close` and `start` with `[the | my | this] music | song | songs | track` are about what plays, like "stop the music", also if an
+  app is called Music. `open`, `quit` and "close the music app" mean the app.
 - The next command waits until the app is there. After 10 seconds it begins anyway. If the app does not come: "NAME did not open",
   the reason, and "So I did not go on from there."
 - The list of your apps is read again if it is older than 30 seconds.
@@ -450,11 +463,13 @@ What can stand around them:
   "yaar", "bhai", "bro", "na" and "da".
 - The same words twice: "louder, louder". It stays one step.
 - The reason, before or behind it, if it fits: "louder, I can't hear anything", "the text is too small, make it bigger", "mute the
-  sound, a call is coming", "reopen that tab, I closed it by mistake". "Close this, it's too loud" goes to the AI.
+  sound, a call is coming", "reopen that tab, I closed it by mistake". "Close this, it's too loud" goes to the AI. "The phone is
+  ringing, pause" is `stop the music`: if nothing plays, nothing begins.
 
 Left to the AI, although they look alike: "zoom in a bit on the roof in the photo", "close this deal with a kind mail", "close it",
 "make it bigger", "make the letters larger, I can't see them" (that can mean the whole system), "last song", "turn off the
-video" (in a call that is the camera), "continue", "more", "less".
+video" (in a call that is the camera), "half the volume" and "turn the volume down to half" (half of what it is now, and not 50
+percent), "continue", "more", "less".
 
 ## Sums
 
@@ -489,7 +504,7 @@ next command knows it: after "18 minus 23", "add 11 to that" is a task for the A
 - **Money** of one kind: "$5 + $7", "three times ₹200", "20% of 80 €". "$5 + 3 €" goes to the AI.
 
 Left to the AI, because they are no sums or can be something else: "add 8+3 in the calculator" and "type 8+3" (there the app is
-meant), "12-30" and "10 - 12" (a range), "3.5 - 4.0" (two versions), "12/5/2026", "1-800-555-0100", "4 x 4", "24/7", "500 - 20%" (of
+meant), "12-30" and "10 - 12" (a range), "3.5 - 4.0" (two versions), "12/5/2026", "1-800-555-0100", "4 x 4", "what is 4x4" (a kind of car), "24/7", "500 - 20%" (of
 what?), "5 km + 3 km", "2 plus 3 times 4" said aloud (nobody hears brackets), "add 3 eggs and 4 apples".
 
 A sum can also belong to what was said before, and then openctrl does not answer it alone:
@@ -501,7 +516,9 @@ A sum can also belong to what was said before, and then openctrl does not answer
 | Spoken within a minute after a dictated text | As with every sentence there: it is written, or done, and then openctrl works it out |
 | While a task or a coding agent is at work, spoken | The task or the agent hears it, like all you say then |
 | While something still opens, next to another sentence for the AI | The AI gets both as one |
-| While you choose an area of the screen for a picture or a video | The answer stands in the bar, and the area stays |
+| While you choose an area of the screen for a picture or a video | The answer stands in the bar, and the area stays. "12 by 12" and "12 x 12" are a size there |
+| While numbers stand on the screen | openctrl works it out. "1 + 1" is not the number 11 |
+| While a picture is open | openctrl works it out. Only if a mark has the number 5, or a 5 can be read on the picture, "add 3 to 5" puts the step 3 there |
 
 ## Click and choose by name
 
@@ -567,7 +584,11 @@ mic | microphone on | off
 turn | switch on | off my mic | microphone      (either order)
 ```
 
-The same in the [Indian languages](#everyday-orders), as in "mic off pannunga" and "mute करो".
+The same in the [Indian languages](#everyday-orders), as in "mic off pannunga" and "mute करो". And so do the
+[everyday words](#everyday-words) for it, such as "I'm in a meeting, mute", "call aa raha hai mute karo", "turn off mute" and "unmute
+again", as long as they name neither the sound nor the computer, a song or a video.
+
+"Mute all" and "mute everything" are for the AI in a call, because they can also mean the microphones of the others.
 
 openctrl presses the button for it in the front window, if that is the app with the call. Otherwise: "Do you mean your call or the
 sound?\nBring the call to the front and say “click mute”, or say “mute the sound”."
@@ -722,7 +743,7 @@ With "click" or "tap", while the caret is in a text, and in a sheet it is taken 
 | `type Hello, Sam.` | Hello, Sam. The dot stays, because there is another sign |
 | `type hello.` | hello. Speech ends every sentence with a dot, and most people do not want it in a field |
 | `type "hello"` | hello. Quotes around the whole text are left out |
-| `type shoes in the search field` | shoes, into the field with this name. If it is a search field, the old search is replaced |
+| `type shoes in the search field` | shoes, into the field with this name. If it is a search field, the old search is replaced. "Type shoes into search" is the same |
 | `type the numbers are wrong in the subject` | The text into "subject", if a field is called so. A name of a field has at most 5 words |
 | `type sam at example.com in the to field` | `sam`, `@` and `example.com` in one word. Only in fields for mail addresses |
 | `type spelled S A R A` or `type spelt S-A-R-A` | Sara. At least 3 letters. With digits among them, a code in capital letters |
@@ -859,7 +880,7 @@ ah, hey, well, so, ok, okay, alright, now, just, then, and, very, really, thanks
 | **No** | no, nope, nah, not that, not this, not that one, not this one, not like that, wrong, that's wrong, this is wrong, that was wrong, not right, that's not right, that's not it, incorrect |
 | **Friendly** | thanks, thank you, thanks a lot, thank you so much, no thanks, great, good, nice, cool, perfect, wonderful, excellent, awesome, good job, great job, nice job, good work, well done, that's good, that's great, that's right, I see, got it, all good |
 | **Leave** | bye, bye bye, goodbye, good bye, good night, that's all, that was all, that's it, nothing else, nothing more, I'm done, we're done, go away, stop listening, don't listen, close openctrl, hide openctrl, close the bar, hide the bar |
-| **Afresh** | forget that, forget it, forget everything, forget all that, forget what I said, forget the conversation, start over, start afresh, start fresh, start again from scratch, new conversation, new chat, start a new conversation, start a new chat, clear the conversation |
+| **Afresh** | forget that, forget it, forget everything, forget all that, forget what I said, forget the conversation, start over, start afresh, start fresh, start again from scratch, new conversation, start a new conversation, clear the conversation. "New chat" is for the AI, because the app in front may have such a button |
 
 Around "stop" these can stand as well: it, that, this, no, yes, everything, all, wait, there, here, can, could, would, you, at once,
 immediately, quickly, the, task, working, that's, I said, sorry. "Okay, can you stop it right there please" is a stop.
@@ -1123,8 +1144,12 @@ The [everyday orders](#everyday-orders) are more free: words for "a little" or "
 own words in each language.
 
 - Not taken: "Mail करो" without a verb for opening, "Mail open है" (it only says how it is), a "no" such as मत, नहीं or na before
-  the verb, two names, "music band".
-- "link खोलो" means the link in the window, as in "open the link".
+  the verb, two names.
+- "link खोलो" means the link in the window, as in "open the link", and "photo kholo" the photo.
+- "Na" at the end is only a "please", as in "calculator kholo na". Behind these verbs of Bengali it says not to do it, and the AI
+  gets the sentence: koro, korun, koren, kore, dao, barao, komao, bondho, jao, thamao, nao, tolo.
+- "Kya calculator band karna hai" asks whether it has to be closed, and is for the AI. "Calculator band karna hai" closes it.
+- "Mujhe mute karo" is "mute me": your own microphone [in a call](#in-a-call), and for the AI elsewhere.
 - How to say yes to a card with a number: "हाँ 47", "haan 47".
 - The settings say which of these work with the speech of this computer: for Hindi, Marathi, Bengali, Gujarati and Punjabi "open,
   close, stop and everyday commands", for the other languages none for certain. The list of words is the same for all, so others can work as well.
@@ -1149,7 +1174,7 @@ thing is never overlooked.
 | `VIDEO full screen DO`, `VIDEO big show` | "video ko full screen karo", "வீடியோவை பெருசா காட்டுங்க" |
 | `[PAGE] zoom [in \| out] DO`, `PAGE big \| small \| normal DO` | "थोड़ा zoom करो", "பக்கத்தை பெருசா காட்டு" |
 | `[PAGE] down \| up scroll DO`, `little down \| up go`, `most down \| up go` | "नीचे स्क्रॉल करो", "konjam keezha scroll pannu", "सबसे ऊपर जाओ" |
-| `back go`, `PAGE reload DO`, `this close`, `TAB \| WINDOW close`, `new TAB open`, `that TAB again open` | "पीछे जाओ", "இதை மூடு", "नया tab खोलो", "वो tab फिर से खोलो" |
+| `back go`, `previous PAGE go \| DO`, `PAGE reload DO`, `this close`, `TAB \| WINDOW close`, `new TAB open`, `that TAB again open` | "पीछे जाओ", "இதை மூடு", "नया tab खोलो", "वो tab फिर से खोलो" |
 | `WINDOW minimize \| maximize \| full screen DO` | "window minimize kar do yaar" |
 | `this print DO \| take`, `last taken screenshot show \| open` | "இதை பிரிண்ட் பண்ணு", "கடைசியா எடுத்த screenshot-ஐ காட்டுங்க" |
 | Any everyday sentence in English, and `DO` | "zoom in a bit करो", "next tab pannu" |

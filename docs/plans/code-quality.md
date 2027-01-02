@@ -43,7 +43,7 @@ Counted on 2027-01-02:
 | 1345 | `crates/openctrl-core/src/safety/ordered.rs` |
 | 1249 | `crates/openctrl-ui/src/bar.rs` |
 | 1096 | `crates/openctrl/src/ears.rs` |
-| 1080 | `crates/openctrl/src/job.rs` |
+| 1067 | `crates/openctrl/src/job.rs` |
 | 1017 | `crates/openctrl-ui/src/overlay.rs` |
 
 ## How

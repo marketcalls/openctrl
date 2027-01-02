@@ -96,13 +96,14 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   your AI uses counts. Tried with pretend services on a pretend computer only, not in the real app and not on Windows yet.
 - **Nothing is done before the AI has seen the next page.** An AI could press "Continue" and say "done" in one breath, and never saw that
   the next page had extras chosen already. Now it has to look at a page, a window or a question that came up. Whoever only says "open the
-  settings" or "open the last mail" does not wait longer for that. Tried with made-up pages, not yet in real apps or on Windows.
+  settings", "pause the song" or "answer the call" does not wait longer for that. In languages other than English and the Indian ones,
+  "open the settings" can cost one more round with the AI. Tried with made-up pages, not yet in real apps or on Windows.
 - **What is not there is not replaced by something similar.** If there is no lamp in the kitchen, the AI is told not to
   switch off the one in the living room instead, and to say that there is none. If it tries it all the same, openctrl leaves that
   switch alone, and also a button that deletes or sends and that belongs to another person or file than you named. Nobody is asked
   about it. This happens only if it is certain: with "all", "the other one", a nickname, a name in other letters or one that sounds
-  alike, everything goes on as before. openctrl knows rooms in English, Hindi and Tamil. Tried with made-up pages, not yet in real
-  apps or on Windows.
+  alike, everything goes on as before. openctrl knows rooms in English, Hindi and Tamil, and in a translation. Tried with made-up
+  pages, not yet in real apps or on Windows.
 - **Nobody reads a broken piece of a step as an answer.** A small AI sometimes sends only an empty tag, or the same word twice, instead
   of a step. openctrl now tells it so and goes on. What you asked for still reaches you, also if it looks odd, such as `<title></title>`.
 - **Many more orders need no AI, as people really say them.** "Make the page a bit bigger", "switch back to light mode", "mute the
@@ -115,6 +116,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **"Stop the music" and "continue playing" look first.** They press the key for play and pause only if something plays, or nothing
   does, and nobody is in a call. Otherwise the AI gets them. So "stop the music" never starts a song.
   Hands-free, "music off" and "halt the music" count beside the music as well.
+- **In a call, every "mute" is your microphone,** also "I'm in a meeting, mute" and "turn off mute", in English and in the Indian
+  languages. Whoever names the sound or the computer means that. "Mute all" goes to the AI, which looks for the button.
 - **"Close this" closes the tab in a browser, and elsewhere the window.** "Make the video full screen" presses the button of the
   player. Not tried on Windows yet.
 - **An app is found also if its name was heard in two words or in one:** "open sketch barn" for Sketchbarn, "tuneshed" for Tune
@@ -126,6 +129,12 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   paste one. openctrl looks first whose key it is, and sends it to nobody else. Not tried with a real clipboard yet.
 - **If the service for decisions does not work,** you hear it once, and your AI does the order as always. The next source that you have a
   key for takes its place, unless you chose the source yourself.
+- **A question is no order.** "Can I close this?", "can we delete that?" and "kya calculator band karna hai" get an answer now, and
+  nothing is closed. "Can you close this?" still does it. And if the translation of what you said begins with "don't", nothing is done.
+- **"Open the photo" is the one that you see,** and no longer the app. The same goes for a contact, a book, a map, a reminder, a
+  shortcut and a team. "Open the photos" and "open photo" still open the app. "Close the music" stops the song, and "go to page" or
+  "open image" opens no app that only has this word in its name.
+- **"New chat" is for the app in front.** To let openctrl forget what was said, say "new conversation" or "start over".
 - **Plain sums need no AI.** "8+3+7+6", "what is 18 percent of 2,450", "add 12 and 30" or "half of 90" are worked out at once,
   exactly, and an answer that had to be rounded says so. Also in Hindi and Tamil with digits, and with "1,00,000" as in India.
   "Add 8+3 in the calculator" still opens the calculator, and what can also be a date, a range or a version goes to the AI. So does

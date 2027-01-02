@@ -17,7 +17,7 @@ mod spelled;
 mod text;
 mod typed;
 
-pub use call::in_a_call;
+pub use call::{in_a_call, is_about_everybody};
 pub use edit::Edit;
 pub use grid::{Chosen, Grid};
 pub use instead::INTO_A_FIELD;
@@ -38,6 +38,7 @@ use crate::screen::{
     Control, Desktop, FILE_MANAGERS, Look, NEEDS_POINTER, Place, Trouble, shortened,
 };
 use crate::spoken::plain_words;
+use crate::sum;
 use crate::task::{Hands, Outcome, System};
 pub(crate) use asks::HOW_TO_ANSWER;
 use asks::{ASKS, asks_about_it};
@@ -221,6 +222,7 @@ fn chosen(words: &[&str]) -> Option<(String, Option<bool>)> {
 
 /// What the person means, by the number that it had: "7", "click 7", "right click on number 7", "drag 7 to 12".
 pub fn read_number(text: &str, numbered: &Numbered) -> Option<Touch> {
+    (!sum::parts_digits(text)).then_some(())?;
     let words = said(text);
     let words: Vec<_> = words.iter().map(String::as_str).collect();
     match numbered {

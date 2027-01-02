@@ -1,9 +1,11 @@
 //! A number on the screen for something that nobody clicks, such as one of several buttons that a picture is wanted of.
 
 use super::{how, nth, said};
+use crate::sum;
 
 /// The place in a list of `count` things of the one that the person means: "7", "number 7", "the one with number 7", "take 7".
 pub fn read_one_of(text: &str, count: usize) -> Option<usize> {
+    (!sum::parts_digits(text)).then_some(())?;
     let words = said(text);
     let words: Vec<_> = words.iter().map(String::as_str).collect();
     let words = match &words[..] {
@@ -50,6 +52,33 @@ mod tests {
             "three notes",
         ] {
             assert_eq!(read_one_of(text, 4), None, "{text}");
+        }
+    }
+
+    /// Without its signs, "1 + 1" would be the 11.
+    #[test]
+    fn a_sum_is_no_number_on_the_screen() {
+        for text in [
+            "1 + 1",
+            "1+1",
+            "2 * 4",
+            "2 - 4",
+            "1 + 2 = ?",
+            "8/2",
+            "3.5",
+            "take 2 + 3",
+            "one plus one",
+            "add 1 and 2",
+        ] {
+            assert_eq!(read_one_of(text, 60), None, "{text}");
+        }
+        for (text, place) in [
+            ("3.", 2),
+            ("2 3", 22),
+            ("number 3, please.", 2),
+            ("1, 2", 11),
+        ] {
+            assert_eq!(read_one_of(text, 60), Some(place), "{text}");
         }
     }
 

@@ -1,3 +1,5 @@
+mod unclear;
+
 use super::*;
 use crate::safety::case::{Case, button, control, key, press};
 use crate::screen::{ControlId, Place};

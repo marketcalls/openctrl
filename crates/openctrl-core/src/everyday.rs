@@ -130,10 +130,10 @@ impl Why {
                 true
             }
             (Why::TooQuiet, _) => is(&[dial(Dial::Louder), dial(Dial::SoundOn)]),
+            // Not with the key that pauses and plays: the music could begin while the phone rings.
             (Why::TooLoud, _) => is(&[
                 dial(Dial::Quieter),
                 dial(Dial::SoundOff),
-                dial(Dial::PlayOrPause),
                 plays(Playing::Stops),
             ]),
             (Why::TooSmall, _) => is(&[keys(Wanted::ZoomIn)]),

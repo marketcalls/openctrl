@@ -1257,7 +1257,7 @@ pub mod tests {
     use openctrl_core::It;
     use openctrl_core::answer::ByVoice;
     use openctrl_core::taking::Take;
-    use openctrl_core::{Choice, State, Step};
+    use openctrl_core::{Choice, Meaning, State, Step, understand};
     use std::cell::RefCell;
 
     /// Knows two apps, and keeps what the bar told it.
@@ -1310,8 +1310,12 @@ pub mod tests {
                 text: format!("open {app}"),
                 likely: true,
             };
-            let sum = (text == "12 plus 30").then(|| Suggestion {
-                label: "12 + 30 = 42".into(),
+            let answer = match understand(text, &[]) {
+                Meaning::Sum(sum) => sum.answer(None),
+                _ => None,
+            };
+            let sum = answer.map(|label| Suggestion {
+                label,
                 note: "Instant".into(),
                 text: text.into(),
                 likely: true,

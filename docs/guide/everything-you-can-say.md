@@ -251,9 +251,10 @@ What was sent, paid or deleted for good, nobody can take back.
 
 ## Be quiet in a call
 
-While another app uses the microphone, "mute", "unmute" and "mic off" mean your own microphone, and not the sound of the others. The window
-of the call has to be in front. For the sound of the computer, say "mute the sound". Hands-free, openctrl hears only "stop" in a
-call, so hold the key while you say this.
+While another app uses the microphone, "mute", "unmute" and "mic off" mean your own microphone, and not the sound of the others. So does
+"I'm in a meeting, mute". The window of the call has to be in front. For the sound of the computer, say "mute the sound". "Mute all"
+goes to your AI, because it can also mean the others. Hands-free, openctrl hears only "stop" in a call, so hold the key while you
+say this.
 
 ## Settings, the bar and the AI
 

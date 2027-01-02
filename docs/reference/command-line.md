@@ -163,6 +163,8 @@ A stretch that there was not is `null`, and its time belongs to the next one.
 | `thinks_ms` | Until the first step of one of them is there. If the AI began to think while the person still spoke, it can be `null` or short |
 | `acts_ms` | Until something happens on the screen |
 
+`with_ai` in `first` says whether that first thing came from the AI, also if it had begun to think while the person still spoke.
+
 `outcome` is one of `done`, `said`, `stopped`, `refused`, `stuck`, `too_long`, `too_expensive` and `ai_failed`. An answer is one
 line:
 

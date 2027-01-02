@@ -1928,6 +1928,10 @@ fn if_more_than_one_fits_the_person_chooses_by_its_number() {
         "zero",
         "reply to Sam",
         "2 and 3",
+        // Without their signs, these would be numbers of something here.
+        "0 + 2",
+        "0.2",
+        "click 0+1",
         "remind me at 3",
         "scroll down",
         "",

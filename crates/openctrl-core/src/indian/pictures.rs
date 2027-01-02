@@ -2,7 +2,7 @@
 //! names of the tools: "Save पर एक लाल arrow लगाओ", "Save-ல ஒரு arrow போடு".
 
 use super::orders::{DELETE, GIVE};
-use super::{ADDED, AT_THE_END, CLOSED, DO, DOES, DOING, THIS, WRITE, is};
+use super::{ADDED, AT_THE_END, CLOSED, DO, DOES, DOING, THIS, WRITE, is, is_turned_by_na};
 
 /// What an English word is called. The first list that has a word counts.
 type Words = &'static [(&'static str, &'static [&'static str])];
@@ -700,6 +700,9 @@ pub(crate) fn verb(words: &[&str]) -> Option<(Verb, usize)> {
     } else {
         with_do(first, rest)?
     };
+    if words.len() > length && is_turned_by_na(&words[..=length]) {
+        return None;
+    }
     // "Na", "da" and "please" say nothing more.
     let small = words[length..].iter();
     let small = small.take_while(|word| {
@@ -760,6 +763,20 @@ pub(crate) fn is_for_somebody(words: &[&str]) -> bool {
         .into_iter()
         .chain(words.last())
         .any(|word| is(TO, word))
+}
+
+/// "Notes me likho" is for an app. "Click me" can stand on a button, so the English "me" needs such a word before it.
+pub(crate) fn is_in_something(words: &[&str]) -> bool {
+    const IN: &[&str] = &["में", "मे", "mein", "ல", "ல்", "உள்ள", "la", "ulla"];
+    const PLACES: &[&str] = &[
+        "note", "notes", "document", "doc", "file", "sheet", "mail", "email", "chat", "message",
+        "browser", "search", "diary", "calendar",
+    ];
+    match words {
+        [.., place, "me"] => is(PLACES, place),
+        [_, .., last] => is(IN, last),
+        _ => false,
+    }
 }
 
 /// Whether another order comes, although nobody has said "and".
