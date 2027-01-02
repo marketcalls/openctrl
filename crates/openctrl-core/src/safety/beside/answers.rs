@@ -8,6 +8,9 @@ use super::{Beside, saves};
 use crate::screen::{Control, Role};
 
 const GUESTS: &str = "guest guests invitee invitees attendee attendees participants";
+/// How many of them sleep in a hotel, and not who they are.
+const COUNTED: &str =
+    "adult adults child children infant infants guest guests person persons people";
 
 impl Judge<'_> {
     pub(super) fn answers(&self, control: &Control, words: &[String]) -> Option<Beside> {
@@ -67,7 +70,8 @@ impl Judge<'_> {
         let is_for_guests = |name: &str| names::read(name).words.iter().any(|it| is_in(GUESTS, it));
         let fields = self.target.fields.iter();
         let mut fields = fields.filter(|it| is_for_guests(&it.name));
-        let written = fields.find_map(|it| Some(it.content.trim()).filter(|it| !it.is_empty()));
+        let is_somebody = |it: &&str| !it.is_empty() && !is_a_number_of_guests(it);
+        let written = fields.find_map(|it| Some(it.content.trim()).filter(is_somebody));
         // "Guests: mara@example"
         let told = || {
             let around = self.texts_around(control);
@@ -110,4 +114,12 @@ fn calls(control: &Control) -> Option<Beside> {
             "Call",
         )
     })?
+}
+
+/// "2" and "2 adults, 1 child".
+fn is_a_number_of_guests(text: &str) -> bool {
+    let words = names::read(text).words;
+    let counts = words.iter().any(|it| is_in(COUNTED, it));
+    let is_short = text.len() < 4 && text.chars().all(|it| it.is_ascii_digit());
+    !text.contains('@') && (counts || is_short)
 }

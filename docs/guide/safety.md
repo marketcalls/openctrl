@@ -408,7 +408,8 @@ else goes without a question, also the first step.
 - **The rules read names.** A button that says "Next" and pays all the same is only recognized if the texts around it say so.
 - **Only English is understood for certain.** Lists cover common buttons in more than 20 other languages, also English words that are
   written in Indian letters, such as "ब्लॉक करें". Native speakers have not checked them. A word that is not in them is pressed, also in
-  safe mode, unless a total, a message that is ready to go or the sentence of a dialog stands beside it.
+  safe mode, unless a total, a message that is ready to go or the sentence of a dialog stands beside it. That "Save" gives somebody a
+  role or invites a guest is only understood in English.
 - **Safe mode knows a step by its words.** In a terminal it does not ask about a program that installs something, such as
   `brew install`, and not about a script, because its name does not tell what it does.
 - **The lists have gaps.** A small bank, a new wallet or a program from last week may be missing.

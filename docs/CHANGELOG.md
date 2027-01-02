@@ -73,6 +73,13 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   question says what will happen, to whom and how much, and its button has the verb, also if the button on the screen is in Hindi,
   Tamil or another language that openctrl knows. "Go to checkout" and a "Share" that only opens a dialog are not the last step, so
   nobody is asked there. [More](guide/safety.md#yolo-mode-and-safe-mode)
+- **Safe mode knows more buttons, and asks less.** It also asks before "Save" below a new role or a new password, an answer to an
+  invitation, a guest in an appointment, one more hour of parking, a key for programs, "Run as administrator", a whole text that
+  would be gone, and a file that is dragged into the bin or into a chat. It knows many more words in Hindi, Tamil, Telugu, Kannada,
+  Malayalam, Bengali, Marathi, Gujarati and the languages of Europe. It no longer asks about "No", about the names in a list, such
+  as the song "Erase You", about presenting, or about "Share…" that only opens a dialog. For a button that openctrl cannot read,
+  the card now says what the dialog speaks of: "Delete this?" with "Delete" and "Don’t delete".
+  [What safe mode asks](guide/safety.md#what-safe-mode-asks)
 - **"Show it" at the end of an order.** Nothing waits for you in YOLO mode, so you can work elsewhere meanwhile. At the end, the bar
   says what was done and in how many steps. "Show it", said or clicked, brings back the window in which the order ended, also after
   a coding agent. "Show steps" opens the list. Both are understood in Hindi and Tamil, too.

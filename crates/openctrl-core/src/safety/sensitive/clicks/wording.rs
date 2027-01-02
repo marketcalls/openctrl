@@ -142,3 +142,26 @@ fn a_list_of_files_is_told_once() {
     let times = wording.about.matches("picture 3.jpg").count();
     assert_eq!(times, 1, "{}", wording.about);
 }
+
+/// The dialog can be in English and its buttons in the language of the computer. "Press that?" says nothing about what is lost.
+#[test]
+fn a_dialog_in_english_says_what_a_button_in_another_language_does() {
+    let gone = ["Delete all photos?", "This cannot be undone."];
+    for name in [
+        "Weiter",
+        "\u{920}\u{940}\u{915}",
+        "\u{3a9}\u{3bc}\u{3ad}\u{3b3}\u{3b1}",
+    ] {
+        let wording = wording(&button(name).dialog(&gone));
+        assert_eq!(wording.title, "Delete this?", "{name}");
+        assert_eq!(wording.yes, "Delete", "{name}");
+        assert_eq!(wording.no, "Don\u{2019}t delete", "{name}");
+        for text in [name, gone[0], "openctrl cannot read what this does"] {
+            assert!(wording.about.contains(text), "{name}: {}", wording.about);
+        }
+    }
+    // This one it can read, and the card does not say otherwise.
+    let ok = wording(&button("OK").dialog(&gone));
+    assert_eq!(ok.title, gone[0]);
+    assert!(!ok.about.contains("cannot read"), "{}", ok.about);
+}

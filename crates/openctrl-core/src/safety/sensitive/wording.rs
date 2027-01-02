@@ -34,7 +34,9 @@ impl Question {
             no: self.no.clone(),
         };
         let kind = self.sensitive();
-        let is_read = !self.needs.acts.is_empty() || self.needs.counts_as.is_some();
+        // "Press" is the verb for what has no better one. The dialog around it can still say what happens.
+        let is_read =
+            self.yes != "Press" && (!self.needs.acts.is_empty() || self.needs.counts_as.is_some());
         let plain = match kind {
             Some(kind) if !is_read => self.with_the_verb_of(kind),
             _ if self.runs_as_administrator() => self.about_an_administrator(plain),

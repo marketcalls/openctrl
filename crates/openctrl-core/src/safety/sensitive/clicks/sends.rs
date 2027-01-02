@@ -68,6 +68,11 @@ fn what_others_get_is_asked_about() {
             "save it with Mara",
         ),
         (
+            "Save with a guest who is only a number",
+            new_event("Save", "+1 555 0100"),
+            "save it with Mara",
+        ),
+        (
             "Save with a guest in an app",
             button("Done")
                 .app("Calendar", "com.apple.iCal")
@@ -116,6 +121,27 @@ fn what_nobody_else_gets_is_not_asked_about() {
             "sync my notes",
         ),
         click_on("Save without guests", new_event("Save", ""), "save it"),
+        click_on(
+            "how many guests sleep there",
+            button("Done")
+                .on("https://stay.example.com/room/4")
+                .fields(&[("Guests", "2 adults, 1 child")]),
+            "two adults and a child",
+        ),
+        click_on(
+            "how many guests, in a number",
+            button("Update")
+                .on("https://stay.example.com/room/4")
+                .fields(&[("Guests", "2")]),
+            "two guests",
+        ),
+        click_on(
+            "how many guests, in words",
+            button("Update")
+                .on("https://stay.example.com/room/4")
+                .fields(&[("Guests", "Two adults")]),
+            "two guests",
+        ),
         click_on(
             "Yes to something else",
             button("Yes").on("https://films.example.com/4").around(&[

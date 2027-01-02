@@ -493,7 +493,7 @@ The rules are in [Safety rules](../developers/safety-rules.md#the-two-modes). Ho
 | `Send this message to {name}?`, `Send this message?`, `Send this?`, `Post this?`, `Submit this?` | `Send`, `Post`, `Submit` | Anything that goes to other people. All of its text stands below |
 | `Send this in several messages?` | `Send` | A text with line breaks in a chat |
 | `Pay {price} on {site}?`, `Pay {price} in {app}?`, `{button} for {price} on {site}?`, `Pay?`, `Buy this?` | `Pay`, `Buy` | Paying and ordering |
-| `Delete this?`, `Delete what is selected here?`, `Delete this text?` | `Delete` | Deleting, also of a whole text |
+| `Delete this?`, `Delete what is selected?`, `Delete what is selected here?`, `Delete this text?` | `Delete` | Deleting, also of a whole text. In safe mode also `Replace this text?`, if little of it is left |
 | `Uninstall this?`, `Install this?` | `Uninstall`, `Install` | Removing or adding an app |
 | `Go on without saving?` | `Don’t save` | A dialog that would lose changes |
 | `Close without saving?` | `Close` | Closing a window with changes: `There are changes that are not saved.` |
@@ -509,7 +509,10 @@ The rules are in [Safety rules](../developers/safety-rules.md#the-two-modes). Ho
 | `Go on? It cannot be undone.` | `Go on` | A last step without a better name |
 | `Open {site}?` | `Open` | Only if something of yours that is private stands in the address, and you did not name the site |
 | `Change “{name}”?` | `Change` | A switch that sends, pays or deletes something, or opens something to others |
-| `Press “{name}”?`, `Press Return?`, `Click here?`, `Press a button without a name?` | `Press`, `Go on` | A button that openctrl cannot read, where the texts around it show one of the four kinds. The first line says so, see below |
+| `Run this as administrator?`, `Run “{file}” as administrator?` | `Allow` | Running a program that may change everything. Only in safe mode, and never for a coding agent |
+| `Change access to “{role}”?`, `Change the password?`, `{button}?` | `Change`, `Create`, `Accept`, `Disconnect`, `Add`, `Update` | In safe mode: a role, a password, a key for programs, a friend, an app in an account, an extension, the system |
+| `Accept the invitation?`, `Answer the invitation with “{answer}”?`, `Save it and invite {guests}?`, `Call {number}?` | `Accept`, `Answer`, `Invite`, `Call` | In safe mode: what somebody else gets, although the button does not say so |
+| `Pay?`, `Send this message?`, `Delete this?`, `Allow this?` | `Pay`, `Send`, `Delete`, `Allow` | A button that openctrl cannot read, where the texts around it show one of the four kinds. The first line says so, see below |
 
 Lines that can stand in any of them:
 
