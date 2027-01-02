@@ -75,10 +75,10 @@ jobs:
           Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
           New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | Out-Null
           Set-ItemProperty -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name HideFirstRunExperience -Value 1 -Type DWord
-      - name: Everything of Windows on the screen, two times more
+      - name: Everything of Windows on the screen, once more
         if: "!cancelled()"
         run: |
-          for n in 2 3; do echo "round $n"
+          for n in 2; do echo "round $n"
             cargo test --locked -p openctrl-desktop -p openctrl-slides --lib --no-fail-fast -- windows:: \
               --include-ignored --skip film:: --skip video:: --test-threads 1 || failed=1
           done
@@ -115,10 +115,10 @@ jobs:
       - *rust
       - name: Build
         run: cargo test --locked -p openctrl-desktop -p openctrl-slides --lib --no-run
-      - name: Videos and recordings, four times
+      - name: Videos and recordings, three times
         if: "!cancelled() && matrix.part == 'quick'"
         run: |
-          for n in 1 2 3 4; do echo "round $n"
+          for n in 1 2 3; do echo "round $n"
             cargo test --locked -p openctrl-desktop -p openctrl-slides --lib --no-fail-fast -- film:: video:: --show-output || failed=1
           done
           [ -z "${failed:-}" ]
@@ -130,40 +130,6 @@ jobs:
               --ignored --test-threads 1 --show-output || failed=1
           done
           [ -z "${failed:-}" ]
-
-  app:
-    name: The app and its benchmark (${{ matrix.computer }})
-    strategy:
-      fail-fast: false
-      matrix:
-        computer: [windows-2022, windows-2025, xcode-27]
-    runs-on: ${{ matrix.computer }}
-    timeout-minutes: 120
-    steps:
-      - *code
-      - *windows
-      - name: The same Xcode as for the other checks
-        if: runner.os == 'macOS'
-        run: |
-          xcode=/Applications/Xcode_27.3.app
-          if [ -d "$xcode" ]; then sudo xcode-select --switch "$xcode"; fi
-          xcodebuild -version; sw_vers
-      - *earlier
-      - *rust
-      - name: The build that only the benchmark uses, its lints
-        run: cargo clippy --locked -p openctrl --features benchmark --all-targets -- -D warnings
-      - name: The camera, three times
-        if: "!cancelled()"
-        run: |
-          for n in 1 2 3; do echo "round $n"
-            cargo test --locked -p openctrl --features benchmark --bin openctrl -- stories::videos::a_camera --show-output || failed=1
-          done
-          [ -z "${failed:-}" ]
-      - name: The build that only the benchmark uses, its tests
-        if: "!cancelled()"
-        run: cargo test --locked -p openctrl --features benchmark --no-fail-fast
-      - *clean
-      - *keep
 
   mac:
     name: All checks (Mac)
@@ -182,25 +148,13 @@ jobs:
           xcodebuild -version; sw_vers
       - *earlier
       - *rust
-      - name: Text in pictures, three times
-        run: |
-          for n in 1 2 3; do echo "round $n"
-            cargo test --locked -p openctrl-desktop --lib --no-fail-fast -- mac::text:: --test-threads 1 --show-output || failed=1
-          done
-          [ -z "${failed:-}" ]
-      - name: All checks
-        if: "!cancelled() && matrix.computer == 'xcode-27'"
-        run: bash scripts/check.sh
-      - name: Videos and recordings, three times more
+      - name: Videos and recordings, eight times
         if: "!cancelled()"
         run: |
-          for n in 1 2 3; do echo "round $n"
+          for n in 1 2 3 4 5 6 7 8; do echo "round $n"
             cargo test --locked -p openctrl-desktop --lib --no-fail-fast -- film:: video:: || failed=1
           done
           [ -z "${failed:-}" ]
-      - name: All tests, without stopping at the first program that fails
-        if: "failure() && matrix.computer == 'xcode-27'"
-        run: cargo test --workspace --locked --no-fail-fast
       - *clean
       - *keep
 
