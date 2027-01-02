@@ -66,6 +66,8 @@ pub struct FakePictures {
     pub fails: Mutex<Option<String>>,
     /// The file of this one is gone, and nothing else of it is left.
     pub lost: Mutex<Option<Id>>,
+    /// What the editor has not kept yet.
+    pub behind: Mutex<Vec<Id>>,
     /// It can be read, but nothing more can be kept.
     pub is_full: AtomicBool,
     /// There is a mistake in openctrl.
@@ -111,6 +113,7 @@ impl Default for FakePictures {
             did: Mutex::default(),
             fails: Mutex::default(),
             lost: Mutex::default(),
+            behind: Mutex::default(),
             is_full: AtomicBool::default(),
             has_a_fault: AtomicBool::default(),
             shown: Mutex::new(shown),
@@ -421,6 +424,14 @@ impl Pictures for FakePictures {
         }
         let own = |name: &str| self.own_picture(name);
         Ok(Left::drawn(self.open(id)?, &letters(), own).finished)
+    }
+
+    fn are_behind(&self, ids: Vec<Id>) {
+        *self.behind.lock().unwrap() = ids;
+    }
+
+    fn as_left(&self, _: &Id) -> Result<Finished, String> {
+        unreachable!("only the engine asks for it")
     }
 
     fn add_words(&self, ids: &[Id], words: &[String]) -> Told {

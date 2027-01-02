@@ -25,6 +25,7 @@
 //! - Errors, also those of `openctrl_desktop` through [`ending::in_words`], are whole sentences that say what the person can do. They can
 //!   come from a file of anybody, so none of them names more than its name.
 
+mod behind;
 mod deleted;
 mod desk;
 mod disks;
@@ -43,6 +44,7 @@ pub mod videos;
 
 use crate::ending;
 use crate::films::folders::Folders;
+use behind::Behind;
 use deleted::{Around, Deleted};
 use desk::{Desk, System};
 use disks::{Disks, FOR_A_CARD, FOR_THE_PERSON};
@@ -85,6 +87,8 @@ pub struct Store {
     /// The last call that is on the disk, of each picture. Whoever makes a small picture holds it as well: one from before the last call
     /// could show what is hidden now.
     written: Mutex<HashMap<Id, u64>>,
+    /// What the editor has not kept yet.
+    behind: Behind,
     /// The person knows that the marks of these are damaged.
     told: Mutex<HashSet<Id>>,
     /// Whoever makes the small picture of a video holds this. It takes a while, and nobody needs it twice.
@@ -143,6 +147,7 @@ impl Store {
             letters: Idle::new(LONG),
             left: AtomicU64::default(),
             written: Mutex::default(),
+            behind: Behind::default(),
             told: Mutex::default(),
             drawing: Mutex::default(),
         }
@@ -693,6 +698,15 @@ impl Pictures for Store {
             about: Arc::new(marks::about(&entry)),
             hidden: Vec::new(),
         })
+    }
+
+    fn are_behind(&self, ids: Vec<Id>) {
+        self.behind.are(ids);
+    }
+
+    fn as_left(&self, id: &Id) -> Result<Finished, String> {
+        self.behind.waits_for(id)?;
+        self.finished(id)
     }
 
     fn add_words(&self, ids: &[Id], words: &[String]) -> Told {

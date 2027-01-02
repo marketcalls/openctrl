@@ -40,6 +40,27 @@ fn in_a_pause_the_picture_is_kept(cx: &mut TestAppContext) {
     assert!(!left(&story).is_empty());
 }
 
+/// Otherwise a slide would show what was hidden a moment ago.
+#[gpui::test]
+fn whoever_needs_it_before_the_pause_gets_it_as_it_is(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    let pictures = story.desk.pictures.clone();
+    let behind = || pictures.behind.lock().unwrap().len();
+    waits(PAUSE * 3, cx);
+    assert_eq!(behind(), 0);
+    story.hears("hide the price", cx);
+    assert_eq!(behind(), 1, "others have to wait");
+    story.hears("put an arrow on Save", cx);
+    assert!(left(&story).is_empty());
+    story.hears("make a presentation with my last picture", cx);
+    assert_eq!(left(&story).len(), 1, "it is kept at once");
+    assert_eq!(behind(), 0);
+    story.hears("hide the price", cx);
+    assert_eq!(behind(), 1);
+    story.closes_window(cx);
+    assert_eq!(behind(), 0);
+}
+
 #[gpui::test]
 fn closing_by_mouse_keeps_it_and_says_nothing(cx: &mut TestAppContext) {
     let story = Story::begins(cx);

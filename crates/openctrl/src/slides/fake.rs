@@ -24,7 +24,7 @@ pub struct Inside {
     /// The ids of the apps that stay closed.
     pub hidden: Mutex<Vec<String>>,
     pub newest: Mutex<Option<Finished>>,
-    /// The library in which the newest one is looked for, if there is none above.
+    /// The library in which the newest one is looked for instead.
     pub pictures: Mutex<Option<Arc<dyn Pictures>>>,
     pub trash_is_shut: Mutex<bool>,
 }
@@ -160,9 +160,11 @@ impl Desk for Computer {
         Letters::none()
     }
 
-    fn newest_picture(&self) -> Option<Finished> {
+    fn newest_picture(&self) -> Result<Option<Finished>, String> {
         let pictures = self.0.pictures.lock().unwrap();
-        let newest = self.0.newest.lock().unwrap().clone();
-        newest.or_else(|| newest_of(&**pictures.as_ref()?))
+        match &*pictures {
+            Some(pictures) => newest_of(&**pictures),
+            None => Ok(self.0.newest.lock().unwrap().clone()),
+        }
     }
 }

@@ -62,8 +62,8 @@ impl Desk for Here {
         self.system.letters()
     }
 
-    fn newest_picture(&self) -> Option<Finished> {
-        None
+    fn newest_picture(&self) -> Result<Option<Finished>, String> {
+        Ok(None)
     }
 }
 

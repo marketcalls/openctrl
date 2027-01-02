@@ -227,7 +227,16 @@ impl Studio {
             Some(Part::Cutting) => self.cutting_hears(wish, cx),
             Some(Part::Filming | Part::Saving) | None => false,
         };
-        is_heard || self.savings_hear(wish)
+        let is_heard = is_heard || self.savings_hear(wish);
+        if !is_heard {
+            self.is_for_the_engine(cx);
+        }
+        is_heard
+    }
+
+    /// It may put the last picture on a slide, and would wait for the next pause of the person.
+    fn is_for_the_engine(&mut self, cx: &mut Context<Self>) {
+        self.editor_keeps_first(cx).detach();
     }
 
     /// The person began to speak then. What plays here becomes silent, so that they are heard, and "here" is where they were at that
@@ -271,7 +280,11 @@ impl Studio {
             // The engine takes the picture.
             Some(Part::Area | Part::Filming | Part::Saving) | None => true,
         };
-        !needs_engine && self.hear(wish, cx) || self.begins_beside_task(wish, cx)
+        let is_heard = !needs_engine && self.hear(wish, cx) || self.begins_beside_task(wish, cx);
+        if !is_heard {
+            self.is_for_the_engine(cx);
+        }
+        is_heard
     }
 
     /// Whether it was only for the recording. "Stop", "pause" and "go on" do not say what they are for. So they are for all that goes on,

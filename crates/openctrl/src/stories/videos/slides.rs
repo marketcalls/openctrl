@@ -77,13 +77,14 @@ impl Both {
         *tools.0.shows.lock().unwrap() = Some(window());
         *tools.0.no_questions.lock().unwrap() = true;
         *tools.0.slides.lock().unwrap() = Some(computer.slides());
-        *computer.0.pictures.lock().unwrap() = Some(Arc::new(room.store()));
         let agents = link::Place::for_test(&format!("both-{name}")).unwrap();
         let listener = Listener::open(&agents).unwrap();
         let story = Recording::made(room, desk, tools, |engine| {
             let serves = Arc::new(engine.agents(Default::default(), || {}));
             thread::spawn(move || serves.serve(&listener));
         });
+        let library = story.tools.0.store.lock().unwrap().clone();
+        *computer.0.pictures.lock().unwrap() = library;
         Both {
             story,
             computer,
@@ -261,6 +262,27 @@ fn a_picture_goes_onto_a_slide() {
         };
         assert!(shows_ground(&file::read(picture).unwrap()), "{words}");
     }
+}
+
+/// The most important one. The editor keeps a picture only in a pause, and a slide gets it from the library.
+#[test]
+fn what_was_hidden_a_moment_ago_is_on_no_slide() {
+    let mut story = Both::new("hidden");
+    story.stage.hears("take a picture of this");
+    story.stage.until("the editor opens", Stage::has_editor);
+    let with_it = json!({ "title": "The cabin", "picture": "newest" });
+    let slides = json!({ "do": "make_slides", "name": "Water", "slides": [with_it] });
+    story.replies(&[slides, done("It is open.")]);
+    story.computer.shows_what_opens(&story.tools);
+    story.stage.hears("hide the mail address");
+    assert_eq!(story.stage.marks(), [COVER]);
+    story
+        .stage
+        .hears("make a presentation with my last picture");
+    story.is_line("It is open");
+    let pictures = pictures(&story.file("Water")).unwrap();
+    assert_eq!(pictures.len(), 1);
+    assert!(!shows_ground(&file::read(&pictures[0]).unwrap()));
 }
 
 /// It comes from somewhere else, so it takes nothing away from the person.

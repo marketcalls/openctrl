@@ -214,9 +214,12 @@ impl Studio {
         let kept = self.in_turn(async move { in_library(&*pictures) }, cx);
         cx.spawn(async move |this, cx| {
             let Ok(kept) = kept.await else { return };
-            let _ = this.update(cx, |this, cx| match kept {
-                Ok(_) => this.pictures_have_changed(None, cx),
-                Err(why) => this.regrets(NOT_KEPT, why, cx),
+            let _ = this.update(cx, |this, cx| {
+                this.says_what_is_behind(cx); // before this, it had no number in the library
+                match kept {
+                    Ok(_) => this.pictures_have_changed(None, cx),
+                    Err(why) => this.regrets(NOT_KEPT, why, cx),
+                }
             });
         })
         .detach();
@@ -272,6 +275,7 @@ impl Studio {
                 if desk.came_back(time, left.is_ok()) {
                     this.editor.keeping.lets_go(&desk);
                 }
+                this.says_what_is_behind(cx);
                 if left.is_ok() {
                     this.pictures_have_changed(desk.id().as_ref(), cx);
                     this.tries_again(cx);
@@ -331,8 +335,18 @@ impl Studio {
         all.find(|(desk, _)| desk.id().as_ref() == Some(id))
     }
 
+    /// So that nobody else uses a picture before the library has what was done with it last.
+    fn says_what_is_behind(&self, cx: &App) {
+        let closed = self.editor.keeping.unkept.iter().cloned();
+        let all = self.on_desk(cx).into_iter().chain(closed);
+        let behind = all.filter(|(desk, sheet)| !desk.has(sheet));
+        let behind = behind.filter_map(|(desk, _)| desk.id()).collect();
+        self.pictures.are_behind(behind);
+    }
+
     /// Somebody did something in the window. That can have changed the picture, or only what the window shows.
     pub(super) fn may_have_changed(&mut self, cx: &mut Context<Self>) {
+        self.says_what_is_behind(cx);
         if std::mem::replace(&mut self.editor.keeping.watches, true) {
             return;
         }

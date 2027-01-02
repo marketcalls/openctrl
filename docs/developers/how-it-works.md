@@ -341,6 +341,9 @@ and waiting until an app is in front, stands in `task/offscreen.rs` and is share
 - **In a window of openctrl,** such as the editor of pictures, an order for slides is none for that window
   (`editor/said/slides.rs`). "Put this picture on slide 2" goes the same way as "send it to Mara", with the finished picture. Then
   `"picture": "newest"` is that one (`OneCommand::with_picture`), and not the last one in the library.
+- **The last one in the library** may be open in the editor, with something hidden in it a moment ago. So a slide gets it only through
+  `Pictures::as_left`, which waits until the editor has kept everything. The editor does that as soon as a sentence goes on to the
+  engine, and otherwise in the next pause.
 
 ## Reading the screen
 

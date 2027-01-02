@@ -36,7 +36,8 @@ pub trait Desk: Send + Sync {
     fn letters(&self) -> Letters;
 
     /// The newest one in the library, as it looks with everything that the person has put on it.
-    fn newest_picture(&self) -> Option<Finished>;
+    /// An error is for the person.
+    fn newest_picture(&self) -> Result<Option<Finished>, String>;
 }
 
 /// The real one.
@@ -75,17 +76,18 @@ impl Desk for System {
         self.pictures.letters()
     }
 
-    fn newest_picture(&self) -> Option<Finished> {
+    fn newest_picture(&self) -> Result<Option<Finished>, String> {
         newest_of(&*self.pictures)
     }
 }
 
-pub(super) fn newest_of(all: &dyn Pictures) -> Option<Finished> {
+pub(super) fn newest_of(all: &dyn Pictures) -> Result<Option<Finished>, String> {
     let newest = Search {
         kind: Some(Kind::Picture),
         most: Some(1),
         ..Search::default()
     };
-    let found = all.search(&newest).ok()?;
-    all.finished(&found.first()?.id).ok()
+    let found = all.search(&newest)?;
+    let newest = found.first().map(|it| all.as_left(&it.id));
+    newest.transpose()
 }

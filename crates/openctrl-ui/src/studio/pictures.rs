@@ -229,8 +229,16 @@ pub trait Pictures: Send + Sync {
     /// Those that can be read in it, as it was left. Never what a mark hides.
     fn words(&self, id: &Id) -> Result<String, String>;
 
-    /// To copy, print or insert it without opening it.
+    /// To copy, print or insert it without opening it. Something may have been hidden in it a moment ago, and this does not know that. So
+    /// a part of the studio asks through `AsLeft`, and everybody else with [`Pictures::as_left`].
     fn finished(&self, id: &Id) -> Result<Finished, String>;
+
+    /// The editor has changed these, and the library does not have that yet. All others are as somebody has left them.
+    fn are_behind(&self, ids: Vec<Id>);
+
+    /// As [`Pictures::finished`], for whoever does not know the editor, such as the engine for a slide. Waits for what was done with it
+    /// last, and gives nothing out without that.
+    fn as_left(&self, id: &Id) -> Result<Finished, String>;
 
     fn add_words(&self, ids: &[Id], words: &[String]) -> Told;
 

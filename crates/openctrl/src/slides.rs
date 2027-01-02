@@ -259,8 +259,11 @@ impl Presenter for OneCommand {
     }
 
     fn newest_picture(&self) -> Result<Option<String>, Trouble> {
-        let in_hand = self.in_hand.clone();
-        let Some(newest) = in_hand.or_else(|| self.slides.desk.newest_picture()) else {
+        let newest = match &self.in_hand {
+            Some(picture) => Some(picture.clone()),
+            None => (self.slides.desk.newest_picture()).map_err(Trouble::Failed)?,
+        };
+        let Some(newest) = newest else {
             return Ok(None);
         };
         let bytes = for_a_slide(&newest).ok_or(ErrorKind::InvalidData);

@@ -173,6 +173,14 @@ impl Pictures for Library {
         unreachable!()
     }
 
+    fn are_behind(&self, _: Vec<Id>) {
+        unreachable!()
+    }
+
+    fn as_left(&self, _: &Id) -> Result<Finished, String> {
+        unreachable!()
+    }
+
     fn add_words(&self, _: &[Id], _: &[String]) -> Told {
         unreachable!()
     }
