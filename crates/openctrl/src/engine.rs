@@ -124,8 +124,6 @@ struct Task {
     began: u64,
     /// What the sentence that they are saying has begun already.
     early: Early,
-    /// The last thing that they said came with its meaning in English, which the AI gets too. Nobody knows it before the end.
-    brings_english: bool,
     /// When the last command was over.
     over_since: Option<Instant>,
     /// What was in front when they began to speak, until their next command. Nothing if openctrl was still at work then.
@@ -395,9 +393,8 @@ impl<S: System> LocalEngine<S> {
         let known = self.known_apps();
         Box::new(move |wish| {
             let mut now = lock(&task);
-            match wish.spoken {
-                true => now.brings_english = wish.english.is_some(),
-                false => now.early = Early::default(),
+            if !wish.spoken {
+                now.early = Early::default();
             }
             let number = now.number + 1;
             let numbered = now.has_the_number(wish);
@@ -1292,6 +1289,7 @@ fn start<S: System>(
     if lock(task).early.has_opened(&meaning) {
         return is_there(task, number, &meaning);
     }
+    lock(task).early.ends_for(&meaning);
     if let Some(job) = taking::comes_first(wish, &meaning, worker, task) {
         return worker.work(task, number, job);
     }

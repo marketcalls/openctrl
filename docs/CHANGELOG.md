@@ -102,6 +102,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   exactly, and an answer that had to be rounded says so. Also in Hindi and Tamil with digits, and with "1,00,000" as in India.
   "Add 8+3 in the calculator" still opens the calculator, and what can also be a date, a range or a version goes to the AI.
   [Sums](guide/everything-you-can-say.md#sums)
+- **The AI also begins early if you speak another language than English.** With a cloud service for speech, the translation comes
+  only at the end, and openctrl waited for it. Now the AI begins from your own words while you still speak. Nothing is pressed
+  before you have finished, and every step is checked with the translation. Tried with a made-up desktop only.
 - **openctrl no longer waits two seconds after many Tamil sentences.** Words such as இருக்கு, நீக்கு and உருவாக்கு end like "to Sam" in
   Tamil, so it took the sentence for cut off.
 - **"Use Gemini" works,** and not only the whole name of the service.

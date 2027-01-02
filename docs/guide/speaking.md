@@ -161,6 +161,8 @@ What does no harm starts before you have finished:
 | Thinking | At a short rest in your sentence, the words so far go to your AI, and it prepares its first steps | Pressing, typing, sending |
 
 - Early answers are used only if you really said the same words in the end, and if the screen still shows the same.
+- It works in every language with spaces between the words. If your service for speech translates your sentence, the translation comes
+  only at the end: openctrl checks each step with it before anything is pressed.
 - **This can cost something.** For each sentence, up to two of these early requests can be thrown away, and you pay them like any
   other.
 - It happens from 3 words on, and not while a task runs or openctrl asks something.

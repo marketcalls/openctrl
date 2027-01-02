@@ -103,17 +103,29 @@ When the person rests for a moment, openctrl already sends the request, and keep
 | `is_worth_a_try` in `early.rs` | At least 3 words, not cut off in the middle, no short command, nothing that works without an AI |
 | `Draft` in `draft.rs` | Runs the task up to its first request, on a desktop that can only look (`OnlyLooks`) |
 | `Aside` in `draft.rs` | Holds back every step of the reply. It asks once, and never with a picture |
-| `is_as_good` in `early.rs` | When the sentence is over: are the words, the rules and the screen still the same? |
+| `is_as_good` in `early.rs` | When the sentence is over: are the words, the rules and the screen still the same? Only a translation may be new |
 | `Ahead` in `draft.rs` | The AI of the real task. It goes on with the early reply, or asks anew |
 
 A small change on the screen does not spoil it. A clock or a counter may differ, at most in one line of eight, or in two of a
 short list. A step that names such a control is dropped, and the AI is asked again (`Moved::touches`).
 
+**In every language.** With a cloud service for speech, the translation into English comes only with the end of the sentence. The AI
+begins without it, from the person's own words. If they are the same at the end, and the translation is all that is new, its reply
+counts. Three things keep that safe:
+
+- No step runs before the sentence is over, and each one is judged in the real task, which knows the translation. So "do not delete
+  this" holds back an early "delete", also if openctrl only understands the translation.
+- A command that needs no AI comes first. Often only the translation tells that it is one. Then the early reply is ended
+  (`Early::ends_for`).
+- All later requests of the task have the translation in them. Only an agent of the person, which keeps the whole talk by itself,
+  goes on without it. It has understood the words already.
+
 **What it costs.** An early request that turns out to be wrong is thrown away, but the service still wants its money. So there are
 at most 2 for each sentence (`MOST_DRAFTS`), and both count towards the daily limit.
 
 **When it does not happen:** while a task runs, while a dictated text may go on, after "no" when the last wish is being corrected,
-if the last sentence was translated by a service, if the words are a command that needs no AI, and if the request needs a picture.
+if the words are a command that needs no AI, and if the request needs a picture. In a language that puts no spaces between words,
+such as Japanese, a sentence counts as one word and nothing begins early.
 
 ### When is a sentence over?
 

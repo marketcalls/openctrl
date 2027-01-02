@@ -505,8 +505,7 @@ impl Job {
         }
         let known = draft.as_ref().and_then(Draft::computer);
         let computer = known.unwrap_or_else(|| computer(&*tools));
-        let words = self.fresh.as_ref().map(|wish| wish.words.as_str());
-        let ai = Ahead::new(ai, draft, words.unwrap_or_default());
+        let ai = Ahead::new(ai, draft, self.fresh.clone().unwrap_or_default());
         let meter = Meter::new(&ai, tools, self.counted);
         let (workshop, hears) = (tools.workshop(), tools.hears());
         let mut worker = Worker {

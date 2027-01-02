@@ -20,6 +20,8 @@ pub(super) fn works_out(
     };
     let mut task = lock(task);
     if task.number == number {
+        // Often only the translation tells that it is a sum, and the AI has begun to think about it.
+        task.early.draft = None;
         let scene = answer(&text, None);
         task.over(End::Answered(text.into()));
         task.ends_here(scene);
