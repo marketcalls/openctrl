@@ -210,6 +210,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   say "yes" or "let it go on" instead of clicking. While your computer plays sound, it takes the number on the card. The bar listens
   for your answer by itself, as long as the question is there. And if you said no and change your mind, just tell your agent to try
   again.
+- **"Stop" counts from the first moment.** Right after the start, openctrl still looks for the apps of this computer, which takes
+  longest on a slow one. If you gave an order and stopped it in that time, it began all the same, and nothing showed that it waited.
 - **"Stop" reaches every coding agent.** With two of them, a stop or a no to one of them hid the other, so "stop" found nothing.
   And a stop during the work of one no longer stops a second one of the same name.
 - **Switching off the MCP server ends what an agent is doing.** Before, a call that ran was still finished.

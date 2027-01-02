@@ -1,6 +1,6 @@
 //! Which apps this computer has.
 
-use super::{LocalEngine, System, lock};
+use super::{LocalEngine, Now, System, Task, lock};
 use openctrl_core::App;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -43,6 +43,30 @@ impl Apps {
             let waited = self.arrived.wait(found);
             found = waited.unwrap_or_else(PoisonError::into_inner);
         }
+    }
+
+    /// Begins with the command as soon as the first search is over. Until then it counts as work: it can be stopped, and what the person
+    /// says next takes its place.
+    pub fn once_known(
+        self: Arc<Self>,
+        task: Arc<Mutex<Task>>,
+        number: u64,
+        start: impl FnOnce(&Known) + Send + 'static,
+    ) {
+        {
+            let mut task = lock(&task);
+            if task.number != number {
+                return;
+            }
+            task.now = Now::Waiting;
+        }
+        std::thread::spawn(move || {
+            let known = self.wait();
+            let is_wanted = lock(&task).number == number;
+            if is_wanted {
+                start(&known);
+            }
+        });
     }
 
     fn set(&self, known: Arc<Known>) {

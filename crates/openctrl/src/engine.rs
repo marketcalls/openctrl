@@ -193,6 +193,8 @@ const SAYS_IT_NEXT: Duration = Duration::from_secs(60);
 enum Now {
     #[default]
     Finished,
+    /// For the first search for apps, which can take a moment after the start. Until then nobody knows what was meant.
+    Waiting,
     Opening(Opening),
     Asking(Vec<App>),
     /// With the AI.
@@ -295,14 +297,13 @@ impl<S: System> LocalEngine<S> {
             if let Some(job) = numbered {
                 return worker.work(&task, number, job);
             }
+            let waits = task.clone();
             let start = move |known: &Known| {
                 start(&system, &worker, &task, number, &wish, no, known);
             };
             match known {
                 Some(known) => start(&known),
-                None => {
-                    std::thread::spawn(move || start(&apps.wait()));
-                }
+                None => apps.once_known(waits, number, start),
             }
         })
     }
@@ -486,6 +487,11 @@ impl<S: System> Engine for LocalEngine<S> {
             (Now::Asking(_), Action::Stop) => {
                 task.over(End::nothing());
                 task.show(only_says("Nothing was opened"));
+            }
+            (Now::Waiting, Action::Stop) => {
+                task.number += 1; // so it does not begin any more
+                task.over(End::nothing());
+                task.ends_here(only_says("Stopped"));
             }
             (Now::Opening(opening), Action::Stop) => {
                 let name = opening.name;
@@ -805,7 +811,7 @@ impl Task {
     }
 
     fn is_at_work(&self) -> bool {
-        matches!(self.now, Now::Working(_) | Now::Opening(_))
+        matches!(self.now, Now::Working(_) | Now::Opening(_) | Now::Waiting)
     }
 
     /// What waits, as one request.
@@ -883,8 +889,8 @@ impl Task {
 
     /// Makes room for a new command.
     fn begin(&mut self, wish: &Wish) -> Begun {
-        self.over(End::nothing()); // what was done of it follows when it has really ended
         let last = std::mem::take(&mut self.now);
+        self.over(End::nothing()); // what was done of it follows when it has really ended
         let no = self.instead.take();
         if !undoes(wish) {
             self.chose_beside = None;
@@ -926,7 +932,7 @@ impl Task {
                 "Left as it is"
             }
             (Some(Short::Stop | Short::No), Now::Numbered(_)) => "Left as it is",
-            (Some(Short::Stop | Short::Wait), Now::Working(_)) => "Stopped",
+            (Some(Short::Stop | Short::Wait), Now::Working(_) | Now::Waiting) => "Stopped",
             (Some(Short::Wait), _) if says_pause(wish) && !pauses_something(wish) => {
                 "Nothing is running. Say “press space” to pause a video"
             }
@@ -1431,6 +1437,56 @@ pub mod tests {
         drop(search);
         let first = futures::executor::block_on(futures::StreamExt::next(&mut desk.scenes));
         assert!(matches!(first, Some(Scene::Working(_))), "{first:?}");
+    }
+
+    /// On a slow computer the first search can take long, and whoever stops in that time must not see it begin afterwards.
+    #[test]
+    fn a_stop_counts_also_while_a_command_waits_for_the_first_search_for_apps() {
+        for stop in ["the button", "stop", "no"] {
+            let system = FakeSystem::default();
+            let searching = system.searching.clone();
+            let search = searching.lock().unwrap();
+            let tools = FakeTools::default();
+            let engine = LocalEngine::new(system, tools.clone());
+            let (show, scenes) = Show::new();
+            engine.submit(&"click new note".into(), show);
+            assert!(
+                engine.is_working(),
+                "{stop}: nobody would know that it can be stopped"
+            );
+            match stop {
+                "the button" => engine.press(Action::Stop),
+                word => engine.submit(&Wish::spoken(word, None), Show::new().0),
+            }
+            assert!(!engine.is_working(), "{stop}");
+            let mut desk = Desk { engine, scenes };
+            drop(search);
+            desk.engine.apps.wait();
+            std::thread::sleep(Duration::from_millis(100));
+            assert_eq!(*tools.0.pressed.lock().unwrap(), 0, "{stop}: it began");
+            let shown = desk.shown();
+            assert!(
+                !shown.iter().any(|it| it.starts_with("working")),
+                "{shown:?}"
+            );
+        }
+    }
+
+    /// Whoever hears the answer may already ask whether it still works.
+    #[test]
+    fn an_answer_after_the_first_search_for_apps_is_the_end() {
+        let system = FakeSystem::default();
+        let searching = system.searching.clone();
+        let search = searching.lock().unwrap();
+        let engine = LocalEngine::new(system, FakeTools::default());
+        let (show, scenes) = Show::new();
+        engine.submit(&"open file:///etc/hosts".into(), show);
+        let mut desk = Desk { engine, scenes };
+        drop(search);
+        let first = desk.first();
+        let is_working = desk.engine.is_working();
+        assert!(matches!(first, Scene::Problem { .. }), "{first:?}");
+        assert!(!is_working);
     }
 
     #[test]
