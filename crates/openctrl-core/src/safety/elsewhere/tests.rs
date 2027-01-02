@@ -266,14 +266,14 @@ fn a_name_that_may_be_theirs_holds_nothing_back() {
     for (rows, words) in [
         // Nobody of this name stands there.
         (
-            &["Ravi Shah", "Kim Stone"][..],
+            &["Meera Nair", "Kim Stone"][..],
             "Delete the chat with Sam Lee",
         ),
         (&["Sam Lee", "Sam Stone"], "Delete the chat with Sam Lee"),
         // Heard slightly wrong, a short name, and other letters
         (&["Sam Lee", "Sem Li"], "Delete the chat with Sam Lee"),
         (&["Sam Lee", "Samantha"], "Delete the chat with Sam Lee"),
-        (&["Ravi Kumar", "रवि"], "Delete the chat with Ravi Kumar"),
+        (&["Meera Nair", "मीरा"], "Delete the chat with Meera Nair"),
         (
             &["Bill payments", "William Stone"],
             "Delete the chat with Bill",
