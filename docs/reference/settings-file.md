@@ -35,8 +35,8 @@ no API key.
 | `ai` | null, or an [AI](#an-ai) | `null` | The AI that openctrl uses. `null` means none | Your AI, Service and Model |
 | `ais_before` | A list of [AIs](#an-ai) | `[]` | The ones before it, the last one first. Going back to one with "use NAME" in the bar or in the settings window takes its model from here. At most 8 are kept, one for each service | none |
 | `thinks` | null, `"little"`, `"more"`, `"much"`, `"very_much"`, `"most"` | `null` | How long the AI thinks. `null` means that openctrl decides | Your AI, Effort |
-| `decides` | `"ai_only"`, `"ai_only_as_before"`, `"decisions_first"`, `"together"`, `"sort_first"` | `"ai_only"` | [How openctrl decides](#how-openctrl-decides) what comes next | none |
-| `decisions_from` | null, `"gemini"`, `"openai"`, `"gemini_over_openrouter"`, `"openai_over_openrouter"`, `"jev_over_openrouter"` | `null` | Where the decision model is asked. `null` means the first one that there is a key for | none |
+| `decides` | `"ai_only"`, `"ai_only_as_before"`, `"decisions_first"`, `"together"`, `"sort_first"` | `"ai_only"` | [How openctrl decides](#how-openctrl-decides) what comes next | Your AI, How it decides |
+| `decisions_from` | null, `"gemini"`, `"openai"`, `"gemini_over_openrouter"`, `"openai_over_openrouter"`, `"jev_over_openrouter"` | `null` | Where the decision model is asked. `null` means the first one that there is a key for | Your AI, Decisions from |
 | `daily_limit` | null, or a whole number of cents from 0 to 4294967295 | `500` | openctrl asks before a day costs more. `500` is $5.00. `null` means no limit | Your AI, Daily limit |
 | `asks` | true or false | `false` (`true` in 0.1.0) | Whether openctrl asks before it pays, deletes or sends, for the person and for coding agents | Safety, Ask before paying, deleting and sending |
 | `hides_from_others` | true or false | `true` | Hides openctrl on a shared screen. It has an effect on Windows only | Privacy, Hide openctrl while you share your screen |

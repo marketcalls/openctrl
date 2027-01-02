@@ -102,8 +102,10 @@ Only where a part is there already. The other open rows have no test yet, or nob
 - **Five ways to decide:** the owner ordered on 2027-01-02 that all five are to be built, also "Sort first" and "AI and decisions together",
   which were no better in the [test](../plans/instant-orders.md). There are the setting in the file, both ways with the AI alone, the
   rule which source is asked, and what the core and a service say to each other. What is missing: the three ways with a decision model,
-  their safety rules, the five services, the page in the settings, and the choice by voice.
+  their safety rules, the five services, and the choice by voice. The page in the settings is there, with the source and its key:
+  `each_of_the_five_ways_can_be_chosen_and_is_kept`, `without_a_key_it_shows_where_one_belongs`. It was not tried on Windows yet.
 - **The order Gemini, OpenAI, Jev:** `without_a_choice_the_first_model_with_a_key_decides` and
-  `what_the_person_chose_is_never_replaced_by_another_one` hold the rule. But nothing looks for the keys yet.
+  `what_the_person_chose_is_never_replaced_by_another_one` hold the rule. Only the settings window looks for the keys so far,
+  and no task does yet.
 - **Nothing goes out while nobody orders anything:** one row holds it for an early start. What is missing is a test for an open
   microphone without an order, and for the time in which the computer rests.

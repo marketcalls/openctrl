@@ -207,8 +207,8 @@ need no AI in any of them, and the standard needs nothing besides the AI.
 | | AI and decisions together | Both begin at the same moment. The first sure answer counts, the other one is dropped |
 | | Sort first | The decision model says who gets the order, and then that one does it |
 
-*State: the first two work. For the other three there are the setting, the rule which source is asked, and what the core and a
-service say to each other. Until the rest is built, they work like "AI only".*
+*State: the first two work. For the other three there are the setting, the page "Your AI" in the settings window with the key, the rule
+which source is asked, and what the core and a service say to each other. Until the rest is built, they work like "AI only".*
 
 - **A decision model** writes nothing and plans nothing. It gets the order, what was done for it, and the names of the controls, all
   masked and without a picture. It says which one fits and how sure it is. What goes between it and the core is in

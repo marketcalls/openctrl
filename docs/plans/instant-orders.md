@@ -52,9 +52,9 @@ just as plain are among them.
 
 ## The person chooses
 
-In the settings and by voice, with any AI that they have. Until both are there, only the
-[settings file](../reference/settings-file.md#how-openctrl-decides) knows the choice. "AI only" is the standard, and everything works
-with it. The owner ordered on 2027-01-02 that all five are to be built and that "AI + Decisions" is called "Recommended".
+In [the settings](../guide/settings.md#how-it-decides-one-of-five) and by voice, with any AI that they have. By voice is not built
+yet. "AI only" is the standard, and everything works with it. The owner ordered on 2027-01-02 that all five are to be built and that
+"AI + Decisions" is called "Recommended".
 
 | Group | Way | In the table above | State |
 |---|---|---|---|
@@ -89,9 +89,9 @@ with it. The owner ordered on 2027-01-02 that all five are to be built and that 
       "done" counts, nothing similar in place of what is not there, and an early start with a translation. Tested with a pretend
       desktop, not tried on Windows yet. The benchmark can tell where the time goes.
 - [x] The five ways and the five sources as settings, both ways with the AI alone, and what the core and a service say to each other.
-- [ ] The decision key with "Decisions first", "AI and decisions together" and "Sort first". Its settings are
-      drawn and approved first.
-- [ ] The choice in the window and by voice.
+- [x] The choice in the window, with the source and its key. Drawn and approved first. Not tried on Windows yet.
+- [ ] "Decisions first", "AI and decisions together" and "Sort first" themselves.
+- [ ] The choice by voice.
 - [ ] Old and new do the same jobs in the real app, with a subscription and with a key, on macOS and Windows. A part stays only where
       it is faster and as often right.
 - [x] The owner has decided about "Sort first" and "AI and decisions together": both are to be built.

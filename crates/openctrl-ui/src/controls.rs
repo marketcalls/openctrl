@@ -139,6 +139,32 @@ pub fn choice_row(
         .on_click(click)
 }
 
+/// The same between other settings, where so many strong lines would be too much. Only the chosen one has one.
+pub fn choice_in_list(
+    name: &'static str,
+    text: &'static str,
+    icon: Icon,
+    chosen: bool,
+    theme: &Theme,
+    click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let radio = match chosen {
+        true => radio().bg(theme.action).child(dot(theme.surface)),
+        false => radio().border_1().border_color(theme.edge),
+    };
+    let (line, width) = match chosen {
+        true => (theme.action, 2.0),
+        false => (theme.line, 1.0),
+    };
+    choice(name, text, icon, chosen, radio, theme)
+        .gap(px(14.0))
+        .px(px(17.0 - width))
+        .py(px(14.0 - width))
+        .border(px(width))
+        .border_color(line)
+        .on_click(click)
+}
+
 fn choice(
     name: &'static str,
     text: &'static str,
@@ -169,6 +195,7 @@ fn choice(
     reachable(pressable(name, name), theme)
         .role(Role::RadioButton)
         .aria_toggled(toggled)
+        .aria_description(text)
         .debug_selector(move || name.into())
         .flex()
         .items_center()
@@ -337,6 +364,8 @@ pub fn notice(
 pub struct Pick {
     name: SharedString,
     options: Vec<SharedString>,
+    /// What stands quietly at the end of each option. Nothing at all in most menus.
+    words: Vec<SharedString>,
     chosen: Option<usize>,
     /// Shown as long as nothing is chosen.
     empty: SharedString,
@@ -367,6 +396,7 @@ impl Pick {
         cx.new(|cx| Pick {
             name: name.into(),
             options,
+            words: Vec::new(),
             chosen,
             empty: "Choose".into(),
             marked: None,
@@ -387,6 +417,11 @@ impl Pick {
         self.options.get(self.chosen?).cloned()
     }
 
+    #[cfg(test)]
+    pub fn words(&self) -> &[SharedString] {
+        &self.words
+    }
+
     pub fn set(&mut self, chosen: Option<usize>, cx: &mut Context<Self>) {
         self.chosen = chosen;
         cx.notify();
@@ -399,8 +434,15 @@ impl Pick {
         cx: &mut Context<Self>,
     ) {
         self.options = options;
+        self.words.clear();
         self.marked = None;
         self.set(chosen, cx);
+    }
+
+    /// For the options that are there now, such as what is missing for each of them.
+    pub fn set_words(&mut self, words: Vec<SharedString>, cx: &mut Context<Self>) {
+        self.words = words;
+        cx.notify();
     }
 
     pub fn set_theme(&mut self, theme: &Theme, cx: &mut Context<Self>) {
@@ -408,7 +450,7 @@ impl Pick {
         cx.notify();
     }
 
-    fn open(&mut self, cx: &mut Context<Self>) {
+    pub fn open(&mut self, cx: &mut Context<Self>) {
         self.marked = (!self.options.is_empty()).then(|| self.chosen.unwrap_or(0));
         self.scroll.scroll_to_item(self.marked.unwrap_or(0));
         cx.notify();
@@ -476,19 +518,27 @@ impl Pick {
         let theme = self.theme;
         let selector = option.to_string();
         let chosen = self.chosen == Some(index);
-        div()
+        let words = self.words.get(index);
+        let label = match words {
+            Some(words) if !words.is_empty() => format!("{option}, {words}").into(),
+            _ => option.clone(),
+        };
+        let check = || {
+            div()
+                .size(icon::SIZE)
+                .flex_none()
+                .children(chosen.then(|| Icon::Check.draw(icon::SIZE, theme.text)))
+        };
+        let row = div()
             .id(("option", index))
             .role(Role::ListBoxOption)
-            .aria_label(option.clone())
+            .aria_label(label)
             .aria_selected(chosen)
             .debug_selector(move || selector)
             .h(px(30.0))
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(8.0))
-            .pl(px(8.0))
-            .pr(px(14.0))
             .rounded(px(6.0))
             .whitespace_nowrap()
             .when(index == marked, |row| row.bg(theme.quiet))
@@ -498,14 +548,21 @@ impl Pick {
                     cx.notify();
                 }
             }))
-            .on_click(cx.listener(move |this, _, _, cx| this.take(index, cx)))
-            .child(
-                div()
-                    .size(icon::SIZE)
-                    .flex_none()
-                    .children(chosen.then(|| Icon::Check.draw(icon::SIZE, theme.text))),
-            )
-            .child(option.clone())
+            .on_click(cx.listener(move |this, _, _, cx| this.take(index, cx)));
+        match words {
+            None => row
+                .gap(px(8.0))
+                .pl(px(8.0))
+                .pr(px(14.0))
+                .child(check())
+                .child(option.clone()),
+            // A check mark would look as if it belonged to the words.
+            Some(words) => row
+                .gap(px(24.0))
+                .px(px(9.0))
+                .child(div().flex_1().child(option.clone()))
+                .child(small(words.clone(), &theme)),
+        }
     }
 
     fn menu(&self, marked: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -521,7 +578,7 @@ impl Pick {
             .role(Role::ListBox)
             .aria_label(self.name.clone())
             .occlude()
-            .min_w(px(150.0))
+            .min_w(px(if self.words.is_empty() { 150.0 } else { 300.0 }))
             .max_h(px(280.0))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
@@ -734,5 +791,32 @@ mod tests {
         cx.run_until_parked();
         let last = place("Number 39", cx).unwrap();
         assert!(last.top() - first.top() < px(280.0), "{first:?} {last:?}");
+    }
+
+    /// Only a menu that has something to say about its options gets wider. All the others stay as they were.
+    #[gpui::test]
+    fn quiet_words_stand_at_the_end_of_an_option(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let pick = desk.window.read_with(cx, |holder, _| holder.0.clone());
+        let pick = pick.unwrap();
+        let wide = |cx: &mut TestAppContext| {
+            let mut view = VisualTestContext::from_window(desk.window.into(), cx);
+            view.debug_bounds("Light").unwrap().size.width > px(280.0)
+        };
+        desk.keys("down", cx);
+        assert!(!wide(cx));
+        let words = ["Add a key", "Your key is here", ""].map(SharedString::from);
+        pick.update(cx, |pick, cx| pick.set_words(words.to_vec(), cx));
+        cx.run_until_parked();
+        assert!(wide(cx));
+        assert_eq!(desk.marked(cx), Some(0), "the menu stays open");
+        desk.keys("down enter", cx);
+        assert_eq!(*desk.picked.borrow(), [1]);
+        // They were about the options from before.
+        pick.update(cx, |pick, cx| {
+            pick.set_options(vec!["Light".into()], None, cx);
+        });
+        desk.keys("down", cx);
+        assert!(!wide(cx));
     }
 }

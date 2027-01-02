@@ -35,6 +35,9 @@ there.
 | | API key | none | not in the file, the key store of the system keeps it |
 | | Effort | Automatic | `thinks` |
 | | Daily limit | $5.00 | `daily_limit` |
+| | How it decides | AI only | `decides` |
+| | Decisions from | the first one with a key | `decisions_from` |
+| | Key for decisions | none | not in the file, the key store of the system keeps it |
 | MCP | MCP server for coding agents | off | `agents` |
 | Speech | What understands speech | This computer | `speech.by` |
 | | Language | that of the system, or with Sarvam "Whatever you speak" | `speech.language`, `speech.service_language` |
@@ -194,6 +197,53 @@ long it thinks."
 | "openctrl does not know what this AI costs, so it can’t ask before a day gets expensive. Please look at your account with the service." | There is no price for it |
 | "This AI tells what it costs only when it has finished. openctrl counts that and asks before the next request, but a day can get more expensive than you allowed." | OpenCode |
 | "The plan that you have with this AI pays, so there is no price here and no limit to hold. When the plan has reached its own limit, openctrl says so." | Claude Code, Codex, Antigravity |
+
+### How it decides (one of five)
+
+"Simple orders like “open the calculator” need no AI, whatever you choose here." For everything else there are two groups with five
+ways. A click on one counts from the next task on.
+
+| Group | Way | It says |
+|---|---|---|
+| AI only, "Default" | "AI only" (at first) | "Your AI decides everything else, with fewer requests." |
+| | "AI only, as before" | "The way of version 0.3. It asks your AI more often." |
+| AI + Decisions, "Recommended, needs a key" | "Decisions first" | "Fastest in our test. Your AI is asked when they are not sure." |
+| | "AI and decisions together" | "Both begin at once. The first sure answer counts." |
+| | "Sort first" | "Each order is sorted, then goes to one of the two." |
+
+"In our test" means [our own speed test](../plans/instant-orders.md) on a pretend computer, not yet in real apps.
+
+**The three ways with decisions are not built yet.** You can choose one and enter its key, but until then openctrl works as with "AI
+only" and asks no decision model. Nor does it understand “decisions first” or “use AI only” yet, which the page already names.
+
+What each of them means: [the settings file](../reference/settings-file.md#how-openctrl-decides).
+
+### Decisions from (menu, only with "AI + Decisions")
+
+"Gets your order and button names, no pictures." The menu has "Gemini", "OpenAI", "Gemini over OpenRouter", "OpenAI over OpenRouter"
+and "Jev over OpenRouter". Beside each one stands "Your key is here" or "Add a key". Any of them goes with any AI.
+
+As long as you choose none, it is the first one that there is a key for, or else Gemini. If you choose one without a key, your AI
+decides alone. openctrl takes no other one instead.
+
+### Key for decisions (only with "AI + Decisions")
+
+Without a key, a field appears, such as "Google key", and says "You get one on the website of Google. Until then, your AI decides
+alone." Paste the key and click "Connect", or press Return. openctrl asks the company at once whether it takes the key. That costs
+nothing.
+
+| It says | What it means |
+|---|---|
+| "Ends in 4kT9 and stays in your Mac’s key store." On Windows: "in the key store of Windows" | The key is there. Of a very short one it does not show the end |
+| "Asking Google." | openctrl is trying the key |
+| "Google Gemini did not accept this key." | It is not kept, and an older one that worked stays. Paste it again, all of it |
+| "There is no internet connection." | The key could not be tried, so it is not kept. Paste it again later |
+| "Until the key store opens, your AI decides alone." | The system did not give openctrl the key. The reason stands below it. Click "Try again" |
+
+- **A key that you use for your AI counts here, too**, if it is from the same company, and the other way round. There is only one for
+  each company. The sign-in of a coding agent is never used.
+- **"Change"** lets you enter another key. "The one from before is used until a new one works." "Connect" with an empty field goes back.
+- **To remove it**, choose the company under "Service" and click "Remove" beside "API key". Then no AI is chosen, so choose yours again.
 
 ## MCP
 

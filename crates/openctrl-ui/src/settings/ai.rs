@@ -91,6 +91,13 @@ impl SettingsWindow {
                 theme,
                 self.limit.clone(),
             )))
+            .child(
+                div()
+                    .border_t_1()
+                    .border_color(theme.line)
+                    .pt(px(20.0))
+                    .child(self.deciding.clone()),
+            )
     }
 
     /// The other way round: the person asks in their coding agent, and that one uses openctrl.
