@@ -1097,7 +1097,7 @@ pub mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
     use std::thread;
-    use std::time::SystemTime;
+    use std::time::{Instant, SystemTime};
 
     /// A notes app with one button, an AI that says what the test wrote down, and a purse.
     #[derive(Clone, Default)]
@@ -1199,7 +1199,7 @@ pub mod tests {
         pub unreadable: Mutex<bool>,
         /// The app in front does not answer.
         pub cannot_look: Mutex<bool>,
-        /// How long each look takes, and how long the AI thinks before its first step.
+        /// How long each look takes, and how long the AI thinks before its first step, if nobody stops it.
         pub looks_for: Mutex<Duration>,
         pub thinks_for: Mutex<Duration>,
         /// Where software is written. Without it, nobody can.
@@ -1513,10 +1513,17 @@ pub mod tests {
             self.0.thought.lock().unwrap().push(request.thought);
             self.0.day.lock().unwrap().push(self.day());
             drop(self.0.thinking.lock());
-            if signal.check() == Err(Trouble::Stopped) {
-                return Err(AiTrouble::Stopped);
+            let end = Instant::now() + *self.0.thinks_for.lock().unwrap();
+            loop {
+                if signal.check() == Err(Trouble::Stopped) {
+                    return Err(AiTrouble::Stopped);
+                }
+                let left = end.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break;
+                }
+                thread::sleep(left.min(Duration::from_millis(5)));
             }
-            thread::sleep(*self.0.thinks_for.lock().unwrap());
             let reply = self.0.replies.lock().unwrap().pop_front();
             for step in reply.unwrap_or(Err(AiTrouble::Other("Nothing prepared".into())))? {
                 if each(step).is_break() {
