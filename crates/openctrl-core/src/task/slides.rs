@@ -23,6 +23,7 @@ use crate::folder::Folder;
 use crate::privacy::Private;
 use crate::safety::Slides;
 use crate::screen::{Look, Running, Trouble};
+use crate::slides::saved::{is_in, name_of, slides};
 use crate::slides::{
     Apps, Changes, Closed, Kept, MOST_SLIDES, NotWritten, Order, Picture, Portion, Presentation,
     Presenter, Written, close, is_title_of,
@@ -33,7 +34,7 @@ use std::time::Duration;
 
 use allowed::{shown_in, wants_slides_in};
 pub(super) use shelf::Shelf;
-use shelf::{Work, is_in, name_of};
+use shelf::Work;
 use shows::Shows;
 
 /// About what one of these steps takes, for a coding agent that waits for the answer.
@@ -633,13 +634,6 @@ fn left_as_it_is(many: usize) -> String {
     match many {
         0 => "Nothing was written.".into(),
         many => format!("Nothing was written, and it still has {}.", slides(many)),
-    }
-}
-
-fn slides(many: usize) -> String {
-    match many {
-        1 => "1 slide".into(),
-        many => format!("{many} slides"),
     }
 }
 

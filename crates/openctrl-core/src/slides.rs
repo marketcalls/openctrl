@@ -4,6 +4,7 @@
 mod change;
 mod closing;
 pub mod look;
+pub(crate) mod saved;
 mod slide;
 mod taken;
 #[cfg(test)]
@@ -21,6 +22,7 @@ pub use change::Change;
 pub(crate) use closing::{Apps, is_title_of};
 pub use closing::{Closed, close};
 pub use look::Look;
+pub use saved::where_it_is;
 pub use slide::{
     COLUMNS, Column, Field, LONGEST_CELL, LONGEST_LINE, LONGEST_NOTES, LONGEST_NUMBER, MOST_CELLS,
     MOST_POINTS, MOST_ROWS, Number, Picture, Size, Slide,

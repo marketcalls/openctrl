@@ -3,7 +3,8 @@
 use crate::Wish;
 use crate::folder::Folder;
 use crate::safety::Slides;
-use crate::slides::{Kept, Order, Presentation, Slide};
+use crate::slides::saved::name_of;
+use crate::slides::{Kept, Order, Presentation, Slide, where_it_is};
 use crate::spoken::plain_words;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -217,29 +218,7 @@ impl Shelf {
 /// Where these are, one sentence for each.
 fn in_words<'a>(works: impl Iterator<Item = &'a Work>) -> Option<String> {
     let all: Vec<_> = works
-        .map(|it| {
-            let name = name_of(&it.file);
-            let slides = super::slides(it.presentation.slides.len());
-            let place = is_in(it.folder);
-            format!("\u{201c}{name}\u{201d} is {place}, with {slides}.")
-        })
+        .map(|it| where_it_is(&it.file, it.folder, it.presentation.slides.len()))
         .collect();
     (!all.is_empty()).then(|| all.join(" "))
-}
-
-/// For the person and for the AI. The whole path has the name of the person in it.
-pub(super) fn is_in(folder: Option<Folder>) -> &'static str {
-    match folder {
-        Some(Folder::Documents) => "in Documents",
-        Some(Folder::Downloads) => "in Downloads",
-        Some(Folder::Home) => "in the home folder",
-        // They keep their documents somewhere else since it was written.
-        _ => "in the folder where it was before",
-    }
-}
-
-/// Of a file, without its folder and its ending.
-pub(super) fn name_of(file: &Path) -> &str {
-    let name = file.file_stem().and_then(|it| it.to_str());
-    name.unwrap_or("presentation")
 }

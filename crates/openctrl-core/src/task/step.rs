@@ -112,7 +112,7 @@ impl Run<'_, '_> {
         match self.fate(&action, &key)? {
             Fate::Ran(text) => {
                 self.memory.failed.retain(|failed| *failed != key);
-                if !only_looks(&action) {
+                if !action.only_looks() {
                     self.memory.left_out = None;
                 }
                 let asks = matches!(action, Action::CloseApp(_)) && text.is_some();
@@ -135,7 +135,7 @@ impl Run<'_, '_> {
                         | Fate::Late
                         | Fate::Look(_)
                 );
-                if !was_not_tried && !only_looks(&action) {
+                if !was_not_tried && !action.only_looks() {
                     self.memory.last = Last::Failed;
                 }
                 // Whatever is waited for may take longer than the longest wait.
@@ -841,7 +841,7 @@ impl Run<'_, '_> {
     fn notice_a_circle(&mut self, action: &Action, step: Key) {
         let memory = &mut self.memory;
         let is_shown = matches!(memory.last, Last::Changed | Last::Unchanged);
-        if only_looks(action) || !is_shown || !memory.touched.is_empty() {
+        if action.only_looks() || !is_shown || !memory.touched.is_empty() {
             return;
         }
         let note = memory.rounds.came_to(step, &memory.newest, memory.turns);
@@ -1450,14 +1450,6 @@ fn is_empty(field: &Control) -> bool {
 fn address_of(look: &Look) -> Option<String> {
     let address = look.window.as_ref()?.address.as_ref()?;
     address.as_ref().ok().cloned()
-}
-
-/// Whether nothing is different after it, so that nothing is missing if it did not work.
-fn only_looks(action: &Action) -> bool {
-    matches!(
-        action,
-        Action::ReadText(_) | Action::WaitFor(..) | Action::Hover(_)
-    )
 }
 
 /// No window shows what was copied, and few show that something was saved.
