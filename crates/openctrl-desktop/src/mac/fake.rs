@@ -77,6 +77,8 @@ struct Keys {
     questions: usize,
     asked: usize,
     waiting: VecDeque<Event>,
+    /// The process that got each of them.
+    to: Vec<u32>,
     /// What a field makes of what is typed.
     makes: Option<fn(&str) -> String>,
     /// So many texts or movements from now on, and what happens then.
@@ -614,6 +616,13 @@ pub fn is_called(pid: u32, id: &str) {
     playing(pid, |it| it.id = id.into());
 }
 
+/// The processes that got something from openctrl since the last question.
+pub fn went_to() -> Vec<u32> {
+    let mut to = screen(|it| std::mem::take(&mut it.keys.to)).unwrap_or_default();
+    to.dedup();
+    to
+}
+
 /// The numbers of all apps.
 pub fn pids() -> Option<Vec<u32>> {
     let mut pids: Vec<u32> = screen(|it| it.apps.keys().copied().collect())?;
@@ -857,8 +866,11 @@ fn own_text(element: &Element, name: &str) -> Option<String> {
 }
 
 /// Every key first waits until the app takes it.
-pub fn post(event: &Event) -> Option<()> {
-    screen(|it| it.keys.waiting.push_back(event.clone()))?;
+pub fn post(event: &Event, pid: u32) -> Option<()> {
+    screen(|it| {
+        it.keys.waiting.push_back(event.clone());
+        it.keys.to.push(pid);
+    })?;
     if matches!(
         event,
         Event::Drag { .. }

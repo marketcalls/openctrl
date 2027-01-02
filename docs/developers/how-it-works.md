@@ -653,7 +653,7 @@ step](#one-step-from-the-reply-to-the-input), and the inputs that a movement cou
 | Click, double click, wheel | Goes to the process, with its place. The pointer stays where it is, and nobody waits | One `SendInput` holds the movement, the press and the release, and each of them carries the place. It waits for the hand if somebody watches it |
 | Drag, drawn line | Goes to the process, but a page also gets the movements of the real mouse over it. It waits for the hand | Each of its parts is a movement of its own. It waits for the hand before the first one. Before each other one, it asks whether the button is still down |
 | Pointing at something | Moves the real pointer. It waits for the hand | The same |
-| Keys and text | Go to the process | Go to the window in front. They wait for no mouse |
+| Keys and text | Go to the process. For a window to open or save a file that is another one than the app, see `panel_with` in `mac/system.rs` | Go to the window in front. They wait for no mouse |
 
 To wait for the hand means 0.3 seconds without a movement of more than 5 pixels, and 2 seconds at most for the whole step
 (`Patience`). First the person has to let go of what they hold: a button of the mouse, and on Windows also Ctrl, Alt, Shift and the

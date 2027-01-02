@@ -605,6 +605,17 @@ fn a_window_of_another_process_to_save_a_file_can_be_used() {
     let cancel = Action::Press(id(&look, Role::Button, "Cancel"));
     assert_eq!(desk.run(&look, cancel), Ok(None));
     desk.expect("closed", "Save panel");
+
+    // A key goes another way than what is set and pressed.
+    assert_eq!(desk.press(Role::Button, "Save as file"), Ok(None));
+    desk.expect("pressed", "Save as file");
+    desk.mac.settle(LONG);
+    let look = desk.look();
+    let field = look.controls.iter().find(|it| it.focused);
+    let field = field.expect("nothing in it has the keyboard").id;
+    let escape = Action::Key(field, keys("escape", false));
+    assert_eq!(desk.run(&look, escape), Ok(None));
+    desk.expect("closed", "Save panel");
 }
 
 #[test]

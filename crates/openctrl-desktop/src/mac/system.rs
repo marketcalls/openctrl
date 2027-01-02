@@ -433,6 +433,31 @@ fn pids() -> Vec<u32> {
     pids
 }
 
+/// The process that shows the window to open or save a file in which this control has the keyboard. Each app gets one of its own for
+/// that from the system. macOS 26 says that what is in such a window belongs to the app, but a key for the app never gets there, not even
+/// Escape. So the one that shows it is the one that names the same control.
+pub fn panel_with(focus: &Element) -> Option<u32> {
+    let names = |pid: &u32| Element::app(*pid).one("AXFocusedUIElement");
+    let mut panels = with_id(PANELS).into_iter();
+    panels.find(|pid| names(pid).as_ref() == Some(focus))
+}
+
+const PANELS: &str = "com.apple.appkit.xpc.openAndSavePanelService";
+
+/// Every process with this id, also one that has just started.
+fn with_id(id: &str) -> Vec<u32> {
+    #[cfg(test)]
+    if let Some(pids) = super::fake::pids() {
+        let is_it = |pid: &u32| running(*pid).id == id;
+        return pids.into_iter().filter(is_it).collect();
+    }
+    let id = NSString::from_str(id);
+    let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(&id);
+    apps.iter()
+        .map(|it| it.processIdentifier().cast_unsigned())
+        .collect()
+}
+
 /// The apps that a person can switch to, also those that show no window right now.
 pub fn apps() -> Vec<u32> {
     #[cfg(test)]
