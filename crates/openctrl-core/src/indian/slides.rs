@@ -31,6 +31,12 @@ pub(crate) fn says_of_slides(text: &str) -> impl Iterator<Item = Said> {
     })
 }
 
+/// Whether it says to make or change some. "मुझे एक प्रेजेंटेशन चाहिए" only says what they need, and can be a text for somebody else.
+pub(crate) fn says_to_make_some(text: &str) -> bool {
+    let needs = || plain_words(&plain(text)).iter().any(|word| is(NEEDS, word));
+    says_of_slides(text).any(|it| matches!(it, Said::Makes | Said::Changes)) && !needs()
+}
+
 /// Whether the picture goes along that the person has in front of them: "इस तस्वीर को", and "இதை" alone, if that is no presentation.
 pub(crate) fn gets_this_picture(words: &[&str], may_be_it: bool) -> bool {
     // In Tamil, such a word grows at its end.

@@ -8,6 +8,7 @@ use crate::Wish;
 use crate::action::{Action, Keys};
 use crate::boxes;
 use crate::dictation::behind;
+use crate::indian::slides::says_to_make_some;
 use crate::local;
 use crate::passage::replaced;
 use crate::safety::{Boxes, Told};
@@ -86,6 +87,10 @@ pub fn sounds_like_an_order(wish: &Wish) -> bool {
     // "Delete the word maybe" is about the text itself, also if the word is not found in it.
     let corrects = |words: &str| edit::read(words).is_some();
     if says_what_was_meant(&said) || corrects(wish.in_english()) || corrects(&wish.words) {
+        return true;
+    }
+    // The verbs below are English, and not every service for speech says what the words mean in English.
+    if says_to_make_some(&wish.words) {
         return true;
     }
     let is_question = || {

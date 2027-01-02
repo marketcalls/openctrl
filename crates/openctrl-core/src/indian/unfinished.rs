@@ -98,8 +98,38 @@ const GOES_ON: &[&str] = &[
     "ਅਤੇ",
 ];
 
+/// "Make", "delete", "shorten": whole orders in Tamil that end like "to Sam".
+const ORDERS: &[&str] = &[
+    "உருவாக்கு",
+    "ஆக்கு",
+    "உண்டாக்கு",
+    "நீக்கு",
+    "சுருக்கு",
+    "சிறிதாக்கு",
+    "சின்னதாக்கு",
+    "பெரிதாக்கு",
+    "பெருசாக்கு",
+    "நேராக்கு",
+    "விளக்கு",
+    "இயக்கு",
+    "முடக்கு",
+    "இறக்கு",
+    "அடுக்கு",
+    "uruvakku",
+    "uruvaakku",
+    "aakku",
+    "neekku",
+    "nikku",
+    "surukku",
+    "perithakku",
+    "vilakku",
+];
+
 /// Whether the speaker will go on after this word.
 pub fn goes_on(word: &str) -> bool {
+    if is(ORDERS, word) {
+        return false;
+    }
     // "To Sam" is one word in Tamil, and so is "having done" there and in Hindi. "कर" alone says to do it.
     let ends = ["க்கு", "கிட்ட", "ிட்டு", "कर", "kku", "kitta"]
         .iter()

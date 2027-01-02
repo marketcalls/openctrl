@@ -686,7 +686,9 @@ It sounds like an order if, after "please", "now", "then", "and", "ok", "okay", 
 - what, who, whose, where, when, why, how, which and similar, with a question mark at the end;
 - "tell me", "can you tell me", "can you show me", or "can you" with explain, translate, summarize or scroll;
 - "delete" or "remove" with a part of the text: "delete the last sentence";
-- words that correct: "no, I meant Kim", "no, make that six".
+- words that correct: "no, I meant Kim", "no, make that six";
+- an order to make a presentation or to change one, also in Hindi and Tamil: "पानी पर एक प्रेजेंटेशन बनाओ", "ஒரு ppt பண்ணு". "I need a
+  presentation" is none, because it can be the next sentence for somebody.
 
 "No, not Sam, Kim" corrects a name that stands in the text. "Send it", "okay, send the message now" and the like are always
 orders. Delete, buy and share are not in the list, so a sentence that begins with them is written: "scratch that" takes back a
