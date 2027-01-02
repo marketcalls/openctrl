@@ -729,7 +729,7 @@ With "click" or "tap", while the caret is in a text, and in a sheet it is taken 
 | `type Hello, Sam.` | Hello, Sam. The dot stays, because there is another sign |
 | `type hello.` | hello. Speech ends every sentence with a dot, and most people do not want it in a field |
 | `type "hello"` | hello. Quotes around the whole text are left out |
-| `type shoes in the search field` | shoes, into the field with this name. If it is a search field, the old search is replaced |
+| `type shoes in the search field` | shoes, into the field with this name. If it is a search field, the old search is replaced. "Type shoes into search" is the same |
 | `type the numbers are wrong in the subject` | The text into "subject", if a field is called so. A name of a field has at most 5 words |
 | `type sam at example.com in the to field` | `sam`, `@` and `example.com` in one word. Only in fields for mail addresses |
 | `type spelled S A R A` or `type spelt S-A-R-A` | Sara. At least 3 letters. With digits among them, a code in capital letters |
