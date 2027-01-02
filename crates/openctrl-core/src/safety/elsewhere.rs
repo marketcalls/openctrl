@@ -7,6 +7,7 @@
 //! can mean more than one thing. Whatever is not understood here runs as before.
 
 mod order;
+mod places;
 mod rooms;
 #[cfg(test)]
 mod tests;
@@ -102,9 +103,15 @@ impl Reach<'_> {
         }
         let meant: Vec<Room> = said.iter().flat_map(|text| rooms::named(text)).collect();
         let is_another = |room: &Room| meant.iter().all(|it| it.is_another(room));
+        // The whole window is about the room that they named, whatever the lists in it are called.
+        let title = self.look.window.as_ref().map_or("", |it| &it.title);
+        if rooms::named(title).iter().any(|room| !is_another(room)) {
+            return None;
+        }
         let mut there: Vec<Room> = self.labels().into_iter().flat_map(rooms::named).collect();
         if there.is_empty() {
-            there.extend(self.room_above());
+            let by_place = |it| places::room_of(self.look, it, |room| !is_another(room));
+            there.extend(self.pressed().and_then(by_place));
         }
         let room = there.first()?;
         // In some homes the kitchen is a part of the living room, and then nothing here is called so.
@@ -118,23 +125,6 @@ impl Reach<'_> {
                 room.called
             )
         })
-    }
-
-    /// The heading over it. Only if all rooms stand below each other: in columns nobody knows which one belongs to which.
-    fn room_above(&self) -> Option<Room> {
-        const SAME: f32 = 8.0;
-        let pressed = self.pressed()?.place;
-        let is_heading = |it: &&Control| {
-            it.role == Role::Heading || it.role == Role::Text && rooms::is_only(&it.name).is_some()
-        };
-        let headings: Vec<_> = (self.look.controls.iter()).filter(is_heading).collect();
-        let first = headings.first()?.place.x;
-        let is_list = headings
-            .iter()
-            .all(|it| (it.place.x - first).abs() < SAME && it.place.x <= pressed.x + SAME);
-        let above = headings.iter().filter(|it| it.place.y <= pressed.y);
-        let nearest = above.max_by(|a, b| a.place.y.total_cmp(&b.place.y))?;
-        rooms::is_only(&nearest.name).filter(|_| is_list && !self.look.cut)
     }
 
     /// They said the name of a file with its ending, and this is a file with quite another name.
@@ -162,11 +152,16 @@ impl Reach<'_> {
             Some(it) => it.row.as_deref()?,
             None => self.labels().first()?,
         };
-        if name.len() < 2 || !is_about_another(name, &self.labels().join(" ")) {
+        let is_named = names_somebody(there) && is_about_another(name, &self.labels().join(" "));
+        if name.len() < 2 || !is_named {
             return None;
         }
         let could_be = |it: &&Control| match self.pressed() {
-            Some(pressed) => it.role == pressed.role && it.name == pressed.name,
+            // Beside a list of people, the card of one of them can have the same buttons.
+            Some(pressed) => {
+                let is_same_list = places::is_same_column(it.place.x, pressed.place.x);
+                it.role == pressed.role && it.name == pressed.name && is_same_list
+            }
             None => it.role == Role::Row || it.in_list,
         };
         let mut others = self.look.controls.iter().filter(could_be);
@@ -190,6 +185,17 @@ fn labels(control: &Control) -> Vec<&str> {
     let more = [&control.row, &control.under];
     let more = more.into_iter().flatten().map(String::as_str);
     [control.name.as_str()].into_iter().chain(more).collect()
+}
+
+/// "Mobile 555 0100" and "work" are a number of somebody, and say nothing about whose it is.
+fn names_somebody(row: &str) -> bool {
+    const KINDS: [&str; 14] = [
+        "mobile", "cell", "phone", "landline", "work", "office", "home", "main", "fax", "mail",
+        "email", "number", "private", "other",
+    ];
+    let is_number = |word: &String| word.chars().all(|c| c.is_ascii_digit());
+    let mut words = plain_words(row).into_iter();
+    words.any(|word| !is_number(&word) && !KINDS.contains(&word.as_str()))
 }
 
 /// Whether not one word of the name stands there, or sounds like something there. Nobody can tell that of other letters.

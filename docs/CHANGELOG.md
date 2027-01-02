@@ -96,8 +96,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   switch off the one in the living room instead, and to say that there is none. If it tries it all the same, openctrl leaves that
   switch alone, and also a button that deletes or sends and that belongs to another person or file than you named. Nobody is asked
   about it. This happens only if it is certain: with "all", "the other one", a nickname, a name in other letters or one that sounds
-  alike, everything goes on as before. openctrl knows rooms in English, Hindi and Tamil. Tried with made-up pages, not yet in real
-  apps or on Windows.
+  alike, everything goes on as before. openctrl knows rooms in English, Hindi and Tamil, and in a translation. Tried with made-up
+  pages, not yet in real apps or on Windows.
 - **Nobody reads a broken piece of a step as an answer.** A small AI sometimes sends only an empty tag, or the same word twice, instead
   of a step. openctrl now tells it so and goes on. What you asked for still reaches you, also if it looks odd, such as `<title></title>`.
 - **Many more orders need no AI, as people really say them.** "Make the page a bit bigger", "switch back to light mode", "mute the

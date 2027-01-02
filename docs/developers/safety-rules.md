@@ -331,8 +331,9 @@ another room, person or file than this one, and then `task/step/attempt.rs` leav
 `Judge` does not: the whole list of the page, because only that shows whether the one who was named stands somewhere else. It also
 looks at switches, for which the rules ask nothing. `elsewhere/order.rs` reads the request. It gives up at every word that it does not
 know as harmless, and then the step goes its usual way. So whoever adds a word there makes openctrl hold back more: write the
-sentence that must still work into `nothing_is_held_back_while_it_is_not_certain` first. The rooms are in `elsewhere/rooms.rs`. Commands
-without an AI (`local.rs`) do not go through it.
+sentence that must still work into `nothing_is_held_back_while_it_is_not_certain` first. The rooms are in `elsewhere/rooms.rs`, and
+`elsewhere/places.rs` finds the room of a thing by its place, if neither its row nor its name says it. Pages that nobody can read for
+certain are in `elsewhere/tests/unclear.rs`. Commands without an AI (`local.rs`) do not go through it.
 
 **For a coding agent, every `Ask` goes.** Nobody knows there what the person said (`Told::words` is `None`), so nothing can be left
 out because they did not ask for it. The owner decided on 2027-01-01 that one switch counts for everybody. So for an agent the
