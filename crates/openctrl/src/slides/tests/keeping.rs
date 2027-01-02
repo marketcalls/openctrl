@@ -110,7 +110,7 @@ fn also_the_fullest_presentation_is_kept() {
     let file = computer.documents().join("Water.pptx");
     fs::write(&file, "so much").unwrap();
     let store = || crate::slides::kept::Kept::new(computer.0.root.join("kept"));
-    let version = crate::slides::kept::Version::new(file, b"so much", presentation, false);
+    let version = crate::slides::version::Version::new(file, b"so much", presentation, false);
     store().put(version);
     assert!(store().all().first().is_some_and(|it| it.is_untouched()));
 }

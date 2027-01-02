@@ -3,7 +3,7 @@
 //!
 //! - [`OneCommand`] is that presenter for one command of the person, or for one call of a coding agent. All that it writes is one [`Deed`],
 //!   so "undo that" takes all of it back, see `deed`.
-//! - `kept` holds the content of the last presentations on the disk.
+//! - `kept` holds the content of the last presentations on the disk, and `version` is one of them.
 //! - `desk` is the computer around it, and a test has one of its own.
 //!
 //! What the others rely on: nothing is written over that somebody else has made or changed. Then the new file comes beside it. Nothing here
@@ -18,9 +18,10 @@ mod kept;
 mod on_screen;
 #[cfg(test)]
 mod tests;
+mod version;
 
 use desk::Desk;
-use kept::{Kept, Version};
+use kept::Kept;
 use openctrl_core::action::Action;
 use openctrl_core::folder::Folder;
 use openctrl_core::safety::{Told, Verdict};
@@ -33,6 +34,7 @@ use std::cell::Cell;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use version::Version;
 
 pub use deed::Deed;
 
