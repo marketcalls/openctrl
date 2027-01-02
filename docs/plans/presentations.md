@@ -110,7 +110,7 @@ and steering the app from inside. Text documents and spreadsheets as files need 
 ## To try on a real Windows
 
 The app is not on the computer of the checks, so only the owner's computer can tell. The tests for it are in part 7 of
-[the list](../audit/windows/tests-for-0.4.0.md#part-7-presentations).
+[the list](../audit/windows/tests-for-0.4.0.md#m-presentations).
 
 - Does it open the file without a message about repairing it? English, Hindi, Arabic and Tamil, and one with forty slides.
 - Are all letters there, and does anything run out of a slide? Can everything be edited and saved?
