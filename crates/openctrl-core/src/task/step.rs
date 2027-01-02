@@ -7,7 +7,6 @@ use super::back::Back;
 use super::drafts;
 use super::memory::{Filled, Key, Last, Whose, control, controls_of, found_again};
 use super::page::{self, Hidden};
-use super::read_on::LongText;
 use super::run::Run;
 use super::same::{is_same_title, say_the_same, still_say};
 use super::sums;
@@ -113,7 +112,7 @@ impl Run<'_, '_> {
         match self.fate(&action, &key)? {
             Fate::Ran(text) => {
                 self.memory.failed.retain(|failed| *failed != key);
-                if !only_looks(&action) {
+                if !action.only_looks() {
                     self.memory.left_out = None;
                 }
                 let asks = matches!(action, Action::CloseApp(_)) && text.is_some();
@@ -136,7 +135,7 @@ impl Run<'_, '_> {
                         | Fate::Late
                         | Fate::Look(_)
                 );
-                if !was_not_tried && !only_looks(&action) {
+                if !was_not_tried && !action.only_looks() {
                     self.memory.last = Last::Failed;
                 }
                 // Whatever is waited for may take longer than the longest wait.
@@ -818,8 +817,7 @@ impl Run<'_, '_> {
         let (text, sign) = without_sign(text);
         self.remember_reading(text);
         let masked = page::masked(text, &mut self.memory.masker);
-        self.memory.long_text = LongText::new(&masked, sign.is_none());
-        let first = self.memory.long_text.as_mut().and_then(LongText::next);
+        let first = self.first_part(&masked, sign.is_none());
         let (text, rest) = first.unwrap_or_else(|| {
             let rest = match sign {
                 Some(GOES_ON) => NOT_ALL,
@@ -843,7 +841,7 @@ impl Run<'_, '_> {
     fn notice_a_circle(&mut self, action: &Action, step: Key) {
         let memory = &mut self.memory;
         let is_shown = matches!(memory.last, Last::Changed | Last::Unchanged);
-        if only_looks(action) || !is_shown || !memory.touched.is_empty() {
+        if action.only_looks() || !is_shown || !memory.touched.is_empty() {
             return;
         }
         let note = memory.rounds.came_to(step, &memory.newest, memory.turns);
@@ -1108,9 +1106,9 @@ impl Run<'_, '_> {
     fn remember_reading(&mut self, text: &str) {
         let words = self.memory.told.words.as_deref().unwrap_or_default();
         if !words.contains(text.trim()) {
-            let look = &self.shown.look;
-            let place = place_of(&look.front, look.window.as_ref());
-            self.memory.told.has_read(place);
+            let look = self.shown.look.clone();
+            let slides = self.own_slides(&look);
+            self.has_read_in(&look, slides.as_ref());
         }
         let mut hash = DefaultHasher::new();
         text.hash(&mut hash);
@@ -1240,13 +1238,13 @@ const ASKS_FIRST: &str =
     "not closed yet, because it asks something first. The question is on the screen now.";
 pub(super) const ADDED: &str =
     "not done, because the person has just added something. Read it first.";
-const LATE: &str =
+pub(super) const LATE: &str =
     "not done yet, because this call has taken too long. Go on with this step in a new call.";
 /// Some apps for drawings and films have a clipboard of their own, so this is no step that did not work.
 pub(super) const NOTHING_COPIED: &str = "done, but nothing new came onto the clipboard of the system. What was copied before is still on it, \
     so do not paste that. Select it first and copy again.";
 pub(super) const NOTHING_AFTER: &str = "Nothing after that step was carried out.";
-const RAN_BEFORE: &str = "not done again, because it already ran before this reply.";
+pub(super) const RAN_BEFORE: &str = "not done again, because it already ran before this reply.";
 const REFUSED: &str = "not done. The person said no. Do not try it again, also not in another way. After a second no the \
     task ends.";
 const NOT_ANSWERED: &str = "not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. \
@@ -1452,14 +1450,6 @@ fn is_empty(field: &Control) -> bool {
 fn address_of(look: &Look) -> Option<String> {
     let address = look.window.as_ref()?.address.as_ref()?;
     address.as_ref().ok().cloned()
-}
-
-/// Whether nothing is different after it, so that nothing is missing if it did not work.
-fn only_looks(action: &Action) -> bool {
-    matches!(
-        action,
-        Action::ReadText(_) | Action::WaitFor(..) | Action::Hover(_)
-    )
 }
 
 /// No window shows what was copied, and few show that something was saved.

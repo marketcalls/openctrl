@@ -508,6 +508,11 @@ impl Kind {
             Kind::Allow => ("Allow this?", "Allow", false),
             Kind::Install => ("Install this?", "Install", false),
             Kind::Run => ("Run this program?", "Run", true),
+            Kind::Inside => (
+                "Start the programs inside this document?",
+                "Start them",
+                true,
+            ),
             Kind::Power => ("Switch this off?", "Go on", true),
             Kind::SignOut => ("Sign out?", "Sign out", false),
             Kind::Send => ("Send this?", "Send", false),

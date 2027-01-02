@@ -36,6 +36,7 @@ mod reach;
 mod refused;
 mod said;
 mod shell;
+mod slides;
 mod strangers;
 #[cfg(test)]
 mod tables;
@@ -60,6 +61,8 @@ pub(crate) use places::asks_for_the_system;
 pub use places::{is_calculator, is_messenger, is_terminal, messenger_site, messenger_sites};
 pub use shell::is_at_the_same;
 pub(crate) use shell::pastes;
+pub use slides::wants_slides;
+pub(crate) use slides::{Said, Slides, slides_ordered};
 pub(crate) use unasked::{
     Deed, Unasked, is_for_people, names_something_for_good, orders_to_pay, orders_to_pay_again,
     recipients, words_of,
@@ -133,6 +136,9 @@ pub struct Told {
     pub painted: Vec<Painted>,
     /// Text from the web, mail, a chat or a document was read during this task. It may hold planted instructions.
     pub read_foreign_text: bool,
+    /// The same, without what an earlier task has read, and without the slides that openctrl has written itself. Only the slides go by
+    /// this: whoever speaks of their own presentation must not hear that somebody else wants it changed.
+    pub read_others: bool,
     /// Where it was read, by host, or by id for an app. Nothing if nobody knows, and then it may have been anywhere.
     pub read_in: Vec<String>,
     /// By host, or by id for an app. The person said yes to opening them or to typing there during this task.
@@ -234,6 +240,14 @@ impl Told {
 
     /// Without a place, it may have been anywhere. Nobody else wrote what the computer itself shows.
     pub(crate) fn has_read(&mut self, place: Option<String>) {
+        if !place.as_deref().is_some_and(places::shows_the_computer) {
+            self.read_others = true;
+            self.has_read_none_of_others(place);
+        }
+    }
+
+    /// The same for a text that openctrl knows, see `read_others`.
+    pub(crate) fn has_read_none_of_others(&mut self, place: Option<String>) {
         if place.as_deref().is_some_and(places::shows_the_computer) {
             return;
         }

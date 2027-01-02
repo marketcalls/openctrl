@@ -114,14 +114,7 @@ impl Run<'_, '_> {
     }
 
     fn close_menu(&mut self, look: &Look) -> Result<(), Outcome> {
-        let mut hands = Hands {
-            desktop: &mut *self.worker.desktop,
-            person: &mut *self.worker.person,
-            judge: self.worker.judge,
-            signal: self.worker.signal,
-            did: false,
-            entered: false,
-        };
+        let mut hands = self.worker.hands();
         let close = Action::ShowMenu(vec![]);
         match local::step(&close, look, &self.memory.told, &mut hands) {
             Err(Outcome::Stopped) => Err(Outcome::Stopped),

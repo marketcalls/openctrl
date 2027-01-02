@@ -23,6 +23,7 @@ openctrl-core = { path = "../openctrl-core" }
 openctrl-desktop = { path = "../openctrl-desktop" }
 openctrl-drivers = { path = "../openctrl-drivers" }
 openctrl-picture = { path = "../openctrl-picture" }
+openctrl-slides = { path = "../openctrl-slides" }
 openctrl-speech = { path = "../openctrl-speech" }
 openctrl-ui = { path = "../openctrl-ui" }
 openctrl-update = { path = "../openctrl-update" }

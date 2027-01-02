@@ -44,6 +44,8 @@ mod running;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod services;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+mod slides;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod speech_page;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod speech_service;
@@ -143,7 +145,8 @@ fn run(
     let tools = tools::RealTools::new(folder.clone())
         .with_pictures(&system::large_folder())
         .with_speech(models.clone())
-        .with_screenshots();
+        .with_screenshots()
+        .with_tidy_slides();
     let (pictures, films) = (tools.pictures(), tools.recorder());
     let engine = engine::LocalEngine::new(computer.clone(), tools);
     let updater = update::Releases::new(&folder, before);

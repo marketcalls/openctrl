@@ -272,8 +272,11 @@ The description that the agent gets:
   order number?" or "Please approve it on your phone". Ask for it with which, who, what, when or where. Two or more things in
   `choices`, such as two names, help openctrl to see that it is such a question.
 - **What you can decide yourself is not shown,** whatever stands in `choices`: "Shall I delete it?", "Paste it into the document?",
-  "Where should I paste it?", "Which app should I use?", "How would you like to proceed?" and "How does it look?". `choices` such as
-  "Yes" and "No", or "Paste it" and "Show it first", are ways to go on and no things.
+  "Where should I paste it?", "Which app should I use?", "Which style do you want?", "How long should it be?", "How would you like to
+  proceed?" and "How does it look?". `choices` such as "Yes" and "No", or "Paste it" and "Show it first", are ways to go on and no
+  things.
+- **About slides, the person is never asked such things,** also if they have left the questions on: how many, which style, whether they are
+  good, and whether to go on with the next ones.
 
 ```json
 {"name": "ask_user", "arguments": {"question": "Which folder is meant?", "choices": ["Invoices", "Receipts"]}}
@@ -754,6 +757,135 @@ This is the `inputSchema` of `do_steps`:
             "do": {"type": "string", "enum": ["read_on"]},
             "about": {"type": "string"}
           },
+          "required": ["do"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Makes a presentation as a file and opens it in the presentation app, where the person can change everything. You give only the content, and openctrl chooses the layout. At most 10 slides in one step. For more, set more and go on in the next step with the same name, up to 200.",
+          "properties": {
+            "do": {"type": "string", "enum": ["make_slides"]},
+            "name": {"type": "string"},
+            "slides": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {"type": "string"},
+                  "under": {"type": "string", "description": "The line below the title."},
+                  "points": {"type": "array", "items": {"type": "string"}, "description": "At most 8."},
+                  "columns": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {"title": {"type": "string"}, "points": {"type": "array", "items": {"type": "string"}}},
+                      "required": ["title", "points"],
+                      "additionalProperties": false
+                    },
+                    "description": "2 or 3."
+                  },
+                  "number": {
+                    "type": "object",
+                    "properties": {"value": {"type": "string"}, "about": {"type": "string"}},
+                    "required": ["value", "about"],
+                    "additionalProperties": false,
+                    "description": "One big number, such as 71 %."
+                  },
+                  "table": {
+                    "type": "array",
+                    "items": {"type": "array", "items": {"type": "string"}},
+                    "description": "At most 8 rows of 6 cells. The first row is the head."
+                  },
+                  "picture": {
+                    "type": "string",
+                    "enum": ["newest", "none"],
+                    "description": "The one last made or opened in openctrl. Only beside a title and points."
+                  },
+                  "notes": {"type": "string", "description": "For the speaker, at most 3000 letters."},
+                  "title_size": {"type": "string", "enum": ["smaller", "normal", "larger"]},
+                  "text_size": {"type": "string", "enum": ["smaller", "normal", "larger"]}
+                },
+                "additionalProperties": false,
+                "description": "At most one of points, columns, number and table. Texts have at most 200 letters."
+              }
+            },
+            "look": {
+              "type": "string",
+              "enum": ["day", "night", "garden"],
+              "description": "Colors: day is white with blue, night is black with yellow, garden is cream with green."
+            },
+            "app": {"type": "string", "description": "Only if the person named one."},
+            "more": {"type": "boolean", "description": "True if the next slides come in another step."},
+            "stays_closed": {"type": "boolean", "description": "True only if the person does not want it opened."}
+          },
+          "required": ["do", "name", "slides"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Changes slides of a presentation that openctrl made: the one with this name, or else the one in front or the last one. In with, give only what becomes different. An empty text or list takes away what is there.",
+          "properties": {
+            "do": {"type": "string", "enum": ["change_slides"]},
+            "name": {"type": "string"},
+            "changes": {
+              "type": "array",
+              "description": "Every number of a slide is the one from before this step, whatever stands before it in the list. At most 10 of add_after in one step.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "slide": {"type": "integer"},
+                  "what": {"type": "string", "enum": ["change", "add_after", "remove", "move_after"]},
+                  "to": {
+                    "type": "integer",
+                    "description": "For move_after, the slide that it goes behind. Here and in add_after, 0 is the very beginning."
+                  },
+                  "with": {
+                    "type": "object",
+                    "properties": {
+                      "title": {"type": "string"},
+                      "under": {"type": "string"},
+                      "points": {"type": "array", "items": {"type": "string"}},
+                      "columns": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {"title": {"type": "string"}, "points": {"type": "array", "items": {"type": "string"}}},
+                          "required": ["title", "points"],
+                          "additionalProperties": false
+                        }
+                      },
+                      "number": {
+                        "type": "object",
+                        "properties": {"value": {"type": "string"}, "about": {"type": "string"}},
+                        "required": ["value", "about"],
+                        "additionalProperties": false
+                      },
+                      "table": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
+                      "picture": {"type": "string", "enum": ["newest", "none"]},
+                      "notes": {"type": "string"},
+                      "title_size": {"type": "string", "enum": ["smaller", "normal", "larger"]},
+                      "text_size": {"type": "string", "enum": ["smaller", "normal", "larger"]}
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["slide", "what"],
+                "additionalProperties": false
+              }
+            },
+            "save_as": {
+              "type": "string",
+              "description": "Only if the old file is to stay as it is: the name of a new one with these changes. Without it, the old one is written over."
+            },
+            "stays_closed": {"type": "boolean", "description": "True only if the person does not want it opened."}
+          },
+          "required": ["do", "changes"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Gives you what stands on the slides of a presentation that openctrl made, with their numbers: the one with this name, or else the one in front or the last one.",
+          "properties": {"do": {"type": "string", "enum": ["read_slides"]}, "name": {"type": "string"}},
           "required": ["do"],
           "additionalProperties": false
         }

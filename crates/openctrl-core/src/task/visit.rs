@@ -3,7 +3,7 @@
 
 use super::done::Done;
 use super::memory::Rest;
-use super::no_questions::FOR_AN_AGENT;
+use super::no_questions::{FOR_AN_AGENT, NOT_ABOUT_SLIDES};
 use super::page::Seen;
 use super::run::Run;
 use super::{Budget, Computer, Outcome, Person, Worker, words};
@@ -13,6 +13,7 @@ use crate::privacy::Masked;
 use crate::safety::{Told, Verdict};
 use crate::scene::State;
 use crate::screen::{Desktop, Signal, Target, Trouble};
+use crate::slides::Presenter;
 use std::fmt;
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
@@ -113,6 +114,8 @@ pub struct Hands<'a> {
     /// `Rules::judge`. Whatever stands here, only the rules can make an approval.
     pub judge: &'a dyn Fn(&Action, &Target, &Told) -> Verdict,
     pub signal: &'a Signal,
+    /// As in [`Worker`].
+    pub presenter: Option<&'a dyn Presenter>,
     /// Set as soon as something was done without an AI that a second time would do once more, or may have been.
     pub did: bool,
     /// The Return key did something else than begin a new line, as far as anybody knows: it sent a message or a form, or opened
@@ -158,6 +161,7 @@ impl Hands<'_> {
             computer: Computer::default(),
             workshop: None,
             hears: None,
+            presenter: self.presenter,
         };
         // The agent decides for itself how often it tries something.
         visit.rest.failed.clear();
@@ -172,6 +176,21 @@ impl Hands<'_> {
         let heard;
         (heard, visit.rest, visit.shown) = run.leave(result);
         heard
+    }
+}
+
+impl Worker<'_> {
+    /// For what openctrl does without an AI in the middle of a task.
+    pub(super) fn hands(&mut self) -> Hands<'_> {
+        Hands {
+            desktop: &mut *self.desktop,
+            person: &mut *self.person,
+            judge: self.judge,
+            signal: self.signal,
+            presenter: self.presenter,
+            did: false,
+            entered: false,
+        }
     }
 }
 
@@ -228,12 +247,11 @@ impl Run<'_, '_> {
         let answer = self.reply.answers.pop();
         let answered = answer.is_some();
         let notes = self.memory.notes.split_off(before);
+        let mut not_shown = [FOR_AN_AGENT.not_shown, NOT_ABOUT_SLIDES].into_iter();
+        let why = not_shown.find(|why| notes.iter().any(|it| it == why));
         let text = match answer {
             Some(Turn::Person(text)) => text,
-            _ if notes.iter().any(|it| it == FOR_AN_AGENT.not_shown) => {
-                Masked::fixed(FOR_AN_AGENT.not_shown)
-            }
-            _ => Masked::fixed("The person did not answer."),
+            _ => Masked::fixed(why.unwrap_or("The person did not answer.")),
         };
         self.memory.talk.push(Turn::Screen(text));
         Ok(answered)
@@ -245,6 +263,16 @@ impl Run<'_, '_> {
             failed: true,
             over,
         };
+        // Whoever stopped it wants to know what is there.
+        let saved = self.memory.shelf.is_saved();
+        let saved = saved.map(|saved| format!("{STOPPED} {saved}"));
+        let stopped = match saved {
+            Some(text) => Heard {
+                text: self.memory.masker.mask(&text),
+                ..fixed(STOPPED, true)
+            },
+            None => fixed(STOPPED, true),
+        };
         let steps = &self.memory.progress.steps;
         let has_begun = steps.last().is_some_and(|it| it.state == State::Now);
         if self.reply.ran && has_begun {
@@ -252,8 +280,8 @@ impl Run<'_, '_> {
         }
         let heard = match result {
             // Whatever else was the reason, the person pressed Stop.
-            Err(_) if self.worker.signal.check() == Err(Trouble::Stopped) => fixed(STOPPED, true),
-            Err(Outcome::Stopped) => fixed(STOPPED, true),
+            Err(_) if self.worker.signal.check() == Err(Trouble::Stopped) => stopped,
+            Err(Outcome::Stopped) => stopped,
             Err(Outcome::Refused) => fixed(REFUSED, true),
             Err(outcome) => {
                 let why = match outcome {

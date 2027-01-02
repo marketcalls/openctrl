@@ -1,21 +1,26 @@
 //! Lets coding agents work through openctrl. Their helper calls here, once for every tool that the agent uses. The agent thinks,
 //! openctrl judges and acts, and the person sees it in the bar.
 
+mod rest;
+
 use super::{AGENT_THINKS, LastCall, Now, Task, Unseen, Visits, Worker, lock};
 use crate::ending::Problem;
 use crate::face::{Face, face};
+use crate::job::can_be_undone;
 use crate::pictures::idle::Idle;
 use crate::services::LastAgent;
+use crate::slides::{Deed, presenter};
 use openctrl_core::Scene;
 use openctrl_core::agent::{Call, Reply, SHOW, SPEAKS, Wants};
 use openctrl_core::ai::Step;
 use openctrl_core::safety::{ForAgent, Rules};
 use openctrl_core::screen::{Running, Signal, Trouble};
-use openctrl_core::steps::read_step;
+use openctrl_core::steps::{read_step, why_not};
 use openctrl_core::task::{Done, Hands, Heard, Limit, Person, Visit};
 use openctrl_core::touch::Typed;
 use openctrl_desktop::link::{Line, Listener};
 use openctrl_ui::Show;
+use rest::Rest;
 use serde_json::Value;
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
@@ -73,6 +78,8 @@ pub struct Agents {
     show: Box<dyn Fn() + Send + Sync>,
     longest: Duration,
     forgotten: Duration,
+    /// So long openctrl waits for more slides of an agent that has announced them.
+    thinks: Duration,
 }
 
 struct Guest {
@@ -115,6 +122,16 @@ enum Work {
     Ask(String, Vec<String>),
 }
 
+impl Work {
+    /// Then "undo that" goes on being about what the agent did before.
+    fn only_looks(&self) -> bool {
+        match self {
+            Work::Steps(steps) => steps.iter().all(Step::only_looks),
+            Work::Ask(..) => true,
+        }
+    }
+}
+
 impl Agents {
     pub(super) fn new(
         task: Arc<Mutex<Task>>,
@@ -136,6 +153,7 @@ impl Agents {
             show,
             longest: LONGEST,
             forgotten: FORGOTTEN,
+            thinks: AGENT_THINKS,
         }
     }
 
@@ -190,6 +208,7 @@ impl Agents {
         }
         let process = line.process().ok_or(NO_PROCESS)?;
         let work = understand(call.wants)?;
+        let only_looks = work.only_looks();
         let _turn = match self.worker.turn.try_lock() {
             Ok(turn) => turn,
             Err(TryLockError::Poisoned(turn)) => turn.into_inner(),
@@ -228,26 +247,26 @@ impl Agents {
             guest.visit.was_cut_off();
         }
         let is_stopped = signal.check() == Err(Trouble::Stopped);
-        let is_over = matches!(&result, Ok((heard, _)) if heard.over);
+        let is_over = matches!(&result, Ok(came) if came.heard.over);
         if guest.may.works() && gone.is_none() && (is_stopped || is_over) {
             self.stops(&mut guest);
         }
-        let (scene, reply) = match result {
-            Ok((heard, scene)) => {
+        let (scene, slides, reply) = match result {
+            Ok(came) => {
                 let reply = Reply {
-                    text: heard.text.as_str().into(),
+                    text: came.heard.text.as_str().into(),
                     picture: None, // None is offered yet: the ones of a visit are not covered.
-                    failed: heard.failed,
+                    failed: came.heard.failed,
                 };
-                (scene, Ok(reply))
+                (came.scene, came.slides, Ok(reply))
             }
-            Err(Refused { scene, why }) => (*scene, Err(why)),
+            Err(Refused { scene, why }) => (*scene, None, Err(why)),
         };
         let scene = match is_stopped {
             true => done(&face, "Stopped".into()),
             false => scene,
         };
-        let did = face.progress().finished() > 0;
+        let did = (face.progress().finished() > 0 && !only_looks).then_some(slides);
         self.end(number, scene, process, &guest, did);
         if is_off {
             self.between.let_go();
@@ -351,14 +370,26 @@ impl Agents {
         Ok((task.number, face))
     }
 
-    fn end(&self, number: u64, scene: Scene, process: u32, guest: &Guest, did: bool) {
+    /// `did` is nothing if nothing has changed on the computer.
+    fn end(
+        &self,
+        number: u64,
+        scene: Scene,
+        process: u32,
+        guest: &Guest,
+        did: Option<Option<Deed>>,
+    ) {
         let mut task = lock(&self.task);
         let call = LastCall {
             name: guest.name.clone(),
             since: SystemTime::now(),
         };
-        if did {
+        if let Some(slides) = did {
             task.agent_did = Some(call.clone());
+            if let Some(slides) = slides {
+                task.agent_has_presented(&guest.name, slides);
+                self.waits_for_the_rest(&task, &guest.name);
+            }
         }
         // Only this one. Another one may be thinking right now, and "stop" has to reach it.
         task.agents.retain(|_, call| call.is_within(self.forgotten));
@@ -383,7 +414,7 @@ impl Agents {
         app: Option<Running>,
         face: &mut Face,
         signal: &Signal,
-    ) -> Result<(Heard, Scene), Refused> {
+    ) -> Result<Came, Refused> {
         let tools = &self.worker.tools;
         // Before the question, because it also tells who answers it.
         let watch = tools.watch(signal)?;
@@ -397,11 +428,13 @@ impl Agents {
             }),
             ..tools.rules()?
         };
+        let slides = tools.slides().map(|it| it.begins(self.growing(guest)));
         let mut hands = Hands {
             desktop: &mut *desktop,
             person: face,
             judge: &|action, target, told| rules.judge(action, target, told),
             signal,
+            presenter: presenter(slides.as_ref()),
             did: false,
             entered: false,
         };
@@ -418,7 +451,34 @@ impl Agents {
             1 => format!("{name} did 1 step"),
             many => format!("{name} did {many} steps"),
         };
-        Ok((heard, done(face, text)))
+        let slides = slides.and_then(|it| it.did());
+        let scene = done(face, text);
+        let scene = match slides {
+            Some(_) => can_be_undone(scene),
+            None => scene,
+        };
+        Ok(Came {
+            heard,
+            scene,
+            slides,
+        })
+    }
+
+    /// An agent sends a long presentation in several calls, and "undo that" takes all of it back. Between two of them it can do something
+    /// else.
+    fn growing(&self, guest: &Guest) -> Option<Deed> {
+        let (deed, _) = lock(&self.task).lately.growing(&guest.name)?;
+        Some(deed)
+    }
+
+    fn waits_for_the_rest(&self, task: &Task, agent: &str) {
+        if let Some((deed, since)) = task.lately.growing(agent)
+            && let Some(slides) = self.worker.tools.slides()
+        {
+            let agent = agent.into();
+            let rest = Rest { agent, deed, since };
+            rest.wait(self.thinks, slides, self.task.clone(), self.visits.clone());
+        }
     }
 
     /// The first time, if the person wants to be asked, and whenever they have stopped it. The second question stays for everybody:
@@ -478,6 +538,14 @@ impl Agents {
             }),
         }
     }
+}
+
+/// What came of a call.
+struct Came {
+    heard: Heard,
+    scene: Scene,
+    /// What it has done with presentations.
+    slides: Option<Deed>,
 }
 
 /// Nothing of it was done.
@@ -564,8 +632,10 @@ fn understand(wants: Wants) -> Result<Work, String> {
             let read = |(place, step): (usize, &Value)| {
                 read_step(step).ok_or_else(|| {
                     let place = place + 1;
+                    let why = why_not(step).map(|why| format!(" {why}"));
                     format!(
-                        "Nothing was done. Step {place} does not fit the description of this tool."
+                        "Nothing was done. Step {place} does not fit the description of this tool.{}",
+                        why.unwrap_or_default()
                     )
                 })
             };
@@ -604,16 +674,19 @@ mod tests {
     use crate::engine::tests::FakeSystem;
     use crate::job::tests::FakeTools;
     use crate::running;
+    use crate::slides::fake::{Computer, studio};
     use futures::StreamExt;
     use futures::channel::mpsc::UnboundedReceiver;
     use futures::executor::block_on;
     use openctrl_core::answer::ByVoice;
-    use openctrl_core::{Action, Scene, Weight};
+    use openctrl_core::{Action, Scene, Weight, Wish};
     use openctrl_desktop::link::Place;
     use openctrl_ui::Engine;
     use serde_json::json;
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::thread::JoinHandle;
+
+    mod played;
 
     struct Desk {
         engine: LocalEngine<FakeSystem>,
@@ -779,7 +852,7 @@ mod tests {
         }
 
         /// What the bar answers.
-        fn says(&self, words: &str) -> String {
+        fn says(&self, words: impl Into<Wish>) -> String {
             let (show, mut scenes) = Show::new();
             self.engine.submit(&words.into(), show);
             block_on(async {
@@ -1014,6 +1087,20 @@ mod tests {
         );
         assert_eq!(desk.pressed(), 0);
         assert!(desk.scenes.try_recv().is_err() && desk.visits.try_recv().is_err());
+    }
+
+    /// Its slides have limits, and it can only keep them if it hears which one it went over.
+    #[test]
+    fn an_agent_hears_what_is_wrong_with_a_presentation() {
+        let why = |name: &str| {
+            let step = json!({"do": "make_slides", "name": name, "slides": []});
+            let wants = Wants::DoSteps { steps: vec![step] };
+            understand(wants).err().unwrap()
+        };
+        assert!(why("Water").contains(
+            "Step 1 does not fit the description of this tool. One step takes 1 to 10 slides"
+        ));
+        assert!(why("").contains("\"make_slides\" needs \"name\""));
     }
 
     #[test]
@@ -1328,6 +1415,28 @@ mod tests {
         desk.last.is_switched_off();
         desk.presses_once();
         assert_eq!(desk.pressed(), 1);
+    }
+
+    /// An agent sends a long one in several calls, and the person sees one presentation.
+    #[test]
+    fn undo_that_takes_back_a_presentation_from_several_calls() {
+        let (mut desk, computer) = (Desk::allowed(), Computer::default());
+        *desk.tools.0.slides.lock().unwrap() = Some(computer.slides());
+        // The app is in front already, and its window is called like the file.
+        *desk.tools.0.front_id.lock().unwrap() = Some(studio().id);
+        for (title, more) in [("Rivers", true), ("Lakes", false)] {
+            let slides = json!([{ "title": title }]);
+            let makes =
+                json!({ "do": "make_slides", "name": "Notes", "slides": slides, "more": more });
+            let reply = desk.call(steps([makes])).join().unwrap();
+            assert!(!reply.failed, "{}", reply.text);
+            assert!(matches!(desk.next(), Scene::Done { undo: Some(_), .. }));
+        }
+        assert_eq!(computer.opened(), ["Notes in Slide Studio"]);
+        *desk.tools.0.front_id.lock().unwrap() = None;
+        assert!(desk.says("undo that").starts_with("“Notes” is in the"));
+        assert!(computer.files("documents").is_empty());
+        assert_eq!(desk.says("do it again"), "“Notes” is back");
     }
 
     /// "That" is what the bar has just shown.

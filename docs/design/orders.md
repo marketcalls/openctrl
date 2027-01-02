@@ -24,12 +24,16 @@ This page says for each one which tests hold it, so that no release loses it aga
 | Hands-free from start to end | In the window for cutting, what Esc, the wheel and the keys do can be said as well: "choose nothing", "zoom in", "show all of it" | `the_choice_and_the_timeline_need_no_hand`, `a_word_lets_go_of_what_is_chosen` |
 | Hands-free from start to end | "Send it to Mara" and "insert it" for a picture or a video beside a task wait for the task, and do not change it | `a_video_is_sent_when_the_task_is_done`, `what_goes_into_another_app_waits_for_the_task` |
 | Hands-free from start to end | A video that is copied beside a task takes the clipboard only when the task is done, so no app gets the video instead of what the task pastes | `the_clipboard_belongs_to_the_task_until_it_is_done`, `a_task_that_begins_while_the_file_is_made_keeps_the_clipboard` |
-| No confirmations | What the person ordered is done without a question | `whoever_wants_no_questions_gets_what_they_ordered_and_nothing_else` |
-| No confirmations | A coding agent over MCP is asked about nothing | `without_questions_an_agent_begins_at_once_and_is_asked_about_nothing`, `without_questions_an_agent_is_not_asked_about_either` |
+| No confirmations | YOLO mode is the standard: no question, and no stop before the work is done | open |
+| No confirmations | In YOLO mode, what the person ordered is done without a question | `whoever_wants_no_questions_gets_what_they_ordered_and_nothing_else` |
+| No confirmations | In YOLO mode, a coding agent over MCP is asked about nothing | `without_questions_an_agent_begins_at_once_and_is_asked_about_nothing`, `without_questions_an_agent_is_not_asked_about_either` |
 | No confirmations | If the AI asks anything before something of an ordered story or poem is in the app, it is sent back to write it, in any wording, twice at most. Only a sign-in, a code and which of two people they mean get through | `no_question_about_a_story_gets_through_while_nothing_was_typed`, `nothing_ends_the_task_while_nothing_was_typed`, `a_story_that_was_ordered_is_typed_without_a_question`, `a_question_about_a_story_that_only_they_can_answer_gets_through` |
 | No confirmations | An AI that asks after every part whether it may continue writes all of them | `an_ai_that_asks_after_every_part_still_writes_all_of_them` |
+| No confirmations | In both modes, nobody is asked how many slides a presentation is to have, in which style, whether to go on or whether it looks good. An AI that asks that, or writes only an outline, is sent back to make it, twice at most for each portion. Only a sign-in, a code, which of two people they mean and a topic that they have not named get through | `no_question_about_a_presentation_gets_through`, `an_outline_is_not_the_work`, `an_ai_that_asks_after_every_portion_still_writes_all_of_them`, `nobody_is_asked_whether_it_is_good`, `an_ai_that_only_ever_asks_about_the_slides_ends_without_a_question`, `what_only_they_know_gets_through`, `an_agent_cannot_have_the_person_asked_about_slides` |
 | No confirmations | In a letter or a report, what the person alone knows gets through | `what_only_the_person_knows_ends_it_at_once_although_nothing_was_typed` |
 | No confirmations | The AI never asks whether to paste, go on or how to proceed, in any wording | open |
+| No confirmations | Safe mode asks once before it sends, pays, deletes or changes access, also for a coding agent, and takes the answer by voice | open |
+| No confirmations | The person changes between both modes by voice. A coding agent, a page or a file never can | open |
 | The mouse never pauses the work | No movement, click or turn of the wheel pauses or ends a task, also not the picture of a long page or one that is put into an app. After a click into another window, openctrl brings its own back up to three times within one step of a task, one long page or one "insert it" | `no_movement_of_the_mouse_pauses_or_ends_a_task`, `a_click_into_another_window_does_not_end_a_step`, `a_click_into_another_window_does_not_end_a_saved_task`, `a_click_into_another_window_does_not_end_a_call`, `what_the_person_did_between_two_calls_counts_in_the_next_one`, `a_click_into_another_window_does_not_cut_a_long_page_short`, `a_click_into_another_window_does_not_keep_a_picture_out` |
 | The mouse never pauses the work | The same for a recording. Of all that the person does, only the buttons of its sign, Esc twice and their words pause or end it | `no_movement_of_the_mouse_pauses_or_ends_a_task`, `esc_twice_ends_a_task_and_the_recording_beside_it` |
 | The mouse never pauses the work | A video goes to the place where "insert it" was said, also if its file took minutes and the person went on elsewhere. If something else is open there by then, nothing is pasted | `it_goes_where_it_was_ordered_to_although_they_went_on_elsewhere`, `a_video_goes_to_its_place_although_it_took_minutes`, `a_video_that_took_minutes_goes_nowhere_else` |
@@ -44,19 +48,39 @@ This page says for each one which tests hold it, so that no release loses it aga
 | It goes on by itself | After a way that failed, it takes another one before it gives up | open |
 | What was ordered gets made in the app | A very long text goes into the document, part by part, each part once | `a_very_long_story_gets_into_the_document_part_by_part`, `a_click_elsewhere_between_two_parts_spoils_no_long_story` |
 | What was ordered gets made in the app | The same in a document that a web page paints as a picture | open |
-| What was ordered gets made in the app | A presentation is made from start to end | open |
-| The bar can be moved | With the mouse on Windows, also to another display | open |
-| Everything can be taken back and done again | Several steps back and forward, by voice, by mouse and over MCP | open |
+| What was ordered gets made in the app | Ordered slides are written and opened without a question, also sixty of them. If the task ends early or nothing can show them, the person gets what is there or hears where it is. The same over MCP | `eight_slides_are_made_and_opened_with_one_request_and_no_question`, `sixty_slides_come_in_portions_into_one_file_that_is_opened_once`, `an_hour_later_a_slide_is_added_and_all_others_stay`, `a_task_that_ends_early_shows_what_was_written`, `after_stop_in_the_middle_they_hear_how_many_slides_there_are`, `without_any_app_the_folder_opens_and_the_person_hears_it`, `an_agent_makes_and_changes_slides_without_a_question` |
+| What was ordered gets made in the app | A presentation from start to end: from the spoken order in English, Hindi or Tamil, also with the name of the app in place of the word for it, or from a coding agent, to a finished file. What was ordered stands in it and nothing else, and "undo that" takes it back | `whoever_orders_a_presentation_gets_a_finished_file`, `a_change_a_second_file_and_undo_leave_the_right_files`, `a_coding_agent_makes_the_same_file_in_portions`, `every_sentence_of_the_page_about_presentations_orders_slides` |
+| What was ordered gets made in the app | A picture or a video that is open in openctrl goes onto the slide that they name: a picture into the file, and a video is pasted in the app | `the_picture_that_goes_along_is_the_one_on_the_slide`, `a_video_goes_onto_a_slide_with_the_same_words`, `a_video_is_pasted_onto_a_slide` |
+| What was ordered gets made in the app | The same with a real AI and in the real presentation app, on Windows and on a Mac | open |
+| The bar can be moved | By voice to an edge, a corner or another display, and back | `what_is_about_openctrl_itself_begins_no_task`, `the_bar_goes_to_an_edge_and_opens_there_again`, `the_bar_stays_on_the_display_that_they_sent_it_to`, `the_bar_goes_back_to_where_it_was` |
+| The bar can be moved | With the mouse, and the sign of a recording as well. openctrl moves them itself where the system does not, as on Windows. They go along until the button is let go, stay where they were let go also if openctrl was busy just then, and are always whole on the display with the pointer. The bar opens there again | `the_bar_goes_with_the_mouse_until_it_is_let_go`, `the_bar_is_let_go_also_if_nobody_heard_of_it`, `it_goes_along_until_the_button_is_up`, `a_busy_moment_does_not_carry_it_past_where_it_was_let_go`, `a_pull_with_the_mouse_gives_the_window_another_place`, `a_pulled_bar_stays_where_the_person_holds_it`, `a_pulled_bar_is_always_whole_on_the_display_with_the_pointer`, `it_stays_under_the_mouse_on_a_display_with_another_scale`, `the_bar_opens_again_where_the_person_pulled_it` |
+| The bar can be moved | The same tried on a real Windows, with one display and with two | open |
+| Everything can be taken back and done again | Presentations, one command after the other, back and forward, by voice in English, Hindi and Tamil. Also what a coding agent made | `undo_that_goes_back_one_command_each_time`, `both_work_in_whatever_words`, `after_a_question_it_still_comes_again`, `an_agent_that_only_reads_leaves_undo_that_as_it_was`, `what_an_agent_does_between_two_portions_does_not_cut_the_deed` |
+| Everything can be taken back and done again | Several steps back and forward for everything else, by voice, by mouse and over MCP | open |
 | Both systems do the same | What was not tried on Windows is named | open |
+| Simple orders at once | Plain and named orders run without an AI | open |
+| Simple orders at once | Everything complex goes to the AI, and so does whatever is in doubt | open |
+| Simple orders at once | Everything works with the AI alone, and a decision model only adds speed | open |
+| Simple orders at once | The person chooses one of four modes, also by voice. "AI only" is the standard, and only a measured mode is called "Recommended" | open |
+| Simple orders at once | Decision models stand in the order Gemini, OpenAI, Jev, and Gemini is chosen at first | open |
+| Simple orders at once | While nobody orders anything, nothing goes to an AI or a decision model, and nothing costs | open |
 
 ## What is missing in the open rows
 
 Only where a part is there already. The other open rows have no test yet, or nobody has looked for one.
 
-- **No question of the AI, in any wording:** only before the first words of an ordered story or poem does openctrl hold a question
-  back whatever its words are, twice at most. Everywhere else, also between two parts of a story and in a letter or a report,
-  whose facts only the person may know, it tells a needless question by its words. It knows those of English, Hindi and Tamil and
-  the common ones of other languages of India. In all others, and in rare wordings, one can come through.
+- **YOLO mode is the standard:** openctrl does without a question what was ordered, as long as nobody switches on "Ask before paying,
+  deleting and sending", and that switch is off at first. What is missing are the open rows about questions of the AI and about going
+  on by itself, and the name of the mode in the app. Two things still wait for the person: an agent after a Stop, and a task that
+  costs more than $1 or than the limit of a day. Whether that stays so is up to the owner.
+- **Safe mode:** the same switch does a part of it, also for coding agents. But it asks about more than these four, such as a loud
+  volume or a button without a name, and a coding agent goes on only after a click or a key, not after a yes by voice.
+- **Changing the mode by voice:** nothing that is said moves a switch on the page "Safety" yet.
+- **No question of the AI, in any wording:** only before the first words of an ordered story or poem and before the last slide of an
+  ordered presentation does openctrl hold a question back whatever its words are, twice at most. Everywhere else, also between two
+  parts of a story and in a letter or a report, whose facts only the person may know, it tells a needless question by its words. It
+  knows those of English, Hindi and Tamil and the common ones of other languages of India. In all others, and in rare wordings, one
+  can come through.
 - **Nothing lands in the wrong place because of the mouse:** on Windows a hand that begins to move in the middle of a drag or a line
   can still bend it, and a click of the person there can end the drag. A short command without an AI and dictation stop if the person
   clicks into another window. They say so, and nothing lands there. How far a press on Windows is off while the mouse moves was never
@@ -70,4 +94,14 @@ Only where a part is there already. The other open rows have no test yet, or nob
   that. Nothing goes on by itself as soon as the way is free.
 - **A long job has no end before its work is done:** the test that stood here is one of the benchmark, and it shows that a whole job
   is not stopped after the time of a short one. What is missing is a test in which the AI says "done" in the middle of a job.
+- **A presentation in the real app:** the tests read the finished file, but the app, the screen and the AI are pretended. No app has
+  opened such a file yet, and no real AI has been asked for slides. The three tests `slides::on_screen` open the real app, and have
+  never run. What to try by hand stands in [part 7 of the list](../audit/windows/tests-for-0.4.0.md#part-7-presentations).
 - **A document that a web page paints as a picture:** openctrl may see nothing of the text there, so it does not know what arrived.
+- **The bar on a real Windows:** the tests have a pretend window and a model of the displays. Nobody has pulled the bar or the sign on
+  Windows since the repair. Only such a computer can tell whether they follow smoothly, and what happens at the border to a display with
+  a much larger scale. What to try is under
+  [number 22](../audit/windows/faults.md#22-the-bar-cannot-be-pulled-with-the-mouse).
+- **Simple orders at once:** there is no decision model and no choice of four modes yet. So everything works with the AI alone today,
+  and the plain orders that openctrl knows already run without one. How it gets faster is decided by a test, see
+  [the plan](../plans/instant-orders.md).

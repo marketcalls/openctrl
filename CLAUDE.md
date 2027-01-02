@@ -30,8 +30,9 @@ such a test is gone, and no release is built while an order has none.
   Work that stops and waits for a hand is a fault.
 - **No confirmations.** Neither openctrl nor the AI asks whether it may, whether to paste, send, save or go on, how to proceed, or
   whether a text is good. It asks only what nobody but the person can know and what it cannot go on without. What can be taken back
-  is done at once, with Undo. Whoever wants questions switches them on. What openctrl never touches stays closed, see
-  `docs/design/core.md`.
+  is done at once, with Undo. This is **YOLO mode**, and it is the standard. Whoever wants questions chooses **safe mode**: it asks
+  before it sends, pays, deletes or changes access, and hears the answer. Both count for coding agents, too. What openctrl never
+  touches stays closed in both, see `docs/design/core.md`.
 - **The mouse never pauses the work.** A movement, a click or the wheel of the person neither pauses nor ends a task. Only Esc twice,
   the Stop button, "stop" and "wait" do.
 - **It goes on by itself.** If one way fails or something else comes to the front, openctrl takes another way and finishes the job.
@@ -42,6 +43,10 @@ such a test is gone, and no release is built while an order has none.
 - **Everything can be taken back and done again,** also several steps, by voice, by mouse and by an agent. Where that cannot work,
   as with a message that was sent, openctrl says so.
 - **Both systems do the same.** A repair for one is looked at on the other in the same work, and what was not tried there is said.
+- **Simple orders at once.** Plain and named orders run without an AI, and everything complex goes to the AI. All of it works with
+  the AI alone. A decision model with a key of the person is only an addition for speed: Gemini at first, then OpenAI, then Jev. The
+  person chooses between four modes, and "AI only" is the standard. The mode that measured best is called "Recommended". While nobody
+  orders anything, nothing goes to an AI or a decision model, and nothing costs.
 
 When the owner says how openctrl should behave, the same commit brings a failing test, the repair on both systems, a line here and a
 row in `orders.md`. An order is never weakened, and only the owner takes one back.

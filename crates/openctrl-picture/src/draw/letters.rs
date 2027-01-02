@@ -22,6 +22,8 @@ use openctrl_core::editor::{Area, Point};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tiny_skia::{Path, Pixmap, Transform};
 
+pub use lines::Shaped;
+
 /// The fonts of this computer. Loading them takes a moment, so it is made once and not on the UI thread. Clones share it.
 #[derive(Clone)]
 pub struct Letters(Arc<Mutex<Fonts>>);
@@ -37,6 +39,14 @@ pub struct Words {
     pub made_bold: f32,
     pub underline: Option<Path>,
     pub colored: Vec<ColoredSign>,
+}
+
+/// How words break into lines, see [`Shaped`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Lines {
+    pub count: usize,
+    /// How wide the longest one is, without the blanks around it.
+    pub longest: f32,
 }
 
 /// An emoji. It brings its own colors.
@@ -70,6 +80,12 @@ impl Letters {
         let scale = part::sound_scale(scale);
         let words = self.set(&style.words, style, width.map(|width| width / scale));
         (words.width * scale, words.height * scale)
+    }
+
+    /// The words of this style, to count their lines at many sizes and widths. For whoever writes them into a file that another app
+    /// shows, and so has to know before whether they fit.
+    pub fn shaped(&self, style: &Style) -> Shaped {
+        self.fonts().shaped(&style.words, style)
     }
 
     /// Where a mark is, in pixels of the picture: without its edge and its shadow, and before it is turned. It is turned around the

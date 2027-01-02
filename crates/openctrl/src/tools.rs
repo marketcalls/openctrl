@@ -10,6 +10,7 @@ use crate::models::Models;
 use crate::pictures::Store;
 use crate::purse::Purse;
 use crate::services;
+use crate::slides::Slides;
 use openctrl_core::ai::{AiTrouble, Thought};
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
@@ -41,6 +42,7 @@ pub struct RealTools {
     models: Option<Models>,
     pictures: Arc<Store>,
     films: Arc<Films>,
+    slides: Arc<Slides>,
 }
 
 /// Both share the library and the trash, which lie in `folder`. `settings` is the folder with the settings.
@@ -48,6 +50,11 @@ fn kept_in(folder: &Path, settings: &Path) -> (Arc<Store>, Arc<Films>) {
     let pictures = Arc::new(Store::new(folder));
     let films = Arc::new(Films::new(settings, pictures.clone()));
     (pictures, films)
+}
+
+/// The newest of these pictures can stand on a slide.
+fn slides_with(folder: &Path, pictures: &Arc<Store>) -> Arc<Slides> {
+    Arc::new(Slides::new(folder, pictures.clone()))
 }
 
 impl RealTools {
@@ -61,6 +68,7 @@ impl RealTools {
         RealTools {
             purse: Purse::new(&folder),
             learned: Learned::new(&folder),
+            slides: slides_with(&folder, &pictures),
             pictures,
             films,
             folder,
@@ -72,6 +80,7 @@ impl RealTools {
     pub fn with_pictures(self, folder: &Path) -> RealTools {
         let (pictures, films) = kept_in(folder, &self.folder);
         RealTools {
+            slides: slides_with(&self.folder, &pictures),
             pictures,
             films,
             ..self
@@ -89,6 +98,12 @@ impl RealTools {
             };
             let _ = thread::Builder::new().spawn(keeps);
         });
+        self
+    }
+
+    /// From now on, what openctrl keeps of a presentation goes soon after its file, also if nobody asks for one any more.
+    pub fn with_tidy_slides(self) -> RealTools {
+        self.slides.keeps_tidy();
         self
     }
 
@@ -161,6 +176,10 @@ impl Tools for RealTools {
 
     fn workshop(&self) -> Option<Box<dyn Workshop>> {
         Here::new().map(|here| Box::new(here) as Box<dyn Workshop>)
+    }
+
+    fn slides(&self) -> Option<Arc<Slides>> {
+        Some(self.slides.clone())
     }
 
     fn hears(&self) -> Option<Box<dyn Hears>> {
@@ -568,6 +587,7 @@ fn connection(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openctrl_core::slides::Presenter;
     #[cfg(target_os = "macos")]
     use openctrl_core::{App, Meaning, understand};
     use std::cell::{Cell, RefCell};
@@ -589,6 +609,17 @@ mod tests {
         let kept = tools.thinks();
         let _ = std::fs::remove_dir_all(&folder);
         assert_eq!(kept, Some(Thought::Most));
+    }
+
+    /// Nobody has to switch it on. Until the first one, there is nothing on the disk.
+    #[test]
+    fn every_task_can_make_presentations() {
+        let own = format!("openctrl-test-{}-tools-slides", std::process::id());
+        let folder = std::env::temp_dir().join(own);
+        let tools = RealTools::new(folder.clone());
+        let (one, other) = (tools.slides().unwrap(), tools.slides().unwrap());
+        assert!(Arc::ptr_eq(&one, &other), "it knows what was written last");
+        assert!(one.begins(None).kept().is_empty() && !folder.exists());
     }
 
     /// Only looks at what is there.

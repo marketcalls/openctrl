@@ -25,6 +25,7 @@ mod picture;
 pub(crate) mod place;
 mod put;
 mod reading;
+mod slides;
 mod take;
 #[cfg(test)]
 mod tests;
@@ -62,7 +63,7 @@ pub struct Seen {
 /// Only to be asked while the editor is in use, because "close" and "bigger" mean something else elsewhere.
 pub fn understand(text: &str, seen: &Seen) -> Said {
     let sentence = Sentence::new(text, seen);
-    if sentence.words.is_empty() {
+    if sentence.words.is_empty() || slides::are_ordered(text) {
         return Said::NotForTheEditor;
     }
     let is_indian = indian::is_it(&sentence.words);

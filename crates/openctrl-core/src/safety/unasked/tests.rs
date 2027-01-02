@@ -1,11 +1,13 @@
 mod conversation;
 mod everyday;
+mod inside;
 mod letters;
 mod looking_up;
 mod own_words;
 mod playing;
 mod prices;
 mod prompts;
+mod saving;
 mod times;
 mod trying;
 

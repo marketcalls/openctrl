@@ -1,15 +1,20 @@
 //! What GPUI cannot do with a window: show and hide it, take the keyboard and give it back, and place it anywhere.
 
+/// A Mac moves a window with the mouse by itself.
+#[cfg(any(target_os = "windows", test))]
+pub(crate) mod carry;
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(target_os = "windows")]
 mod windows;
 
 #[cfg(target_os = "macos")]
-pub use mac::{Panel, chosen_accent, drag, front, numbered_displays, pointer, scrolls, touches};
+pub use mac::{
+    Panel, chosen_accent, drag, front, is_pressed, numbered_displays, pointer, scrolls, touches,
+};
 #[cfg(target_os = "windows")]
 pub use windows::{
-    Panel, chosen_accent, drag, front, numbered_displays, pointer, scrolls, touches,
+    Panel, chosen_accent, drag, front, is_pressed, numbered_displays, pointer, scrolls, touches,
 };
 
 use crate::place::Display;

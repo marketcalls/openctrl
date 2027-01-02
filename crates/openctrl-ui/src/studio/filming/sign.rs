@@ -75,9 +75,9 @@ impl Sign {
         &self.seen
     }
 
-    fn drag(&mut self, _: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn drag(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if !window.default_prevented() {
-            panel::drag(window, cx);
+            panel::drag(window, event.position, cx);
         }
     }
 

@@ -208,6 +208,33 @@ fn everything_else_has_nothing_to_do_with_it() {
     assert!(found.is_empty(), "{found:#?}");
 }
 
+/// The AI pastes it into the presentation, as it does for a chat. A presentation alone has nothing to do with the video.
+#[test]
+fn it_goes_onto_a_slide() {
+    each(
+        &[
+            "put it on slide 2",
+            "put this video on slide 2",
+            "add it to the presentation",
+            "add a slide with this video",
+            "cut off the first second and put it on slide 2",
+            "इसे दूसरी स्लाइड पर लगाओ",
+            "இதை ரெண்டாவது ஸ்லைடுல போடு",
+        ],
+        &Wanted::Send,
+    );
+    for text in [
+        "make a presentation about tea",
+        "add a slide about rain",
+        "delete slide 4",
+        "make the title on slide 1 shorter",
+        "पानी पर एक प्रेजेंटेशन बनाओ",
+        "தண்ணீர் பத்தி ஒரு ppt பண்ணு",
+    ] {
+        assert_eq!(wanted(text), None, "{text}");
+    }
+}
+
 #[test]
 fn another_one_of_the_library_is_not_this_one() {
     for text in ["delete number 2", "open number 3", "copy the second one"] {

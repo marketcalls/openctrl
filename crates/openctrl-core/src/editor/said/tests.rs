@@ -9,6 +9,7 @@ mod marks;
 mod no_orders;
 mod odd;
 mod several;
+mod slides;
 mod speech;
 mod tools;
 mod whole;

@@ -267,6 +267,7 @@ impl Projects {
                     .into(),
             );
         }
+        kinds::check_is_text(&at.file)?;
         let path = self.path(&at.project, &at.file)?;
         match fs::symlink_metadata(&path) {
             Ok(about) if !about.is_file() => return Err("There is a folder with this name.".into()),

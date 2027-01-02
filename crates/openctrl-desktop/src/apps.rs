@@ -187,6 +187,12 @@ pub fn for_pages() -> Option<Running> {
     about(&system::chosen_browser()?)
 }
 
+/// Every app that opens files with this ending. The one that the person uses for them is the first.
+pub fn for_files(ending: &str) -> Vec<Running> {
+    let apps = system::for_files(ending);
+    apps.iter().filter_map(|it| about(it)).collect()
+}
+
 /// Where the app with this id is. The case of its letters does not matter to the system.
 fn place(id: &str) -> Option<PathBuf> {
     let id = NSString::from_str(id);
@@ -214,6 +220,11 @@ pub fn show_in(app: &Running, what: &Path, signal: &Signal) -> Result<(), Troubl
         Some(&once(move |outcome| drop(send.send(outcome)))),
     );
     opened(&answer, signal)
+}
+
+/// The same with a file. Here it is no different, and on Windows it is.
+pub fn show_file_in(app: &Running, file: &Path, signal: &Signal) -> Result<(), Trouble> {
+    show_in(app, file, signal)
 }
 
 /// Opens the file in the app that the person uses for such files, and brings that to the front.

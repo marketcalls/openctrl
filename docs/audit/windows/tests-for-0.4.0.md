@@ -1,11 +1,12 @@
 # Windows: what to test before 0.4.0
 
-Pictures, videos and the access without questions for coding agents were written on a Mac. For Windows all of it compiles, and
-nothing of it has run there. This page says what to try, the most important first. Until a row is ticked, it counts as "not tried
+Pictures, videos, presentations and the access without questions for coding agents were written on a Mac. For Windows all of it
+compiles, and nothing of it has run there. This page says what to try, the most important first. Until a row is ticked, it counts as "not tried
 on Windows yet". How to set up the computer and what to write down for a fault is on [the first page](README.md).
 
 Test on Windows 11. If there is a Windows 10 computer, do the five things below, part 1 and the rows with "(10)" there, too. What
-one can say stands in the guide: [Pictures](../../guide/pictures.md) and [Videos](../../guide/videos.md).
+one can say stands in the guide: [Pictures](../../guide/pictures.md), [Videos](../../guide/videos.md) and
+[Presentations](../../guide/presentations.md).
 
 ## First: five things by hand
 
@@ -89,9 +90,8 @@ About an hour, mostly waiting. Quit the installed openctrl first. In "Git Bash",
 
 The camera goes on for some seconds, a quiet tone plays, and one test of number 2 waits until somebody locks the computer.
 
-In number 1, look above all at three tests of openctrl's own windows. They exist only for Windows and have never run anywhere:
-`what_others_may_not_see_stays_hidden_from_them_after_a_recording`, `it_goes_along_with_the_mouse_and_takes_no_keyboard` and
-`it_stays_under_the_mouse_on_a_display_with_another_scale`.
+In number 1, look above all at two tests of openctrl's own windows. They exist only for Windows and have never run anywhere:
+`what_others_may_not_see_stays_hidden_from_them_after_a_recording` and `it_goes_along_with_the_mouse_and_takes_no_keyboard`.
 
 Keep everything that the commands print. In number 2 these matter most, in this order:
 
@@ -170,8 +170,8 @@ it is saved.
 - [ ] "Cut out from 0:05 to 0:10", "bring it back", "hide the top right corner", "undo".
 - [ ] "Save it", "save it as a GIF". Play both in another app and send the MP4 to a phone.
 - [ ] One hour with voice. Clap at the beginning and at the end: picture and sound still go together.
-- [ ] Drag the sign and the bar while you record, also to a display with another scale. They stay under the mouse, and the app in
-      front keeps the keyboard. (10)
+- [ ] Drag the sign while you record, also to a display with another scale. It stays under the mouse, and the app in front keeps the
+      keyboard. The bar moves in the same way, and part 5 says how to try it. (10)
 - [ ] Switch on that others cannot see openctrl, record something and end it. Then share the screen in a call with yourself: the bar
       is still not to be seen there. (10)
 - [ ] In the timeline, turn the wheel, and tilt it if yours can do that: the first goes closer and back, the second goes along it.
@@ -226,6 +226,8 @@ Both stopped the owner's own work, so they matter as much as part 2.
       video goes into it, and openctrl says so.
 - [ ] While a task works in an app, open a picture in the editor and write a text on it without a pause. Every letter stays in the
       editor, and the task goes on afterwards. The same with the arrow keys in the window for cutting.
+- [ ] Pull the bar to another place with the mouse, and to another display if there is one: everything under "Try it" in
+      [number 22](faults.md#22-the-bar-cannot-be-pulled-with-the-mouse). (10)
 
 The tests of number 3 in part 1 that belong to this have never run: `a_long_story_is_pasted_part_by_part` in
 `windows/on_screen.rs`, and all of `windows/on_screen/hands.rs`. They have to pass several times in a small job on the server before
@@ -236,6 +238,57 @@ they reach `main`.
 - [ ] Start, speak a command, type a command, "stop".
 - [ ] Update from 0.3.0: settings and key are still there.
 - [ ] The [list of faults](faults.md): the other rows that say "to try in the app".
+
+## Part 7: presentations
+
+With a presentation app installed. **First by hand,** about ten minutes. Say each sentence, and wait for what stands on the right:
+
+| | Say | It worked if |
+|---|---|---|
+| [ ] 1 | "Make a PPT with four slides about water" | The app opens by itself with four slides. Nobody asked anything. Windows shows no message about repairing the file (10) |
+| [ ] 2 | "Add a slide about rain" | The window closes, comes back, and there are **five** slides |
+| [ ] 3 | "Make the title on slide 1 shorter" | Only this title is shorter |
+| [ ] 4 | "Undo that" | The **long** title is back |
+| [ ] 5 | "Make a presentation about tea", and then "undo that" | The window is gone, and the file is in the **recycle bin** |
+| [ ] 6 | "Do it again" | The file about tea is **open** again |
+| [ ] 7 | The first sentence in Hindi: "पानी पर चार स्लाइड की एक प्रेजेंटेशन बनाओ" | The slides are in **Hindi**, and every letter can be read |
+| [ ] 8 | The same in Tamil: "தண்ணீர் பத்தி நாலு ஸ்லைடு வச்சு ஒரு ppt பண்ணு" | The slides are in **Tamil** |
+| [ ] 9 | The first sentence with the name of your presentation app instead of "PPT" | The same as in 1. If the bar types into the app instead, write down the name of the app |
+| [ ] 10 | In your coding agent, type: "Use openctrl to make a presentation with four slides about bees" | The app opens with it, and the agent says that it is **open** |
+
+Look at each presentation for a moment: does a text run out of a slide, or stand over another one? Click into a title and type: can it
+be changed and saved?
+
+**Then the harder places:**
+
+- [ ] The presentation is open. Type something into a slide, do not save it, and say "undo that". The app asks whether to save, openctrl
+      chooses "Cancel", and **your words are still there**.
+- [ ] Type something into a slide and save it. Then say "add a slide about snow". Your file stays, and a second one with a **(2)** in its
+      name opens. openctrl tells you that.
+- [ ] Switch on that your app saves by itself, if it can. Open a presentation of openctrl, wait a minute, change nothing, and say "add a
+      slide about ice". There is still **one** file. A second one is no loss, but write it down: then your app says something into the
+      file that openctrl does not know.
+- [ ] Give the file another name in its folder, and say "add a slide about rain". The file with the new name has one slide more.
+- [ ] "Make a presentation with forty slides about the history of maps". The bar counts "Writing slides 11 to 20 of 40", and the app
+      opens once, at the end.
+- [ ] Say "stop" in the middle of such a long one. openctrl says how many slides there are and where the file is.
+- [ ] Documents in a cloud folder, and with "Controlled folder access" switched on. Then openctrl says in which other folder the file is.
+- [ ] An app from the store, if there is one: the file opens in it, and not in the one that Windows would rather take.
+- [ ] Without any presentation app, or with one that openctrl has to stay out of: the folder opens with the file selected, and openctrl
+      says where it is.
+- [ ] The very first start of the presentation app: which window lies on top, such as one for signing in? openctrl signs in nowhere.
+
+**What the computer tests by itself.** Nobody may touch it meanwhile. It takes a minute or two, opens small files of its own and closes
+them again. Keep what it prints. If a window stays open, close it without saving.
+
+`cargo test -p openctrl slides::on_screen -- --ignored --nocapture --test-threads 1`
+
+- [ ] `a_new_presentation_opens_in_the_app_of_this_computer`. It prints which app Windows names, and how long it took until the window was
+      there. If it fails, the other two say nothing. (10)
+- [ ] `a_presentation_that_is_open_is_not_written_over`. It prints into which file the change went while the window was open. (10)
+- [ ] `undo_that_closes_the_window_and_do_it_again_opens_it`. It uses the recycle bin. (10)
+
+On a Mac the same sentences count. There the system asks once whether openctrl may use the Documents folder, and only you can answer.
 
 ## Good to know
 

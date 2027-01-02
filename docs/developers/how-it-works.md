@@ -14,6 +14,7 @@ already in the code for 0.4.0 is marked.
 | How a step is judged, and how to add a rule | [safety-rules.md](safety-rules.md) |
 | What makes it fast, and every time constant | [speed.md](speed.md) |
 | How to add a system, a service, a step, a command, a language | [extending.md](extending.md) |
+| How a presentation becomes a file | [extending.md](extending.md#the-look-of-slides) |
 | How to build and test | [building-and-testing.md](building-and-testing.md) |
 | How pictures and videos are taken, changed and kept | [Pictures and videos](#pictures-and-videos), from 0.4.0 |
 | Every step that an AI can send | [../reference/steps.md](../reference/steps.md) |
@@ -46,6 +47,7 @@ knows nothing about the system, the network or the UI, so all decisions can be t
 | `openctrl-speech` | Speech to text on this computer. The model runs in a second process | none |
 | `openctrl-cloud-speech` | The speech service that a person can choose | speech |
 | `openctrl-update` | Finds, checks and installs a new version | none |
+| `openctrl-slides` | Writes a presentation as a `.pptx` file | core, `openctrl-picture` for measuring text |
 | `openctrl-ui` | The bar, the settings, the numbers on the screen, drawings over the screen. From 0.4.0 also the editor, the library, the sign of a recording and the window for cutting. Built with GPUI | core, picture |
 | `openctrl` | The app. Puts everything together | all above but `openctrl-agent` |
 | `openctrl-bench` | The benchmark. It knows openctrl only from outside | core, only in its tests |
@@ -65,7 +67,8 @@ On another system than macOS and Windows the app builds, prints `openctrl runs o
       |         |         |                     |
       +----+----+---------+                   speech
            |
-           |  <---- openctrl-picture (ui and desktop use it, and the app, too)
+           |  <---- openctrl-slides (only the app uses it)
+           |  <---- openctrl-picture (ui, desktop and slides use it, and the app, too)
            |
      openctrl-core  <---- openctrl-agent (also uses desktop)
 ```
@@ -75,9 +78,9 @@ Three rules keep this picture true:
 1. Only `openctrl-desktop` and `openctrl-ui` may depend on one operating system. The app has a few `cfg` lines that choose between
    them.
 2. The core has traits, and the other crates fill them in: `Desktop` (the system), `Ai` (the AI), `Person` (who answers questions),
-   `Workshop` (files of software that the AI writes), `Hears` (what an app plays), `Camera` (pictures of the screen) and `Loan` (the
-   clipboard while something is pasted).
-3. The app has more traits for what surrounds a task: `Tools` in `job.rs`, `System` in `engine.rs`, `Body`, `Microphone` and
+   `Workshop` (files of software that the AI writes), `Hears` (what an app plays), `Camera` (pictures of the screen), `Loan` (the
+   clipboard while something is pasted) and `Presenter` (writes and opens presentations, in `openctrl/src/slides.rs`).
+3. The app has more traits for what surrounds a task: `Tools` in `job/needs.rs`, `System` in `engine.rs`, `Body`, `Microphone` and
    `Recognizer` in `voice.rs`. The UI defines `Engine`, `Home`, `Ears`, `Updater`, `Shortcuts`, `Pictures` and `Films`, and the app
    implements them.
 
@@ -199,6 +202,7 @@ let mut worker = Worker {
     computer,                      // Computer: system, date, what openctrl knows about itself
     workshop: workshop.as_deref(), // Option<&dyn Workshop>: files that the AI writes
     hears: hears.as_deref(),       // Option<&dyn Hears>: what an app plays
+    presenter,                     // Option<&dyn Presenter>: writes and opens presentations
 };
 let report = worker.go_on(rest);   // or worker.work(told) for a new task
 ```
@@ -313,6 +317,30 @@ clicked away in the middle of a text themselves, because then they know least of
 
 The same holds for the network. If a reply breaks off after a step has run, the request is not sent again. A new round begins,
 with a new look at the screen.
+
+### Presentations
+
+`task/slides.rs` carries out `make_slides`, `change_slides` and `read_slides`, in a task and for a coding agent. It decides what is
+written and when, and a `Presenter` does it. What is true of every step beside the screen, such as the bar, the answer for the AI
+and waiting until an app is in front, stands in `task/offscreen.rs` and is shared with the files of software.
+
+- **The name has to stand there.** `slides/shows.rs` looks at the window in front. Only the name of the file in it counts as open. What
+  is in front otherwise, the AI hears, and it has to look.
+- **One file.** Portions with `more` go into the same file, and `Shelf` (`task/slides/shelf.rs`) knows which one. Each portion is
+  written at once, with everything before it, so nothing is lost if the next one fails.
+- **Opened once.** After the last portion, or when the task ends early for any reason but Stop and a second no. If no app shows
+  presentations, the folder opens with the file selected, and the person hears where it is. That is Documents, or Downloads or the home
+  folder if the system keeps openctrl out of it (`Presenter::folder_of`).
+- **Before a change, the window is closed** (`slides/closing.rs`), because an app does not notice by itself that its file is new, and
+  Windows lets nobody write it meanwhile. That goes through the rules like every step and never asks. If the app wants to know whether
+  to save, somebody has worked on it: openctrl presses Escape there, and writes the change into a second file.
+- **The signal** is asked before each portion, before closing and before opening. After Stop, the person hears what is saved.
+- **Twice the same** portion is made once. The same change can be meant twice, so that one is left out only if the reply before broke
+  off.
+- **The ordered work is done** as soon as slides are written, also for "write a presentation", which sounds like a text to type.
+- **In a window of openctrl,** such as the editor of pictures, an order for slides is none for that window
+  (`editor/said/slides.rs`). "Put this picture on slide 2" goes the same way as "send it to Mara", with the finished picture. Then
+  `"picture": "newest"` is that one (`OneCommand::with_picture`), and not the last one in the library.
 
 ## Reading the screen
 

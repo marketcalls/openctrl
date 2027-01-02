@@ -39,6 +39,8 @@ mod screenshot;
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 mod seen;
 pub mod session;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub mod slides;
 #[cfg(target_os = "macos")]
 pub mod stop;
 /// Also on the other systems in tests, because a part of it only computes.

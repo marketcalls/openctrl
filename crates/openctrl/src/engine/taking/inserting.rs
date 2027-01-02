@@ -4,6 +4,7 @@ use super::ends;
 use crate::ending::{Problem, problem};
 use crate::face::Face;
 use crate::job::{Ended, Tools};
+use crate::slides::{OneCommand, presenter};
 use openctrl_core::insert::{self, Thing};
 use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Desktop, Signal};
@@ -34,6 +35,7 @@ pub(in crate::engine) struct Work<'a> {
     desktop: Box<dyn Desktop>,
     rules: Rules,
     signal: &'a Signal,
+    slides: Option<OneCommand>,
     did: bool,
     entered: bool,
 }
@@ -45,6 +47,7 @@ impl<'a> Work<'a> {
             desktop: tools.desktop()?,
             rules: tools.rules()?,
             signal,
+            slides: tools.slides().map(|it| it.begins(None)),
             did: false,
             entered: false,
         })
@@ -63,6 +66,7 @@ impl<'a> Work<'a> {
             person: face,
             judge: &|action, target, told| rules.judge(action, target, told),
             signal: self.signal,
+            presenter: presenter(self.slides.as_ref()),
             did: self.did,
             entered: self.entered,
         };

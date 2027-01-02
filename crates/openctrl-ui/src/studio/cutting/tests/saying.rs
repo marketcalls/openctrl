@@ -158,6 +158,11 @@ fn somebody_gets_the_video_as_it_is_now(cx: &mut TestAppContext) {
         format!("{:?}", sent(&desk)),
         format!("{:?}", [send("send it to Mara")])
     );
+    desk.hears("put it on slide 2", cx);
+    assert_eq!(
+        format!("{:?}", sent(&desk)),
+        format!("{:?}", [send("put it on slide 2")])
+    );
     // An AI may have to think about the first half, and never about who gets it.
     desk.hears("make the boring part shorter and send it to Mara", cx);
     let [AboutVideo::Orders(asked)] = &sent(&desk)[..] else {

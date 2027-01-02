@@ -184,6 +184,7 @@ fn whatever_is_about_the_window_closes_the_menu_first() {
         person: &mut Nobody,
         judge: &go,
         signal: &Signal::default(),
+        presenter: None,
         did: false,
         entered: false,
     };

@@ -10,6 +10,7 @@ use super::page::Seen;
 use super::read_on::LongText;
 use super::rounds::Rounds;
 use super::same::is_same_title;
+use super::slides::Shelf;
 use super::thought::thought;
 use super::words::{self, title};
 use crate::action::Action;
@@ -125,6 +126,8 @@ pub struct Rest {
     pub(super) long_text: Option<LongText>,
     /// What it knows of the software that it writes.
     pub(super) files: Files,
+    /// What it knows of the presentations that it has written.
+    pub(super) shelf: Shelf,
     /// Texts that were read before, as hashes.
     pub(super) read: HashSet<u64>,
     /// The screen when the last turn began.
@@ -225,7 +228,7 @@ impl Rest {
     pub fn after(mut self, earlier: Vec<Earlier>) -> Rest {
         let earlier = remembered(earlier);
         for place in earlier.iter().flat_map(|earlier| earlier.end.read_in()) {
-            self.told.has_read(Some(place.clone()));
+            self.told.has_read_none_of_others(Some(place.clone()));
         }
         // The newest one knows best what they do there, and the first one counts.
         let painted = earlier.iter().rev().flat_map(Earlier::painted);
@@ -332,6 +335,7 @@ impl Rest {
             kept: None,
             long_text: None,
             files: Files::default(),
+            shelf: Shelf::default(),
             read: HashSet::new(),
             before: None,
             touched: Vec::new(),
@@ -421,6 +425,9 @@ impl Rest {
 
     /// The text that they ordered in an app. "Make it longer" is no such order if the text before stood only in an answer.
     pub(super) fn wanted(&self) -> Wanted {
+        if self.shelf.is_what_they_want() {
+            return Wanted::Slides;
+        }
         match self.told.is_about_an_earlier_text() && earlier::was_only_told(&self.earlier) {
             true => Wanted::Nothing,
             false => self.told.wanted(),

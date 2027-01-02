@@ -122,6 +122,7 @@ mod mac {
         let home = std::env::home_dir().ok_or("This account has no home folder.")?;
         let mut world = World::new(&home.join("openctrl-bench-files"), mac, CALM)?;
         world.watch_projects(&home.join("openctrl-projects"));
+        world.watch_documents(&home.join("Documents"));
         let mut app = Openctrl::new(&options.openctrl);
         println!("Please do not touch the keyboard or the mouse until this is over.");
         let version = app.try_out()?;

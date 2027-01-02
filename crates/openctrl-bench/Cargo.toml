@@ -12,6 +12,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+# Presentations are packed.
+flate2 = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

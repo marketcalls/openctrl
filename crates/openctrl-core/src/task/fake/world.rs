@@ -35,6 +35,8 @@ pub enum Moment {
     Pause,
     /// While openctrl waits for the AI service.
     Wait,
+    /// Right after the file of a presentation was written.
+    Written,
 }
 
 pub const MOMENTS: [Moment; 10] = [
@@ -175,6 +177,8 @@ pub struct World {
     pub unreadable: Option<Trouble>,
     pub locked: bool,
     pub asks_before_closing: bool,
+    /// Nothing as long as the keys that close a window are like all others.
+    pub closes: Option<Closes>,
     pub never_quiet: bool,
     /// How long the last wait for some words was allowed to take.
     pub waits_for: Option<Duration>,
@@ -241,6 +245,15 @@ pub struct World {
     happenings: Vec<(Moment, u32, Happening)>,
 }
 
+/// What an app does when its window is to be closed with the keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Closes {
+    AtOnce,
+    /// It asks whether to save, and Escape closes the question.
+    AfterAQuestion,
+    Never,
+}
+
 /// Decides at every moment whether something happens.
 pub type Chaos = Box<dyn FnMut(Moment, &mut World)>;
 
@@ -266,6 +279,7 @@ impl World {
             unreadable: None,
             locked: false,
             asks_before_closing: false,
+            closes: None,
             never_quiet: false,
             waits_for: None,
             settled_for: Duration::ZERO,
@@ -701,6 +715,14 @@ impl World {
                 return Ok(self.asks_before_closing.then(|| "asks".into()));
             }
             Action::EndApp(name) => self.arrived("End", name),
+            Action::OpenFolder(folder) => self.arrived("Open the folder", folder.word()),
+            Action::Key(_, keys)
+                if let Some(closes) = self.closes
+                    && ends_a_window(keys) =>
+            {
+                self.still(target)?;
+                self.close_front(keys, closes);
+            }
             Action::Adjust(_) => self.arrived("Adjust", "the computer"),
             Action::ShowMenu(names) => {
                 self.arrived("Show the menu", &names.join(", "));
@@ -829,6 +851,29 @@ impl World {
             _ => return Err(Trouble::Failed("This world cannot do that.".into())),
         }
         self.report()
+    }
+
+    /// openctrl does this by itself, so no AI has meant a window.
+    fn close_front(&mut self, keys: &Keys, closes: Closes) {
+        let name = if keys.main { "window" } else { "question" };
+        self.arrived("Close the", name);
+        match closes {
+            _ if self.front().window.dialog => {
+                self.panes.pop();
+            }
+            Closes::AtOnce if self.panes.len() > 1 => {
+                self.panes.pop();
+            }
+            Closes::AfterAQuestion => {
+                let app = self.front().window.app.clone();
+                let things = ["Save", "Don\u{2019}t Save", "Cancel"];
+                let things = things.map(|it| button(it, Effect::Close)).into();
+                let mut question = dialog(70, "", "Do you want to save the changes?", things);
+                question.window.app = app;
+                self.show(question);
+            }
+            _ => {}
+        }
     }
 
     /// What a real desktop checks directly before an input.
@@ -971,6 +1016,10 @@ fn touch(action: &Action, target: &Target) -> String {
         "{action} {:?} of {window:?}",
         target.control.as_ref().map(what)
     )
+}
+
+fn ends_a_window(keys: &Keys) -> bool {
+    keys.key == "escape" || (keys.main && keys.key == "w")
 }
 
 pub fn stopped(signal: &Signal) -> bool {

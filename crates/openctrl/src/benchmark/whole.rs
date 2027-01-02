@@ -12,6 +12,7 @@ use super::tests::{Folder, Quick};
 use super::{Event, engine, forget_tasks};
 use crate::ending::Problem;
 use crate::job::{Service, Tools};
+use crate::slides::Slides;
 use openctrl_bench::browse::Site;
 use openctrl_bench::openctrl::Openctrl;
 use openctrl_bench::pretend::Pretend;
@@ -504,6 +505,10 @@ impl Ai for Stage {
 
 impl Tools for Stage {
     fn workshop(&self) -> Option<Box<dyn Workshop>> {
+        None
+    }
+
+    fn slides(&self) -> Option<Arc<Slides>> {
         None
     }
 

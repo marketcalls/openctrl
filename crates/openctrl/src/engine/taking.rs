@@ -10,7 +10,7 @@
 //!   returns is what the person reads. Only "send it to Mara" is a task of the AI, see [`sending`].
 //!
 //! What becomes of a picture: the editor keeps the ones that it gets in the library by itself. Every other one is kept here, see
-//! [`without_editor`]. What the next command may mean by "this" and "undo that" is in [`Last`].
+//! [`without_editor`]. What the next command may mean by "this" and "undo that" is in [`Last`], and for presentations in [`lately`].
 //!
 //! What the others rely on: everything that is for a window ends with [`Scene::Studio`], and nothing comes after that. What leaves the
 //! computer is masked. No Return and no button is pressed when a picture is inserted. Nothing here is ever learned, and "again"
@@ -18,7 +18,9 @@
 
 pub(super) mod inserting;
 mod last;
+mod lately;
 pub(super) mod orders;
+mod presented;
 mod presets;
 pub mod sending;
 #[cfg(test)]
@@ -31,20 +33,25 @@ use super::{LocalEngine, Now, System, Task, Worker, filming, goes_on_or_shows, l
 use crate::ending::{self, Problem, problem};
 use crate::face::Face;
 use crate::job::{Ended, Job, Tools};
+use crate::slides::presenter;
 pub use last::Last;
 use last::{Deed, NoPreset};
+pub(super) use lately::Lately;
+use lately::Undo;
 use openctrl_core::album::{Find, Id};
 use openctrl_core::editor::{self, Order, Said, Seen, Use};
 use openctrl_core::film::Record;
 use openctrl_core::preset::{self, SavedAs};
 use openctrl_core::safety::Told;
 use openctrl_core::screen::{Place, Signal};
+use openctrl_core::slides::goes_back;
 use openctrl_core::taking::{self, NotTaken, Take, Taken, Then, What};
 use openctrl_core::task::{End, Hands, Outcome};
 use openctrl_core::{Action, ForStudio, Meaning, Progress, Scene, Wish, touch};
 use openctrl_picture::Sheet;
 use openctrl_ui::{Finished, Show};
 use orders::{Asks, Orders};
+use presented::Goes;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -62,6 +69,8 @@ pub(super) enum Wanted {
     Cannot(String),
     /// What the last command about pictures did. Nothing if that was taken back already.
     TakeBack(Option<Deed>),
+    /// "Undo that" or "do it again" about presentations.
+    Slides(Goes),
     Insert(Finished),
     /// The one that found no place a moment ago. The windows for pictures have it.
     InsertAgain,
@@ -102,16 +111,36 @@ pub(super) fn comes_first(
     task: &Mutex<Task>,
 ) -> Option<Job> {
     let wanted = match touch::takes_back(wish.in_english()) {
-        true => lock(task)
-            .picture_to_take_back(&worker.last)
-            .map(Wanted::TakeBack),
-        false if inserts_again(wish, &worker.last) => Some(Wanted::InsertAgain),
-        false => preset_or_picture(wish, meaning, worker),
+        true => lock(task).to_take_back(&worker.last).map(Wanted::from),
+        false => goes_back_or_again(wish, &lock(task), &worker.last)
+            .or_else(|| inserts_again(wish, &worker.last).then_some(Wanted::InsertAgain))
+            .or_else(|| preset_or_picture(wish, meaning, worker)),
     };
     if wanted.is_none() && !matches!(meaning, Meaning::Take(_) | Meaning::Find(_)) {
         worker.last.is_about_something_else();
     }
     Some(worker.about_pictures(wish.clone(), wanted?))
+}
+
+/// The same in words that are only certain right after slides were made or changed. Some can say both, such as "put it back". After "undo
+/// that", they say "do it again".
+fn goes_back_or_again(wish: &Wish, task: &Task, last: &Last) -> Option<Wanted> {
+    if let Some(goes) = task.to_do_again(wish) {
+        return Some(Wanted::Slides(goes));
+    }
+    let wanted = task.to_take_back(last).filter(|_| goes_back(wish));
+    wanted
+        .map(Wanted::from)
+        .filter(|it| matches!(it, Wanted::Slides(_)))
+}
+
+impl From<Undo> for Wanted {
+    fn from(undo: Undo) -> Wanted {
+        match undo {
+            Undo::Slides(goes) => Wanted::Slides(goes),
+            Undo::Picture(deed) => Wanted::TakeBack(deed),
+        }
+    }
 }
 
 /// "Insert it" and "try again", wherever the person is by now. Only after a picture that found no place.
@@ -197,8 +226,12 @@ fn says<T>(wish: &Wish, read: impl Fn(&str) -> Option<T>) -> Option<T> {
 }
 
 /// "Close it" after a picture is about the window in it, and "send it to Sam" needs an AI for the whole computer, so the whole sentence
-/// does. What only has to be thought about, the editor asks its own AI, if the picture comes to it at all.
+/// does. What only has to be thought about, the editor asks its own AI, if the picture comes to it at all. "Put it on slide 2" goes
+/// there, too, because the editor gives the picture along.
 fn is_for_the_editor(take: &Take, more: &str) -> bool {
+    if editor::sends(more).is_some_and(|it| it.for_slides) {
+        return take.then == Then::Edit;
+    }
     let closes = |order: &Order| matches!(order, Order::Use(Use::Close));
     match editor::understand(more, &Seen::default()) {
         Said::Orders(orders) => !orders.iter().any(closes),
@@ -234,11 +267,13 @@ impl Command {
                 let mut desktop = tools.desktop()?;
                 let rules = tools.rules()?;
                 begins(false);
+                let slides = tools.slides().map(|it| it.begins(None));
                 let mut hands = Hands {
                     desktop: &mut *desktop,
                     person: face,
                     judge: &|action, target, told| rules.judge(action, target, told),
                     signal,
+                    presenter: presenter(slides.as_ref()),
                     did: false,
                     entered: false,
                 };
@@ -251,7 +286,17 @@ impl Command {
             }
             Wanted::Preset(said) => presets::carry_out(said, words, tools, &self.last),
             Wanted::Cannot(why) => Ok(ends(Outcome::Said(why.clone()))),
-            Wanted::TakeBack(deed) => take_back(deed.as_ref(), tools, &self.last),
+            Wanted::Slides(goes) => goes.carry_out(told, tools, face, signal, begins),
+            Wanted::TakeBack(Some(Deed::Saved(id))) => {
+                let cannot = |why: String| problem("I could not take that back", &why, None);
+                let told = tools.pictures().delete(std::slice::from_ref(id));
+                Ok(self.took_back(told.map_err(cannot)?.told))
+            }
+            Wanted::TakeBack(Some(Deed::Presets(before))) => {
+                tools.keep_presets(before.clone())?;
+                Ok(self.took_back("Your presets are as they were".into()))
+            }
+            Wanted::TakeBack(None) => Ok(ends(Outcome::Said("That is taken back already.".into()))),
             Wanted::Insert(picture) => self
                 .last
                 .inserts(|| inserting::insert(picture, told, tools, face, signal, begins)),
@@ -266,6 +311,11 @@ impl Command {
                 Orders { asked, more, last }.ask(told, tools, face, signal, begins)
             }
         }
+    }
+
+    fn took_back(&self, text: String) -> Ended {
+        self.last.is_taken_back();
+        ends(Outcome::Done(text))
     }
 }
 
@@ -355,23 +405,6 @@ impl Several {
     }
 }
 
-fn take_back(deed: Option<&Deed>, tools: &dyn Tools, last: &Last) -> Result<Ended, Problem> {
-    let cannot = |why: String| problem("I could not take that back", &why, None);
-    let text = match deed {
-        None => return Ok(ends(Outcome::Said("That is taken back already.".into()))),
-        Some(Deed::Saved(id)) => {
-            let id = std::slice::from_ref(id);
-            tools.pictures().delete(id).map_err(cannot)?.told
-        }
-        Some(Deed::Presets(before)) => {
-            tools.keep_presets(before.clone())?;
-            "Your presets are as they were".into()
-        }
-    };
-    last.is_taken_back();
-    Ok(ends(Outcome::Done(text)))
-}
-
 /// As it is, without a mark. To draw nothing on it needs no letters.
 fn finished(taken: &Taken) -> Result<Finished, Problem> {
     let no_picture = || {
@@ -458,16 +491,7 @@ pub(super) fn ends(outcome: Outcome) -> Ended {
 }
 
 pub(super) fn ended(scene: Scene) -> Ended {
-    Ended {
-        scene,
-        job: None,
-        end: End::nothing(),
-        numbered: None,
-        in_part: false,
-        wrote: false,
-        entered: false,
-        must_be_read: false,
-    }
+    Ended::with(scene, End::nothing())
 }
 
 impl<S: System> LocalEngine<S> {
@@ -493,24 +517,16 @@ impl<S: System> LocalEngine<S> {
     pub(super) fn takes_back(&self) {
         let (deed, show) = {
             let task = lock(&self.task);
-            let deed = task.picture_to_take_back(&self.worker.last);
+            let deed = task.to_take_back(&self.worker.last);
             (deed, task.show.clone())
         };
         if let (Some(deed), Some(show)) = (deed, show) {
-            self.carries_out("undo that", Wanted::TakeBack(deed), show);
+            self.carries_out("undo that", deed.into(), show);
         }
     }
 }
 
 impl Task {
-    /// Only if nothing else was done since.
-    fn picture_to_take_back(&self, last: &Last) -> Option<Option<Deed>> {
-        if self.agent_did_it().is_some() {
-            return None;
-        }
-        last.to_take_back(&self.last_done()?.earlier.wish.words)
-    }
-
     /// As `begin` does it, for something that was not said and so has only one meaning.
     fn makes_room(&mut self, wish: &Wish, show: Show) -> u64 {
         self.over(End::nothing()); // what was done of it follows when it has really ended

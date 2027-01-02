@@ -66,7 +66,8 @@ fn sends(wish: &Wish) -> Option<Said> {
     });
     let named = named.or_else(|| texts(wish).find_map(|text| sends_to_nobody(&text)));
     named.or_else(|| {
-        let sending = Sending::read(wish)?;
+        // "This video" is the chosen one, too: "put this video on slide 2".
+        let sending = Sending::read(wish).or_else(|| Sending::of_video(wish))?;
         sending
             .before
             .is_none()
@@ -441,6 +442,15 @@ mod tests {
         for text in ["send number 2", "Send the second one now."] {
             assert_eq!(said(text), Some(Said::Send(None, two())), "{text}");
         }
+        // Nobody gets it, and it goes onto a slide.
+        for slide in ["put this picture on slide 2", "put this video on slide 2"] {
+            let sent = said(slide);
+            assert!(
+                matches!(&sent, Some(Said::Send(Some(wish), Which::It)) if wish.words == slide),
+                "{sent:?}"
+            );
+        }
+        assert_eq!(said("make a presentation about tea"), None);
         // Their own words say who gets it, whatever they mean in English.
         let wish = Wish::spoken("isko Mara ko bhejo", Some("send it to Mara"));
         assert_eq!(read(&wish), Some(Said::Send(Some(wish), Which::It)));

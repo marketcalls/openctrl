@@ -14,6 +14,10 @@ pub(super) const WANTED: &str = "The person wants no questions that you can deci
     say at the end what was left out.";
 pub(super) const SAY_WHAT_CAME_OF_IT: &str =
     "and if it does not show it, do not do it again, and say so at the end.";
+/// In both modes, after a question about a presentation that is still to be made.
+pub(super) const NOT_ABOUT_SLIDES: &str = "This was not shown. The person ordered slides, and nobody is asked about them: you decide how many, the \
+    look, the order and what stands on each. Go on now with make_slides or change_slides, and do not write an outline instead. Write \
+    what you do not know so that it is true without it, and name these slides at the end.";
 /// After an answer that ended with one.
 pub(super) const ONLY_ASKED: &str =
     "If nothing is left to do, give your answer again without the question.";

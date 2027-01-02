@@ -1,0 +1,18 @@
+[package]
+name = "openctrl-slides"
+description = "Turns a presentation into the bytes of a file that a presentation app opens and changes, without any system"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+flate2 = "1"
+openctrl-core = { path = "../openctrl-core" }
+# Only to measure how many lines a text needs, in every script.
+openctrl-picture = { path = "../openctrl-picture" }

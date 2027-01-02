@@ -186,6 +186,21 @@ fn the_ai_hears_that_a_video_lies_there_and_who_says_so() {
     assert!(said.contains(WISH) && !said.contains("clipboard"));
 }
 
+/// openctrl writes only pictures into the file of a presentation. So the AI has to know that it pastes a video in the app, or the
+/// newest picture would stand there instead.
+#[test]
+fn a_video_is_pasted_onto_a_slide() {
+    let it_is_there = vec![Step::Done("It is on slide 2.".into())];
+    let mut desk = desk([vec![pastes()], it_is_there]);
+    desk.makes(Making::done());
+    desk.wants(AboutVideo::Send("put it on slide 2".into(), id()));
+    assert_eq!(done(desk.next()).0, "It is on slide 2");
+    assert_eq!(desk.counts(), [1, 1, 1]);
+    let told = desk.tools.0.told.lock().unwrap();
+    assert!(told[0].contains("change_slides cannot take a video"));
+    assert!(told[0].contains("\u{201c}newest\u{201d} is another one"));
+}
+
 /// The next video is another one, and it may be for somebody else.
 #[test]
 fn it_is_never_learned_and_never_sent_once_more_by_itself() {

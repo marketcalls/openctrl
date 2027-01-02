@@ -13,10 +13,10 @@ from outside until the result is there.
 
 - **20 tasks:** 5 local commands, 6 in one app, 5 in the browser and 4 across apps. They are all in
   [tasks.rs](../../crates/openctrl-bench/src/tasks.rs), with their exact words and results.
-- **7 whole jobs** as a second list, with `--whole-jobs`: work with many steps, some waiting, and a mind for what was meant. Two
+- **8 whole jobs** as a second list, with `--whole-jobs`: work with many steps, some waiting, and a mind for what was meant. Two
   lines at the right prices of a chart, a script repaired until its test shows no error, the right five of 36 companies, two numbers
-  from the middle of a long report, a time agreed on in a chat, an export waited for, and a small page written and opened. They are
-  in [jobs.rs](../../crates/openctrl-bench/src/jobs.rs).
+  from the middle of a long report, a time agreed on in a chat, an export waited for, a small page written and opened, and a
+  presentation with eight slides and a table. They are in [jobs.rs](../../crates/openctrl-bench/src/jobs.rs).
 - **Only what every Mac has:** the browser, text editor, picture viewer, calculator and file manager of the system, test files in a
   folder that the runner makes, and [test pages](../../crates/openctrl-bench/src/pages/) that it shows only on this computer.
 - **Nothing reaches a real person,** and no account is needed, except for the AI you choose. That may cost money.
@@ -73,6 +73,11 @@ To measure another AI than the one in the settings, name its service and its mod
 - Turn off the questions of openctrl for them. With them, it would ask before every message in the chat.
 - `make-page` lets openctrl write into `~/openctrl-projects/clicker`. The runner deletes that folder after the run. If there is one
   already, it leaves it alone, and the job is not measured.
+- `make-presentation` lets openctrl write `Rain barrels.pptx` into Documents. The runner deletes that file after the run. If there is
+  one already, it leaves it alone, and the job is not measured. Make one presentation with openctrl before, and type `ls ~/Documents`
+  in the terminal, because macOS asks once for each of the two whether it may use that folder.
+- If a presentation app opens that file, the app stays open at the end. While it shows the file, the next one gets another name, and
+  the runner does not find it. So run this job with `--runs 1`, and quit that app afterwards.
 - They say nothing about real charts, chats and video editors, which look different. For those there is only trying it by hand.
 
 ### The benchmark build
@@ -131,4 +136,6 @@ computer, and they hold nothing that was typed or shown.
 - Letters that appear in a window are no change for the runner until they are saved. So the summary also says when openctrl first
   acted, by its own report.
 - Of an exported PDF it checks that it is complete, not what it shows.
+- Of a presentation it reads the file: how many slides there are, that none is empty, and the table. It does not see whether the
+  presentation app shows it, and it cannot tell whether the slides are good.
 - It measures openctrl when you ask in openctrl itself. Asking from a coding agent will be measured separately.

@@ -99,6 +99,7 @@ safety rules are in it. **Only the crates for the desktop and the windows** may 
 | `openctrl-ui` | What a person sees: bar, settings, first start, drawings on the screen. From 0.4.0 also the editor, the library and the window for cutting. Built with GPUI | core, picture |
 | `openctrl-speech` | Turns speech into text on this computer, in a process of its own | |
 | `openctrl-cloud-speech` | Turns speech into text with Sarvam | speech |
+| `openctrl-slides` | Writes a presentation as a `.pptx` file | core, and `openctrl-picture` for measuring text |
 | `openctrl-update` | Finds, checks and installs a new version | |
 | `openctrl` | The app: puts all of it together | all above |
 | `openctrl-agent` | The MCP server that a coding agent starts. Passes calls on to the app | core, desktop |
@@ -198,6 +199,11 @@ Run one group of tests: `cargo test -p openctrl-core task::tests`. All of the co
 | `openctrl-drivers/src/own_agent/` | Own agents, with a prepared program in their place |
 | `openctrl-ui/src/` | Windows and bar, without showing anything |
 | `openctrl-speech/tests/` | The process for speech, also with one that breaks |
+| `openctrl-slides/src/tests.rs` | Finished presentations, read again. `tests/check.rs` holds what the apps are strict about, and `tests/looks.rs` that every text has its place, size, font and color |
+| `openctrl-desktop/src/slides/tests.rs` | Which app gets a presentation, and that no file is written over that somebody has changed or has open. Asks the system and opens nothing |
+| `openctrl-slides/src/place/tests.rs` | That nothing on a slide stands outside or over something else |
+| `openctrl/src/slides/tests/` | What becomes of the files of presentations: writing, keeping, "undo that" and "do it again". In folders and with a trash of their own, and no app opens |
+| `openctrl/src/engine/agents/tests/played.rs` | A whole order for a presentation: from the spoken sentence, or from a coding agent, to the file and back with "undo that". The screen, the app and the AI are pretended. What stands in the file is read with `slides.rs` of the benchmark, which shares no code with the part that wrote it |
 | `openctrl-update/src/` | Loading, checking, installing and going back, in folders for the test |
 | `openctrl/tests/who_may_answer.rs` | That a normal build cannot let a program say yes |
 
@@ -215,6 +221,7 @@ terminal under Privacy & Security in Accessibility, Input Monitoring and Screen 
 | `cargo test -p openctrl-desktop mac::on_screen -- --ignored --test-threads=1` | Opens the test app, and presses and types only in it. No other app is read |
 | `cargo test -p openctrl-desktop stop:: -- --ignored --test-threads=1` | Presses Esc and other keys, to show that Stop is noticed |
 | `cargo test -p openctrl-desktop dials -- --ignored --test-threads=1` | Changes the sound and the look of the Mac for a moment, and takes a picture of the screen |
+| `cargo test -p openctrl slides::on_screen -- --ignored --nocapture --test-threads=1` | Opens your app for presentations with small files of the test, closes their windows with the keys, and puts one into the trash and back |
 | `cargo test -p openctrl-acceptance --release -- --ignored --nocapture` | Starts openctrl and presses real keys, only while the test app is in front |
 
 ### Windows
@@ -223,6 +230,7 @@ terminal under Privacy & Security in Accessibility, Input Monitoring and Screen 
 |---|---|
 | `cargo test -p openctrl-desktop windows:: -- --ignored --test-threads 1 --show-output` | What CI runs. Works a window of its own, and also presses keys, opens the settings of Windows, a folder, a console, a terminal, a browser and the window to run a program, shows the desktop, puts a file on it for a moment, takes a picture of the screen, plays a tone, changes the clipboard, the sound and the colors. From 0.4.0 it also does everything of `film::windows` [below](#pictures-and-videos) |
 | `cargo test -p openctrl-ui by_hand -- --ignored --nocapture` | Shows the sign of a recording and waits up to two minutes until somebody has dragged it and pressed Stop on it. Nothing is recorded |
+| `cargo test -p openctrl slides::on_screen -- --ignored --nocapture --test-threads 1` | The same as on a Mac. CI cannot run it, because its computer has no app for presentations |
 
 **`--ignored` without a name runs everything that is left out,** also the microphone and a tone from the speakers. Give the name,
 as above.

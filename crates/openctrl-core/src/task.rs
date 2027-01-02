@@ -11,6 +11,7 @@ mod files;
 mod listen;
 mod memory;
 mod no_questions;
+mod offscreen;
 mod page;
 mod picture;
 mod plain;
@@ -22,6 +23,7 @@ mod rules;
 mod run;
 mod same;
 mod sketching;
+mod slides;
 mod step;
 mod sums;
 pub(crate) mod taken;
@@ -70,6 +72,7 @@ use crate::projects::Workshop;
 use crate::safety::{Painted, Question, Told, Verdict};
 use crate::scene::Scene;
 use crate::screen::{Desktop, Place, Signal, Target, Trouble};
+use crate::slides::Presenter;
 use std::fmt;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -200,6 +203,8 @@ pub struct Worker<'a> {
     pub workshop: Option<&'a dyn Workshop>,
     /// Turns what an app plays into words. Nothing if it cannot do that here, and then the AI is not told of the step.
     pub hears: Option<&'a dyn Hears>,
+    /// Writes presentations and opens them. Nothing if it cannot do that here, and then the AI is not told of these steps.
+    pub presenter: Option<&'a dyn Presenter>,
 }
 
 #[derive(Debug)]

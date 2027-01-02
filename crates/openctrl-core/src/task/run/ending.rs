@@ -2,15 +2,26 @@
 
 use super::super::drafts::{is_only_to_hear, is_text};
 use super::*;
-use crate::safety::Wanted;
+use crate::safety::{Slides, Wanted};
 
 impl Run<'_, '_> {
     /// The answer is new for the AI, so the reply ends here. It is no word of the request: the AI must not be able to ask for a
     /// yes in its own words.
     pub(super) fn ask_person(&mut self, question: &str, choices: &[String]) -> Result<(), Outcome> {
         self.memory.record.spoil();
-        if self.worker.person.wants_no_questions() && !self.is_for_them(question, choices) {
-            self.note(self.hints().not_shown.into());
+        let is_for_an_agent = self.memory.told.words.is_none();
+        let wanted = self.is_asked_about(question);
+        // A presentation is made without a question in every mode, because it sends, pays and deletes nothing.
+        let wants_none = self.worker.person.wants_no_questions() || wanted == Wanted::Slides;
+        // In a task, the words of the person tell whether that is up to the AI.
+        let is_for_the_agent = is_for_an_agent && questions::asks_for_the_looks(question);
+        if wants_none && (is_for_the_agent || !self.is_for_them(question, choices, wanted)) {
+            let is_to_come = is_for_an_agent || self.memory.drafts.has_typed_nothing();
+            let why = match wanted == Wanted::Slides && is_to_come {
+                true => no_questions::NOT_ABOUT_SLIDES,
+                false => self.hints().not_shown,
+            };
+            self.note(why.into());
             return Ok(());
         }
         if !self.memory.unanswered.is_empty() {
@@ -56,14 +67,20 @@ impl Run<'_, '_> {
         Ok(())
     }
 
-    /// Whether a question gets through to somebody who wants none. Nobody has to know how a story goes on that they ordered. So while
-    /// nothing of it was typed, the words of the question do not count, unless it can only be about them.
-    fn is_for_them(&mut self, question: &str, choices: &[String]) -> bool {
-        let wanted = self.memory.wanted();
-        let is_held = wanted == Wanted::Story
-            && !questions::is_about_them(question, self.memory.request())
-            && self.memory.drafts.holds_a_question_back();
-        !is_held && questions::needs_the_person(question, choices, wanted)
+    /// Whether a question gets through to somebody who wants none. Nobody has to know how a story goes on that they ordered, or how a
+    /// presentation is to be. So while nothing of it is there, the words of the question do not count, unless it can only be about
+    /// them.
+    fn is_for_them(&mut self, question: &str, choices: &[String], wanted: Wanted) -> bool {
+        let memory = &mut self.memory;
+        let is_about_them = questions::is_about_them(question, memory.request(), wanted);
+        let is_made_up = match wanted {
+            Wanted::Story => true,
+            Wanted::Slides => memory.shelf.ordered == Slides::Makes,
+            Wanted::Text | Wanted::Nothing => false,
+        };
+        let is_held = is_made_up && !is_about_them && memory.drafts.holds_a_question_back();
+        let is_about_slides = wanted == Wanted::Slides && is_about_them;
+        !is_held && (is_about_slides || questions::needs_the_person(question, choices, wanted))
     }
 
     /// Whoever did not answer once is away or does not want to. The AI goes on with what is most likely, and if it only asks once
@@ -86,6 +103,7 @@ impl Run<'_, '_> {
             self.note(BROKE_OFF.into());
         }
         self.memory.broke_off_after(steps);
+        self.memory.shelf.broke_off = true;
         if self.reply.ran {
             self.memory.said.append(&mut self.reply.said);
         }
@@ -96,6 +114,7 @@ impl Run<'_, '_> {
         let mut heard = std::mem::take(&mut self.reply);
         let memory = &mut self.memory;
         memory.broken.clear();
+        memory.shelf.broke_off = false;
         memory.useless = 0;
         if !reply.text.is_empty() {
             memory.talk.push(Turn::Ai(memory.masker.mask(&reply.text)));
@@ -164,23 +183,31 @@ impl Run<'_, '_> {
     /// What the AI hears if its answer only holds or offers what the person wanted done.
     fn is_no_end(&mut self, done: Option<&str>, said: &mut Vec<String>) -> Option<String> {
         let answer = done.or(said.last().map(String::as_str))?.to_owned();
+        self.hears_an_outline(&answer);
         let wants_none = self.worker.person.wants_no_questions();
         let memory = &mut self.memory;
         let wanted = memory.wanted();
-        let is_missing = wanted != Wanted::Nothing && memory.drafts.is_missing(&answer);
+        let wants_none = wants_none || wanted == Wanted::Slides;
+        // What the AI changes in a presentation of somebody else, it does in the app.
+        let is_there = wanted == Wanted::Slides
+            && memory.shelf.ordered != Slides::Makes
+            && !memory.drafts.waits_for_more();
+        let is_missing =
+            wanted != Wanted::Nothing && !is_there && memory.drafts.is_missing(&answer);
         let request = memory.request();
-        // Nobody has to know how a story goes on.
-        let asks_about_it = is_missing && wanted == Wanted::Story && words::asks(&answer);
+        // Nobody has to know how a story goes on, or how a presentation is to be.
+        let is_made_up = matches!(wanted, Wanted::Story | Wanted::Slides);
+        let asks_about_it = is_missing && is_made_up && words::asks(&answer);
         let is_open = asks_about_it || questions::offers(&answer, request, wanted, is_missing);
         // A text in an answer is not in the app, whatever they think of questions. A few words can be one.
         let is_question = || match asks_about_it && wants_none {
-            true => questions::is_about_them(&answer, request),
+            true => questions::is_about_them(&answer, request, wanted),
             false => !wants_none || questions::ends_with_a_question_for_them(&answer, wanted),
         };
         let can_end = memory.left_out.is_some() || is_question();
         let why = if is_missing
             && (is_text(&answer) || !can_end)
-            && let Some(why) = memory.drafts.holds_back(&answer, is_open)
+            && let Some(why) = memory.drafts.holds_back(&answer, is_open, wanted)
         {
             // That was the reason for doubt, and nobody needs two of them.
             memory.doubted = true;
@@ -212,6 +239,11 @@ impl Run<'_, '_> {
             self.note(format!("{why} {NOT_DONE}"));
             return Ok(());
         }
+        self.shows_what_is_there()?;
+        if self.forgets_to_send() {
+            self.memory.remember(said);
+            return Ok(());
+        }
         let has_said =
             !said.is_empty() || !self.memory.said.is_empty() || self.memory.drafts.has_kept_one();
         let doubt = self.doubt(done.is_some() && !has_said);
@@ -232,6 +264,11 @@ impl Run<'_, '_> {
             self.note(format!("{why} {what_now}"));
             return Ok(());
         }
+        let is_done = done.is_some();
+        if self.claims_too_much(&mut said, &mut done) {
+            return Ok(());
+        }
+        let memory = &mut self.memory;
         let ends = done.as_ref().or(said.last()).cloned().unwrap_or_default();
         if let Some(text) = memory.drafts.take(&ends) {
             if is_only_to_hear(&ends) && done.take().is_none() {
@@ -240,16 +277,19 @@ impl Run<'_, '_> {
             said.insert(0, text);
         }
         memory.remember(said);
+        let not_shown = memory.shelf.not_shown.take();
+        let not_shown = not_shown.into_iter().chain(memory.shelf.stays_closed());
         // Whoever wanted something drawn has it.
         let is_drawn = memory.last == Last::Nothing && self.stands != Stands::Nothing;
-        let is_done = is_drawn || matches!(memory.last, Last::Changed | Last::Repainted);
-        let is_done = is_done && done.is_some();
+        let has_changed = is_drawn || matches!(memory.last, Last::Changed | Last::Repainted);
+        let is_done = is_done && has_changed;
         // An AI that only insists does not count as sure.
         memory
             .record
             .end(is_done && doubt.is_none() && !memory.doubted);
         let notice = doubt.and_then(|(_, notice)| Some(notice?.to_owned()));
-        let notices: Vec<_> = notice.into_iter().chain(memory.left_out.take()).collect();
+        let notices = notice.into_iter().chain(memory.left_out.take());
+        let notices: Vec<_> = notices.chain(not_shown).collect();
         let asks = done.as_deref().is_some_and(words::asks);
         memory.must_be_read = asks || !notices.is_empty() || !memory.said.is_empty();
         let said = std::mem::take(&mut memory.said);

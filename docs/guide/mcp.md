@@ -284,7 +284,7 @@ taken back is asked, every time.**
 | To replace or lose something | "Replace this text?", "Replace what is there?", "Go on without saving?", "Close without saving?" |
 | To give something away | "Share this?", "Upload this?", "Allow this?" |
 | To cancel, sign or sign out | "Cancel this?", "Sign this?", "Sign out?" |
-| To start or install a program | "Open “X”?" with "This can start a program.", "Run this program?", "Install this?" |
+| To start or install a program | "Open “X”?" with "This can start a program.", "Run this program?", "Install this?", "Enable Content?" in a document |
 | To type into a password field | "Type into a password field?" |
 | To save a picture of the screen | "Save a picture of your whole screen?", "Save a picture of “Notes”?" |
 | To draw | "Draw here?", once for each app or site. "Draw a signature?" every time |
@@ -327,6 +327,7 @@ You speak to your agent as always. It helps to say that it should use openctrl, 
 | "Open the page that you just built in my browser, fill in the form, and tell me what is wrong." | It opens the page, types, presses, and reads what comes |
 | "Put the totals from this file into the sheet that I have open." | It types into the cells, one after the other |
 | "Make a note in Notes with the three open points." | It opens Notes and types |
+| "Make a presentation with six slides about this project." | It writes what stands on the slides. openctrl makes the file in Documents and opens it in your presentation app, without a question. More: [Presentations](presentations.md) |
 
 You see in the bar what it is doing, step by step, and at the end for example "claude-code did 4 steps" or "claude-code looked at
 your screen".
@@ -367,8 +368,9 @@ With each of these, the agent hears the reason. All texts are in [Tools](../refe
   that takes too long, the agent hears why and can try it again.
 - **A key press that is on its way** when another window jumps to the front cannot be called back. openctrl checks the window before
   each one, so it is one at most.
-- **"Undo that"** cannot take back what an agent did. openctrl tells you so: "claude-code did that. Ask it to take it back, or say
-  “undo” for the window in front".
+- **"Undo that"** takes back a presentation that an agent made or changed last, also if it did something else after that. Anything else
+  that an agent did it cannot take back, and openctrl tells you so: "claude-code did that. Ask it to take it back, or say “undo” for
+  the window in front".
 
 ### After a stop
 
@@ -502,7 +504,7 @@ which agent works with it. What was measured so far is in [the benchmark](../ben
 ## For those who want to know more
 
 - [Tools](../reference/tools.md): the three tools with every input, answer and error
-- [Steps](../reference/steps.md): the 23 steps, each with an example
+- [Steps](../reference/steps.md): the 27 steps, each with an example
 - [Keys and controls](../reference/keys-and-controls.md)
 - [Safety](safety.md): how questions work in your own tasks
 - [How it works](../developers/how-it-works.md): the way from the agent to the screen

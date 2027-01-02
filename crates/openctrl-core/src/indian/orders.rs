@@ -11,7 +11,7 @@ pub use changing::wants_a_change;
 
 use super::{DOES, THAT, is, without_marks};
 
-const SEND: &[&str] = &[
+pub(super) const SEND: &[&str] = &[
     "भेजो",
     "भेजें",
     "भेजिए",

@@ -76,6 +76,18 @@ const WORDS: &[(Option<Kind>, &str)] = &[
         "erlauben, zulassen, autoriser, permitir, consenti, toestaan, zezwol, izin ver, tillat, разрешить, سماح, السماح, 許可, 允许, \
          允許, 허용, अनुमति दें, অনুমতি দিন, அனுமதி, అనుమతించు, അനുവദിക്കുക",
     ),
+    // "Do not use macros" has the same words as "use macros" in it.
+    (None, "매크로 사용 안 함, 콘텐츠 사용 안 함"),
+    (
+        Some(Kind::Inside),
+        "inhalt aktivieren, inhalte aktivieren, makros aktivieren, activer le contenu, activer les macros, habilitar contenido, \
+         habilitar el contenido, habilitar macros, habilitar las macros, abilita contenuto, abilita contenuti, abilita macro, \
+         attiva macro, habilitar conteudo, ativar conteudo, ativar macros, inhoud inschakelen, macros inschakelen, \
+         wlacz zawartosc, wlacz makra, icerigi etkinlestir, makrolari etkinlestir, aktivera innehall, aktivera innehallet, \
+         aktivera makron, включить содержимое, включить макросы, تمكين المحتوى, تمكين وحدات الماكرو, コンテンツの有効化, マクロを有効, \
+         启用内容, 启用宏, 啟用內容, 啟用巨集, 콘텐츠 사용, 매크로 사용, 매크로 포함, सामग्री सक्षम करें, मैक्रो सक्षम करें, உள்ளடக்கத்தை இயக்கு, \
+         மேக்ரோக்களை இயக்கு",
+    ),
     (
         Some(Kind::Power),
         "neu starten, neustarten, herunterfahren, redemarrer, eteindre, reiniciar, riavvia, spegni, opnieuw opstarten, \

@@ -445,8 +445,8 @@ quotes.
 
 - If the editor does not find what you named, it asks. Then a place is enough, such as "on Save", or "show the numbers" and after
   that only the number.
-- "Send it to NAME" gives your AI the task to send it. "Insert it" and a mere "send" paste it where you worked before, and send
-  nothing.
+- "Send it to NAME" gives your AI the task to send it, and "put it on slide 2" the task to change that slide. "Insert it" and a mere
+  "send" paste it where you worked before, and send nothing.
 - "Show in folder", "forget the original" and "delete this picture" mean the same as in the library.
 - Several orders in one sentence are one step for "undo".
 - What the editor does not understand goes to your AI once. Its answer can only be orders of this table, apart from Use, Back and
@@ -539,8 +539,8 @@ If a task runs as well, "stop", "pause", "wait", "hold on", "go on" and "continu
 without. So is "pause" for the music that plays. Whoever names the recording means only that.
 
 Right after the end, "it", "this", "the video" and "the recording" are the one that was just kept: "cut it", "copy the video",
-"delete it", "send it to Mara", "play it", "cut off the first second". Everything from the next part counts, and what the
-[library](#pictures) does with a video. Not "play" or "louder" alone.
+"delete it", "send it to Mara", "put it on slide 2", "play it", "cut off the first second". Everything from the next part counts,
+and what the [library](#pictures) does with a video. Not "play" or "louder" alone.
 
 ### To cut a video
 
@@ -894,7 +894,9 @@ It sounds like an order if, after "please", "now", "then", "and", "ok", "okay", 
 - what, who, whose, where, when, why, how, which and similar, with a question mark at the end;
 - "tell me", "can you tell me", "can you show me", or "can you" with explain, translate, summarize or scroll;
 - "delete" or "remove" with a part of the text: "delete the last sentence";
-- words that correct: "no, I meant Kim", "no, make that six".
+- words that correct: "no, I meant Kim", "no, make that six";
+- an order to make a presentation or to change one, also in Hindi and Tamil: "पानी पर एक प्रेजेंटेशन बनाओ", "ஒரு ppt பண்ணு". "I need a
+  presentation" is none, because it can be the next sentence for somebody.
 
 "No, not Sam, Kim" corrects a name that stands in the text. "Send it", "okay, send the message now" and the like are always
 orders. Delete, buy and share are not in the list, so a sentence that begins with them is written: "scratch that" takes back a
@@ -946,10 +948,17 @@ For the AI, because somebody has to think of the words or something else is mean
 | `undo` | Presses the undo keys in the front window |
 | `undo it \| this \| that` | Takes back what openctrl did last, up to 5 minutes ago. After a typed text it presses undo. After "close tab" it opens the tab again. For anything that no key takes back, the AI does it. If openctrl did nothing in that time, it is the same as `undo` |
 | `put \| take it \| this \| that back` | The AI puts it back |
+| "take that back", "revert the last change", "go back to the old version", "undo करो", "इसे वापस लो", "அதை திரும்ப எடு", and the like | Only if a presentation was made or changed last: the same as `undo that` |
+| "do it again", "redo that", "bring it back", "I want it back", "इसे वापस लाओ", "திரும்ப கொண்டு வா", and the like | Only after "undo that", and only for a presentation: does it again. Up to 5 minutes later, until something else is done |
+| "try again", `redo` | The same, but only right after "undo that" |
 
 - Without an AI, for something that no key takes back: "I cannot take that back without an AI.\nSay “undo”, and I press the undo
   keys in the window in front."
 - After a [coding agent](../guide/mcp.md) did it: "NAME did that. Ask it to take it back, or say “undo” for the window in front".
+- After openctrl or a coding agent made or changed a presentation, no AI is needed. A new one goes into the trash, and a changed one gets
+  back what stood in it before. If somebody has worked on it since then, it stays as it is, and you hear that. The next "undo that" takes
+  back the presentation or the change before it, until something else was done before.
+- All words of such a sentence have to belong to it. "Undo the change on slide 3" goes to the AI.
 - "That's not what I meant", "that was the wrong one", "wrong one", "I meant Kim", "start over" and "forget that" also make
   openctrl forget a [remembered task](../guide/saved-tasks.md) that it has just repeated.
 

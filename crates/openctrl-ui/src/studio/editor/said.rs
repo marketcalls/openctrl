@@ -503,4 +503,28 @@ mod tests {
         let orders = meant(&Wish::from("undo"), &asks);
         assert_eq!(orders, Some(Meant::Orders(vec![Order::Undo(1)])));
     }
+
+    /// Nobody has to close the editor first, and its AI could not make one.
+    #[test]
+    fn a_presentation_is_for_the_rest_of_openctrl_and_can_get_the_picture() {
+        for text in [
+            "make a presentation about tea",
+            "delete slide 4",
+            "தண்ணீர் பத்தி ஒரு ppt பண்ணு",
+        ] {
+            assert_eq!(meant(&Wish::from(text), &now()), None, "{text}");
+        }
+        for text in [
+            "put this picture on slide 2",
+            "put it on slide 2",
+            "इस तस्वीर को दूसरी स्लाइड पर लगाओ",
+        ] {
+            let wish = Wish::from(text);
+            let sending = Sending {
+                before: None,
+                to: Some(wish.clone()),
+            };
+            assert_eq!(meant(&wish, &now()), Some(Meant::Send(sending)), "{text}");
+        }
+    }
 }

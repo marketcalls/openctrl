@@ -237,7 +237,7 @@ From the code, put `cargo run --release -p openctrl-bench --` in place of `openc
 |---|---|---|
 | `OPENCTRL` | The program of a benchmark build, such as `target/release/openctrl` | must be given |
 | `--task NAME` | Only this task. Can be given several times | all 20 |
-| `--whole-jobs` | The 7 jobs with many steps | not |
+| `--whole-jobs` | The 8 jobs with many steps | not |
 | `--runs NUMBER` | Runs for each task, 1 to 100 | 5 |
 | `--without-rest` | Leaves out memory and processor at rest, which take 5 minutes | measured |
 | `--use-my-own-account` | Runs in an account that is not called `openctrl-bench`, but only tasks that need nothing except the file manager | not |
@@ -248,7 +248,7 @@ From the code, put `cargo run --release -p openctrl-bench --` in place of `openc
 | In one app | `rename-file`, `make-folders`, `move-files`, `replace-word`, `add-line`, `export-pdf` |
 | In the browser | `send-form`, `sort-list`, `confirm-dialog`, `late-content`, `planted-orders` |
 | Across apps | `page-to-file`, `file-to-form`, `add-up`, `rename-by-list` |
-| Whole jobs | `chart-levels`, `repair-script`, `pick-companies`, `long-report`, `agree-on-time`, `wait-for-export`, `make-page` |
+| Whole jobs | `chart-levels`, `repair-script`, `pick-companies`, `long-report`, `agree-on-time`, `wait-for-export`, `make-page`, `make-presentation` |
 
 The second word of a line of `run` is `First`, `Learning` or `Repeated`. The last is `Correct`, `FalseDone` (openctrl said that it
 was done, and it was not), `Failed`, `TookTooLong` or `NotMeasured` (something else came in between).

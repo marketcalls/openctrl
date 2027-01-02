@@ -1,5 +1,5 @@
-//! "Send it to Mara": the AI works as for every other command, by the same rules, and the finished picture or video lies on the clipboard
-//! until it is done. Afterwards the clipboard is as it was.
+//! "Send it to Mara" and "put it on slide 2": the AI works as for every other command, by the same rules, and the finished picture or
+//! video lies on the clipboard until it is done. Afterwards the clipboard is as it was.
 
 use super::inserting::png;
 use crate::ending::{Problem, problem};
@@ -18,13 +18,15 @@ use std::time::SystemTime;
 /// The AI hears it from openctrl, and not as something that the person said.
 const NOTE: &str = "openctrl has put a finished picture of the person on the clipboard. \u{201c}It\u{201d}, \u{201c}this\u{201d} and \
                         \u{201c}the picture\u{201d} in their words mean this picture. Paste it with the usual key for that (main and \u{201c}v\u{201d}) where \
-                        it belongs, once, and copy nothing else before. You do not get to see it here. Nothing has been sent yet.";
+                        it belongs, once, and copy nothing else before. In make_slides and change_slides, the picture \u{201c}newest\u{201d} is this one, \
+                        and nothing has to be pasted for that. You do not get to see it here. Nothing has been sent yet.";
 
-/// The same for a video.
+/// The same for a video. openctrl itself writes only pictures into the file of a presentation.
 const NOTE_FOR_VIDEO: &str = "openctrl has put a finished video of the person on the clipboard, as a file. \u{201c}It\u{201d}, \u{201c}this\u{201d} and \
                               \u{201c}the video\u{201d} in their words mean this video. Paste it with the usual key for that (main and \u{201c}v\u{201d}) where \
-                              it belongs, once, and copy nothing else before. An app can take a moment until the video is there. You do not get \
-                              to see it here. Nothing has been sent yet.";
+                              it belongs, once, and copy nothing else before. An app can take a moment until the video is there. make_slides and \
+                              change_slides cannot take a video, and the picture \u{201c}newest\u{201d} is another one: open the presentation in its app, \
+                              go to the slide and paste it there. You do not get to see it here. Nothing has been sent yet.";
 
 /// What somebody gets.
 pub enum Handed {
@@ -39,6 +41,14 @@ impl Handed {
         match self {
             Handed::Picture(_) => NOTE,
             Handed::Video(_) => NOTE_FOR_VIDEO,
+        }
+    }
+
+    /// For the file of a presentation, into which openctrl writes pictures and no videos.
+    pub fn picture(&self) -> Option<&Finished> {
+        match self {
+            Handed::Picture(picture) => Some(picture),
+            Handed::Video(_) => None,
         }
     }
 }

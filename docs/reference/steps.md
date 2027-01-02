@@ -7,7 +7,7 @@ A step is one thing that openctrl does in an app, such as pressing a button. It 
 {"do": "press", "control": 12}
 ```
 
-- **23 steps** work through MCP, for a coding agent. They are the first part of this page.
+- **27 steps** work through MCP, for a coding agent. They are the first part of this page.
 - **16 more** exist only for the AI that a person chose inside openctrl. They are at the
   [end of this page](#steps-only-for-the-ai-in-openctrl).
 - The numbers in `control` and `window` come from the newest [look at the screen](#a-look-at-the-screen).
@@ -42,6 +42,9 @@ A part with a `?` can be left out. All others are needed.
 | [`screenshot_app`](#screenshot_app) | `app` | Saves a picture of one app's window as a file |
 | [`wait_for`](#wait_for) | `text`, `seconds` | Waits until a text appears |
 | [`read_on`](#read_on) | `about?` | Gives the next part of a long text |
+| [`make_slides`](#make_slides) | `name`, `slides`, `look?`, `app?`, `more?`, `stays_closed?` | Makes a presentation and opens it |
+| [`change_slides`](#change_slides) | `name?`, `changes`, `save_as?`, `stays_closed?` | Changes slides of one that openctrl made |
+| [`read_slides`](#read_slides) | `name?` | Gives what stands on its slides |
 
 The complete schema, as the program sends it, is in [Tools](tools.md#the-complete-schema-of-a-step).
 
@@ -52,12 +55,14 @@ The complete schema, as the program sends it, is in [Tools](tools.md#the-complet
 | `do` | string | One of the names above, in small letters |
 | `control`, `from`, `to`, `window` | whole number | From the newest look. Not a text, and not negative |
 | `also` | `true` or `false` | |
-| `text`, `old`, `app`, `address`, `keys`, `about` | string | Not empty, with the exceptions below |
+| `text`, `old`, `app`, `address`, `keys`, `about`, `name` | string | Not empty, with the exceptions below |
+| `slides`, `changes` | list of objects | See [`make_slides`](#make_slides) and [`change_slides`](#change_slides) |
+| `more` | `true` or `false` | |
 | `path` | list of strings | At least one, and none of them empty |
 | `pages` | number | Larger than 0. From 0.5 up to 50 makes sense. 50 to 100 count as 50, and more is refused |
 | `seconds` | number | Larger than 0, at most 60 |
 | `percent` | number | 0 to 100, rounded to a whole number |
-| `direction`, `position`, `what`, `folder` | string | Only the words in the tables of these steps |
+| `direction`, `position`, `what`, `folder`, `look` | string | Only the words in the tables of these steps |
 
 - **An empty text** is allowed only in `set_value` (it empties the field) and in the `text` of `replace_text` (it takes the words
   out).
@@ -78,8 +83,8 @@ The complete schema, as the program sends it, is in [Tools](tools.md#the-complet
 - If the control is gone, openctrl does not guess:
   `"Pressing Next": not done. "The control is not there any more, or it changed, or the newest list has no such number."`
 - What appears only because of a step has no number yet. So end the list there, read the answer, and go on with the new numbers.
-  `menu`, `wait_for`, `open_app`, `open_url`, `open_folder`, `adjust`, `screenshot_app` and `scroll` without `control` need no
-  number, so they can stand anywhere in a list.
+  `menu`, `wait_for`, `open_app`, `open_url`, `open_folder`, `adjust`, `screenshot_app`, the three steps for slides and `scroll`
+  without `control` need no number, so they can stand anywhere in a list.
 
 ## What openctrl does around every step
 
@@ -912,6 +917,134 @@ These are all the places with these words: 1.
 | `Reading on: these words are nowhere in the text. Try other words, also in the language of the text.` | |
 | `Reading on: you have all parts of it.` | |
 | `Reading on: there is no text to go on with. Only a long text that read_text has begun can be read on.` | |
+
+### make_slides
+
+Makes a presentation as a real file of the kind `.pptx` in Documents, and opens it in the presentation app of the person. You write
+only the content. openctrl chooses the layout, so there is no clicking through the app, and the person can change everything. What
+people can say for it stands in [Presentations](../guide/presentations.md).
+
+| Part | Type | |
+|---|---|---|
+| `name` | string | What it is called, and the name of the file. At most 100 letters. Its ending `.pptx` is left out |
+| `slides` | list | 1 to 10 slides, see below |
+| `look` | string | `day`: white with blue. `night`: black with yellow. `garden`: cream with green. Left out, it is `day` |
+| `app` | string | Only if the person named one |
+| `more` | `true` or `false` | `true` if the next slides come in another step |
+| `stays_closed` | `true` or `false` | `true` only if the person does not want it opened, such as while they write something else |
+
+Every part of a slide can be left out, but one without anything on it is refused:
+
+| Part of a slide | Type | At most |
+|---|---|---|
+| `title`, `under` | string | 200 letters. `under` is the line below the title |
+| `points` | list of strings | 8, each with 200 letters |
+| `columns` | list of `title` and `points` | 2 or 3 |
+| `number` | `value` and `about` | One big number with 20 letters, and 200 letters beside it |
+| `table` | list of rows, each a list of strings | 8 rows, 6 cells, 100 letters in a cell. The first row is the head |
+| `picture` | string | `newest`: the one last made or opened in openctrl. Only beside a title and points |
+| `notes` | string | 3,000 letters, for the speaker |
+| `title_size`, `text_size` | string | `smaller`, `normal` or `larger` |
+
+```json
+{"do": "make_slides", "name": "Water", "slides": [
+  {"title": "Water", "under": "Where it comes from and where it goes"},
+  {"title": "Three facts", "points": ["Water runs downhill", "Most of it is salty", "Plants drink it, too"], "notes": "Begin with the river."},
+  {"title": "How much is fresh?", "number": {"value": "3 %", "about": "of all water on Earth"}}
+]}
+```
+
+```
+- "Writing 3 slides": done. It is saved in Documents as "Water", with 3 slides.
+- "Opening Water": done. It is open in "Slides". Change it with change_slides. For a PDF, use the save or export window of the app. If a window about signing in, privacy or design ideas lies on it, close that and sign in nowhere.
+```
+
+- **Use it** for every presentation that is new. Nobody is asked anything for it, in no mode, and you should not ask either: how many
+  slides, the look and what stands on them is up to you.
+- **More than 10 slides** come in portions, up to 200. Give each portion the same `name`, and every one except the last
+  `"more": true`. They can stand in one call or in several. It opens once, after the last one. **Without that last portion it is saved,
+  and nothing opens.** If you send nothing for 2 minutes, the bar tells the person where it is. You can still go on after that.
+- **At most one** of `points`, `columns`, `number` and `table` fits on a slide.
+- **A slide with too much on it** becomes two: `Slide 2 was too long and became slides 2 and 3.` All numbers behind it are higher then.
+- **No file is written over** that somebody else made: `There was a file with this name already, and it stays as it is.` The answer
+  has the new name.
+- **"Undo that"** from the person takes back everything that you sent of it, also in several calls and if you did something else in
+  between. If you had announced more slides, your next portion is refused once: `Nothing was written. The slides that you sent before are
+  not there any more …`. Then begin with slide 1, if the person still wants it.
+- Every answer stands under [Presentations](messages.md#presentations).
+
+| Fails with | |
+|---|---|
+| `Some of them are too long for one slide, so there would be {n}, and at most 200 fit into one presentation.` | What came before stays. Write less on each, or end there |
+| `You have already made one with this name in this task. Change it with change_slides. For another one, take another name.` | |
+| `There is an unfinished one with this name, with {n} slides.` | It is from before. Go on with `change_slides`, or take another name |
+| `Nothing was made: openctrl cannot write presentations here. Make it in the presentation app itself.` | |
+
+If no app shows presentations, or openctrl stays out of it, the file is there, and the answer says where. Tell the person that. If the
+system keeps openctrl out of Documents, it is in Downloads or in the home folder.
+
+### change_slides
+
+Changes slides of a presentation that openctrl made, also an hour or a day later. All others stay as they are.
+
+| Part | Type | |
+|---|---|---|
+| `name` | string | Can be left out. Then it is the one in front, if openctrl made it, and otherwise the last one |
+| `changes` | list | 1 to 200 changes, and at most 10 of them `add_after` |
+| `save_as` | string | Only if the old file is to stay as it is: the name of the new one. Without it, the old one is written over |
+| `stays_closed` | `true` or `false` | As in `make_slides`. One that was open comes back all the same |
+
+| Part of a change | Type | |
+|---|---|---|
+| `slide` | whole number | Which slide it is about, counted from 1 |
+| `what` | string | `change`, `add_after`, `remove` or `move_after` |
+| `to` | whole number | Only for `move_after`: the slide that it goes behind. 0 is the very beginning, also for `slide` in `add_after` |
+| `with` | a slide | For `change`, only what becomes different. For `add_after`, the whole new slide |
+
+```json
+{"do": "change_slides", "name": "Water", "changes": [
+  {"slide": 1, "what": "change", "with": {"title": "Rain"}},
+  {"slide": 2, "what": "add_after", "with": {"title": "Wells", "points": ["A well is a hole with a purpose"]}},
+  {"slide": 3, "what": "remove"}
+]}
+```
+
+```
+- "Changing Water": done. It is saved in Documents as "Water", with 3 slides.
+```
+
+- **All numbers are those from before the step,** whatever stands before them in the list.
+- **All changes are made, or none.** The reason says which one did not fit.
+- An empty text or an empty list takes away what is there, and `"picture": "none"` the picture.
+- openctrl closes the window that shows the presentation, writes the file and opens it again.
+- If somebody has worked on the file in the meantime, it stays as it is and the new one comes beside it. The answer says so.
+- If the slides were changed through openctrl since you last saw them, nothing happens, and the answer shows you how they are now.
+  Send what is still to be changed once more.
+- A presentation that openctrl did not make is changed in its app, with the other steps.
+
+### read_slides
+
+Gives what stands on the slides, in the words of [`make_slides`](#make_slides). Use it before you change something that you do not
+know.
+
+| Part | Type | |
+|---|---|---|
+| `name` | string | Can be left out. Then it is the one in front, if openctrl made it, and otherwise the last one |
+
+```json
+{"do": "read_slides"}
+```
+
+```
+- "Reading the presentation": done. This is "Water", with 2 slides and the look "day":
+| 1 {"title":"Rain","points":["Water runs downhill"]}
+| 2 {"title":"Wells","points":["A well is a hole with a purpose"]}
+```
+
+- Nothing on the screen moves. Private values are covered, and openctrl puts them back if you send the same word again.
+- A long one comes in parts. [`read_on`](#read_on) gives the next.
+- openctrl knows the last 20 that it made and that are still there. If somebody has worked on the file since, the answer says that this
+  is missing here.
 
 ---
 

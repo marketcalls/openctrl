@@ -966,6 +966,28 @@ mod tests {
         assert_eq!(run.verdict, Verdict::Correct, "{:?}", run.why);
     }
 
+    /// The same with a presentation.
+    #[test]
+    fn a_presentation_from_before_stays_and_the_one_of_the_task_goes() {
+        let folder = somewhere();
+        let documents = folder.with_extension("documents");
+        let mut world = World::new(&folder, Pretend::default(), Duration::ZERO).unwrap();
+        world.watch_documents(&documents);
+        let file = world.presented().unwrap().to_owned();
+        let job = crate::tasks::named("make-presentation").unwrap();
+        std::fs::create_dir_all(&documents).unwrap();
+        std::fs::write(&file, "theirs").unwrap();
+        assert!(world.prepare(job).unwrap_err().contains("already"));
+        world.clean_up().unwrap();
+        assert!(file.exists());
+        std::fs::remove_file(&file).unwrap();
+        world.prepare(job).unwrap();
+        std::fs::write(&file, "of the task").unwrap();
+        world.clean_up().unwrap();
+        assert!(!file.exists());
+        std::fs::remove_dir_all(&documents).unwrap();
+    }
+
     /// A person can have a project with the same name, and nobody would bring it back.
     #[test]
     fn a_project_from_before_stays_and_the_one_of_the_task_goes() {

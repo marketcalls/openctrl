@@ -1,10 +1,14 @@
 //! "Send it to Mara": an ordinary task of the AI, while the finished picture lies on the clipboard.
 
+use super::presented::slide;
 use super::without_editor::{done, says};
 use super::*;
+use crate::slides::fake::Computer;
 use openctrl_core::action::{self, Keys};
 use openctrl_core::ai::AiTrouble;
 use openctrl_core::screen::ControlId;
+use openctrl_core::slides::{Picture, Presentation, Presenter};
+use serde_json::json;
 use std::sync::atomic::Ordering;
 
 const WISH: &str = "send it to Mara";
@@ -97,6 +101,41 @@ fn it_is_never_learned_and_never_sent_once_more_by_itself() {
     drop(memory);
     desk.says("try again");
     assert_eq!(desk.pastes(), [1, 1, 1]);
+}
+
+/// The newest one in the library can be another one. Then that would stand on the slide, and nobody notices it before the talk.
+#[test]
+fn the_picture_that_goes_along_is_the_one_on_the_slide() {
+    let computer = Computer::default();
+    let other = Pixmap::new(30, 30).unwrap();
+    *computer.0.newest.lock().unwrap() = Some(Finished {
+        picture: Arc::new(other),
+        ..finished()
+    });
+    let change = json!({"do": "change_slides", "changes": [{"slide": 1, "what": "change", "with": {"picture": "newest"}}]});
+    let change = openctrl_core::steps::read_step(&change).unwrap();
+    let mut desk = desk([vec![change, Step::Done("It is on slide 1.".into())]]);
+    let slides = computer.slides();
+    let command = slides.begins(None);
+    let water = Presentation {
+        name: "Water".into(),
+        look: Default::default(),
+        slides: vec![slide("It runs downhill")],
+        ..Presentation::default()
+    };
+    command
+        .write(&water, None, false, &Signal::default())
+        .unwrap();
+    *desk.tools.0.slides.lock().unwrap() = Some(slides);
+    computer.shows_what_opens(&desk.tools);
+    desk.asks(|engine, show| engine.send(&"put it on slide 1".into(), &finished(), show));
+    assert_eq!(done(desk.next()).0, "It is on slide 1");
+    assert!(desk.tools.0.told.lock().unwrap()[0].contains("\u{201c}newest\u{201d} is this one"));
+    let expected = command.with_picture(Some(finished()));
+    let expected = expected.newest_picture().unwrap().map(Picture::Kept);
+    let kept = computer.slides().begins(None).kept();
+    assert_eq!(kept[0].presentation.slides[0].picture, expected);
+    assert!(expected.is_some());
 }
 
 /// A task with the same words was learned before. It would send without the picture.

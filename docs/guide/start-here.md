@@ -46,6 +46,7 @@ On a Mac there is no icon in the Dock.
 | Record the screen or your voice, and cut it. Comes with 0.4.0 | "record this window with my voice" | No | [Videos](videos.md) |
 | Tasks with several steps, also across apps | "Reply to the last mail that Thursday works" | Yes | [Everything you can say](everything-you-can-say.md) |
 | Answer questions about what is on the screen | "What does this error mean?" | Yes | [Everything you can say](everything-you-can-say.md) |
+| Make a presentation and change it | "Make a presentation with eight slides about water" | Yes | [Presentations](presentations.md) |
 | Write small programs and pages, draw, wait for something, chat until something is agreed | "Write a small page with a timer" | Yes | [Whole jobs](whole-jobs.md) |
 | Do a task again that worked twice for the same words | The same sentence as before | No | [Saved tasks](saved-tasks.md) |
 | Type what you say into any text field | Hold a key and speak | No | [Speaking](speaking.md) |
@@ -154,6 +155,7 @@ You can use both. The switch for MCP changes nothing about your own AI.
 | know which sentences work, with and without an AI | [Everything you can say](everything-you-can-say.md) |
 | connect an AI, or know what it costs | [Choosing your AI](choosing-your-ai.md) |
 | connect Claude Code, Codex or another app with MCP | [MCP](mcp.md) |
+| let it make a presentation | [Presentations](presentations.md) |
 | let it write, draw, wait or chat | [Whole jobs](whole-jobs.md) |
 | look at what it remembers | [Saved tasks](saved-tasks.md) |
 | know what it asks, refuses and never touches | [Safety](safety.md) |

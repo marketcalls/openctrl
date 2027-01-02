@@ -1,6 +1,7 @@
 //! The bar: a line to type into, and in its place whatever a task has to show.
 
 mod asked;
+mod drag;
 mod for_task;
 mod look;
 mod meant;
@@ -20,6 +21,9 @@ use crate::theme::Theme;
 use crate::updates::News;
 use crate::voice::{Listening, Moment, NotDone, Open, SPEAK_NOW};
 use asked::Asked;
+use drag::Drag;
+#[cfg(test)]
+pub(crate) use drag::tests::EDGE;
 use for_task::To;
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
@@ -107,6 +111,7 @@ pub struct Bar {
     /// Receives the scenes of the last command. A new command ends it.
     task: Option<Task<()>>,
     size: Size<Pixels>,
+    drag: Drag,
     /// Shown, but not yet reported as ready.
     getting_ready: bool,
     /// Below the empty line. Never in the way of what the person wants to do.
@@ -249,6 +254,7 @@ impl Bar {
             focus: cx.focus_handle(),
             task: None,
             size: SMALLEST,
+            drag: Drag::default(),
             getting_ready: false,
             news: None,
             listening: None,
@@ -638,6 +644,7 @@ impl Bar {
     /// Call it when the window is gone. Nothing that was typed stays.
     pub fn hidden(&mut self, cx: &mut Context<Self>) {
         self.put_away(cx);
+        self.drag.let_go();
         self.leaves = false;
         self.starting = false;
         self.begins_to_type = None;

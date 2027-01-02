@@ -95,6 +95,8 @@ pub struct FakeAi {
     pub kept: RefCell<Vec<Option<MaskedPicture>>>,
     /// Whether each request offers to listen to an app.
     pub hears: RefCell<Vec<bool>>,
+    /// The same for presentations.
+    pub presents: RefCell<Vec<bool>>,
     pub sees: Cell<bool>,
     pub refuses_pictures: Cell<bool>,
     /// Goes on with its steps although it was told to end.
@@ -131,6 +133,7 @@ fn with_placeholder(mut step: Step, request: &str) -> Step {
         Step::Say(text) | Step::Done(text) => vec![text],
         Step::Project(Work::Write(_, text)) => vec![text],
         Step::Project(Work::Change { old, new, .. }) => vec![old, new],
+        Step::Slides(order) => order.texts(),
         Step::Ask(text, choices) => [text].into_iter().chain(choices).collect(),
         Step::Show(Sketch { marks, board }) => {
             let board = board.iter_mut().flat_map(|board| {
@@ -189,6 +192,7 @@ impl Ai for FakeAi {
         self.asked.borrow_mut().push(as_text(request));
         self.thoughts.borrow_mut().push(request.thought);
         self.hears.borrow_mut().push(request.hears);
+        self.presents.borrow_mut().push(request.presents);
         self.pictures.borrow_mut().push(request.picture.clone());
         self.kept.borrow_mut().push(request.kept.clone());
         if (request.picture.is_some() || request.kept.is_some()) && self.refuses_pictures.get() {

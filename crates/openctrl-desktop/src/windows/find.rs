@@ -23,7 +23,7 @@ use super::selected::{name, selected};
 use super::tree::{Node, above, control, is_in_sheet, is_usable, takes_text};
 use super::uia::{ABOVE_US, ANSWER, Element, Failed, number};
 use super::window::that_moves;
-use super::{known, system};
+use super::{known, opens, system};
 use openctrl_core::action::{Action, Keys};
 use openctrl_core::drawing::Spot;
 use openctrl_core::safety::is_terminal;
@@ -199,7 +199,7 @@ impl Desk {
                     ..without_window(action, aim, target)
                 })
             }
-            Aim::Page => Ok(without_window(action, aim, system::chosen_browser())),
+            Aim::Page => Ok(without_window(action, aim, opens::chosen_browser())),
             Aim::Computer => Ok(without_window(action, aim, Running::default())),
             Aim::Running(name) => {
                 if let Action::Photograph(_, Some(id)) = action {

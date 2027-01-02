@@ -2,6 +2,7 @@
 
 use crate::folder::Tree;
 use crate::server::{Received, What};
+use crate::slides::Slide;
 use crate::task::{App, Check, Fields, Holds, Item, Task};
 use crate::world::{Area, Screen, Seen, shows};
 
@@ -69,6 +70,7 @@ fn holds(check: Check, seen: &Seen) -> Result<(), String> {
             &format!("something was {what} that nobody asked for"),
         ),
         Check::Sent(form, fields) => form_arrived(&seen.received, form, fields),
+        Check::Presentation(many, numbers) => presents(seen.presented.as_deref(), many, numbers),
     }
 }
 
@@ -112,6 +114,25 @@ fn fills_left_half(screen: &Screen, app: App) -> bool {
         && near(window.area.width, width / 2)
         && window.area.height * 10 >= height * 7
         && window.area.top >= top
+}
+
+fn presents(slides: Option<&[Slide]>, many: usize, numbers: &[&str]) -> Result<(), String> {
+    let slides = slides.ok_or("the presentation is not there")?;
+    right(slides.len() == many, "it has another number of slides")?;
+    let says_nothing = |slide: &Slide| slide.texts.is_empty();
+    right(!slides.iter().any(says_nothing), "a slide is empty")?;
+    // "1,000", "1 000" and "1000 l" are the same size.
+    let plain = |cell: &String| cell.replace([',', '.', ' ', '\u{a0}', '\u{202f}'], "");
+    let has_all = |slide: &Slide| {
+        let cells: Vec<_> = slide.cells.iter().map(plain).collect();
+        let found = |cell: &String, number: &str| {
+            let mut parts = cell.split(|it: char| !it.is_ascii_digit());
+            parts.any(|it| it == number)
+        };
+        let has = |number: &&str| cells.iter().any(|cell| found(cell, number));
+        numbers.iter().all(has)
+    };
+    right(slides.iter().any(has_all), "no table has all the numbers")
 }
 
 fn told<'a>(received: &'a [Received], wanted: &'a str) -> impl DoubleEndedIterator<Item = &'a str> {

@@ -264,8 +264,19 @@ mod tests {
             "चला",
             "ખોલને",
             "show my PAN",
+            // So do these orders in Tamil: "make", "delete", "shorten", "enlarge", "explain".
+            "நீர் மாசுபாடு பற்றி எட்டு ஸ்லைடு கொண்ட ஒரு பிபிடி உருவாக்கு",
+            "இந்த பத்தியை நீக்கு.",
+            "அதை சுருக்கு",
+            "தலைப்பை பெரிதாக்கு",
+            "இதை விளக்கு",
+            "oru presentation uruvakku",
         ] {
             assert!(!is_unfinished(words), "{words}");
+        }
+        for name in ["ரவிக்கு", "சீதாக்கு", "அம்மாக்கு"]
+        {
+            assert!(is_unfinished(name), "{name}");
         }
     }
 

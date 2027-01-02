@@ -250,6 +250,9 @@ around them too."
 |---|---|
 | "undo" | The undo keys in the window in front |
 | "undo that" | What openctrl did last, up to 5 minutes ago. If no key can do it, the AI does the opposite. If openctrl did nothing in that time, it is the same as "undo" |
+| "undo that" after a presentation | A new one goes into the trash, and a changed one is as it was before. If somebody has worked on it since, it stays |
+| "undo that" once more | The presentation or the change before it goes back as well |
+| "do it again", "bring it back" after that | It is there again, as long as nothing else was done |
 | "put it back" | The AI puts it back where it was |
 | "that's not what I meant", "I meant Kim" | The AI hears it as a correction, and a remembered task that was wrong is forgotten |
 
@@ -295,6 +298,7 @@ Everything where somebody has to look at the screen, choose, think or write. Som
 | To understand a clip | "What do they say in this video?" |
 | To wait for something | "Tell me when the download is done" |
 | To hold a conversation | "Ask Kim in the chat which day suits, and agree on one" |
+| To have slides made | "Make a presentation with eight slides about water pollution", then "add a slide about wells". More: [Presentations](presentations.md) |
 | To get a small program | "Write a game in which a ball jumps over boxes" |
 
 Good to know:

@@ -83,6 +83,14 @@ impl Action {
             _ => None,
         }
     }
+
+    /// Whether nothing is different after it, so that nothing is missing if it did not work.
+    pub(crate) fn only_looks(&self) -> bool {
+        matches!(
+            self,
+            Action::ReadText(_) | Action::WaitFor(..) | Action::Hover(_)
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

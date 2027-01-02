@@ -190,6 +190,7 @@ impl Place {
             person: &mut *hands.person,
             judge: &judge,
             signal: hands.signal,
+            presenter: hands.presenter,
             did: hands.did,
             entered: hands.entered,
         };
@@ -755,6 +756,7 @@ mod tests {
             person: &mut someone,
             judge,
             signal,
+            presenter: None,
             did: false,
             entered: false,
         };
@@ -782,6 +784,7 @@ mod tests {
                 person: &mut someone,
                 judge: &judge,
                 signal: &signal,
+                presenter: None,
                 did: false,
                 entered: false,
             })

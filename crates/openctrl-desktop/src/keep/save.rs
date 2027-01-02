@@ -1,5 +1,6 @@
 //! Writes a file so that there is never half of one, and never in the place of another one unless the person said so.
 
+use super::free;
 use openctrl_core::private_file::{self, secured};
 use openctrl_core::screen::visible;
 use std::fs::{self, File};
@@ -8,10 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-/// More with the same name are a mistake.
-const MOST: usize = 1_000;
-
-/// "Report.png", "Report (2).png" and so on, in the first place that is free. Gives back where it is.
+/// Under this name, in the first place that is free, see [`free::put`]. Gives back where it is.
 pub(crate) fn put_new(
     folder: &Path,
     name: &str,
@@ -21,11 +19,28 @@ pub(crate) fn put_new(
     Beside::write(folder, bytes)?.put_new(name, ending)
 }
 
+/// In the place of this file, if `may` still says so as soon as the new one is written. It is asked again before every try, because
+/// another app can hold the file for a while and write into it. Otherwise, or if it holds it for longer, the new one comes beside it
+/// under this name. Gives back where it is.
+pub(crate) fn put_over(
+    file: &Path,
+    name: &str,
+    bytes: &[u8],
+    mut may: impl FnMut() -> bool,
+) -> io::Result<PathBuf> {
+    let (folder, called, ending) = parts(file).ok_or(ErrorKind::InvalidFilename)?;
+    let beside = Beside::write(folder, bytes)?;
+    if beside.takes_the_place_of(&format!("{called}.{ending}"), &mut may)? {
+        return Ok(file.into());
+    }
+    beside.put_new(name, ending)
+}
+
 /// Moves a file to where it was. If something else is there now, it gets another name.
 pub(super) fn put_back(file: &Path, to: &Path) -> io::Result<PathBuf> {
     fs::metadata(file)?;
     let (folder, name, ending) = parts(to).ok_or(ErrorKind::InvalidFilename)?;
-    Place::reserve(folder, name, ending)?.take(file)
+    free::put(file, folder, name, ending)
 }
 
 /// The same with a copy of it, which can lie on another disk and stays where it is.
@@ -61,35 +76,41 @@ const LAST: &str = ".part";
 const OLD: Duration = Duration::from_secs(24 * 3_600);
 
 impl Beside {
-    /// Only its name. Nothing is there yet.
-    fn new(folder: &Path) -> Beside {
+    /// With nothing in it yet. What a crash left here long ago goes now.
+    fn begin(folder: &Path) -> io::Result<(Beside, File)> {
         static COUNT: AtomicU32 = AtomicU32::new(0);
-        let number = COUNT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("{FIRST}{}-{number}{LAST}", std::process::id());
-        Beside {
-            folder: folder.into(),
-            path: folder.join(name),
+        sweep(folder);
+        for _ in 0..free::MOST {
+            let number = COUNT.fetch_add(1, Ordering::Relaxed);
+            let path = folder.join(format!("{FIRST}{}-{number}{LAST}", std::process::id()));
+            match File::create_new(&path) {
+                // A crash left it a moment ago, or another computer writes it into this folder now. So it stays.
+                Err(why) if why.kind() == ErrorKind::AlreadyExists => {}
+                file => {
+                    let folder = folder.into();
+                    return file.map(|file| (Beside { folder, path }, file));
+                }
+            }
         }
+        Err(ErrorKind::AlreadyExists.into())
     }
 
-    /// Nothing is there yet, but it can be written. What a crash left here goes now.
+    /// Nothing is there yet, but it can be written.
     pub(super) fn empty(folder: &Path) -> io::Result<Beside> {
-        sweep(folder);
-        let beside = Beside::new(folder);
-        File::create_new(&beside.path)?;
+        let (beside, file) = Beside::begin(folder)?;
+        drop(file);
         fs::remove_file(&beside.path)?;
         Ok(beside)
     }
 
     fn copy(folder: &Path, file: &Path) -> io::Result<Beside> {
-        let beside = Beside::new(folder);
+        let beside = Beside::empty(folder)?;
         fs::copy(file, &beside.path)?;
         Ok(beside)
     }
 
     pub(super) fn write(folder: &Path, bytes: &[u8]) -> io::Result<Beside> {
-        let beside = Beside::new(folder);
-        let mut file = File::create_new(&beside.path)?;
+        let (beside, mut file) = Beside::begin(folder)?;
         file.write_all(bytes)?;
         to_disk(&file)?;
         Ok(beside)
@@ -106,25 +127,50 @@ impl Beside {
 
     /// In the first place that is free.
     pub(super) fn put_new(self, name: &str, ending: &str) -> io::Result<PathBuf> {
-        Place::reserve(&self.folder, name, ending)?.take(&self.path)
+        free::put(&self.path, &self.folder, name, ending)
     }
 
     /// In the place of the file that has this name. Says so if that one is open in another app or protected: then it stays, and the
     /// new one gets another name.
     pub(super) fn put_over(self, name: &str, ending: &str) -> io::Result<(PathBuf, bool)> {
-        let file = self.folder.join(format!("{name}.{ending}"));
-        if file.is_file() {
-            match private_file::rename(&self.path, &file) {
-                Ok(()) => return Ok((file, false)),
-                Err(why)
-                    if why.kind() == ErrorKind::PermissionDenied || private_file::is_held(&why) => {
-                }
-                Err(why) => return Err(why),
-            }
+        let called = format!("{name}.{ending}");
+        if self.takes_the_place_of(&called, &mut || true)? {
+            return Ok((self.folder.join(called), false));
         }
-        let is_kept = file.exists();
+        let is_kept = self.folder.join(called).exists();
         self.put_new(name, ending).map(|file| (file, is_kept))
     }
+
+    /// Of the file that is called like this. Not if there is none, if another app holds it, if it is protected, or if `may` does not
+    /// say so.
+    fn takes_the_place_of(&self, called: &str, may: &mut dyn FnMut() -> bool) -> io::Result<bool> {
+        let file = self.folder.join(called);
+        if !file.is_file() {
+            return Ok(false);
+        }
+        let rename = || fs::rename(&self.path, &file);
+        match if_allowed(may, private_file::is_held, rename) {
+            Ok(done) => Ok(done),
+            Err(why)
+                if why.kind() == ErrorKind::PermissionDenied || private_file::is_held(&why) =>
+            {
+                Ok(false)
+            }
+            Err(why) => Err(why),
+        }
+    }
+}
+
+/// Tries it again as long as somebody holds the file, and asks before every try. Says whether it was done.
+fn if_allowed(
+    may: &mut dyn FnMut() -> bool,
+    is_held: impl Fn(&io::Error) -> bool,
+    mut work: impl FnMut() -> io::Result<()>,
+) -> io::Result<bool> {
+    private_file::again_while(is_held, || match may() {
+        true => work().map(|()| true),
+        false => Ok(false),
+    })
 }
 
 /// Waits until everything in this file would survive a pulled plug, as far as its disk can promise that.
@@ -177,37 +223,6 @@ impl Drop for Beside {
     fn drop(&mut self) {
         // It is there only if it did not get into its place.
         let _ = fs::remove_file(&self.path);
-    }
-}
-
-/// An empty file that holds the name, so that nobody else takes it in between.
-struct Place(PathBuf);
-
-impl Place {
-    fn reserve(folder: &Path, name: &str, ending: &str) -> io::Result<Place> {
-        let dot = if ending.is_empty() { "" } else { "." };
-        let names = (1..=MOST).map(|number| match number {
-            1 => format!("{name}{dot}{ending}"),
-            number => format!("{name} ({number}){dot}{ending}"),
-        });
-        for name in names {
-            let path = folder.join(name);
-            match File::create_new(&path) {
-                Err(why) if why.kind() == ErrorKind::AlreadyExists => {}
-                file => return file.map(|_| Place(path)),
-            }
-        }
-        Err(ErrorKind::AlreadyExists.into())
-    }
-
-    fn take(self, file: &Path) -> io::Result<PathBuf> {
-        match private_file::rename(file, &self.0) {
-            Ok(()) => Ok(self.0),
-            Err(why) => {
-                let _ = fs::remove_file(&self.0);
-                Err(why)
-            }
-        }
     }
 }
 
@@ -294,6 +309,8 @@ pub(super) fn in_words(why: &io::Error, folder: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    use std::sync::atomic::AtomicBool;
     use std::thread;
     use std::time::SystemTime;
 
@@ -409,6 +426,69 @@ mod tests {
         assert_eq!((file, is_kept), (folder.0.join("Trip (2).png"), true));
     }
 
+    /// On Windows, a program can hold the file for two seconds. The person can save their own work in that time.
+    #[test]
+    fn before_every_try_it_asks_whether_the_file_is_still_ours() {
+        let folder = Folder::new("asks");
+        let file = folder.0.join("Report.png");
+        fs::write(&file, b"ours").unwrap();
+        let held = || io::Error::from(ErrorKind::ResourceBusy);
+        let is_held = |why: &io::Error| why.kind() == ErrorKind::ResourceBusy;
+        let mut tries = 0;
+        let replaces = || {
+            tries += 1;
+            if tries == 2 {
+                fs::write(&file, b"theirs")?;
+            }
+            if tries < 4 {
+                return Err(held());
+            }
+            fs::write(&file, b"new")
+        };
+        let is_ours = || fs::read(&file).is_ok_and(|it| it == b"ours");
+        assert!(!if_allowed(&mut { is_ours }, is_held, replaces).unwrap());
+        assert_eq!((fs::read(&file).unwrap(), tries), (b"theirs".to_vec(), 2));
+        // Nobody writes into it, and it is free after a moment.
+        fs::write(&file, b"ours").unwrap();
+        tries = 2;
+        let replaces = || {
+            tries += 1;
+            match tries {
+                3 => Err(held()),
+                _ => fs::write(&file, b"new"),
+            }
+        };
+        assert!(if_allowed(&mut { is_ours }, is_held, replaces).unwrap());
+        assert_eq!(fs::read(&file).unwrap(), b"new");
+    }
+
+    /// The same with a program that really holds it.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn what_somebody_saves_while_openctrl_waits_stays() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const OTHERS_MAY_READ: u32 = 1;
+        let folder = Folder::new("held");
+        let file = folder.0.join("Report.png");
+        fs::write(&file, b"ours").unwrap();
+        let mut options = File::options();
+        let options = options.read(true).write(true).share_mode(OTHERS_MAY_READ);
+        let mut theirs = Some(options.open(&file).unwrap());
+        let mut asked = 0;
+        let is_ours = || {
+            asked += 1;
+            // The first try fails, because they hold it. They save and let go before the second one.
+            if let Some(mut theirs) = theirs.take_if(|_| asked == 2) {
+                theirs.write_all(b"theirs").unwrap();
+            }
+            fs::read(&file).is_ok_and(|it| it == b"ours")
+        };
+        let put = put_over(&file, "Report", b"new", is_ours).unwrap();
+        println!("the new one is {put:?}");
+        assert_eq!(fs::read(&file).unwrap(), b"theirs");
+        assert_eq!(fs::read(put).unwrap(), b"new");
+    }
+
     #[test]
     fn what_a_crash_left_goes_after_a_day() {
         let folder = Folder::new("sweep");
@@ -427,6 +507,59 @@ mod tests {
         assert_eq!(folder.names().len(), 2, "nobody wanted it");
         let missing = Beside::empty(&folder.0.join("missing"));
         assert!(missing.is_err_and(|it| it.kind() == ErrorKind::NotFound));
+    }
+
+    /// Two with the same number: this openctrl has the number of one that has crashed, or another computer writes into the same folder.
+    #[test]
+    fn what_another_one_has_begun_is_in_nobodys_way() {
+        let folder = Folder::new("begun");
+        let half = |number: u32| format!("{FIRST}{}-{number}{LAST}", std::process::id());
+        let all: Vec<String> = (0..500).map(half).collect();
+        for name in &all {
+            fs::write(folder.0.join(name), b"half").unwrap();
+        }
+        let old = File::options().write(true).open(folder.0.join(&all[0]));
+        old.unwrap()
+            .set_modified(SystemTime::now() - OLD * 2)
+            .unwrap();
+        let file = put_new(&folder.0, "Report", "png", b"one").unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"one");
+        let file = put_over(&file, "Report", b"two", || true).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"two");
+        let copy = copy_back(&file, &folder.0.join("Copy.png")).unwrap();
+        assert_eq!(fs::read(copy).unwrap(), b"two");
+        // Only what a crash left long ago is gone.
+        assert_eq!(folder.names().len(), all.len() - 1 + 2);
+    }
+
+    /// After a crash at any moment, somebody would find a file that is no presentation.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[test]
+    fn nobody_ever_sees_an_empty_file_with_a_real_name() {
+        let folder = Folder::new("empty");
+        let is_over = AtomicBool::new(false);
+        let (looks, empty) = thread::scope(|scope| {
+            let looks = scope.spawn(|| {
+                let (mut looks, mut empty) = (0, Vec::new());
+                while !is_over.load(Ordering::Relaxed) {
+                    looks += 1;
+                    for name in folder.names() {
+                        let about = fs::metadata(folder.0.join(&name));
+                        if name.ends_with(".png") && about.is_ok_and(|it| it.len() == 0) {
+                            empty.push(name);
+                        }
+                    }
+                }
+                (looks, empty)
+            });
+            for number in 0..200 {
+                put_new(&folder.0, &format!("Report {number}"), "png", b"one").unwrap();
+            }
+            is_over.store(true, Ordering::Relaxed);
+            looks.join().unwrap()
+        });
+        println!("{looks} looks, {} times an empty one", empty.len());
+        assert!(empty.is_empty());
     }
 
     #[test]

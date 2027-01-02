@@ -5,6 +5,15 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 
 ## Not released yet
 
+- **openctrl makes presentations.** Say "make a PPT with eight slides about water pollution", in English, Hindi, Tamil or another
+  language, and a finished file opens in your presentation app. Before, the AI clicked its way through the app, asked how you would
+  like to proceed, and often had nothing to show at the end. Now it only thinks of what stands on the slides, and openctrl writes the
+  file. Nobody is asked how many slides, which style or whether it looks good, also if the questions are on. The name of your app
+  works instead of the word "presentation". "Add a slide about wells", "make the title on slide 3 shorter" and "put this picture on
+  slide 2" change it, also days later. "Put this video on slide 2" has your AI paste it there in the app. "Undo that" takes it back,
+  one command each time, and "do it again" brings it back. If you have worked on the file yourself, it stays as it is, and the new
+  one comes beside it. Coding agents can do the same over MCP. Tried with made-up apps and recorded answers, not yet with a real
+  presentation app. [More](guide/presentations.md)
 - **Moving the mouse pauses nothing any more.** openctrl goes on working, also if you click or turn the wheel. Esc twice and "stop"
   still stop at once, and "wait" holds it until you say "go on". Before, a movement of 24 points stopped the work and waited for
   "Resume". On Windows that came again and again.
@@ -32,6 +41,12 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   whether it may continue hears each time that it has to. The same if you say "now also write a poem below it" while it works. If
   it types nothing even then, you get the text in the bar, and nothing is lost. Whoever only asks for a story or an explanation
   still gets it in the bar, also with "write a poem and read it to me", and "make it longer" after that changes it there.
+- **"Don't save over the old one" loses nothing.** openctrl took it for "don't save". If an app then asked about the changes, it could
+  press "Don't Save", and the new work was gone. Now it keeps both.
+- **openctrl starts no program inside a document on its own.** A button such as "Enable Content" or "Enable Macros" counted as
+  harmless, although it lets programs run that somebody else may have put there. Now openctrl presses it only if you say so, such as
+  "enable the macros". It knows such buttons in 16 more languages. With the questions on, it asks. "Enable Editing" starts nothing
+  and stays free. A coding agent decides that itself while the questions are off, like everything else.
 - **A long document no longer stops the work.** The AI gets only the beginning of a text of more than 2,000 letters. So every further
   part of a long story looked as if nothing had changed, and after three of them the task ended. Now a part that the app has taken
   counts as done, and the AI hears that only the beginning is shown. An AI that pressed Return between two paragraphs was told that
@@ -80,8 +95,10 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **A video goes where you wanted it, also if its file takes minutes.** Say "insert it" and go on somewhere else. openctrl then
   brings the window back that you meant, waits until your hands rest, and looks whether the same thing is still open there. If it is
   not, nothing is pasted, and the video is kept.
-- **Drag the bar with the mouse on Windows, too.** Before, it stayed where it was. The sign of a recording goes along in the same
-  way, and neither takes the keyboard from the app in front. Not tried on Windows yet.
+- **Drag the bar with the mouse on Windows, too,** also to another display. Before, it stayed where it was. The sign of a recording
+  goes along in the same way, both are always whole on the display with the mouse, and neither takes the keyboard from the app in
+  front. The bar also no longer leaves while the pointer is over its right or lower part, on a display where Windows shows everything
+  larger. Not tried on Windows yet.
 - **openctrl does not take its own windows away while you work in them.** If you write on a picture or cut a video while it works in
   an app, it waits for half a second without a key or a click before it brings that app to the front. If you go on without such a
   pause, it waits longer and tries again, three times at most.
@@ -119,6 +136,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   ended with "openctrl could not go on."
 - **Stop stays a stop for a coding agent.** One that gave up right after your Stop, or that you stopped in the last moment of a call,
   could simply begin again. Now openctrl asks you first whether it may go on.
+- **After you have pulled the bar or clicked beside its text, you can type on.** Before, the letters went nowhere until you clicked
+  into the text. On a Mac, too.
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 
 ## 0.3.0 (2027-01-01)

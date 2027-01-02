@@ -52,7 +52,8 @@ A request to the AI has these parts. All of them were masked before, see [What i
    whether your voice goes to a service.
 5. **The window in front, as text.** See below.
 6. **What came of the steps** so far.
-7. **Texts that the AI asked to read,** and files of a project in the folder `openctrl-projects`.
+7. **Texts that the AI asked to read,** files of a project in the folder `openctrl-projects`, and the slides of a presentation that
+   openctrl made, if you want it changed.
 8. **Sometimes a picture** of the window in front.
 
 ### The window in front, as text
@@ -322,6 +323,7 @@ Switch the daily look off in the settings, on the page "Updates".
 | `settings-damaged.json` | The old settings, if the file could not be read |
 | `learned.json` | [Saved tasks](saved-tasks.md): your words, what was typed, names of buttons |
 | `learned-kept.json` | The same from another version, if this one could not read it |
+| `slides` | The content of the last 20 presentations that openctrl made, with their notes and pictures, what on them was hidden from the AI, and where their files are |
 | `spent-today.json` | The day, and how many dollars the AI has cost |
 | `looked-for-updates` | Empty. Only its date counts |
 | `last-spoken-language` | A code such as `ta-IN` |
@@ -341,6 +343,10 @@ that you save, copy or send. For a picture, "forget the original" deletes it for
 Besides that:
 
 - **Your projects** are in the folder `openctrl-projects` in your home folder.
+- **Presentations** that you ask for are files in your Documents folder. If the system keeps openctrl out of it, they go into Downloads or
+  your home folder. Your name is not in them, and neither is the place where a picture was taken. If you delete one, openctrl deletes what
+  it kept of it, too: one to two hours later, because a file can also be away for a moment. openctrl has to run for that. If the whole
+  folder is away, such as on a stick or a disk in the network, openctrl waits 30 days for it.
 - **Screenshots** that you ask for are pictures in the folder where your system puts them, such as
   `Screenshot 2026-12-31 at 10.45.33.png`. openctrl gives them to no AI. A coding agent on your computer can open them like your
   other files, if its own settings let it.

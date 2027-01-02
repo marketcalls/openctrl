@@ -39,7 +39,7 @@ use std::sync::Arc;
 use tiny_skia::Pixmap;
 
 pub(crate) use ground::as_it_may_be_seen;
-pub use letters::Letters;
+pub use letters::{Letters, Lines, Shaped};
 pub(crate) use marks::bubbles::{needed as bubble_around, room as room_in_a_bubble};
 pub(crate) use marks::washed;
 pub(crate) use part::{light, round_stroke};

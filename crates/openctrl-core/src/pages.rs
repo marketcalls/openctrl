@@ -2,8 +2,11 @@
 
 mod said;
 
+use crate::Wish;
 use crate::preset::Way;
+use crate::safety::{Slides, slides_ordered};
 use crate::settings::Settings;
+use crate::slides;
 use crate::steps;
 use serde_json::{Value, json};
 use std::fs;
@@ -68,7 +71,7 @@ fn every_example_of_a_step_is_understood() {
 #[test]
 fn every_step_for_a_coding_agent_has_its_part() {
     let text = page("reference/steps.md");
-    let offered = steps::list_of_actions();
+    let offered = steps::list_of_actions(true);
     let kinds = offered["items"]["anyOf"].as_array().unwrap();
     assert!(kinds.len() > 15);
     for kind in kinds {
@@ -111,6 +114,54 @@ fn every_example_of_the_settings_file_is_read_without_damage() {
     assert_eq!(complete, 1);
 }
 
+/// People say these sentences as they stand there. Each has to count as an order, or the AI may answer with an outline, and a page that
+/// was read before could hold the slides back.
+#[test]
+fn every_sentence_of_the_page_about_presentations_orders_slides() {
+    let text = page("guide/presentations.md");
+    for (heading, ordered) in [
+        ("## Make one", Slides::Makes),
+        ("## Change it", Slides::Changes),
+    ] {
+        let sentences = quoted(&text, heading);
+        assert!(sentences.len() > 6, "{heading}");
+        for said in sentences {
+            assert_eq!(slides_ordered(&said), ordered, "{said}");
+        }
+    }
+}
+
+#[test]
+fn every_sentence_of_that_page_takes_back_or_brings_back() {
+    let text = page("guide/presentations.md");
+    let start = text.find("\n## Take it back\n").unwrap();
+    let rows = text[start..].lines().filter(|it| it.starts_with("| \""));
+    let rows: Vec<_> = rows.take(2).collect();
+    for (row, is_meant) in rows.iter().zip([slides::goes_back, slides::comes_back]) {
+        let said = row
+            .split(" | ")
+            .next()
+            .unwrap()
+            .split('"')
+            .skip(1)
+            .step_by(2);
+        let said: Vec<_> = said.collect();
+        assert!(said.len() > 3, "{row}");
+        for said in said {
+            assert!(is_meant(&Wish::spoken(said, None)), "{said}");
+        }
+    }
+}
+
+/// The words in quotes at the beginning of the rows of the first table below this heading.
+fn quoted(text: &str, heading: &str) -> Vec<String> {
+    let start = text.find(&format!("\n{heading}\n")).expect(heading);
+    let lines = text[start..].lines().skip_while(|it| !it.starts_with('|'));
+    let table = lines.take_while(|it| it.starts_with('|'));
+    let said = |line: &str| Some(line.strip_prefix("| \"")?.split('"').next()?.to_owned());
+    table.filter_map(said).collect()
+}
+
 #[test]
 fn both_lists_of_pages_name_every_page() {
     let (lists, root) = ([page("README.md"), page("llms.txt")], docs());
@@ -147,6 +198,12 @@ fn signs_above(code: &str, name: &str) -> Vec<String> {
         signs.copied().collect::<Vec<_>>().join("\n")
     };
     here.map(above).collect()
+}
+
+/// Whether these signs stand above a test that is switched on. Those with a pretend window have a sign of their own.
+fn runs(signs: &str) -> bool {
+    let is_test = signs.contains("#[test]") || signs.contains("#[gpui::test");
+    is_test && !signs.contains("#[ignore")
 }
 
 fn all_code(folder: PathBuf, code: &mut Vec<String>) {
@@ -189,11 +246,10 @@ fn every_order_of_the_owner_has_the_tests_that_it_names() {
         assert!(!tests.is_empty(), "no test holds this: {row:?}");
         for test in tests {
             let signs: Vec<_> = code.iter().flat_map(|it| signs_above(it, test)).collect();
-            // The second one is for a window.
-            let is_test =
-                |signs: &str| signs.contains("#[test]") || signs.contains("#[gpui::test]");
-            let runs = |signs: &String| is_test(signs) && !signs.contains("#[ignore");
-            assert!(signs.iter().any(runs), "{test} is gone or switched off");
+            assert!(
+                signs.iter().any(|it| runs(it)),
+                "{test} is gone or switched off"
+            );
             named += 1;
         }
     }

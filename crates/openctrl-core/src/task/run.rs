@@ -14,7 +14,7 @@ use super::questions;
 use super::sketching::Stands;
 use super::visit::Limit;
 use super::words;
-use super::{Hands, Outcome, Report, SoFar, Worker};
+use super::{Outcome, Report, SoFar, Worker};
 use crate::Wish;
 use crate::action::{Action, Dial};
 use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Until, Usage};
@@ -30,6 +30,7 @@ use crate::screen::{
     Control, ControlId, Desktop, Look, Place, Running, Settled, Target, Trouble, Window, WindowId,
     Word,
 };
+use crate::slides::Kept;
 use crate::spoken::joined;
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
@@ -316,11 +317,16 @@ impl<'w, 'a> Run<'w, 'a> {
         if self.memory.masker.hid_something() {
             self.memory.record.spoil();
         }
+        let (outcome, where_it_is) = self.with_what_it_wrote(outcome);
         self.count();
         self.memory.bring_back_the_draft();
         let goes_on = goes_on(&outcome);
-        let found_out = Some(self.memory.said.join("\n"))
-            .filter(|text| !text.is_empty() && outcome != Outcome::Stopped);
+        let said = match outcome {
+            Outcome::Stopped => Vec::new(),
+            _ => self.memory.said.clone(),
+        };
+        let found_out: Vec<_> = said.into_iter().chain(where_it_is).collect();
+        let found_out = Some(found_out.join("\n")).filter(|text| !text.is_empty());
         let was = self.memory.what_was_there();
         let masker = &self.memory.masker;
         let for_later = match outcome {
@@ -526,6 +532,7 @@ impl<'w, 'a> Run<'w, 'a> {
             });
             if orders_another_text(wish) {
                 memory.drafts.begin_anew();
+                memory.shelf.gives_way(wish);
                 memory.wished = false;
             }
             // To openctrl itself, "pay the electricity bill" is an order that it carries out. Beside an agent, which may have paid
@@ -553,19 +560,27 @@ impl<'w, 'a> Run<'w, 'a> {
         turns
     }
 
+    /// Somebody wrote what stands in the window in front, and mostly nobody knows who.
+    /// `slides` are those of openctrl that stand there.
+    pub(super) fn has_read_in(&mut self, look: &Look, slides: Option<&Kept>) {
+        let place = place_of(&look.front, look.window.as_ref());
+        match slides.is_some_and(|kept| self.has_read_slides(kept)) {
+            true => self.memory.told.has_read_none_of_others(place),
+            false => self.memory.told.has_read(place),
+        }
+    }
+
     /// Adds what happened and what is on the screen to the conversation.
     pub(super) fn tell(&mut self, seen: &Seen) {
+        let slides = self.own_slides(&seen.look);
         let described = page::describe(seen, &mut self.memory.masker);
         let about_picture = self.cover(seen);
-        let memory = &mut self.memory;
-        let words = memory.told.words.as_deref().unwrap_or_default();
+        let words = self.memory.told.words.as_deref().unwrap_or_default();
         // Nobody can say who wrote or painted what is in a picture.
         if self.picture.is_some() || page::foreign(&seen.look, words) {
-            let look = &seen.look;
-            memory
-                .told
-                .has_read(place_of(&look.front, look.window.as_ref()));
+            self.has_read_in(&seen.look, slides.as_ref());
         }
+        let memory = &mut self.memory;
         let brief = memory.brief();
         let mut text = String::new();
         // Again if a task goes on the next day.
@@ -588,14 +603,17 @@ impl<'w, 'a> Run<'w, 'a> {
     }
 
     fn ask(&mut self) -> Result<(), Outcome> {
+        self.hears_of_slides();
         let asks = !self.worker.person.wants_no_questions();
+        let presents = self.worker.presenter.is_some();
         let mut request = Request {
-            rules: Some(Masked::fixed(self.worker.computer.rules(asks))),
+            rules: Some(Masked::fixed(self.worker.computer.rules(asks, presents))),
             turns: self.memory.talk.clone(),
             picture: self.picture.clone(),
             kept: self.memory.kept.clone().filter(|_| self.worker.ai.sees()),
             thought: (self.worker.computer.thinks).unwrap_or_else(|| self.memory.thought()),
             hears: self.worker.hears.is_some(),
+            presents,
         };
         let mut tried = false;
         let mut waits = Waits::default();
@@ -740,7 +758,7 @@ impl<'w, 'a> Run<'w, 'a> {
         if ended_with_answer
             && matches!(
                 step,
-                Step::Do(_) | Step::Project(_) | Step::Ask(..) | Step::Done(_)
+                Step::Do(_) | Step::Project(_) | Step::Slides(_) | Step::Ask(..) | Step::Done(_)
             )
             && let Some(said) = self.reply.said.pop()
         {
@@ -755,6 +773,7 @@ impl<'w, 'a> Run<'w, 'a> {
                 Err(why) => self.note(why.into()),
             },
             Step::Project(work) => return self.work_on(work),
+            Step::Slides(order) => return self.present(order),
             Step::Look => self.look_closer(),
             Step::Keep => return Ok(self.keep_picture()),
             Step::ReadOn(about) => {

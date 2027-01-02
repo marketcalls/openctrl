@@ -2,6 +2,7 @@
 
 use crate::browse::Site;
 use crate::folder;
+use crate::slides;
 use crate::task::{App, Change};
 use crate::world::{Area, Screen, System, Window, World};
 use std::collections::{BTreeMap, BTreeSet};
@@ -171,6 +172,7 @@ fn split(address: &str) -> Option<(Site, &str)> {
 #[derive(Clone)]
 pub struct Hands {
     folder: PathBuf,
+    presented: Option<PathBuf>,
     site: Site,
     system: Pretend,
 }
@@ -180,6 +182,7 @@ impl Hands {
     pub fn new(world: &mut World<Pretend>) -> Hands {
         Hands {
             folder: world.folder().into(),
+            presented: world.presented().map(Into::into),
             site: world.site(),
             system: world.system().clone(),
         }
@@ -208,6 +211,11 @@ impl Hands {
             }
             Change::Tell(page, what, value) => self.site.tell(page, what, value)?,
             Change::Send(form, fields) => self.site.send(form, fields)?,
+            Change::Present(sheets) => {
+                let nowhere = || Error::other("nobody watches the documents");
+                let file = self.presented.as_ref().ok_or_else(nowhere)?;
+                fs::write(file, slides::pretend(sheets))?;
+            }
         }
         Ok(())
     }

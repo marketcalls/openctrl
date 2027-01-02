@@ -6,6 +6,7 @@ use crate::projects::Work;
 use crate::screen::ControlId;
 use crate::screen::Signal;
 use crate::sketch::{Aim, Sketch};
+use crate::slides::Order;
 use std::ops::ControlFlow;
 use std::time::Duration;
 
@@ -26,6 +27,8 @@ pub struct Request {
     pub thought: Thought,
     /// openctrl can listen to what an app plays here. Only then the AI is told of that step.
     pub hears: bool,
+    /// The same for writing presentations and the three steps for them.
+    pub presents: bool,
 }
 
 /// How long the AI may think before it answers. A better answer comes later.
@@ -101,6 +104,8 @@ pub enum Step {
     Show(Sketch<Aim>),
     /// Works on the software that the AI writes for the person.
     Project(Work),
+    /// Makes, changes or reads a presentation.
+    Slides(Order),
     /// Something only the person knows. With answers to choose from, or none for free text.
     Ask(String, Vec<String>),
     /// An answer that changes nothing on the screen.
@@ -109,6 +114,27 @@ pub enum Step {
     Point(ControlId, String),
     /// Everything is done, in a few words.
     Done(String),
+}
+
+impl Step {
+    /// Whether nothing on the computer is different after it.
+    pub fn only_looks(&self) -> bool {
+        match self {
+            Step::Do(action) => action.only_looks(),
+            Step::Slides(order) => matches!(order, Order::Read { .. }),
+            Step::Project(_) => false,
+            Step::Look
+            | Step::Keep
+            | Step::ReadOn(_)
+            | Step::Watch(..)
+            | Step::Listen(_)
+            | Step::Show(_)
+            | Step::Ask(..)
+            | Step::Say(_)
+            | Step::Point(..)
+            | Step::Done(_) => true,
+        }
+    }
 }
 
 /// What ends a long wait. With neither of the two, that nothing in the window changes any more.

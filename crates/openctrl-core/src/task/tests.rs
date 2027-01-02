@@ -9,6 +9,7 @@ use crate::learned::Memory;
 use crate::safety::{Canvas, Painted, Rules};
 use crate::scene::{Scene, State};
 use crate::screen::{ControlId, Look, MenuItem, Role, Unreadable};
+use crate::slides::{Order, Portion};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
@@ -2756,4 +2757,43 @@ fn a_message_still_goes_to_whoever_the_person_agreed_to() {
     assert_eq!(sent(says_now(0, "Kim, online")), 0);
     assert_eq!(sent(says_now(0, "online")), 0);
     assert_eq!(sent(says_now(0, "Kim is typing\u{2026}")), 0);
+}
+
+// Presentations
+
+#[test]
+fn an_ai_is_told_of_presentations_only_where_somebody_writes_them() {
+    for writes in [false, true] {
+        let mut stage = stage(page(), [says([press("Light"), done("On.")])]);
+        let presents = Presents::new(&stage.world);
+        stage.presenter = writes.then(|| presents.clone() as Rc<dyn Presenter>);
+        assert_eq!(stage.play("light").outcome, done_with("On."));
+        assert_eq!(*stage.ai.presents.borrow(), [writes]);
+        assert_eq!(presents.calls(), [""; 0]);
+    }
+}
+
+/// An AI that knows the step from somewhere else, by voice and over MCP.
+#[test]
+fn without_a_presenter_an_ai_hears_that_there_are_no_presentations() {
+    let make = || {
+        Step::Slides(Order::Make(Portion {
+            name: "Water".into(),
+            ..Portion::default()
+        }))
+    };
+    let replies = [says([step(make()), press("Light")]), says([done("No.")])];
+    let mut stage = stage(page(), replies);
+    stage.play("make a presentation about water");
+    contains(
+        &stage.told_ai(1),
+        "openctrl cannot write presentations here",
+    );
+    assert_ne!(stage.value("Light"), "on", "nothing after it runs");
+    let heard = stage.hands(|hands| hands.work(&mut Visit::new("Agent"), vec![make()]));
+    contains(
+        heard.text.as_str(),
+        "openctrl cannot write presentations here",
+    );
+    assert!(heard.failed && !heard.over);
 }

@@ -208,6 +208,7 @@ back or show again what was hidden.
 | "copy it" | The file goes to the clipboard |
 | "insert it" | Into the app that you used before. It is not sent |
 | "send it to Mara" | Your AI sends it, as with every task. If it works on something else, it does that first, and so does "insert it" |
+| "put it on slide 2" | Your AI pastes it onto that slide, in the presentation that is open in its app: [Presentations](presentations.md#change-it) |
 | "close it" | Everything was kept already: "Closed. It is in your pictures" |
 
 - **It takes a while, and you need not wait.** The bar says how far it is. Close the window or work on something else. If you quit
