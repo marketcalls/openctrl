@@ -9,7 +9,7 @@ use openctrl_core::film::{Millis, Moment, Order, Stretch, Use};
 
 /// How far an arrow key goes with Shift, in thousandths of a second. Without it, it is one picture.
 const FAR: i64 = 1_000;
-/// For one press of the keys that go closer.
+/// For one step closer, with a key or a word.
 const CLOSER: f32 = 1.5;
 
 impl FilmWindow {
@@ -46,21 +46,20 @@ impl FilmWindow {
             "z" if event.keystroke.modifiers.shift => Order::Redo(1),
             "y" => Order::Redo(1),
             "z" => Order::Undo(1),
-            "+" | "=" => return self.goes_closer(CLOSER, window, cx),
-            "-" => return self.goes_closer(1.0 / CLOSER, window, cx),
-            "0" => return self.goes_closer(f32::MIN_POSITIVE, window, cx),
+            "+" | "=" => Order::Zoom(Some(1.0)),
+            "-" => Order::Zoom(Some(-1.0)),
+            "0" => Order::Zoom(None),
             _ => return false,
         };
         self.give(&[order], window, cx);
         true
     }
 
-    /// Around the line for now.
-    fn goes_closer(&mut self, factor: f32, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let scope = self.scope(&self.tracks(window));
+    /// Around the line for now. Without a number all of it can be seen.
+    pub(super) fn goes_closer(&mut self, steps: Option<f32>) {
+        let factor = steps.map_or(f32::MIN_POSITIVE, |steps| CLOSER.powf(steps));
+        let scope = self.scope_now();
         self.timeline.close = scope.closer(factor, scope.x(self.here()));
-        cx.notify();
-        true
     }
 
     fn plain_key(

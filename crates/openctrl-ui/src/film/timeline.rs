@@ -112,14 +112,15 @@ impl FilmWindow {
         Scope::new(self.recorded.length, tracks.width, self.timeline.close)
     }
 
+    /// As it was drawn last.
+    pub(super) fn scope_now(&self) -> Scope {
+        let timeline = &self.timeline;
+        Scope::new(self.recorded.length, timeline.width, timeline.close)
+    }
+
     /// Comes to this moment if the timeline shows only a part that does not have it.
     pub(super) fn shows_in_timeline(&mut self, time: Millis) {
-        let scope = Scope::new(
-            self.recorded.length,
-            self.timeline.width,
-            self.timeline.close,
-        );
-        self.timeline.close = scope.with(time);
+        self.timeline.close = self.scope_now().with(time);
     }
 
     /// Takes what the strip has by now, and comes again until it has everything.

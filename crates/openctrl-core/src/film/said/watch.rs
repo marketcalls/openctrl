@@ -1,9 +1,10 @@
-//! Playing and going to a place. None of it changes the video.
+//! Playing, going to a place, and how close the timeline is. None of it changes the video.
 
 use super::reading::{Now, Reader};
 use super::when::{CLOCK, MARK, length, moment, stretch};
 use crate::editor::said::amount::{number, percent};
 use crate::editor::said::phrase::Phrase;
+use crate::editor::said::wider::closer;
 use crate::film::{Millis, Moment, Order, Speed, Stretch};
 
 /// "Back" without saying how far.
@@ -12,7 +13,7 @@ const START: Moment = Moment::AfterStart(Millis(0));
 const IT: &str = "it|this|that|the video|the recording|the film";
 
 pub(super) fn read(p: Phrase, now: Now) -> Option<Vec<Order>> {
-    const READERS: [Reader; 6] = [play, pause, speed, one_picture, further, go_to];
+    const READERS: [Reader; 7] = [play, pause, speed, one_picture, further, go_to, zoom];
     READERS.iter().find_map(|read| read(p, now))
 }
 
@@ -193,4 +194,22 @@ fn go_to(mut p: Phrase, now: Now) -> Option<Vec<Order>> {
     }
     let place = moment(&mut p, now.seen.marks)?;
     (place != Moment::Here).then(|| p.over(vec![Order::GoTo(place)]))?
+}
+
+/// "Zoom in", "zoom out a little", "show the whole timeline".
+fn zoom(mut p: Phrase, _now: Now) -> Option<Vec<Order>> {
+    const ALL: &str = "show all of it|show the whole timeline|show me the whole timeline|show all of the timeline|\
+        zoom out completely|zoom out all the way|zoom to fit|fit the timeline";
+    if p.eat(ALL) {
+        return p.over(vec![Order::Zoom(None)]);
+    }
+    let steps = match p.eat("closer|go closer|come closer") {
+        true => 1.0,
+        false => {
+            p.eat("zoom the timeline|zoom").then_some(())?;
+            closer(&mut p)?
+        }
+    };
+    p.skip("on the timeline|in the timeline");
+    p.over(vec![Order::Zoom(Some(steps))])
 }

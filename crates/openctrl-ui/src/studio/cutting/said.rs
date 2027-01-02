@@ -87,8 +87,9 @@ impl Hearing {
 fn meant(wish: &Wish, seen: &Seen) -> Option<Meant> {
     let texts = || std::iter::once(&wish.words).chain(&wish.english);
     // In Hindi and in Tamil, "close" alone is for this window, and elsewhere it needs the name of an app.
+    const OF_WINDOW: [&str; 3] = ["close it", "save it", "select nothing"];
     let of_window = texts().filter_map(|text| library::in_english(text));
-    let of_window = of_window.filter(|it| ["close it", "save it"].contains(&it.as_str()));
+    let of_window = of_window.filter(|it| OF_WINDOW.contains(&it.as_str()));
     let all = texts().cloned().chain(of_window);
     let said: Vec<Said> = all.map(|text| understand(&text, seen)).collect();
     let asks = said.contains(&Said::ForTheAi);

@@ -40,6 +40,10 @@ pub enum Watch {
     Speed(f32),
     /// The part that is chosen now, for the timeline.
     Chosen(Part),
+    /// Nothing is chosen any more.
+    LetGo,
+    /// See [`Order::Zoom`].
+    Zoom(Option<f32>),
 }
 
 /// Why a list of orders was not carried out. Nothing of it was, so the video is as it was before.
@@ -365,6 +369,11 @@ impl Cutter {
                 self.state.chosen = Some(part);
                 Done::Watch(Watch::Chosen(part))
             }
+            Order::LetGo => {
+                self.choose_nothing();
+                Done::Watch(Watch::LetGo)
+            }
+            Order::Zoom(steps) => Done::Watch(Watch::Zoom(*steps)),
             Order::TrimStart(_)
             | Order::TrimEnd(_)
             | Order::KeepOnly(_)

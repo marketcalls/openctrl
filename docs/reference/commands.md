@@ -560,7 +560,8 @@ or "five seconds from here". Times are those of the recording and do not move af
 | Show again | "show it again", "remove the second black box", "show everything again" |
 | Play | "play", "pause" (while it plays, a task beside it goes on), "play from 0:12 to 0:18", "listen first", "at double speed", "normal speed" |
 | Go | "go to 0:30", "next marker", "back five seconds", "a little further", "one picture back" |
-| Choose | "choose the first five seconds", "select everything" |
+| Choose | "choose the first five seconds", "select everything", "choose nothing", "deselect it" |
+| The timeline | "zoom in", "closer", "zoom out", "show all of it". It changes nothing in the video |
 | A picture of it | "this moment as a picture", "save this frame" |
 | Use | "save it", "save it as a gif", "save a small gif", "save it at half size", "save it in 720p", "save it as lesson one", "copy it", "insert it", "close" |
 

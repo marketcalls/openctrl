@@ -29,6 +29,10 @@ pub enum Order {
     Speed(Speed),
     /// The part that [`Stretch::Chosen`] means from now on.
     Choose(Moment, Moment),
+    /// Nothing is chosen any more, neither a part nor one of the hidden places.
+    LetGo,
+    /// How close the timeline is, in steps. Less than nothing goes back, and without a number all of it can be seen.
+    Zoom(Option<f32>),
 
     /// Nothing before it is in the video.
     TrimStart(Moment),

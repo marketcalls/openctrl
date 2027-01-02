@@ -8,7 +8,9 @@ mod words;
 use super::{AT_THE_END, DO, does, without_endings, without_marks};
 use crate::film::During;
 pub(crate) use choosing::while_choosing;
-use verbs::{AGAIN, BEGIN, HAVING_ENDED, OPENS, RECORD, RECORDING, VERBS, WHILE_RECORDING};
+use verbs::{
+    AGAIN, BEGIN, HAVING_ENDED, OPENS, RECORD, RECORDING, VERBS, WAYS, WHILE_RECORDING, ZOOM,
+};
 use words::{NUMBERS, WORDS, Words};
 
 /// People and services write the dot under a letter in several ways, or leave it out.
@@ -221,6 +223,11 @@ pub(crate) fn in_english(text: &str) -> Option<String> {
         .iter()
         .rposition(|it| !(does(it) && known(VERBS, it).is_none()) && !is(AT_THE_END, it))?;
     let all = &all[..=end];
+    if let [zoom, way] = all
+        && is(ZOOM, zoom)
+    {
+        return known(WAYS, way).map(|way| format!("zoom {way}"));
+    }
     let (last, before) = all.split_last()?;
     let is_bringing = all.iter().any(|it| is(AGAIN, it)) && known(VERBS, last) == Some("bring");
     if is_bringing {

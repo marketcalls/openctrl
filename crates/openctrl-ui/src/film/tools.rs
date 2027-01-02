@@ -102,6 +102,8 @@ impl Tool {
             | Order::GoTo(_)
             | Order::Listen(_)
             | Order::Speed(_)
+            | Order::LetGo
+            | Order::Zoom(_)
             | Order::Undo(_)
             | Order::Redo(_)
             | Order::Original

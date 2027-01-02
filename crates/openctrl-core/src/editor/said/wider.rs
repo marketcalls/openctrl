@@ -188,6 +188,14 @@ fn use_it(mut p: Phrase) -> Option<Order> {
     p.over(Order::Use(Use::Insert))
 }
 
+/// What comes after "zoom": "in", "out two steps". Less than nothing goes back. Also for the timeline of a video.
+pub(crate) fn closer(p: &mut Phrase) -> Option<f32> {
+    let before = steps(p);
+    let way = p.one_of(&[("in|closer", 1.0), ("out", -1.0)])?;
+    let many = before.or_else(|| steps(p)).unwrap_or(1.0);
+    Some(many * way)
+}
+
 /// Zooming changes nothing about the picture.
 fn view(mut p: Phrase) -> Option<Order> {
     const FIT: &str = "show the whole picture|show all of it|show everything|fit|fit it|fit the picture|fit it to the window|\
@@ -200,10 +208,8 @@ fn view(mut p: Phrase) -> Option<Order> {
         return p.over(Order::Zoom(Some(Amount::To(1.0))));
     }
     p.eat("zoom|zoom the picture|zoom it").then_some(())?;
-    let before = steps(&mut p);
-    if let Some(way) = p.one_of(&[("in|closer", 1.0), ("out", -1.0)]) {
-        let many = before.or_else(|| steps(&mut p)).unwrap_or(1.0);
-        return p.over(Order::Zoom(Some(Amount::Steps(many * way))));
+    if let Some(steps) = p.read(closer) {
+        return p.over(Order::Zoom(Some(Amount::Steps(steps))));
     }
     p.skip("to|at");
     // "Zoom to 50" means percent, because nobody wants to see something 50 times as big.

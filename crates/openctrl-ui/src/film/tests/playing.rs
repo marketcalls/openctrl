@@ -256,4 +256,12 @@ fn one_can_go_closer_and_back(cx: &mut TestAppContext) {
     assert!(f32::from(desk.at(0, cx).x) >= editors::TOOLS);
     desk.keys("secondary-0", cx);
     assert!(!desk.shows("Show all of it", cx));
+    // The same without a hand.
+    let is_all = |cx: &mut TestAppContext| desk.read(cx, |film| film.timeline.close.is_all());
+    for (closer, back) in [("zoom in", "zoom out"), ("closer", "show all of it")] {
+        desk.says(closer, cx).unwrap();
+        assert!(!is_all(cx), "{closer}");
+        desk.says(back, cx).unwrap();
+        assert!(is_all(cx), "{back}");
+    }
 }

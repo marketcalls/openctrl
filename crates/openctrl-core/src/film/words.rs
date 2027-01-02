@@ -20,6 +20,10 @@ impl Order {
             Order::Choose(from, to) => {
                 format!("choose {}", stretch(Stretch::Between(*from, *to)))
             }
+            Order::LetGo => "choose nothing".into(),
+            Order::Zoom(None) => "show all of the timeline".into(),
+            Order::Zoom(Some(steps)) if *steps < 0.0 => "zoom out".into(),
+            Order::Zoom(Some(_)) => "zoom in".into(),
             Order::TrimStart(moment) => format!("cut off everything before {}", place(*moment)),
             Order::TrimEnd(moment) => format!("cut off everything after {}", place(*moment)),
             Order::KeepOnly(part) => format!("keep only {}", stretch(*part)),

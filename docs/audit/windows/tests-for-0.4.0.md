@@ -173,6 +173,7 @@ it is saved.
 - [ ] Switch on that others cannot see openctrl, record something and end it. Then share the screen in a call with yourself: the bar
       is still not to be seen there. (10)
 - [ ] In the timeline, turn the wheel, and tilt it if yours can do that: the first goes closer and back, the second goes along it.
+      Then "zoom in", "zoom out" and "choose nothing".
 - [ ] "Copy it", and paste the video into a mail and into a chat with yourself. Change the video and paste again: the old one is not
       pasted any more.
 

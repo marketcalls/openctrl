@@ -478,7 +478,8 @@ fn nothing_can_be_chosen_again() {
     cutter.carry_out(&choose, Millis(0));
     assert_eq!(cutter.chosen(), Some(part(12, 18)));
     let before = cutter.changes().clone();
-    cutter.choose_nothing();
+    let done = cutter.carry_out(&Order::LetGo, Millis(0));
+    assert_eq!(done, Done::Watch(Watch::LetGo));
     assert_eq!((cutter.chosen(), cutter.changes()), (None, &before));
     assert!(!cutter.can_undo(), "there is nothing to take back");
 }

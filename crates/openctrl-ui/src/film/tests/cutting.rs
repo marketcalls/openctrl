@@ -127,6 +127,18 @@ fn escape_chooses_nothing(cx: &mut TestAppContext) {
     assert!(desk.shows("Cut it out", cx));
 }
 
+/// Without a hand as well, and a hidden place that is chosen goes with it.
+#[gpui::test]
+fn a_word_lets_go_of_what_is_chosen(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    for words in ["choose nothing", "deselect it"] {
+        desk.says("choose from 12 to 18 seconds", cx).unwrap();
+        desk.says(words, cx).unwrap();
+        assert_eq!(desk.chosen(cx), None, "{words}");
+    }
+    assert!(desk.host.kept.borrow().is_empty());
+}
+
 /// The sliders do the same as the handles.
 #[gpui::test]
 fn from_and_to_can_be_pulled_in_the_settings(cx: &mut TestAppContext) {

@@ -421,6 +421,39 @@ fn playing_and_finding_a_place() {
     ]);
 }
 
+/// Whatever Esc, the wheel and the keys can do here. Nobody has to reach for them.
+#[test]
+fn the_choice_and_the_timeline_need_no_hand() {
+    for words in [
+        "choose nothing",
+        "Select nothing.",
+        "deselect",
+        "deselect it",
+        "let go",
+    ] {
+        says(words, &[Order::LetGo]);
+    }
+    let zoom = |words: &str, steps| says(words, &[Order::Zoom(steps)]);
+    zoom("zoom in", Some(1.0));
+    zoom("zoom in two steps", Some(2.0));
+    zoom("zoom in on the timeline", Some(1.0));
+    zoom("closer", Some(1.0));
+    zoom("Zoom out.", Some(-1.0));
+    zoom("zoom out a little", Some(-0.5));
+    zoom("zoom out completely", None);
+    zoom("show the whole timeline", None);
+    zoom("show all of it", None); // what the button says
+    for (words, steps) in [
+        ("ज़ूम इन करो", 1.0),
+        ("zoom in karo", 1.0),
+        ("ஜூம் இன் பண்ணு", 1.0),
+        ("ज़ूम आउट करो", -1.0),
+        ("ஜூம் அவுட் பண்ணு", -1.0),
+    ] {
+        zoom(words, Some(steps));
+    }
+}
+
 #[test]
 fn what_happens_with_the_finished_video() {
     let (mp4, gif) = (Format::Mp4, Format::Gif);

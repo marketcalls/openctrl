@@ -20,6 +20,8 @@ fn only_watches(order: &Order) -> bool {
             | Order::Listen(_)
             | Order::Speed(_)
             | Order::Choose(..)
+            | Order::LetGo
+            | Order::Zoom(_)
             | Order::Use(Use::Close)
     )
 }
@@ -140,6 +142,8 @@ impl FilmWindow {
             },
             // The timeline shows it, and comes to where it is.
             Watch::Chosen(part) => self.shows_in_timeline(part.from),
+            Watch::LetGo => self.ways.hidden = None,
+            Watch::Zoom(steps) => self.goes_closer(steps),
         }
     }
 

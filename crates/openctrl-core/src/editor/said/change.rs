@@ -77,10 +77,12 @@ fn uncover(mut p: Phrase) -> Option<Vec<Order>> {
     p.over(vec![Order::Delete(hides)])
 }
 
+/// Also for the part that is chosen in a video.
+pub(crate) const NOTHING: &str = "choose nothing|select nothing|select none|choose none|deselect|deselect it|deselect all|\
+    unselect|unselect it|unselect all|unselect everything|deselect everything|let go|let it go|let go of it|\
+    clear the selection|nothing chosen|dont choose anything";
+
 fn choose(mut p: Phrase) -> Option<Vec<Order>> {
-    const NOTHING: &str = "choose nothing|select nothing|select none|choose none|deselect|deselect it|deselect all|unselect|\
-        unselect it|unselect all|unselect everything|deselect everything|let go|let it go|let go of it|clear the selection|\
-        nothing chosen|dont choose anything";
     if p.eat(NOTHING) {
         return p.over(vec![Order::LetGo]);
     }

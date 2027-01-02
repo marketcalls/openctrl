@@ -133,6 +133,8 @@ recording, as the timeline shows them, and they do not move when you cut somethi
 | "next marker", "marker 2" | To a place that you remembered while recording |
 | "one picture back", "one picture further" | The smallest step |
 | "play from 0:12 to 0:18", "double speed" | Only for watching. It changes nothing in the video |
+| "choose from 0:12 to 0:18", "choose nothing" | A part, for "cut it out" or "play it". The second lets go of it |
+| "zoom in", "zoom out", "show all of it" | How much of the timeline you see |
 
 "Here" is where the line stands. If the video plays, it is where your sentence began.
 
@@ -177,8 +179,8 @@ A video has no arrows and no words on it yet. Only "hide" is there.
 
 ### With the mouse and the keys
 
-Pull the two ends of the timeline, or drag with Shift to choose a part, and press "Cut it out". A wheel goes closer and back. That
-is the only thing here that has no words yet.
+Pull the two ends of the timeline, or drag with Shift to choose a part, and press "Cut it out". A wheel goes closer and back.
+You need neither hand nor key for it, because there are words for all of this.
 
 | Key | What it does |
 |---|---|
@@ -187,8 +189,8 @@ is the only thing here that has no words yet.
 | Home, End | To the beginning, to the end |
 | I, O | Begin and end of a part |
 | Delete | Cuts that part out |
-| Esc | Chooses nothing |
-| Cmd on a Mac, Ctrl on Windows | With Z undo, with Y or Shift and Z redo, with S save, with C copy, with W close, with + and - closer and back, with 0 everything |
+| Esc | Chooses nothing, as "choose nothing" does |
+| Cmd on a Mac, Ctrl on Windows | With Z undo, with Y or Shift and Z redo, with S save, with C copy, with W close, with + and - closer and back, with 0 everything: "zoom in", "zoom out", "show all of it" |
 
 **What openctrl does not understand goes to your AI,** once and only if you have one: your sentence and the times, masked, and never
 a picture, a sound or a word that was read in the video. It may cut and hide. Only you can save, copy, send, undo, bring something

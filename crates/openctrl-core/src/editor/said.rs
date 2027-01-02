@@ -10,7 +10,7 @@ pub(crate) mod about;
 pub(crate) mod amount;
 pub(crate) mod ask;
 mod asked;
-mod change;
+pub(crate) mod change;
 mod color;
 mod effect;
 mod further;
@@ -29,7 +29,7 @@ mod take;
 #[cfg(test)]
 mod tests;
 mod which;
-mod wider;
+pub(crate) mod wider;
 pub(crate) mod words;
 
 pub use about::{has_consequences, is_harmless};

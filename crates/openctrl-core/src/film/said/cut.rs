@@ -3,6 +3,7 @@
 use super::reading::{Before, Now};
 use super::when::{length, moment, stretch, time};
 use crate::editor::said::amount::{nth, number};
+use crate::editor::said::change::NOTHING;
 use crate::editor::said::phrase::Phrase;
 use crate::film::{Back, Millis, Moment, Order, Stretch};
 
@@ -20,12 +21,13 @@ const END: &str =
     "the end|the ending|the tail|end|the outro|the very end|the end of the video|the last part";
 
 pub(super) fn read(p: Phrase, now: Now) -> Option<Vec<Order>> {
-    const READERS: [fn(Phrase, Now) -> Option<Order>; 6] = [
+    const READERS: [fn(Phrase, Now) -> Option<Order>; 7] = [
         keep_only,
         begins_and_ends,
         commands,
         cut,
         bring_back,
+        let_go,
         choose,
     ];
     READERS
@@ -252,6 +254,11 @@ fn numbered(p: &mut Phrase) -> Option<usize> {
     (p.eat("number") || is_named).then_some(())?;
     let found = number(p).filter(|it| *it >= 1.0 && it.fract() == 0.0)?;
     Some(found as usize)
+}
+
+/// "Choose nothing", "deselect it".
+fn let_go(mut p: Phrase, _now: Now) -> Option<Order> {
+    p.eat(NOTHING).then(|| p.over(Order::LetGo))?
 }
 
 /// "Choose from 0:12 to 0:18", or only "from 0:12 to 0:18".

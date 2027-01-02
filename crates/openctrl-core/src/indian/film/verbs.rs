@@ -363,3 +363,10 @@ pub(super) const WHILE_RECORDING: &[(During, &[&str])] = &[
         ],
     ),
 ];
+
+/// "Zoom in" and "zoom out" are said in English, and then written in any letters.
+pub(super) const ZOOM: &[&str] = &["zoom", "ज़ूम", "ஜூம்", "ஸூம்"];
+pub(super) const WAYS: Words = &[
+    ("in", &["in", "इन", "இன்"]),
+    ("out", &["out", "आउट", "அவுட்"]),
+];
