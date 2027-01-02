@@ -70,6 +70,11 @@ jobs:
         id: build
         timeout-minutes: 60
         run: cargo test --locked -p openctrl-desktop --lib --no-run
+      - name: How long a file stays open
+        if: "!cancelled() && steps.build.outcome == 'success' && matrix.part == 1"
+        timeout-minutes: 15
+        run: |
+          cargo test --locked -p openctrl-desktop --lib -- ask_how_long --ignored --show-output
       - name: Videos and recordings, three times
         if: "!cancelled() && steps.build.outcome == 'success' && matrix.part == 1"
         timeout-minutes: 40

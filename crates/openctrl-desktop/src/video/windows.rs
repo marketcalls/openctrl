@@ -108,4 +108,45 @@ mod tests {
         let other = said(windows::Win32::Media::MediaFoundation::MF_E_INVALIDMEDIATYPE);
         assert!(other.to_string().contains("0xC00D36B4"), "{other}");
     }
+
+    /// Only for trying.
+    #[test]
+    #[ignore = "a question"]
+    fn ask_how_long_a_file_stays_open() {
+        use crate::video::tests::{tone, writer};
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::time::Instant;
+        let folder = Folder::new();
+        for size in [(320, 240), (1_920, 1_080)] {
+            for round in 0..40 {
+                let file = folder.file(&format!("{} {round}.mp4", size.0));
+                let it = writer(&file, &format(size, &[2], Pace::Live)).unwrap();
+                for index in 0..30 {
+                    it.picture(numbered(index, size)).unwrap();
+                    let sound = tone(440.0, 2, time_of(index), time_of(1));
+                    it.sound(0, &sound).unwrap();
+                }
+                it.finish(Duration::ZERO).unwrap();
+                let since = Instant::now();
+                let media = media::Media::start().unwrap();
+                let first = media.reader(&file).err().map(|it| it.to_string());
+                // As Windows opens it: nobody else may write.
+                let mut open = std::fs::File::options();
+                let open = open.read(true).share_mode(1);
+                let mut count = 0;
+                while open.open(&file).is_err() {
+                    count += 1;
+                    std::thread::sleep(Duration::from_micros(200));
+                }
+                let time = since.elapsed();
+                drop(it);
+                let after = media.reader(&file).err().map(|it| it.to_string());
+                if first.is_some() || count > 0 || after.is_some() {
+                    println!(
+                        "ASK {size:?} {round}: {first:?}, free after {time:?} ({count}), then {after:?}"
+                    );
+                }
+            }
+        }
+    }
 }
