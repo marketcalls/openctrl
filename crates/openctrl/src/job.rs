@@ -605,7 +605,8 @@ impl Job {
             let outcome = Outcome::Said(answer.clone());
             return self.sum_or_text(outcome, tools, face, signal, begins, typed);
         }
-        if self.is_about_a_photo(local) && matches!(tools.ai(), Ok(Some(_))) {
+        let is_for_the_ai = self.is_about_a_photo(local) && matches!(tools.ai(), Ok(Some(_)));
+        if is_for_the_ai || self.is_about_everybody_in_a_call(tools) {
             return Ok(None);
         }
         let mut desktop = tools.desktop()?;

@@ -451,6 +451,13 @@ pub(crate) fn turns_microphone(text: &str) -> Option<bool> {
     is(&["unmute do", "[my] mic unmute|on do"]).then_some(true)
 }
 
+/// Whether one of the words says one of these, whatever the others are. `things` are words of `words.rs`.
+pub(crate) fn names_one_of(text: &str, things: &[&str]) -> bool {
+    let words = split(text);
+    let mut all = (0..words.len()).filter_map(|at| first_of(&words[at..]));
+    all.any(|(said, ..)| things.contains(&said.as_str()))
+}
+
 /// What plays on this computer. In a film without a call, a video that is "closed" is one that stops.
 pub(crate) fn stops_what_plays(text: &str) -> bool {
     let Some(said) = plainly(text) else {

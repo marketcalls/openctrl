@@ -17,7 +17,7 @@ mod spelled;
 mod text;
 mod typed;
 
-pub use call::in_a_call;
+pub use call::{in_a_call, is_about_everybody};
 pub use edit::Edit;
 pub use grid::{Chosen, Grid};
 pub use instead::INTO_A_FIELD;

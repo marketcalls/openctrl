@@ -3790,11 +3790,45 @@ pub mod tests {
             says("Unmute it.", Some(vec![])),
             "Do you mean your call or the sound?"
         );
-        for words in ["unmute me", "mute myself", "mute my mic"] {
+        for words in [
+            "unmute me",
+            "mute myself",
+            "mute my mic",
+            "I'm in a meeting, mute",
+            "call aa raha hai mute karo",
+            "turn off mute",
+            "mute off karo",
+        ] {
             assert_eq!(says(words, call()), "Do you mean your call or the sound?");
         }
-        assert_eq!(says("mute the sound", call()), "The sound is off");
+        for words in ["mute the sound", "mute the computer completely"] {
+            assert_eq!(says(words, call()), "The sound is off");
+        }
+        assert_eq!(says("I'm in a meeting, mute", None), "The sound is off");
         assert_eq!(says("louder", call()), "Louder");
+    }
+
+    /// The sound of the computer, or the microphones of the others. Only whoever looks at the window can tell.
+    #[test]
+    fn mute_all_is_for_the_ai_in_a_call() {
+        let says = |words: &str, call: Option<Vec<String>>, no_ai: bool| {
+            let tools = FakeTools::saying([vec![AiStep::Say("I pressed Mute all.".into())]]);
+            *tools.0.call.lock().unwrap() = call;
+            *tools.0.no_ai.lock().unwrap() = no_ai;
+            Desk::with(tools, words).next()
+        };
+        let call = || Some(vec!["com.example.call".to_string()]);
+        for words in ["mute all", "Mute everything.", "unmute everything"] {
+            for no_ai in [false, true] {
+                let end = says(words, call(), no_ai);
+                assert!(
+                    !format!("{end:?}").contains("The sound is"),
+                    "{words}: {end:?}"
+                );
+            }
+        }
+        let end = says("mute all", None, false);
+        assert!(format!("{end:?}").contains("The sound is off"), "{end:?}");
     }
 
     /// To look for the file costs half a minute, and openctrl knows where it is.

@@ -566,7 +566,11 @@ mic | microphone on | off
 turn | switch on | off my mic | microphone      (either order)
 ```
 
-The same in the [Indian languages](#everyday-orders), as in "mic off pannunga" and "mute करो".
+The same in the [Indian languages](#everyday-orders), as in "mic off pannunga" and "mute करो". And so do the
+[everyday words](#everyday-words) for it, such as "I'm in a meeting, mute", "call aa raha hai mute karo", "turn off mute" and "unmute
+again", as long as they name neither the sound nor the computer, a song or a video.
+
+"Mute all" and "mute everything" are for the AI in a call, because they can also mean the microphones of the others.
 
 openctrl presses the button for it in the front window, if that is the app with the call. Otherwise: "Do you mean your call or the
 sound?\nBring the call to the front and say “click mute”, or say “mute the sound”."

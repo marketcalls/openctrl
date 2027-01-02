@@ -109,6 +109,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **"Stop the music" and "continue playing" look first.** They press the key for play and pause only if something plays, or nothing
   does, and nobody is in a call. Otherwise the AI gets them. So "stop the music" never starts a song.
   Hands-free, "music off" and "halt the music" count beside the music as well.
+- **In a call, every "mute" is your microphone,** also "I'm in a meeting, mute" and "turn off mute", in English and in the Indian
+  languages. Whoever names the sound or the computer means that. "Mute all" goes to the AI, which looks for the button.
 - **"Close this" closes the tab in a browser, and elsewhere the window.** "Make the video full screen" presses the button of the
   player. Not tried on Windows yet.
 - **An app is found also if its name was heard in two words or in one:** "open sketch barn" for Sketchbarn, "tuneshed" for Tune
