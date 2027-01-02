@@ -1,0 +1,101 @@
+name: Try the videos on Windows
+
+# Runs only a few tests, several times. It stays on its branch and does not go to main. It knows no keys and publishes nothing.
+on:
+  push:
+    branches: [try-videos]
+
+permissions:
+  contents: read
+
+# A newer push ends the older run.
+concurrency:
+  group: try-videos
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  videos:
+    if: github.ref == 'refs/heads/try-videos'
+    name: Videos (${{ matrix.computer }} ${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        computer: [windows-2022, windows-2025]
+        part: [1, 2]
+    runs-on: ${{ matrix.computer }}
+    timeout-minutes: 120
+    steps:
+      - name: Get the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set what CircleCI sets on Windows
+        run: |
+          echo "MSYSTEM=MINGW64" >> "$GITHUB_ENV"
+          echo "OPENCTRL_TESTS_NEED_VIDEO=1" >> "$GITHUB_ENV"
+      - name: Turn on the part of Windows for videos
+        shell: powershell
+        run: |
+          if (-not (Get-WindowsFeature Server-Media-Foundation).Installed) {
+            $done = Install-WindowsFeature Server-Media-Foundation
+            Write-Output "installed: $($done.Success), needs a new start: $($done.RestartNeeded)"
+          }
+          foreach ($one in "mfplat", "mfh264enc", "msmpeg2vdec", "mfmp4srcsnk", "mfreadwrite") {
+            (Get-Item "$env:SystemRoot\System32\$one.dll").VersionInfo | Format-List FileDescription, ProductVersion
+          }
+          Get-CimInstance Win32_VideoController | Format-List Name, DriverVersion
+          Get-CimInstance Win32_Processor | Format-List Name, NumberOfLogicalProcessors
+          Start-Service AudioEndpointBuilder, Audiosrv
+      - name: Take what an earlier run has built
+        id: earlier
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &kept |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: try-videos-1-${{ matrix.computer }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - name: Load Rust
+        run: rustup toolchain install --no-self-update
+      - name: Build
+        id: build
+        timeout-minutes: 60
+        run: cargo test --locked -p openctrl-desktop --lib --no-run
+      - name: What a list does that opens
+        if: "!cancelled() && steps.build.outcome == 'success' && matrix.part == 1"
+        timeout-minutes: 40
+        run: |
+          cargo test --locked -p openctrl-desktop --lib --no-fail-fast -- windows::on_screen::ask:: --ignored --test-threads 1 --nocapture
+      - name: What waits for the encoder when a recording is ended from outside
+        if: "!cancelled() && steps.build.outcome == 'success' && matrix.part == 2"
+        timeout-minutes: 30
+        run: |
+          cargo test --locked -p openctrl-desktop --lib -- ask_what_waits --ignored --nocapture
+      - name: The quick tests of videos and recordings, four times
+        if: "!cancelled() && steps.build.outcome == 'success' && matrix.part == 2"
+        timeout-minutes: 40
+        run: |
+          failed=0
+          for round in 1 2 3 4; do
+            echo "== ROUND $round"
+            cargo test --locked -p openctrl-desktop --lib --no-fail-fast -- film:: video:: --show-output || failed=1
+          done
+          exit "$failed"
+      - name: Keep only what the next run can use
+        if: "!cancelled() && steps.build.outcome == 'success' && matrix.part == 1 && steps.earlier.outputs.cache-hit != 'true'"
+        run: rm -rf target/debug/build/openctrl* target/debug/openctrl* target/debug/examples || true
+      - name: Keep it
+        if: "!cancelled() && steps.build.outcome == 'success' && matrix.part == 1 && steps.earlier.outputs.cache-hit != 'true'"
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *kept
+          key: ${{ steps.earlier.outputs.cache-primary-key }}

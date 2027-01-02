@@ -117,6 +117,23 @@ impl Line {
         self.lock().left_out
     }
 
+    /// Only for trying.
+    #[cfg(test)]
+    pub fn tells(&self) -> String {
+        let waiting = self.lock();
+        let first = waiting.pictures.front().map(Seen::time);
+        let sounds: Vec<_> = waiting
+            .tracks
+            .iter()
+            .map(|it| (it.next(), it.end()))
+            .collect();
+        format!(
+            "{} pictures from {first:?}, sounds {sounds:?}, newest {:?}",
+            waiting.pictures.len(),
+            waiting.newest
+        )
+    }
+
     /// Something still waits for the encoder, and it has not given up.
     #[cfg(test)]
     pub fn has_work(&self) -> bool {

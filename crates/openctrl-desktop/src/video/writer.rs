@@ -186,6 +186,11 @@ pub(crate) mod tests {
         }
     }
 
+    /// Only for trying.
+    pub fn tells(writer: &Writer) -> String {
+        writer.line.tells()
+    }
+
     /// Something still waits for the encoder.
     pub fn has_to_write(writer: &Writer) -> bool {
         writer.line.has_work()

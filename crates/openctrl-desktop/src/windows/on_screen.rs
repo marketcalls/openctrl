@@ -50,6 +50,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::w;
 
 mod aside;
+mod ask;
 mod hands;
 mod opening;
 mod taking;

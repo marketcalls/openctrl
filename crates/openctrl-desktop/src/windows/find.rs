@@ -603,10 +603,24 @@ impl Desk {
             .typed
             .undone(&read.elements, &read.nodes, remembered.look);
         let nodes: &[Node] = before.as_ref().unwrap_or(&read.nodes);
-        matching::find(nodes, front.window.place, &wanted).map_err(|it| match it {
-            Trouble::Gone => matching::missing(remembered.in_part, read.late),
-            trouble => trouble,
-        })
+        matching::find(nodes, front.window.place, &wanted)
+            .map_err(|it| {
+                let of = |it: &Node| (it.role, it.name.clone(), it.value.clone(), it.place);
+                let all: Vec<_> = nodes
+                    .iter()
+                    .filter(|it| it.role == Role::Row)
+                    .map(of)
+                    .collect();
+                println!(
+                    "ASK not found {it:?}: wanted {:?} note {:?} element {:?} among {all:?}",
+                    wanted.control, wanted.note, wanted.element
+                );
+                it
+            })
+            .map_err(|it| match it {
+                Trouble::Gone => matching::missing(remembered.in_part, read.late),
+                trouble => trouble,
+            })
     }
 
     fn selected(&self, from: &Element, front: &Front) -> Result<Vec<String>, Trouble> {

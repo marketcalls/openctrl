@@ -68,7 +68,12 @@ impl From<windows::core::Error> for Failed {
 
 impl From<Failed> for Trouble {
     /// For questions. After something was sent, see `act::after_sending`.
+    #[track_caller]
     fn from(failed: Failed) -> Trouble {
+        println!(
+            "ASK failed {failed:?} at {}",
+            std::panic::Location::caller()
+        );
         match failed {
             Failed::Gone => Trouble::Gone,
             Failed::NoAnswer => Trouble::NoAnswer,

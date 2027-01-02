@@ -480,6 +480,8 @@ impl Desk {
             }
         };
         if !still_counts {
+            tell_differences(&judged.target, &now.target);
+            println!("ASK said {:?} now {:?}", judged.said, now.said);
             return Err(matching::missing(judged.late, now.late));
         }
         if let Some(window) = now.window {
@@ -548,6 +550,40 @@ impl Desk {
         system::is_above_us(pid)
             || has_kept_up(window, ANSWER) && !self.windows.is_loading(&self.uia, window, pid)
     }
+}
+
+/// Only for trying.
+fn tell_differences(a: &Target, b: &Target) {
+    macro_rules! each {
+        ($($field:ident),*) => {$(
+            if a.$field != b.$field {
+                println!("ASK other {}: {:?} now {:?}", stringify!($field), a.$field, b.$field);
+            }
+        )*};
+    }
+    each!(
+        app,
+        window,
+        control,
+        drop,
+        names_there,
+        around,
+        unticked,
+        ticked,
+        chosen,
+        complete,
+        certain,
+        fields,
+        inner_pages
+    );
+    each!(
+        selected,
+        selected_text,
+        menu_item,
+        pressed_by_key,
+        language,
+        runs
+    );
 }
 
 /// Asks again until this time if there is no answer. An app that nobody has asked before first has to load what answers, and one

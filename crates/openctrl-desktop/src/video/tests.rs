@@ -567,8 +567,20 @@ fn writes_until_it_is_killed() {
         thread::sleep(Duration::from_millis(4));
     }
     // This came much faster than in a recording, so on a busy computer much of it still waits for the encoder.
+    let (since, waits) = (
+        std::time::Instant::now(),
+        super::writer::tests::tells(&writer),
+    );
     while has_to_write(&writer) {
         thread::sleep(Duration::from_millis(5));
+    }
+    {
+        use std::io::Write;
+        let took = since.elapsed();
+        let _ = writeln!(
+            std::io::stderr(),
+            "ASK crash: {took:?} until nothing waited any more, before that {waits}"
+        );
     }
     // Renamed when it is complete, so that nobody reads half of a number.
     let [half, done] = ["half", "done"].map(|it| Path::new(&file).with_extension(it));
@@ -616,4 +628,26 @@ fn a_crash_leaves_what_was_recorded() {
     let pictures: Vec<_> = pictures.take_while(Result::is_ok).collect();
     assert!(pictures.len() + left_out > 450, "{}", pictures.len());
     assert!(sound(&reader, 0, Duration::ZERO).len() > 15 * RATE as usize);
+}
+
+/// Only for trying.
+#[test]
+#[ignore = "only for trying"]
+fn ask_what_waits_on_a_busy_computer() {
+    let is_over = std::sync::atomic::AtomicBool::new(false);
+    thread::scope(|scope| {
+        let cores = thread::available_parallelism().map_or(4, usize::from);
+        for _ in 0..cores * 2 {
+            scope.spawn(|| {
+                let mut it = 1_u64;
+                while !is_over.load(std::sync::atomic::Ordering::Relaxed) {
+                    it = std::hint::black_box(it.wrapping_mul(6_364_136_223_846_793_005) + 1);
+                }
+            });
+        }
+        for _ in 0..15 {
+            a_crash_leaves_what_was_recorded();
+        }
+        is_over.store(true, std::sync::atomic::Ordering::Relaxed);
+    });
 }
