@@ -860,7 +860,9 @@ the folder           screen.mp4, camera.mp4, pointer.trail, recording.json
   a few words if nothing here knows the language.
 - **The sign** is `openctrl-ui/src/studio/filming.rs`. What it says comes from `film::State`. Where the bar goes, by voice and with
   the mouse, is in `openctrl-ui/src/overlay/moving.rs`, and the words for both are in `openctrl-ui/src/own.rs`.
-- **A crash loses only the last seconds,** because the files only grow. `films/starting.rs` finds the recording at the next start.
+- **A crash loses only the last seconds,** because the files only grow. `films/starting.rs` finds the recording at the next start. On
+  Windows, where a piece begins matters, too: its reader loses the rest of an unfinished file if a head lies across a multiple of
+  512 KiB. So `video/mp4/atoms.rs` puts something empty before such a piece.
 
 ### Cutting and saving a video
 
