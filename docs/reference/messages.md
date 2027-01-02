@@ -112,6 +112,7 @@ More can stand on the same card. The first six come when the AI says that it is 
 | `{n} messages were sent, and {n} more may have been` | Both |
 | `The last step was: {step}.`, `The last steps were: {steps}.` | At most the last three, so that you can see where it ended |
 | `The presentation could not be opened in {app}. It is in Documents as “{name}”.` | The app is out of reach for openctrl, or the system did not open it. Open the file yourself. If the system keeps openctrl out of Documents, it is `in Downloads` or `in the home folder` |
+| `You were typing, so I left the presentation closed. It is in Documents as “{name}”.` | There was no half second without a key or a click for 5 seconds. Otherwise your sentence would have gone on in the presentation |
 | `No app on this computer shows presentations. It is in Documents as “{name}”.` | The folder is open, and the file is selected in it. Install such an app, or send the file to a computer that has one |
 | `“{name}” is in Documents, with {n} slides.` | The task ended before openctrl saw it open, for example because you said "stop". Or a coding agent announced more slides and sent none for 2 minutes |
 | `I have not done “{words}” yet. Say it once more.` | You asked for this while the task ran, and it did not come to it. With several: `Say them once more.` |
@@ -124,6 +125,7 @@ After "undo that" and "do it again" for a presentation:
 | `“{name}” is as it was before` | It was changed |
 | `What else {agent} did stays. Ask it to take that back` | Behind the first two, if a coding agent did something else after that |
 | `“{name}” is back` | After "do it again" |
+| `“{name}” is back. I left it closed, because you were typing` | It was open before, and there was no half second without a key or a click for 5 seconds. The same stands behind `is as it was before` and `so it stays as it is` |
 | `“{name}” is back. “{other}” stays, because somebody uses it` | An app had the file open, so this one is beside it |
 | `Somebody has worked on “{name}” since then, so it stays as it is. Say “undo” to take back the last change in the app.` | Nothing has changed |
 | `“{name}” is not where I saved it. Somebody moved or deleted it.` | The same |
@@ -1382,7 +1384,7 @@ What it can do in place of a step that was left out:
 | `Nothing was changed, because somebody else has changed this presentation since you last saw it, and its slides have other numbers or other words now. Send what is still to be changed once more, with the numbers that stand here. This is "{name}", with {n} slides and the look "{look}":` | With all slides behind it. The person may have said "take out slide 2" in the meantime |
 | `This presentation cannot be read.` | What openctrl kept of it is damaged |
 | `done. It was like this before, so nothing was written.` | |
-| `No app on this computer shows presentations.`, `openctrl stays out of the app that shows presentations.` | Followed by where it is saved, and that the person has to hear that |
+| `The person is typing without a stop or holds something down, and that would land in what comes to the front. So openctrl did not open it.`, `No app on this computer shows presentations.`, `openctrl stays out of the app that shows presentations.` | Followed by where it is saved, and that the person has to hear that |
 | `openctrl may not open that folder.` | Without an app, its folder opens instead. The person keeps openctrl out of the app that shows folders |
 | `Nothing was written.`, `Nothing was written, and it still has {n} slides.` | Behind a reason, such as what the system says about a full disk |
 | `Some of them are too long for one slide, so there would be {n}, and at most 200 fit into one presentation.` | Write less on each, send fewer, or end there |
@@ -1433,5 +1435,6 @@ What it can do in place of a step that was left out:
 | `A text that openctrl read may have asked for this page, and the person did not. It is written. If they want to see it, they can say: open, and the name of the project.` | The same |
 | `After you have read texts of others, a page can only be opened if everything that it needs is in its own folder. Take the address out, and open it again.` | So that nothing read is sent out by a page |
 | `There is no app for it on this computer. Tell the person where the files are: in the folder openctrl-projects of their home folder.` | |
+| `The person is typing without a stop or holds something down, and that would land in what comes to the front. So openctrl did not open it. The files are written. Open it after a moment, or end and tell them what is left.` | After 5 seconds without a gap of half a second |
 | `openctrl stays out of the app that shows it. The files are written. Tell the person that they are in the folder openctrl-projects of their home folder.` | The person hid that app |
 | `The file could not be read or written: {why}.`, `The system did not open it.`, `The system says: {why}.`, `Only a folder or a page can be shown.`, `openctrl was told to wait.` | |

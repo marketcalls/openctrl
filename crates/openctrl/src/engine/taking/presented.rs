@@ -6,12 +6,27 @@ use super::{Done, ends};
 use crate::ending::Problem;
 use crate::face::Face;
 use crate::job::{Ended, Tools};
-use crate::slides::{Deed, presenter};
+use crate::slides::{Deed, Windows, presenter};
 use openctrl_core::safety::Told;
 use openctrl_core::screen::Signal;
-use openctrl_core::slides::close;
+use openctrl_core::slides::{Closed, close, may_come_up};
 use openctrl_core::task::{Hands, Outcome};
 use std::path::Path;
+
+struct OnScreen<'a, 'b> {
+    told: &'a Told,
+    hands: &'a mut Hands<'b>,
+}
+
+impl Windows for OnScreen<'_, '_> {
+    fn close(&mut self, file: &Path) -> Result<Closed, Outcome> {
+        close(file, self.told, self.hands)
+    }
+
+    fn may_come_up(&mut self) -> bool {
+        may_come_up(self.hands)
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Way {
@@ -77,10 +92,13 @@ impl Goes {
             did: false,
             entered: false,
         };
-        let mut closes = |file: &Path| close(file, told, &mut hands);
+        let mut windows = OnScreen {
+            told,
+            hands: &mut hands,
+        };
         let done = match self.way {
-            Way::Back => slides.take_back(&self.deed, &mut closes, signal),
-            Way::Again => slides.do_again(&self.deed, &mut closes, signal),
+            Way::Back => slides.take_back(&self.deed, &mut windows, signal),
+            Way::Again => slides.do_again(&self.deed, &mut windows, signal),
         };
         let mut lines = match done {
             Ok(lines) => lines.into_iter(),

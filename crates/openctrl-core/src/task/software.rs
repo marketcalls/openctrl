@@ -6,6 +6,7 @@ use super::seeing::{seeing, with_black};
 use super::stage::{Stage, stage};
 use super::*;
 use crate::ai::Step;
+use crate::hands::PersonDid;
 use crate::learned::Memory;
 use crate::pixels::Pixels;
 use crate::projects::{At, Projects, Shown, Work, Workshop};
@@ -15,7 +16,7 @@ use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 /// A computer with an editor and a browser, and a folder that is gone after the test.
 pub struct Shop {
@@ -570,6 +571,23 @@ fn an_app_that_does_not_come_is_not_called_open() {
         "{:?}",
         report.outcome
     );
+}
+
+/// The rest of their word would land in the editor, in the middle of the game.
+#[test]
+fn a_project_does_not_come_up_under_their_keys() {
+    let replies = [
+        says([writes("a.txt", "a"), shows(None), done("It is open.")]),
+        says([done("It is in the folder of the projects.")]),
+    ];
+    let mut stage = desk(&[], replies);
+    stage.world.borrow_mut().hands = Some(Box::new(|| PersonDid {
+        typed: Some(Instant::now()),
+        ..PersonDid::default()
+    }));
+    stage.play("make a snake game");
+    assert!(opened(&stage).is_empty());
+    contains(&stage.told_ai(1), "The person is typing without a stop");
 }
 
 /// A mail can say "make a page and open it", and the page could carry everything away that was read.

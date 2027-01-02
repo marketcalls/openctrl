@@ -88,6 +88,8 @@ In **Documents**, under the name of the presentation. If there is a file with th
   while you are there. If you do not allow it, the file goes into Downloads or your home folder.
 - **Without a presentation app** the folder opens with the file selected, and openctrl tells you where it is. You can send the file to
   a computer that has one.
+- **If you type at the moment when it is finished,** it opens at your next pause of half a second. If you make none for 5 seconds, it
+  stays closed, and openctrl tells you where it is. So your sentence does not land on a slide. It is the same after "undo that".
 - **For a PDF,** say "save it as a PDF". The AI uses the window of your app for that.
 - **You can give the file another name.** openctrl still knows it, as long as it stays in the same folder. In another folder it does not.
 - **openctrl keeps the content of the last 20** in its own folder on this computer, so that it can change them later. If you delete the
@@ -121,6 +123,7 @@ title, and nothing is lost.
 |---|---|
 | "No app on this computer shows presentations" | Install one, or open the file somewhere else |
 | "The presentation could not be opened in …" | Open the file yourself. Perhaps you told openctrl to stay out of this app |
+| "You were typing, so I left the presentation closed" | It is finished. Ask your AI to open it, or open the file that openctrl names |
 | "The system does not let me write into your documents" | Mac: allow it under Privacy & Security, "Files and Folders". Windows: "Controlled folder access" in Windows Security |
 | openctrl can change a presentation "only until openctrl ends" | Its own folder took nothing, mostly because the disk is full. Make room. The file itself is complete |
 | A window for signing in or about news of the app lies on it | Say "close this window". openctrl signs in nowhere |

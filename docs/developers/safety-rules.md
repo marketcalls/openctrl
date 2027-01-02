@@ -439,6 +439,10 @@ For a coding agent they differ, because its visit can last for hours and it can 
   the one in front, and `give_way` in `act.rs` brings it there before the first input. If the person types, clicks or holds something
   in openctrl's window at that moment, it waits for a gap of half a second (`until_they_pause` in `hands.rs`). Without one it is
   `Trouble::LostFocus`, and the two places above wait for their hands.
+- **A finished file opens in front of everything else:** a presentation, the folder of a project or its page. No key goes there, and
+  still the rest of their word would. So `hands_over` in `task/offscreen.rs` waits for the same gap as a step that brings a window to
+  the front (`task/back.rs`), and so does the way back of a presentation (`may_come_up`). Without one the file stays closed. Whatever
+  opens something without a step has to ask one of these two.
 - **The person works in the same window.** If they clicked or typed there since the AI last saw it, no text is written or pasted and
   nothing is sent, paid or deleted before the AI has looked again (`task/beside.rs`). Otherwise an order that they have just placed
   themselves would be placed twice.

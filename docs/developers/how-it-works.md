@@ -322,7 +322,8 @@ with a new look at the screen.
 
 `task/slides.rs` carries out `make_slides`, `change_slides` and `read_slides`, in a task and for a coding agent. It decides what is
 written and when, and a `Presenter` does it. What is true of every step beside the screen, such as the bar, the answer for the AI
-and waiting until an app is in front, stands in `task/offscreen.rs` and is shared with the files of software.
+waiting for a gap between the keys of the person before something opens, and waiting until an app is in front, stands in
+`task/offscreen.rs` and is shared with the files of software.
 
 - **The name has to stand there.** `slides/shows.rs` looks at the window in front. Only the name of the file in it counts as open. What
   is in front otherwise, the AI hears, and it has to look.

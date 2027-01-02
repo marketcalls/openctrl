@@ -426,8 +426,9 @@ asked it for, but it cannot check that. It can also start programs, and what suc
 - **You and openctrl share one screen.** If you click into another window while it works, it does not go on there. It waits until
   your hands have rested for a second and hold nothing down, and then puts the window back in front that it works in. After 5
   seconds half a second without a key or a click is enough. If there is none for another 5 seconds, it leaves your window where it
-  is, and the AI decides how to go on. It cannot take the window from you in the middle of a word either. If you answer a question
-  from another window, openctrl also brings its own back. If you begin to write again just when the window comes back, your
+  is, and the AI decides how to go on. It cannot take the window from you in the middle of a word either. What openctrl has made,
+  such as a presentation or the page of a game, waits for such a moment before it opens. Without one it stays closed, and you hear
+  where it is. If you answer a question from another window, openctrl also brings its own back. If you begin to write again just when the window comes back, your
   letters land there. So say "wait" before you write something yourself. A short command such as "press tab 10 times" and
   dictation do not bring the window back. They stop there and say so.
 - **openctrl's own windows get in its way, too.** If you cut a video in openctrl while it sends a mail for you, both need the keyboard.

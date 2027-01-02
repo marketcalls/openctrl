@@ -38,7 +38,7 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 use version::Version;
 
-pub use deed::Deed;
+pub use deed::{Deed, Windows};
 
 /// One for the whole app, because it knows what was written last.
 pub struct Slides {

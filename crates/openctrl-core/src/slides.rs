@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 pub use back::{comes_back, goes_back, surely_goes_back};
 pub use change::Change;
 pub(crate) use closing::{Apps, is_title_of};
-pub use closing::{Closed, close};
+pub use closing::{Closed, close, may_come_up};
 pub use look::Look;
 pub use saved::{where_it_is, without_ending};
 pub use slide::{

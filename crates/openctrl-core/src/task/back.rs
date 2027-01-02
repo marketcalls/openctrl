@@ -135,14 +135,27 @@ impl Run<'_, '_> {
         if self.is_late(LONGEST) {
             return Ok(Some(Fate::Late));
         }
-        self.waited = true;
-        let has_gap = self.meanwhile(WAITS.into(), |run| {
-            gap(&mut *run.worker.desktop, run.worker.signal)
-        });
+        let has_gap = self.finds_a_gap();
         if self.hold()? && self.is_corrected() {
             return Ok(Some(Fate::Corrected));
         }
         Ok((has_gap == Ok(false)).then(|| Fate::Look(format!("not done. {NO_GAP}"))))
+    }
+
+    /// The same for a file that openctrl has made and lets the system open. Whether there is a gap. An error is Stop or a pause.
+    pub(super) fn has_a_gap_for_a_file(&mut self) -> Result<bool, Trouble> {
+        match is_at_it(&mut *self.worker.desktop) {
+            false => Ok(true),
+            true if self.is_late(LONGEST) => Ok(false),
+            true => self.finds_a_gap(),
+        }
+    }
+
+    fn finds_a_gap(&mut self) -> Result<bool, Trouble> {
+        self.waited = true;
+        self.meanwhile(WAITS.into(), |run| {
+            gap(&mut *run.worker.desktop, run.worker.signal)
+        })
     }
 
     /// What came of a step.

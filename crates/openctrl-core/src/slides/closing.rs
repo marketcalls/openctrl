@@ -2,6 +2,7 @@
 //! happens to a file that it shows, and on Windows nobody else can write it as long as it is open there.
 
 use crate::action::{Action, Keys};
+use crate::hands::{gap, is_at_it};
 use crate::local::stuck;
 use crate::own_window::OwnWindow;
 use crate::safety::typing::is_for_slides;
@@ -71,6 +72,12 @@ pub fn close(file: &Path, told: &Told, hands: &mut Hands) -> Result<Closed, Outc
         }
     }
     Ok(Closed::Stays)
+}
+
+/// Before that file is opened again, which brings it to the front. Waits for the first moment between two keys or clicks of the person, as
+/// before every step that does so, and says whether there is one. Without it the file stays closed.
+pub fn may_come_up(hands: &mut Hands) -> bool {
+    !is_at_it(hands.desktop) || gap(hands.desktop, hands.signal) == Ok(true)
 }
 
 /// The apps that show presentations on this computer. Asking the system for them takes a moment, so whoever looks at many windows asks
@@ -219,6 +226,7 @@ pub(crate) fn is_title_of(title: &str, name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hands::{LONGEST, PersonDid};
     use crate::safety::Rules;
     use crate::slides::{Look as Dress, Presentation, Presenter, Slide};
     use crate::task::fake::*;
@@ -357,6 +365,22 @@ mod tests {
         let (mut stage, _) = desk(&["Water"], Closes::AtOnce);
         stage.after(1, Moment::Look, |world| world.signal.pause());
         assert_eq!(closed(&mut stage, "Water.pptx", None), Ok(Closed::Gone));
+    }
+
+    #[test]
+    fn it_comes_up_again_only_between_two_keys() {
+        let may = |types_until: Option<Duration>| {
+            let (mut stage, _) = desk(&[], Closes::AtOnce);
+            let until = types_until.map(|it| Instant::now() + it);
+            stage.world.borrow_mut().hands = Some(Box::new(move || PersonDid {
+                typed: until.map(|it| it.min(Instant::now())),
+                ..PersonDid::default()
+            }));
+            stage.hands(may_come_up)
+        };
+        assert!(may(None));
+        assert!(may(Some(LONGEST / 2)));
+        assert!(!may(Some(Duration::from_secs(3_600))));
     }
 
     #[test]
