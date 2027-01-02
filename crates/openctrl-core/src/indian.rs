@@ -745,6 +745,11 @@ pub fn stops_what_plays(text: &str) -> bool {
     everyday::stops_what_plays(text)
 }
 
+/// Whether they only want to see something, as in "आखिरी चैट दिखाओ" and "Tom ka chat dikhao".
+pub fn shows(text: &str) -> bool {
+    everyday::shows(text)
+}
+
 /// The same command as in English, if the words that say what to do are at the end: "Chrome खोलो" is "open Chrome".
 pub fn in_english(text: &str) -> Option<String> {
     let words = command(text);

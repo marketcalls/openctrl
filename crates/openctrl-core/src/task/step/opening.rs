@@ -1,55 +1,82 @@
 //! Whether a request ends with opening something: "open the last mail", "go to the basket". Whoever wanted only that is done once it is
 //! open, and no AI has to look at it once more.
 
-use crate::indian;
-use crate::safety::words_of;
-use crate::spoken::plain_words;
+mod last;
 
-/// Whether what came up behind the button of this name is what the request ends with. "Continue" on the way to a page is not.
-pub(super) fn is_the_end_of(request: &str, pressed: &str) -> bool {
+use crate::safety::words_of;
+use last::last_order;
+
+/// How sure it is that a request ends with what came up behind a button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum End {
+    Yes,
+    /// "Play the next episode" ends with it, but not if the page asks first who is watching.
+    IfNothingIsAsked,
+    No,
+}
+
+/// Whether the request ends with what came up behind the button of this name. "Continue" on the way to a page is not.
+pub(super) fn end_of(request: &str, pressed: &str) -> End {
     let order = last_order(request);
     let name = words_of(pressed);
     let is_named = !name.is_empty() && holds(&order, &name);
-    let presses = || order.iter().any(|word| PRESSES.contains(&word.as_str()));
-    if is_named && (presses() || order.len() == name.len()) {
-        return true;
-    }
-    let leads_on = is_on_the_way(pressed);
     let goes_on = || GOES_ON.iter().any(|it| order.ends_with(&words_of(it)));
-    is_new_one(&order, &name)
-        || if leads_on {
-            goes_on() || is_named && opens(&order)
-        } else {
-            opens(&order)
-        }
+    let leads_on = is_on_the_way(pressed);
+    if is_named && order.len() == 1 || is_new_one(&order, &name) || leads_on && goes_on() {
+        return End::Yes;
+    }
+    match doing(&order) {
+        Doing::Presses if is_named => End::Yes,
+        Doing::Opens if is_named || !leads_on => End::Yes,
+        Doing::MayOpen if is_named || !leads_on => End::IfNothingIsAsked,
+        Doing::Chooses if is_named => End::IfNothingIsAsked,
+        _ if is_named && order.len() == name.len() => End::IfNothingIsAsked,
+        _ if is_begun_by(&order, &name) => End::IfNothingIsAsked,
+        _ => End::No,
+    }
 }
 
-/// Whether the request ends with opening what has this title. "Open the report" does not name a dialog that is called "Open".
+/// Whether the request ends with opening what has this title, and the title says nothing else. "Open the report" names neither a dialog
+/// that is called "Open" nor one that is called "The report is damaged".
 pub(super) fn names(request: &str, title: &str) -> bool {
+    /// What a title adds to the name of the thing.
+    const AROUND: &str = "the a an and of for in to on your my this viewer preview window details";
+    const SETTINGS: &str = "settings preferences options";
     let order = last_order(request);
-    let same = |one: &str, two: &str| {
-        let settings = |it: &str| ["settings", "preferences", "options"].contains(&it);
-        one == two || settings(one) && settings(two)
+    let words = words_of(title);
+    let says_something = |it: &&String| !is_in(AROUND, it) && !it.chars().all(char::is_numeric);
+    let words: Vec<_> = words.iter().filter(says_something).collect();
+    let is_ordered = |word: &&String| {
+        let is_it = |it: &String| it == *word || is_in(SETTINGS, it) && is_in(SETTINGS, word);
+        order.iter().any(is_it)
     };
-    let title = words_of(title);
-    let mut title = title.iter().filter(|it| it.chars().count() > 2);
-    opens(&order) && title.any(|it| !is_verb(it) && order.iter().any(|word| same(word, it)))
+    let opens = matches!(doing(&order), Doing::Opens | Doing::MayOpen);
+    opens
+        && !title.contains(['?', '？', '؟'])
+        && words.iter().any(|word| !is_verb(word))
+        && words.iter().all(is_ordered)
 }
 
 /// Whether the button of this name leads to the next part of something that is not finished with it.
 pub(super) fn is_on_the_way(name: &str) -> bool {
-    const LEADS_ON: &str = "next, continue, proceed, go on, forward, skip, submit, confirm, ok, okay, agree, accept, allow, buy, book, \
-        order, checkout, check out, pay, reserve, register, sign in, sign up, log in, login, start, begin, apply, yes";
-    let name = words_of(name).join(" ");
+    const LEADS_ON: &str = "next, continue, proceed, go on, forward, skip, submit, confirm, ok, okay, agree, accept, allow, buy, \
+        purchase, book, order, place order, place the order, place your order, send request, complete, finish, checkout, check out, \
+        pay, reserve, register, sign in, sign up, log in, login, start, begin, apply, yes";
+    /// Behind "Next" they only mean another one of the same kind.
+    const ONE_OF_MANY: &str = "song track video episode photo picture image slide chapter result match month week day tab message";
+    let name = words_of(name);
+    if let [next, what, ..] = &name[..]
+        && next == "next"
+        && is_in(ONE_OF_MANY, what)
+    {
+        return false;
+    }
+    let name = name.join(" ");
     LEADS_ON
         .split(", ")
         .any(|it| name == it || name.starts_with(&format!("{it} ")))
 }
 
-const OPENS: [&str; 15] = [
-    "open", "show", "go", "switch", "view", "display", "visit", "see", "watch", "play", "return",
-    "search", "launch", "browse", "navigate",
-];
 /// Whoever says so wants the next part, and no more of it.
 const GOES_ON: [&str; 6] = [
     "go on",
@@ -59,72 +86,105 @@ const GOES_ON: [&str; 6] = [
     "next page",
     "next step",
 ];
-const PRESSES: [&str; 8] = [
-    "press", "click", "tap", "hit", "push", "choose", "select", "pick",
-];
 
-const ASKS: [&str; 8] = ["is", "are", "was", "were", "does", "did", "when", "why"];
+/// What the verb of an order is about. It stands at the beginning: "the show" and "a watch" open nothing.
+enum Doing {
+    Opens,
+    /// These have another meaning as well: "return to the list" and "switch to the yearly plan".
+    MayOpen,
+    Presses,
+    Chooses,
+    Other,
+}
+
+const OPENS: &str = "open show view display visit browse navigate search";
+const MAY_OPEN: &str = "play watch launch";
+const PRESSES: &str = "press click tap hit push";
 
 fn is_verb(word: &str) -> bool {
-    OPENS.contains(&word) || PRESSES.contains(&word)
+    [OPENS, MAY_OPEN, PRESSES]
+        .iter()
+        .any(|all| is_in(all, word))
+}
+
+fn doing(order: &[String]) -> Doing {
+    const BEFORE: &str = "can could would will you i we want wanna need to like id let lets me us just now first again help hey hi so \
+        please kindly yes no okay ok";
+    /// Somebody who says it to an AI wants to hear it, and somebody who wants to read for themselves says so.
+    const THEMSELVES: &str = "i me we us";
+    let begin = order.iter().take_while(|word| is_in(BEFORE, word)).count();
+    let (before, rest) = order.split_at(begin);
+    let Some((verb, rest)) = rest.split_first() else {
+        return Doing::Other;
+    };
+    let next = rest.first().map_or("", String::as_str);
+    let last = rest.last().map_or("", String::as_str);
+    let begins = |with: &str| rest.starts_with(&words_of(with));
+    let is_to_be_seen = match verb.as_str() {
+        "go" => is_in(
+            "to back into in inside home up down there see open online",
+            next,
+        ),
+        "see" => !is_in("if whether that to", next),
+        "look" => next == "at",
+        "have" => begins("a look at"),
+        "take" => begins("a look at") || begins("me to") || begins("us to") || begins("me back to"),
+        "read" => before.iter().any(|word| is_in(THEMSELVES, word)),
+        "bring" | "pull" => [next, last].contains(&"up"),
+        // "In the shop open the basket", but not "from the open page take the kettle"
+        "in" | "on" | "at" | "from" => rest.windows(2).any(|two| {
+            is_in("open show view display", &two[0]) && is_in("the my me a an all our", &two[1])
+        }),
+        verb => is_in(OPENS, verb),
+    };
+    match verb.as_str() {
+        _ if is_to_be_seen => Doing::Opens,
+        "switch" | "return" | "back" if is_in("to back", next) => Doing::MayOpen,
+        verb if is_in(MAY_OPEN, verb) => Doing::MayOpen,
+        verb if is_in(PRESSES, verb) => Doing::Presses,
+        "choose" | "select" | "pick" => Doing::Chooses,
+        _ => Doing::Other,
+    }
+}
+
+/// Whether the button only begins what they ordered: "Start" for the stopwatch, and "Accept" for a call.
+fn is_begun_by(order: &[String], name: &[String]) -> bool {
+    const BEGINS: [(&str, &str); 3] = [
+        ("start begin", "start begin set run record"),
+        ("accept answer", "answer accept take pick"),
+        ("join", "join enter"),
+    ];
+    let says = |all: &str| order.iter().any(|word| is_in(all, word));
+    let first = name.first();
+    first.is_some_and(|first| {
+        let mut all = BEGINS.iter();
+        all.any(|(button, wanted)| is_in(button, first) && says(wanted))
+    })
 }
 
 /// "Make a new note" for the button "New note". Whoever writes something into it orders more than that.
 fn is_new_one(order: &[String], name: &[String]) -> bool {
-    const AROUND: [&str; 11] = [
-        "can", "you", "make", "create", "start", "begin", "give", "me", "a", "the", "please",
-    ];
-    let wanted = order.iter().filter(|word| !AROUND.contains(&word.as_str()));
+    const AROUND: &str = "can you make create start begin give me a the please";
+    let wanted = order.iter().filter(|word| !is_in(AROUND, word));
     name.first().is_some_and(|word| word == "new") && wanted.eq(name)
-}
-
-/// "Is the shop open" opens nothing, and "go on" does not say where to.
-fn opens(order: &[String]) -> bool {
-    const MORE: [&str; 3] = ["take me to", "bring up", "pull up"];
-    let is_question = order.first().is_some_and(|it| ASKS.contains(&it.as_str()));
-    let goes = order.windows(2).any(|two| {
-        OPENS.contains(&two[0].as_str())
-            && !(two[0] == "go" && ["on", "ahead"].contains(&two[1].as_str()))
-    });
-    let says = |more: &&str| holds(order, &words_of(more));
-    !is_question && (goes || MORE.iter().any(says))
 }
 
 fn holds(order: &[String], part: &[String]) -> bool {
     order.windows(part.len().max(1)).any(|words| words == part)
 }
 
-/// What they want last, without "please" and "for me". In an Indian language that nobody translated, the verb stands at the end.
-fn last_order(request: &str) -> Vec<String> {
-    const POLITE: [&str; 12] = [
-        "please", "thanks", "thank", "you", "now", "for", "me", "ok", "okay", "quickly", "then",
-        "so",
-    ];
-    // That one would turn "is the shop open" into an order.
-    let asks = plain_words(request)
-        .first()
-        .is_some_and(|it| ASKS.contains(&it.as_str()));
-    let english = indian::in_english(request).filter(|_| !asks);
-    let request = english.as_deref().unwrap_or(request);
-    // A point in the middle of a word belongs to an address.
-    let request = request.replace(". ", "\n");
-    let sentences = request.split([',', ';', '!', '?', '\n']);
-    let orders = sentences.flat_map(|sentence| {
-        let words = plain_words(sentence);
-        let parts = words.split(|word| ["and", "then"].contains(&word.as_str()));
-        parts.map(<[String]>::to_vec).collect::<Vec<_>>()
-    });
-    let is_polite = |word: &String| POLITE.contains(&word.as_str());
-    let mut orders = orders.filter(|order| !order.iter().all(is_polite));
-    let last = orders.next_back().unwrap_or_default();
-    let begin = last.iter().take_while(|word| is_polite(word)).count();
-    let end = last.iter().rposition(|word| !is_polite(word));
-    last[begin..end.map_or(begin, |end| end + 1)].to_vec()
+/// Whether the word is one of these, which have a space between them.
+fn is_in(all: &str, word: &str) -> bool {
+    all.split_whitespace().any(|it| it == word)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn is_the_end_of(request: &str, pressed: &str) -> bool {
+        end_of(request, pressed) == End::Yes
+    }
 
     #[test]
     fn a_request_that_ends_with_opening_something_is_known() {
@@ -145,6 +205,12 @@ mod tests {
             ("settings kholo", "Settings"),
             ("सेटिंग्स खोलो", "Settings"),
             ("take me to the checkout", "Checkout"),
+            ("continue", "Continue"),
+            ("could you please open the last mail", "Kim: lunch"),
+            ("in the shop, open my orders", "Orders"),
+            ("in the shop open the basket", "Basket"),
+            ("have a look at the basket", "Basket"),
+            ("bring the basket up", "Basket"),
         ] {
             assert!(is_the_end_of(request, pressed), "{request}: {pressed}");
         }
@@ -158,9 +224,45 @@ mod tests {
             ("make a new note about the kettle", "New note"),
             ("write to Kim that I am late", "New message"),
             ("", "Settings"),
+            ("go for the yearly plan", "Yearly plan"),
+            ("read me the last mail", "Kim: lunch"),
+            ("see whether Tom has written", "Tom"),
+            ("where is my order", "Orders"),
+            ("open the chat with Tom and say hello", "Tom"),
+            ("open the chat with Tom and I want to say hello", "Tom"),
+            ("book a table", "Book a table"),
+            ("from the open page take the kettle", "Kettle"),
+            ("get the order picked up", "Orders"),
+            ("go through the checkout", "Checkout"),
         ] {
             assert!(!is_the_end_of(request, pressed), "{request}: {pressed}");
         }
+    }
+
+    /// Each of these can end with the press, or the page can ask for more.
+    #[test]
+    fn what_can_mean_something_else_depends_on_the_page() {
+        for (request, pressed) in [
+            ("play the next episode", "Episode 5"),
+            ("switch to the yearly plan", "Yearly plan"),
+            ("return to the list", "All orders"),
+            ("choose the yearly plan", "Yearly plan"),
+            ("book a table", "Book a table"),
+            ("start the stopwatch", "Start"),
+            ("pick up the call", "Accept"),
+        ] {
+            let end = end_of(request, pressed);
+            assert_eq!(end, End::IfNothingIsAsked, "{request}: {pressed}");
+        }
+    }
+
+    #[test]
+    fn another_song_is_no_way_to_something_else() {
+        assert!(
+            is_on_the_way("Next") && is_on_the_way("Next step") && is_on_the_way("Next: extras")
+        );
+        assert!(!is_on_the_way("Next song") && !is_on_the_way("Next photo"));
+        assert!(is_on_the_way("Place order") && is_on_the_way("Complete booking"));
     }
 
     #[test]
@@ -171,5 +273,8 @@ mod tests {
         assert!(!names("print the report", "Print"));
         assert!(!names("open the report", "Name is taken"));
         assert!(!names("open the report", ""));
+        assert!(names("open the last photo", "Photo viewer"));
+        assert!(!names("open the report", "No report"));
+        assert!(!names("open the report", "Open the report?"));
     }
 }

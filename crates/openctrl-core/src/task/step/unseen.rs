@@ -7,11 +7,14 @@
 mod wants;
 
 use super::fields::address_of;
-use super::opening::{is_on_the_way, is_the_end_of, names};
+use super::opening::{End, end_of, is_on_the_way, names};
 use super::*;
-use crate::screen::WindowId;
+use crate::screen::{Window, WindowId};
 use crate::task::page::Seen;
-use wants::{asks_for_a_password, asks_in_the_page, is_only_renamed, is_over, usable};
+use wants::{
+    asks_for_a_password, has_new_choice, is_only_renamed, is_over, is_sent, new_dialogs, usable,
+    wants_more,
+};
 
 /// What a step pressed, by name. A wait behind it belongs to it, because a page can come late.
 #[derive(Clone, Default)]
@@ -77,14 +80,43 @@ impl Run<'_, '_> {
         let sent = finishes || goes_on(action, &self.shown.look);
         let opened = self.opened_unseen(action, seen);
         match settled {
-            Settled::StillMoving if finishes => Some(STILL_LOADING),
+            Settled::StillMoving if finishes || self.is_on_the_way_to_more(&seen.look) => {
+                Some(STILL_LOADING)
+            }
             _ if sent && self.form_stays(action, &seen.look) => Some(FORM_STAYS),
-            _ if sent && asks_in_the_page(&self.memory.newest.look, &seen.look) => Some(ASKS_NOW),
+            _ if self.asks_in_the_page(sent, &seen.look) => Some(ASKS_NOW),
             _ if opened => Some(NOT_SEEN_YET),
             _ if sent => None,
             // Only a page that is known again is no reason any more.
             _ => (self.memory.unfinished)
                 .filter(|why| *why != NOT_SEEN_YET || !self.is_back(&seen.look)),
+        }
+    }
+
+    /// Whether the last button only leads to the next part, and the request does not end with that.
+    fn is_on_the_way_to_more(&self, now: &Look) -> bool {
+        let pressed = self.memory.pressed.as_ref();
+        pressed.is_some_and(|it| is_on_the_way(&it.name) && !self.is_ordered(it, now))
+    }
+
+    /// Whether what came up is all that the request ends with.
+    fn is_ordered(&self, pressed: &Pressed, now: &Look) -> bool {
+        let before = &self.memory.newest.look;
+        match end_of(self.memory.request(), &pressed.name) {
+            End::Yes => true,
+            End::IfNothingIsAsked => !wants_more(before, now),
+            End::No => is_sent(&pressed.name, before, now),
+        }
+    }
+
+    /// Many pages ask "Delete it?" in the page itself, so no other window opens. Behind a button that sends nothing, it can also be what
+    /// somebody wanted to see.
+    fn asks_in_the_page(&self, sent: bool, now: &Look) -> bool {
+        let asked = new_dialogs(&self.memory.newest.look, now);
+        let is_ordered = |title: &String| names(self.memory.request(), title);
+        match sent {
+            true => !asked.is_empty(),
+            false => self.memory.pressed.is_some() && !asked.iter().all(is_ordered),
         }
     }
 
@@ -107,18 +139,21 @@ impl Run<'_, '_> {
         };
         let (before, now) = (&self.memory.newest.look, &seen.look);
         let is_new = is_another_window(before, now) || is_another_page(pressed, before, now);
-        if !is_new || self.is_back(now) || only_closes(&pressed.name) || is_over(now) {
+        if !is_new || self.is_back(now) || only_closes(&pressed.name) {
             return false;
         }
-        asks_for_a_password(before, now) || !is_the_end_of(self.memory.request(), &pressed.name)
+        let is_over = || is_over(&pressed.name, before, now) || self.is_ordered(pressed, now);
+        asks_for_a_password(before, now) || !is_over()
     }
 
     /// Whether the last step opened a dialog that the request ends with, such as "open the options".
-    pub(in crate::task) fn is_dialog_ordered(&self, title: &str) -> bool {
+    pub(in crate::task) fn is_dialog_ordered(&self, dialog: &Window) -> bool {
         let pressed = self.memory.pressed.as_ref();
+        // Some dialogs are called "Files settings", with the name of the app.
+        let title = dialog.title.replacen(&dialog.app.name, "", 1);
         !asks_for_a_password(&self.shown.look, &self.memory.newest.look)
             && pressed.is_some_and(|it| !is_on_the_way(&it.name))
-            && names(self.memory.request(), title)
+            && names(self.memory.request(), &title)
     }
 }
 
@@ -173,6 +208,7 @@ fn is_another_page(pressed: &Pressed, before: &Look, now: &Look) -> bool {
     let has_new = can.iter().any(|it| !could.contains(it));
     let has_lost = could.iter().any(|it| !can.contains(it));
     let goes_on = is_on_the_way(&pressed.name);
+    let is_renamed = || is_only_renamed(&pressed.name, before, now);
     let is_moved = old.place().zip(new.place()).map(|(from, to)| {
         // From a mail back to the list that it stands in
         let is_back = from
@@ -181,10 +217,11 @@ fn is_another_page(pressed: &Pressed, before: &Look, now: &Look) -> bool {
         from != to && !is_back
     });
     match is_moved {
-        Some(true) => has_new,
-        _ if goes_on => has_new && !is_only_renamed(before, now),
+        // While it loads, it has nothing yet that is new.
+        Some(true) => has_new || goes_on || has_new_choice(before, now),
+        _ if goes_on => has_new && !is_renamed() || has_new_choice(before, now),
         Some(false) if old.place() != new.place() => false,
-        _ => !new.has_title_of(&old) && has_new && has_lost,
+        _ => !new.has_title_of(&old) && has_new && has_lost && !is_renamed(),
     }
 }
 

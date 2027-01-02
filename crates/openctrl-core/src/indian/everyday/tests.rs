@@ -327,3 +327,27 @@ fn no_order_waits_for_a_do_that_is_gone() {
         }
     }
 }
+
+#[test]
+fn whoever_wants_to_see_something_says_so_at_the_end() {
+    for text in [
+        "Tom ka chat dikhao",
+        "आखिरी चैट दिखाओ",
+        "आखिरी चैट दिखा दो",
+        "டாம் சாட்டை காட்டு",
+        "Tom chat-a kaattu",
+        "settings show karo",
+    ] {
+        assert!(super::shows(text), "{text}");
+    }
+    for text in [
+        "dikhao",
+        "Tom ka chat mat dikhao",
+        "kya tum chat dikhao ge aur likho",
+        "watch the show",
+        "show the chat",
+        "",
+    ] {
+        assert!(!super::shows(text), "{text}");
+    }
+}

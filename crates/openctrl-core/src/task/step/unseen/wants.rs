@@ -28,39 +28,140 @@ fn can_be_used(control: &Control) -> bool {
     )
 }
 
-/// "Continue" becomes "Pause" in a player, and everything else stays as it is.
-pub(super) fn is_only_renamed(before: &Look, now: &Look) -> bool {
-    let (could, can) = (usable(before), usable(now));
-    let new = can.iter().filter(|it| !could.contains(it)).count();
-    let lost = could.iter().filter(|it| !can.contains(it)).count();
-    could.len() == can.len() && could.len() > 1 && new == 1 && lost == 1
+/// What somebody can choose, tick or fill in, also in a row: an offer often has one of its own. Without what every list and every chat
+/// has, whether somebody needs it or not.
+fn choices(look: &Look) -> Vec<(Role, &str)> {
+    let is_choice = |it: &&Control| {
+        let words = words_of(&it.name);
+        let says = |all: &[&str]| words.iter().any(|word| all.contains(&word.as_str()));
+        match it.role {
+            Role::PasswordField => true,
+            Role::CheckBox | Role::RadioButton => words.first().is_none_or(|it| it != "select"),
+            Role::PopUpButton => !says(&["sort", "filter"]),
+            Role::TextField | Role::TextArea => !says(&[
+                "search", "find", "filter", "message", "reply", "chat", "comment",
+            ]),
+            _ => false,
+        }
+    };
+    let all = look.controls.iter().filter(|it| it.enabled);
+    all.filter(is_choice)
+        .map(|it| (it.role, it.name.as_str()))
+        .collect()
 }
 
-/// Many pages ask "Delete it?" in the page itself, so no other window opens.
-pub(super) fn asks_in_the_page(before: &Look, now: &Look) -> bool {
-    let questions = |look: &Look| -> Vec<String> {
+pub(super) fn has_new_choice(before: &Look, now: &Look) -> bool {
+    is_any_new(&choices(before), &choices(now))
+}
+
+fn is_any_new<T: PartialEq>(before: &[T], now: &[T]) -> bool {
+    now.iter().any(|it| !before.contains(it))
+}
+
+/// What the page says by itself, without what stands in its lists.
+fn texts(look: &Look) -> impl Iterator<Item = &str> {
+    let can_say = |it: &&Control| matches!(it.role, Role::Text | Role::Heading | Role::Group);
+    let all = look.controls.iter().filter(can_say);
+    all.filter(|it| it.row.is_none() && !it.in_list)
+        .map(|it| it.name.as_str())
+}
+
+/// Whether the page wants something that it did not want before: a choice, an answer, or a press that leads on.
+pub(super) fn wants_more(before: &Look, now: &Look) -> bool {
+    let questions = |look| -> Vec<&str> { texts(look).filter(|it| is_question(it)).collect() };
+    let ways_on = |look| -> Vec<&str> {
+        let names = usable(look).into_iter().map(|(_, name)| name);
+        names.filter(|it| is_on_the_way(it)).collect()
+    };
+    has_new_choice(before, now)
+        || is_any_new(&questions(before), &questions(now))
+        || is_any_new(&ways_on(before), &ways_on(now))
+}
+
+fn is_question(text: &str) -> bool {
+    text.contains(['?', '？', '؟'])
+}
+
+/// "Continue" becomes "Pause" in a player, and everything else stays as it is. A button that becomes "Confirm" wants something.
+pub(super) fn is_only_renamed(pressed: &str, before: &Look, now: &Look) -> bool {
+    let (could, can) = (usable(before), usable(now));
+    let new: Vec<_> = can.iter().filter(|it| !could.contains(it)).collect();
+    let lost: Vec<_> = could.iter().filter(|it| !can.contains(it)).collect();
+    let ([(_, new)], [(_, lost)]) = (&new[..], &lost[..]) else {
+        return false;
+    };
+    // A key has no name.
+    let is_it = pressed.is_empty() || *lost == pressed;
+    could.len() == can.len() && could.len() > 1 && is_it && !is_on_the_way(new)
+}
+
+/// The dialogs in the page that were not there before, by name.
+pub(super) fn new_dialogs(before: &Look, now: &Look) -> Vec<String> {
+    let dialogs = |look: &Look| -> Vec<String> {
         let all = look.controls.iter();
         let all = all.filter(|it| it.role == Role::Dialog && !it.name.trim().is_empty());
         all.map(|it| it.name.clone()).collect()
     };
-    let known = questions(before);
-    questions(now).iter().any(|it| !known.contains(it))
+    let known = dialogs(before);
+    let mut all = dialogs(now);
+    all.retain(|it| !known.contains(it));
+    all
 }
 
-/// "Thank you, your table is booked", and nothing there that leads on.
-pub(super) fn is_over(now: &Look) -> bool {
+/// "Thank you, your table is booked", and nothing there that is left to do. Shops say "thank you" on every page, so what else the page
+/// holds decides: in doubt, somebody looks at it.
+pub(super) fn is_over(pressed: &str, before: &Look, now: &Look) -> bool {
     const SAYS: &str = "thank you, thanks for, confirmed, is booked, was booked, successfully, order number, booking number";
-    const NOT_YET: &str = "not, isnt, yet, until, once, before, if, when, could, wasnt";
-    let holds = |text: &str, list: &str| {
-        let mut list = list.split(", ");
-        list.any(|it| text.contains(&format!(" {it} ")))
+    const NOT_YET: &str = "not, isnt, yet, until, once, before, if, when, could, wasnt, after, to be, choose, how to, almost, \
+        will be confirmed, will be booked";
+    let says = |text: &str| {
+        let words = format!(" {} ", words_of(text).join(" "));
+        holds(&words, SAYS) && !holds(&words, NOT_YET) && !is_question(text)
     };
-    let says = |it: &Control| {
-        let text = format!(" {} ", words_of(&it.name).join(" "));
-        let can_say = matches!(it.role, Role::Text | Role::Heading | Role::Group);
-        can_say && holds(&text, SAYS) && !holds(&text, NOT_YET)
+    let known = usable(before);
+    let is_harmless = |(_, name): &(Role, &str)| {
+        let was_there = known.iter().any(|(_, it)| it == name);
+        leads_out(name) || was_there && *name != pressed && !is_on_the_way(name)
     };
-    now.controls.iter().any(says) && !usable(now).iter().any(|(_, name)| is_on_the_way(name))
+    texts(now).any(says) && choices(now).is_empty() && usable(now).iter().all(is_harmless)
+}
+
+/// Whether one of them stands in the text, which has a space around every word.
+fn holds(text: &str, list: &str) -> bool {
+    let mut list = list.split(", ");
+    list.any(|it| text.contains(&format!(" {it} ")))
+}
+
+/// What a page offers to somebody who is done with it.
+fn leads_out(name: &str) -> bool {
+    const OUT: &str = "home, back, close, print, download, save as, share, menu, search, help, contact, about, privacy, terms, \
+        imprint, account, my, orders, your orders, bookings, your bookings, view order, view your, view my, see your, see my, track, \
+        receipt, invoice, add to calendar, go to, return to, continue shopping, keep shopping, sign out, log out";
+    let name = format!("{} ", words_of(name).join(" "));
+    OUT.split(", ")
+        .any(|it| name.starts_with(&format!("{it} ")))
+}
+
+/// Behind "Send" and "Post": what was written is gone, and the page neither wants anything nor says that something went wrong.
+pub(super) fn is_sent(pressed: &str, before: &Look, now: &Look) -> bool {
+    const WRONG: &str = "not, cannot, cant, couldnt, error, failed, wrong, missing, invalid, required, again, unable";
+    let sends = words_of(pressed)
+        .first()
+        .is_some_and(|it| ["send", "post", "publish", "reply"].contains(&it.as_str()));
+    let fields = |look: &Look| -> Vec<String> {
+        let is_field = |it: &&Control| matches!(it.role, Role::TextField | Role::TextArea);
+        let all = look.controls.iter().filter(is_field);
+        all.map(|it| it.name.clone()).collect()
+    };
+    let (wrote, writes) = (fields(before), fields(now));
+    let is_wrong = |text: &str| holds(&format!(" {} ", words_of(text).join(" ")), WRONG);
+    let all = usable(now).into_iter().map(|(_, name)| name);
+    let went_wrong = texts(now).chain(all).any(is_wrong);
+    sends
+        && !wrote.is_empty()
+        && !wrote.iter().any(|it| writes.contains(it))
+        && !went_wrong
+        && !wants_more(before, now)
 }
 
 /// Whatever the request says, this is not the end of it.

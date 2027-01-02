@@ -10,6 +10,7 @@ mod words;
 #[cfg(test)]
 mod tests;
 
+use super::orders::NOT;
 use super::{
     AT_THE_END, CLOSE, CLOSED, DO, DOING, ENGLISH_CLOSE, ENGLISH_OPEN, ENOUGH, GO, LEADS, OPEN,
     POLITE, SCREENSHOT, STOP, TAKE, THIS, asks_whether, ends_with_please, is, without_do,
@@ -474,6 +475,20 @@ pub(crate) fn stops_what_plays(text: &str) -> bool {
     };
     let words: Vec<_> = said.iter().map(String::as_str).collect();
     order(&words) == Some(plays(Playing::Stops)) || fits("[this] video closed|close|off do", &words)
+}
+
+/// Whether the last verb is "show", whatever they want to see. In all of these languages it stands at the end.
+pub(super) fn shows(text: &str) -> bool {
+    let words = split(text);
+    let said = |word: &String| FORMS.get(word).copied();
+    let verb = words
+        .iter()
+        .rposition(|word| !matches!(said(word), Some(("do" | "", _))));
+    verb.is_some_and(|at| {
+        let is_indian = words[at..].iter().filter_map(said).any(|(_, it)| it);
+        let is_refused = words.iter().any(|word| is(NOT, word));
+        at > 0 && said(&words[at]).is_some_and(|(it, _)| it == "show") && is_indian && !is_refused
+    })
 }
 
 /// What is not needed for the meaning goes, one after the other: "a little", and then "again".

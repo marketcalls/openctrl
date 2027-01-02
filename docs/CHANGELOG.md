@@ -90,7 +90,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   app is not measured yet.
 - **Nothing is done before the AI has seen the next page.** An AI could press "Continue" and say "done" in one breath, and never saw that
   the next page had extras chosen already. Now it has to look at a page, a window or a question that came up. Whoever only says "open the
-  settings" or "open the last mail" does not wait longer for that. Tried with made-up pages, not yet in real apps or on Windows.
+  settings", "pause the song" or "answer the call" does not wait longer for that. In languages other than English and the Indian ones,
+  "open the settings" can cost one more round with the AI. Tried with made-up pages, not yet in real apps or on Windows.
 - **What is not there is not replaced by something similar.** If there is no lamp in the kitchen, the AI is told not to
   switch off the one in the living room instead, and to say that there is none. If it tries it all the same, openctrl leaves that
   switch alone, and also a button that deletes or sends and that belongs to another person or file than you named. Nobody is asked

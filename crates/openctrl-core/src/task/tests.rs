@@ -1403,8 +1403,8 @@ fn a_question_in_the_page_comes_before_done() {
     contains(&told, "Replace the old one?");
     assert_eq!(play("Save", false, false).0, 1);
     assert_eq!(play("Save", true, true).0, 1);
-    // A panel that somebody only wanted to see
-    assert_eq!(play("Options", true, false).0, 1);
+    // Whatever the button is called that brought it up
+    assert_eq!(play("Options", true, false).0, 2);
 }
 
 /// Then it can stand next to it.

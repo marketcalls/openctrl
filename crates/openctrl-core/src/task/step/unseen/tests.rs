@@ -1,3 +1,6 @@
+mod doubts;
+mod everyday;
+
 use super::Page;
 use crate::action::Action;
 use crate::ai::Step;
