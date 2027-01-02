@@ -13,18 +13,20 @@ use std::mem::ManuallyDrop;
 use std::path::Path;
 use std::time::Duration;
 use windows::Win32::Media::MediaFoundation::{
-    AACMFTEncoder, CMSH264EncoderMFT, CODECAPI_AVEncMPVGOPSize, CODECAPI_AVEncVideoForceKeyFrame,
-    ICodecAPI, IMFMediaBuffer, IMFMediaType, IMFSample, IMFTransform, MF_E_NOTACCEPTING,
-    MF_E_TRANSFORM_NEED_MORE_INPUT, MF_MT_AUDIO_AVG_BYTES_PER_SECOND, MF_MT_AUDIO_BITS_PER_SAMPLE,
-    MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE,
-    MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MPEG_SEQUENCE_HEADER, MF_MT_MPEG2_PROFILE,
+    AACMFTEncoder, CMSH264EncoderMFT, CODECAPI_AVEncMPVDefaultBPictureCount,
+    CODECAPI_AVEncMPVGOPSize, CODECAPI_AVEncVideoForceKeyFrame, ICodecAPI, IMFMediaBuffer,
+    IMFMediaType, IMFSample, IMFTransform, MF_E_NOTACCEPTING, MF_E_TRANSFORM_NEED_MORE_INPUT,
+    MF_MT_AUDIO_AVG_BYTES_PER_SECOND, MF_MT_AUDIO_BITS_PER_SAMPLE, MF_MT_AUDIO_NUM_CHANNELS,
+    MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE,
+    MF_MT_INTERLACE_MODE, MF_MT_MPEG_SEQUENCE_HEADER, MF_MT_MPEG2_PROFILE,
     MF_MT_PIXEL_ASPECT_RATIO, MF_MT_TRANSFER_FUNCTION, MF_MT_VIDEO_NOMINAL_RANGE,
     MF_MT_VIDEO_PRIMARIES, MF_MT_YUV_MATRIX, MFAudioFormat_AAC, MFAudioFormat_PCM,
     MFMediaType_Audio, MFMediaType_Video, MFNominalRange_16_235, MFT_MESSAGE_COMMAND_DRAIN,
     MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, MFT_MESSAGE_NOTIFY_END_OF_STREAM,
     MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_OUTPUT_DATA_BUFFER, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES,
     MFVideoFormat_H264, MFVideoFormat_NV12, MFVideoInterlace_Progressive, MFVideoPrimaries_BT709,
-    MFVideoTransFunc_709, MFVideoTransferMatrix_BT709, eAVEncH264VProfile_High,
+    MFVideoTransFunc_709, MFVideoTransferMatrix_BT709, eAVEncH264VProfile, eAVEncH264VProfile_Base,
+    eAVEncH264VProfile_High,
 };
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Variant::VARIANT;
@@ -219,9 +221,46 @@ impl Track {
 
 fn picture_encoder(
     media: &Media,
-    (width, height): (u32, u32),
+    size: (u32, u32),
     rate: u32,
 ) -> Result<(Transform, Option<ICodecAPI>), Trouble> {
+    let encoder = create(&CMSH264EncoderMFT)?;
+    let settings = encoder.cast::<ICodecAPI>().ok();
+    // Both have to be known before it starts.
+    let profile = match looks_never_ahead(settings.as_ref()) {
+        true => eAVEncH264VProfile_High,
+        // It makes larger files, and has no pictures that wait for a later one.
+        false => eAVEncH264VProfile_Base,
+    };
+    let pictures = rate * KEYS.as_secs() as u32;
+    set(settings.as_ref(), &CODECAPI_AVEncMPVGOPSize, pictures);
+    let encoder = start_pictures(media, encoder, size, rate, profile)?;
+    Ok((encoder, settings))
+}
+
+/// By itself the encoder keeps every second picture back until it has the next one. Then they come in another order than they are
+/// seen, and each of them with a time that is one picture too late, so every cut would be at a wrong picture. The documentation says
+/// that it does not do that by itself, and Windows Server 2022 and 2025 do it. So it is told, and asked whether it has heard it.
+fn looks_never_ahead(settings: Option<&ICodecAPI>) -> bool {
+    let key = &CODECAPI_AVEncMPVDefaultBPictureCount;
+    settings.is_some_and(|it| {
+        // SAFETY: a name and a number of the system.
+        unsafe {
+            it.SetValue(key, &VARIANT::from(0_u32)).is_ok()
+                && it
+                    .GetValue(key)
+                    .is_ok_and(|now| u32::try_from(&now) == Ok(0))
+        }
+    })
+}
+
+fn start_pictures(
+    media: &Media,
+    encoder: IMFTransform,
+    (width, height): (u32, u32),
+    rate: u32,
+    profile: eAVEncH264VProfile,
+) -> Result<Transform, Trouble> {
     let kind = |minor: GUID| {
         let kind = media.kind(MFMediaType_Video, minor)?;
         put_two(&kind, &MF_MT_FRAME_SIZE, width, height)?;
@@ -241,17 +280,8 @@ fn picture_encoder(
     let output = kind(MFVideoFormat_H264)?;
     let bits = shape::bits_a_second(width, height, rate);
     put(&output, &MF_MT_AVG_BITRATE, bits)?;
-    put(
-        &output,
-        &MF_MT_MPEG2_PROFILE,
-        eAVEncH264VProfile_High.0 as u32,
-    )?;
-    let encoder = create(&CMSH264EncoderMFT)?;
-    let settings = encoder.cast::<ICodecAPI>().ok();
-    let pictures = rate * KEYS.as_secs() as u32;
-    set(settings.as_ref(), &CODECAPI_AVEncMPVGOPSize, pictures);
-    let input = kind(MFVideoFormat_NV12)?;
-    Ok((Transform::start(media, encoder, &input, &output)?, settings))
+    put(&output, &MF_MT_MPEG2_PROFILE, profile.0 as u32)?;
+    Transform::start(media, encoder, &kind(MFVideoFormat_NV12)?, &output)
 }
 
 fn create(name: &GUID) -> Result<IMFTransform, Trouble> {
@@ -405,5 +435,47 @@ impl Transform {
                 }))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::video::tests::{SIZE, not_tried, numbered};
+
+    /// A recording has uneven times, because a picture comes when something changes.
+    const TIMES: [u64; 10] = [0, 83, 149, 232, 316, 406, 502, 589, 674, 754];
+
+    fn times_out_of(media: &Media, encoder: &Transform) -> Vec<Duration> {
+        let mut done = Vec::new();
+        for (index, time) in (0..).zip(TIMES) {
+            let picture = numbered(index, SIZE);
+            let content = colors::from_bgra(&picture.pixels, SIZE.0 as usize);
+            let content = media.buffer(&content).unwrap();
+            let (time, length) = (Duration::from_millis(time), Duration::from_millis(33));
+            let sample = media.sample(&content, time, length).unwrap();
+            done.extend(encoder.push(&sample).unwrap());
+        }
+        done.extend(encoder.finish().unwrap());
+        done.into_iter().map(|it| it.time).collect()
+    }
+
+    #[test]
+    fn pictures_come_out_in_their_order_and_at_their_times() {
+        let wanted = TIMES.map(Duration::from_millis);
+        let media = match Media::start() {
+            Err(Trouble::Missing) => return not_tried(),
+            media => media.unwrap(),
+        };
+        let encoder = match picture_encoder(&media, SIZE, 30) {
+            Err(Trouble::Missing) => return not_tried(),
+            encoder => encoder.unwrap().0,
+        };
+        assert_eq!(times_out_of(&media, &encoder), wanted);
+        // One that cannot be told to look at no later picture, as if it had not heard it.
+        assert!(!looks_never_ahead(None));
+        let deaf = create(&CMSH264EncoderMFT).unwrap();
+        let deaf = start_pictures(&media, deaf, SIZE, 30, eAVEncH264VProfile_Base).unwrap();
+        assert_eq!(times_out_of(&media, &deaf), wanted);
     }
 }
