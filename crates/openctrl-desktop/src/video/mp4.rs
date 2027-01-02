@@ -111,7 +111,8 @@ impl<W: Write + Seek> Mp4<W> {
         }
     }
 
-    /// A picture as the encoder gives it, with start codes. All of them come in the order of their times.
+    /// A picture as the encoder gives it, with start codes. They come in the order in which they are seen, and another order is an error:
+    /// then nobody here knows when each of them is seen.
     pub fn add_picture(&mut self, time: Duration, data: &[u8]) -> Result<(), Trouble> {
         let unit = units::sorted(data);
         self.set(unit.sets);
@@ -123,8 +124,12 @@ impl<W: Write + Seek> Mp4<W> {
         let time = (time.as_nanos() * parts + 500_000_000) / 1_000_000_000;
         let time = if is_first { 0 } else { time as u64 };
         let track = &self.tracks[0];
-        let earliest = track.waiting.last().map_or(track.start, |it| it.time + 1);
-        let time = time.max(earliest);
+        let last = track.waiting.last().map(|it| it.time);
+        if last.is_some_and(|last| time < last) {
+            return Err(Trouble::Broken(NOT_IN_ORDER.into()));
+        }
+        // Two at the same moment are so close together only because times are rounded.
+        let time = time.max(last.map_or(track.start, |it| it + 1));
         if time - track.start >= PIECE && !track.waiting.is_empty() {
             self.write_piece(time)?;
         }
@@ -216,6 +221,7 @@ impl<W: Write + Seek> Mp4<W> {
 }
 
 const NO_SETS: &str = "the encoder does not say how its pictures are to be read";
+const NOT_IN_ORDER: &str = "the encoder gives its pictures in another order than they are seen";
 
 /// A picture is seen until the next one, and a packet of sound always has the same length.
 fn lengths(packets: &[Packet], same: Option<u64>, end: u64) -> impl Iterator<Item = Written> {

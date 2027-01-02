@@ -105,7 +105,7 @@ fn times_that_make_no_sense_do_not_break_the_file() {
     out.add_picture(millis(0), &unit(false, 9)).unwrap();
     out.add_picture(millis(0), &[]).unwrap();
     assert!(written(&out).is_empty());
-    for time in [500, 500, 100, 700, 9_000, 8_000] {
+    for time in [500, 500, 700, 9_000, 9_000] {
         out.add_picture(millis(time), &unit(true, 9)).unwrap();
     }
     out.finish(Duration::ZERO).unwrap();
@@ -117,6 +117,18 @@ fn times_that_make_no_sense_do_not_break_the_file() {
     let pairs = lengths[2..].as_chunks::<2>().0.iter();
     let length: u32 = pairs.map(|it| it[0] * it[1]).sum();
     assert_eq!(length, 810_002);
+}
+
+/// An encoder can keep a picture back until it has a later one. What it says about the times is then wrong here, and a video with
+/// wrong times would hide something at the wrong moment. Nobody would notice, so it ends.
+#[test]
+fn a_picture_that_comes_after_a_later_one_is_an_error() {
+    let mut out = Mp4::new(Cursor::new(Vec::new()), (64, 64), &[], 0);
+    for time in [0, 67] {
+        out.add_picture(millis(time), &unit(time == 0, 9)).unwrap();
+    }
+    let result = out.add_picture(millis(33), &unit(false, 9));
+    assert!(matches!(result, Err(Trouble::Broken(_))), "{result:?}");
 }
 
 #[test]
