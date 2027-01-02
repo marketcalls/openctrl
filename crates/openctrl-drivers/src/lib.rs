@@ -7,6 +7,7 @@ use tracing::level_filters::STATIC_MAX_LEVEL;
 
 mod bill;
 mod connection;
+mod decisions;
 mod level;
 mod list;
 mod listed;
@@ -25,6 +26,7 @@ mod trouble;
 const _: () = assert!(STATIC_MAX_LEVEL.into_level().is_none());
 
 pub use connection::Connection;
+pub use decisions::DecisionService;
 pub use listed::{find_services, more_services};
 pub use offers::Offer;
 pub use own_agent::{AgentKind, NotReady, OwnAgent};
