@@ -567,7 +567,7 @@ scroll().on("https://secure.bank.example.com/login"),
 
 ### A word on a button
 
-Add it to `WORDS` in `safety/meaning.rs`, under the right `Kind`. A `^` in front counts only where an order can begin, a `=` only
+Add it to `WORDS` in `safety/meaning/words.rs`, under the right `Kind`. A `^` in front counts only where an order can begin, a `=` only
 as the whole name. Without a sign it counts anywhere in the name.
 
 ```rust
