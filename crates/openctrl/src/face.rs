@@ -128,6 +128,11 @@ pub fn face(show: Show, signal: &Signal, patience: Duration) -> (Face, Buttons) 
 }
 
 impl Buttons {
+    /// The one that the task looks at.
+    pub fn signal(&self) -> Signal {
+        self.signal.clone()
+    }
+
     pub fn press(&self, action: Action) {
         match action {
             Action::Stop => self.signal.stop(),

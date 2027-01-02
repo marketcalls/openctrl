@@ -16,6 +16,7 @@
 //! computer is masked. No Return and no button is pressed when a picture is inserted. Nothing here is ever learned, and "again"
 //! repeats only what came to nothing. A coding agent has no way to get here, because its steps are carried out elsewhere.
 
+pub(super) mod beside;
 pub(super) mod inserting;
 mod last;
 mod lately;

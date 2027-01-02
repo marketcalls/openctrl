@@ -511,8 +511,9 @@ From 0.4.0, for people only, and so far tried with made-up pictures and sound. W
 Not taken: "record" alone, "record this song", "record the meeting", "record a macro", "make a video about dogs", and every sentence
 with something else in it. Nobody but you can say it: an AI, a saved task, a coding agent and "try again" begin no recording.
 
-While a task runs, the same sentences begin a recording beside it, and those of the [library](#pictures) show what is there. Only
-"record an area" has to wait.
+While a task runs, the same sentences begin a recording beside it, those of the [library](#pictures) show what is there, and "take a
+picture of this" takes one. "Record an area" has to wait, and so do a picture of an area, of a whole page or of a button, and one that
+goes to the clipboard.
 
 ### While a recording runs
 

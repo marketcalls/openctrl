@@ -507,3 +507,30 @@ fn a_recording_ends_and_the_slides_begin_in_one_sentence() {
         assert!(!told.contains("stop recording"), "{told}");
     }
 }
+
+/// An AI that makes slides cannot take one, and hears nothing of it.
+#[test]
+fn a_picture_is_taken_while_slides_are_made() {
+    let mut story = Both::new("while");
+    story.will_make(&["Water", "Rivers"]);
+    let tools = story.tools.clone();
+    let thinks = tools.0.thinking.lock().unwrap();
+    story.stage.hears(WATER);
+    story.is_asked(1);
+    story.stage.hears("take a picture of this");
+    story.stage.until("the editor opens", Stage::has_editor);
+    story.stage.hears("hide the mail address");
+    assert_eq!(story.stage.marks(), [COVER]);
+    assert!(story.stage.works(), "the AI still thinks");
+    drop(thinks);
+    story.is_line("It is open");
+    let told = tools.0.said.lock().unwrap().clone();
+    assert!(!told.contains("picture"), "{told}");
+    story.will_add(2, json!({ "title": "The cabin", "picture": "newest" }));
+    story.stage.hears("put it into the presentation");
+    story.is_line("That is done");
+    assert_eq!(story.slides("Water"), ["Water", "Rivers", "The cabin"]);
+    let pictures = pictures(&story.file("Water")).unwrap();
+    assert_eq!(pictures.len(), 1);
+    assert!(!shows_ground(&file::read(&pictures[0]).unwrap()));
+}

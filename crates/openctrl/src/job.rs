@@ -948,7 +948,7 @@ fn with_what_was_found(scene: Scene, found_out: Option<String>) -> Scene {
     }
 }
 
-fn told(wish: &Wish) -> Told {
+pub fn told(wish: &Wish) -> Told {
     Told {
         words: Some(wish.words.clone()),
         english: wish.english.clone(),

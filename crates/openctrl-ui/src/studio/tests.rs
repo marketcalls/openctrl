@@ -157,7 +157,7 @@ impl Desk {
     }
 }
 
-fn picture() -> Scene {
+pub fn picture() -> Scene {
     Scene::Studio(ForStudio::Picture {
         taken: Arc::new(taken()),
         more: String::new(),

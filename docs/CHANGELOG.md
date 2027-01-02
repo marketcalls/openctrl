@@ -92,8 +92,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   languages that it knows, and otherwise "stop", "wait", "go on", the words for a recording and short orders in English. You do not
   say anything again, the bar tells the real reason once, and Sarvam is used again as soon as it works. Not tried with a real
   refusal yet. [Speaking](guide/speaking.md#if-sarvam-does-not-work)
-- **Begin a recording while openctrl works on something.** "Record the screen", "show my pictures" and "open my last video" are no
-  order for the task any more. openctrl does them beside it.
+- **Begin a recording or take a picture while openctrl works on something.** "Record the screen", "take a picture of this", "show my
+  pictures" and "open my last video" are no order for the task any more. openctrl does them beside it.
 - **Say in one sentence how a recording ends and what comes then.** "Stop recording and save it", "stop recording and send it to
   Mara". Right after it, "it" is always the video: "cut it", "delete it" and "cut off the first second" need no window before.
   "Send it" and "insert it" wait until a task that runs is done, and do not change it. Something else can follow as well: "stop

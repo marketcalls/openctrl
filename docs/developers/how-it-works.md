@@ -722,7 +722,8 @@ made-up pictures and sound.
    takes only what the window can do alone, and what is about a recording that has just ended (`studio/filming/kept.rs`). What can
    be meant with that is decided by `film::wanted` in the core. What the studio has to say itself waits until what the task said
    is read (`studio/waiting.rs`), and what only the engine can do, such as sending, waits until the task is done
-   (`studio/sending.rs`). A recording and the library do not wait: `Engine::beside` does them on the side (`engine/beside.rs`).
+   (`studio/sending.rs`). Most pictures, a recording and the library do not wait: `Engine::beside` does them on the side (`engine/beside.rs`), with the
+   stop signal of the task.
 2. **Everything else** goes to the engine, and `command::understand` asks one reader after another: `taking::read` for a new
    picture, then all that had a meaning before, then `album::read` for the library, and `film::read` for a recording at the very
    end. So a new sentence about videos never takes one away that meant something else.

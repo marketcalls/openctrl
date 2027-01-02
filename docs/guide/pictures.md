@@ -36,6 +36,9 @@ You can add more to the same sentence:
 - **"Take a screenshot" is something else.** That saves the screen at once, as it always did, and opens nothing. See
   [Everything you can say](everything-you-can-say.md#take-a-screenshot). The file is in your pictures, too.
 - **Your hands stay free.** While it counts down you can move the mouse, click and open a menu. Only "stop" ends it.
+- **openctrl can work on something meanwhile.** "Take a picture of this" and "take a picture of the screen and save it" need no turn:
+  the task goes on and hears nothing of them. An area, a long page, a button by its name and "copy it" have to wait, because they
+  need the mouse or the clipboard. openctrl says so then.
 - **If you click into another window while a long page scrolls,** openctrl waits until your hands rest, brings the page back and
   goes on, three times at most. Then it tells you that the rest is missing.
 - **With the mouse:** "Take a picture" and "My pictures" are in the menu of openctrl, in the menu bar or beside the clock.
