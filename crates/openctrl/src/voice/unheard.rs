@@ -6,7 +6,7 @@
 
 use super::aside::{Besides, LONGEST};
 use super::filming::{Left, Meanwhile, Spoken};
-use super::hands_free::{Caught, First, Sentence};
+use super::sentence::{Caught, First, Sentence};
 use super::{Body, Change, Lost, Moment};
 use openctrl_ui::{Aside, Unheard};
 use std::sync::mpsc::Receiver;

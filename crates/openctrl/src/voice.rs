@@ -8,6 +8,7 @@ mod hands_free;
 pub mod names;
 mod own_sound;
 pub mod player;
+mod sentence;
 mod unheard;
 pub mod wake;
 
@@ -24,6 +25,7 @@ use openctrl_speech::{Heard, Lost, SAMPLES_A_SECOND};
 use openctrl_ui::{Aim, AtWork, Listening, Moment, RunningFilm};
 pub use own_sound::without_own_sound;
 use std::any::Any;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
@@ -164,10 +166,6 @@ fn tells(
 }
 
 /// The last moment, or the problem that ended it.
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/plans/code-quality.md"
-)]
 fn attend<B: Body>(
     body: &mut B,
     aim: Aim,
@@ -190,101 +188,18 @@ fn attend<B: Body>(
         return over;
     }
     let mut microphone = body.microphone().map_err(|trouble| no_sound(&trouble))?;
-    let (tell, heard) = channel();
-    let recognizer = body.recognize(match aim {
-        Aim::Bar => tells_the_bar(body.usual_sites(), tell),
-        // Into a field goes what was said.
-        Aim::Field => Box::new(move |heard| {
-            let _ = tell.send(heard); // nobody waits for them any more
-        }),
-    });
-    let recognizer = recognizer.ok_or_else(|| lost(Lost::CannotLoad))?;
-    let mut now = Listening {
-        loading: true,
-        ..Listening::default()
-    };
-    let mut shown = None;
-    let mut since_look = 0;
-    let mut heard_so_far = 0;
-    let (mut sentences, mut new_since) = (Sentences::default(), 0);
-    let end = loop {
-        match changes.try_recv() {
-            Ok(Change::End(end)) => break Stop::Key(end),
-            Ok(Change::Cancel(Cancel::OtherKey)) => {
-                return Ok(Moment::Over(Wish::default()));
-            }
-            Ok(Change::Cancel(Cancel::Password)) => return Err(password()),
-            Ok(Change::SoonOver) => now.soon_over = true,
-            Ok(Change::Begin) | Err(TryRecvError::Empty) => {}
-            // Nobody would tell that the key is up.
-            Err(TryRecvError::Disconnected) => break Stop::Key(End::Lost),
-        }
-        match heard.try_recv() {
-            Ok(Heard::Ready) => now.loading = false,
-            Ok(Heard::SoFar(words)) => {
-                if now.words != words {
-                    new_since = heard_so_far;
-                }
-                now.words = words;
-            }
-            // Only the key ends it.
-            Ok(Heard::Pause { .. } | Heard::English(_) | Heard::Translated(_)) => {}
-            Ok(Heard::Final(words)) => return Ok(kept(words, STOPPED)),
-            Ok(Heard::Lost(why)) => return Ok(rescued(now.words, why)),
-            Err(_) => {}
-        }
-        match microphone.next(STEP) {
-            Some(Event::Sound { samples, level, .. }) => {
-                recognizer.hear(&samples);
-                since_look += samples.len();
-                heard_so_far += samples.len();
-                if heard_so_far > MOST {
-                    break Stop::Key(End::TooLong);
-                }
-                now.level = level;
-                // Only the key ends it.
-                sentences.hear(&samples, LONGEST * 2);
-                now.rests = rests(sentences.quiet_for(), heard_so_far - new_since);
-                now.muted &= !microphone.hears(); // plain silence arrives, too
-            }
-            Some(Event::OnlySilence) => now.muted = true,
-            Some(Event::Ended(trouble)) => break Stop::Microphone(trouble),
-            None => {}
-        }
-        if aim == Aim::Field && since_look >= LOOK_AGAIN {
-            since_look = 0;
-            if let Some(why) = body.forbidden() {
-                return Err(never(&why));
-            }
-        }
-        // Before the first sound nobody should think that they can speak.
-        if (microphone.hears() || now.muted) && shown.as_ref() != Some(&now) {
-            show(Moment::Listening(now.clone()));
-            shown = Some(now.clone());
-        }
+    let mut held = Held::begin(body, aim)?;
+    let end = match held.listens(body, &mut *microphone, changes, show) {
+        ControlFlow::Continue(stop) => stop,
+        ControlFlow::Break(over) => return over,
     };
     show(Moment::Finishing {
-        words: now.words.clone(),
+        words: held.now.words.clone(),
     });
     let rest = microphone.finish();
-    recognizer.hear(&rest);
-    recognizer.finish();
-    // The recognizer has its own limits, so an answer always comes.
-    let (mut english, mut translated_from) = (None, None);
-    let words = loop {
-        match heard.recv() {
-            Ok(Heard::Final(words)) => break words,
-            Ok(Heard::Lost(why)) => return Ok(rescued(now.words, why)),
-            Ok(Heard::SoFar(words)) => now.words = words,
-            Ok(Heard::English(text)) => english = Some(text),
-            Ok(Heard::Translated(language)) => translated_from = Some(language),
-            Ok(Heard::Ready | Heard::Pause { .. }) => {}
-            Err(_) => return Ok(rescued(now.words, Lost::Crashed)),
-        }
-    };
-    let wish = match aim {
-        Aim::Bar => Wish::spoken(&words, english.as_deref()).translated_from(translated_from),
-        Aim::Field => words.into(),
+    let wish = match held.ends(&rest) {
+        Ok(wish) => wish,
+        Err(why) => return Ok(rescued(held.now.words, why)),
     };
     let why = match end {
         Stop::Microphone(trouble) if wish.is_empty() => return Err(no_sound(&trouble)),
@@ -304,6 +219,165 @@ fn attend<B: Body>(
             Ending::Kept { words, why } => Moment::Kept { words, why },
         },
     })
+}
+
+/// What is heard while the key is down.
+struct Held {
+    aim: Aim,
+    recognizer: Box<dyn Recognizer>,
+    heard: Receiver<Heard>,
+    now: Listening,
+    shown: Option<Listening>,
+    /// Samples since it looked whether it may listen here.
+    since_look: usize,
+    /// All of them so far, and how many there were when the last new word came.
+    length: usize,
+    new_since: usize,
+    sentences: Sentences,
+}
+
+impl Held {
+    fn begin(body: &mut impl Body, aim: Aim) -> Result<Held, Moment> {
+        let (tell, heard) = channel();
+        let recognizer = body.recognize(match aim {
+            Aim::Bar => tells_the_bar(body.usual_sites(), tell),
+            // Into a field goes what was said.
+            Aim::Field => Box::new(move |heard| {
+                let _ = tell.send(heard); // nobody waits for them any more
+            }),
+        });
+        Ok(Held {
+            aim,
+            recognizer: recognizer.ok_or_else(|| lost(Lost::CannotLoad))?,
+            heard,
+            now: Listening {
+                loading: true,
+                ..Listening::default()
+            },
+            shown: None,
+            since_look: 0,
+            length: 0,
+            new_since: 0,
+            sentences: Sentences::default(),
+        })
+    }
+
+    /// Until the key is up. It breaks off with the last moment if nothing more is to be done with the words.
+    fn listens(
+        &mut self,
+        body: &mut impl Body,
+        microphone: &mut dyn Microphone,
+        changes: &Receiver<Change>,
+        show: &mut dyn FnMut(Moment),
+    ) -> ControlFlow<Result<Moment, Moment>, Stop> {
+        loop {
+            if let Some(stop) = self.sees_the_key(changes)? {
+                return ControlFlow::Continue(stop);
+            }
+            self.catches_up()?;
+            if let Some(stop) = self.hears(microphone) {
+                return ControlFlow::Continue(stop);
+            }
+            if self.aim == Aim::Field && self.since_look >= LOOK_AGAIN {
+                self.since_look = 0;
+                if let Some(why) = body.forbidden() {
+                    return ControlFlow::Break(Err(never(&why)));
+                }
+            }
+            // Before the first sound nobody should think that they can speak.
+            let hears = microphone.hears() || self.now.muted;
+            if hears && self.shown.as_ref() != Some(&self.now) {
+                show(Moment::Listening(self.now.clone()));
+                self.shown = Some(self.now.clone());
+            }
+        }
+    }
+
+    fn sees_the_key(
+        &mut self,
+        changes: &Receiver<Change>,
+    ) -> ControlFlow<Result<Moment, Moment>, Option<Stop>> {
+        ControlFlow::Continue(match changes.try_recv() {
+            Ok(Change::End(end)) => Some(Stop::Key(end)),
+            Ok(Change::Cancel(Cancel::OtherKey)) => {
+                return ControlFlow::Break(Ok(Moment::Over(Wish::default())));
+            }
+            Ok(Change::Cancel(Cancel::Password)) => return ControlFlow::Break(Err(password())),
+            Ok(Change::SoonOver) => {
+                self.now.soon_over = true;
+                None
+            }
+            Ok(Change::Begin) | Err(TryRecvError::Empty) => None,
+            // Nobody would tell that the key is up.
+            Err(TryRecvError::Disconnected) => Some(Stop::Key(End::Lost)),
+        })
+    }
+
+    /// Takes the words that were recognized meanwhile.
+    fn catches_up(&mut self) -> ControlFlow<Result<Moment, Moment>> {
+        match self.heard.try_recv() {
+            Ok(Heard::Ready) => self.now.loading = false,
+            Ok(Heard::SoFar(words)) => {
+                if self.now.words != words {
+                    self.new_since = self.length;
+                }
+                self.now.words = words;
+            }
+            // Only the key ends it.
+            Ok(Heard::Pause { .. } | Heard::English(_) | Heard::Translated(_)) => {}
+            Ok(Heard::Final(words)) => return ControlFlow::Break(Ok(kept(words, STOPPED))),
+            Ok(Heard::Lost(why)) => {
+                let words = std::mem::take(&mut self.now.words);
+                return ControlFlow::Break(Ok(rescued(words, why)));
+            }
+            Err(_) => {}
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn hears(&mut self, microphone: &mut dyn Microphone) -> Option<Stop> {
+        match microphone.next(STEP)? {
+            Event::Sound { samples, level, .. } => {
+                self.recognizer.hear(&samples);
+                self.since_look += samples.len();
+                self.length += samples.len();
+                if self.length > MOST {
+                    return Some(Stop::Key(End::TooLong));
+                }
+                self.now.level = level;
+                // Only the key ends it.
+                self.sentences.hear(&samples, LONGEST * 2);
+                let without_news = self.length - self.new_since;
+                self.now.rests = rests(self.sentences.quiet_for(), without_news);
+                self.now.muted &= !microphone.hears(); // plain silence arrives, too
+            }
+            Event::OnlySilence => self.now.muted = true,
+            Event::Ended(trouble) => return Some(Stop::Microphone(trouble)),
+        }
+        None
+    }
+
+    /// All that was said, with the last bit of sound. The recognizer has its own limits, so an answer always comes.
+    fn ends(&mut self, rest: &[f32]) -> Result<Wish, Lost> {
+        self.recognizer.hear(rest);
+        self.recognizer.finish();
+        let (mut english, mut translated_from) = (None, None);
+        let words = loop {
+            match self.heard.recv() {
+                Ok(Heard::Final(words)) => break words,
+                Ok(Heard::Lost(why)) => return Err(why),
+                Ok(Heard::SoFar(words)) => self.now.words = words,
+                Ok(Heard::English(text)) => english = Some(text),
+                Ok(Heard::Translated(language)) => translated_from = Some(language),
+                Ok(Heard::Ready | Heard::Pause { .. }) => {}
+                Err(_) => return Err(Lost::Crashed),
+            }
+        };
+        Ok(match self.aim {
+            Aim::Bar => Wish::spoken(&words, english.as_deref()).translated_from(translated_from),
+            Aim::Field => words.into(),
+        })
+    }
 }
 
 /// What to show if the key is up before anything was turned on.
