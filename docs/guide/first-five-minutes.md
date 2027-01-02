@@ -125,9 +125,10 @@ On a Mac, this needs the permission "Control other apps".
 
 ### 5. `take a screenshot`
 
-Saves a picture of the whole screen, without openctrl, password managers and what you hid. With several displays, a Mac saves one picture for each, and Windows
-one picture with all of them. The bar says where it is, such as "The screenshot is in Desktop". On a Mac that is the folder where
-macOS saves its own, at first the Desktop. On Windows it is the folder Screenshots. `open the screenshot` shows it.
+Saves a picture of the whole screen, without openctrl, password managers and what you hid. With several displays, a Mac saves
+one picture for each, and Windows one picture with all of them. The bar says where it is, such as "The screenshot is in
+Desktop". On a Mac that is the folder where macOS saves its own, at first the Desktop. On Windows it is the folder Screenshots.
+`open the screenshot` shows it.
 
 On a Mac, this needs the permission "See the screen".
 
@@ -181,14 +182,14 @@ recognizes are covered first. See [Privacy](privacy.md).
 
 ## When it asks
 
-openctrl does what you say without asking again. It asks only if you switch that on: Settings, Safety, "Ask before paying, deleting
-and sending". In version 0.1.0 it is on at first, and you can switch it off there.
+openctrl does what you say without asking again. That is YOLO mode, and it is on at first. If you want one question before something
+counts, choose safe mode: Settings, Safety.
 
-With the questions on, openctrl asks before it pays, deletes, or sends something that you did not say word for word. The question has
-buttons and says what will happen, such as "Send this to Sam?". Return takes the main button, and Esc means no.
+In safe mode, openctrl asks before it sends, pays, deletes or changes who has access, and about nothing else. The question has
+buttons and says what will happen, such as "Send this message to Sam?". Return takes the main button, and Esc means no.
 
-By voice, say "yes" or "no". If the bar says "Say “yes 47”", say the number as well, so that a yes in a film does not count for you.
-More about it: [Safety](safety.md).
+By voice, say "yes" or "no". If your computer plays sound, the bar says "yes 47" or another number. Say it as well, so that a
+yes in a film does not count for you. More about it: [Safety](safety.md).
 
 ## Where to go next
 

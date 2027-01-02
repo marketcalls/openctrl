@@ -778,6 +778,8 @@ impl Worker {
                 return;
             };
             let (mut face, mut buttons) = face(show, &signal, PATIENCE);
+            let tools = self.tools.clone();
+            face.asks(move || tools.asks());
             buttons.hears = job.hears();
             buttons.progress = job.progress();
             if job.finishes() {

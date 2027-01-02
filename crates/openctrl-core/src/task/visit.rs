@@ -103,7 +103,7 @@ pub struct Heard {
     pub text: Masked,
     /// A step did not work, or none could be tried.
     pub failed: bool,
-    /// The person pressed Stop or said no twice. The agent gets nothing more until they allow it again.
+    /// The person pressed Stop. The agent gets nothing more until they let it go on.
     pub over: bool,
 }
 

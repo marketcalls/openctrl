@@ -15,6 +15,9 @@ pub enum ByVoice {
     WithNumber,
     /// It decides nothing that saying it as a command would not do as well.
     Plainly,
+    /// It sends, pays, deletes or changes access, so only words count that can mean nothing else. "Okay" and "right" are also what
+    /// people say to somebody beside them.
+    Clearly,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +28,8 @@ pub enum Said {
     NumberWrong,
     /// A yes to something that is never answered by voice.
     HandMissing,
+    /// Perhaps a yes, and perhaps something else. So it is asked for again.
+    Unclear,
     /// Not an answer, so perhaps the person wants something else.
     Other,
 }
@@ -49,6 +54,8 @@ const YES: [&str; 18] = [
     "accept",
     "approve",
 ];
+/// Those of them that are also said to somebody else, or while somebody thinks.
+const PERHAPS: [&str; 7] = ["sure", "ok", "okay", "right", "correct", "fine", "agreed"];
 const NO: [&str; 9] = [
     "no", "nope", "not", "dont", "never", "cancel", "skip", "neither", "none",
 ];
@@ -133,6 +140,7 @@ fn in_english(words: &[String]) -> Option<Vec<String>> {
     let mut known = indian::SHORT.iter();
     let (short, _) = known.find(|(_, phrases)| phrases.contains(&rest.as_str()))?;
     let word = match short {
+        Short::Yes if indian::LIKE_OKAY.contains(&rest.as_str()) => "okay",
         Short::Yes => "yes",
         Short::No => "no",
         _ => return None,
@@ -217,20 +225,28 @@ fn for_a_button(words: &[&str], choices: &[Choice], yes: ByVoice, number: u8) ->
     };
     let is_yes =
         |word: &&str| YES.contains(word) || (!turned && yes_label.iter().any(|it| it == word));
-    let means_yes = is_named
-        || rest.contains(&"cancel")
-        || rest.iter().any(is_yes)
-        || rest
-            .windows(2)
-            .any(|two| matches!(two, ["go", "ahead"] | ["do", "it" | "that"]));
+    let tells_to = |two: &[&str]| matches!(two, ["go", "ahead"] | ["do", "it" | "that"]);
+    let tells_to = rest.windows(2).any(tells_to);
+    let means_yes = is_named || rest.contains(&"cancel") || rest.iter().any(is_yes) || tells_to;
+    // A button can be called "OK" itself. And "cancel" alone can also be meant for the question "Cancel booking?".
+    let perhaps = |word: &str| PERHAPS.contains(&word) || AROUND.contains(&word);
+    let is_clear = tells_to
+        || is_named && !yes_label.iter().all(|word| perhaps(word))
+        || (rest.iter()).any(|word| YES.contains(word) && !PERHAPS.contains(word));
+    let is_its_number = |said: u32| said == u32::from(number);
     match (yes, &said[..]) {
         (ByVoice::Never, _) if means_yes => Said::HandMissing,
-        (ByVoice::WithNumber, [said]) if *said == u32::from(number) => Said::Choice(main),
+        // Without the sound beside it, the number is not needed any more, and it still says which question is meant.
+        (ByVoice::Plainly, [said]) if is_its_number(*said) => Said::Choice(main),
+        (ByVoice::Clearly, [said]) if is_its_number(*said) => Said::Choice(main),
+        (ByVoice::Clearly, []) if is_clear => Said::Choice(main),
+        (ByVoice::Clearly, _) if means_yes => Said::Unclear,
+        (ByVoice::WithNumber, [said]) if is_its_number(*said) => Said::Choice(main),
         (ByVoice::WithNumber, [_, ..]) => Said::NumberWrong,
         (_, [_, ..]) => Said::Other,
         _ if !means_yes => Said::Other,
         (ByVoice::Plainly, []) => Said::Choice(main),
-        (ByVoice::WithNumber | ByVoice::Never, []) => Said::NumberMissing,
+        (ByVoice::WithNumber | ByVoice::Never | ByVoice::Clearly, []) => Said::NumberMissing,
     }
 }
 
@@ -726,6 +742,89 @@ mod tests {
                 "{words}"
             );
         }
+    }
+
+    /// Somebody who works without their hands says "yes", and nothing is sent because of an "okay" to somebody in the room.
+    #[test]
+    fn what_sends_or_deletes_takes_only_words_that_mean_nothing_else() {
+        let said = |words: &str, yes: &str, no: &str| {
+            let choices = choices(&[(yes, Weight::Main), (no, Weight::No)]);
+            answer(words, &choices, ByVoice::Clearly, 47)
+        };
+        let to_send = |words: &str| said(words, "Send", "Don’t send");
+        for words in [
+            "Yes.",
+            "yes please",
+            "Yeah",
+            "Yes, okay.",
+            "Go ahead",
+            "OK, go ahead!",
+            "Do it.",
+            "Send.",
+            "send it",
+            "Sure, send it.",
+            "confirm",
+            "yes 47",
+            "forty seven",
+            "हाँ",
+            "जी हाँ",
+            "haan",
+            "ஆமா",
+            "అవును",
+            "ಹೌದು",
+            "അതെ",
+            "হ্যাঁ",
+            "હા",
+            "ਹਾਂ",
+            "ہاں",
+        ] {
+            assert_eq!(to_send(words), YES, "{words}");
+        }
+        for words in [
+            "Okay.",
+            "OK",
+            "Right.",
+            "All right",
+            "Sure",
+            "fine, fine",
+            "Correct.",
+            "yes 74",
+            "ठीक है",
+            "अच्छा",
+            "जी",
+            "theek hai",
+            "accha",
+            "சரி",
+            "seri",
+            "సరే",
+            "ಸರಿ",
+            "ശരി",
+            "ঠিক আছে",
+            "ਠੀਕ ਹੈ",
+            "ٹھیک ہے",
+        ] {
+            assert!(
+                matches!(to_send(words), Said::Unclear | Said::Other),
+                "{words}"
+            );
+            assert_ne!(to_send(words), YES, "{words}");
+        }
+        for words in ["Okay.", "Sure", "ठीक है", "சரி", "yes 74"] {
+            assert_eq!(to_send(words), Said::Unclear, "{words}");
+        }
+        for words in ["No.", "don’t send it", "cancel", "नहीं", "இல்லை"] {
+            assert_eq!(to_send(words), NO, "{words}");
+        }
+        for words in ["send it to Alex", "please", "", "what does it say"] {
+            assert_eq!(to_send(words), Said::Other, "{words}");
+        }
+        // Saying what stands on the button says it all, unless it is such a word itself.
+        assert_eq!(said("OK", "OK", "Cancel"), Said::Unclear);
+        assert_eq!(said("yes", "OK", "Cancel"), YES);
+        let booking = |words: &str| said(words, "Cancel booking", "Keep it");
+        assert_eq!(booking("cancel"), Said::Unclear);
+        assert_eq!(booking("cancel the booking"), YES);
+        assert_eq!(booking("no"), NO);
     }
 
     #[test]

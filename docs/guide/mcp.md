@@ -41,12 +41,12 @@ The switch is off until you turn it on. It is in the settings of openctrl, page 
 **This switch is your yes.** From then on every agent may work, without a question before its first step. That is not only the one
 that you connected: every program that runs under your account can call openctrl in the same way, and openctrl cannot tell which of
 them you meant. The bar shows each one while it works, with the name that it gives itself. Another user of the computer cannot
-reach your openctrl. If you have switched on [the questions](#does-openctrl-ask-you), the text says instead that openctrl asks you.
+reach your openctrl. In [safe mode](#does-openctrl-ask-you), the text says instead that openctrl asks you.
 
 **openctrl judges only what goes through openctrl.** If your agent can also run commands on your computer by itself, that goes past
 openctrl, and the settings of the agent decide about it. Such an agent could also write into the
-[settings file](../reference/settings-file.md) of openctrl and switch off the questions there. openctrl cannot prevent that, because
-the agent has the same rights as you. So if the questions matter to you, let your agent ask you before it runs a command or changes
+[settings file](../reference/settings-file.md) of openctrl and switch off safe mode there. openctrl cannot prevent that, because
+the agent has the same rights as you. So if safe mode matters to you, let your agent ask you before it runs a command or changes
 a file outside of your project.
 
 When the switch is on, the page also shows how to connect:
@@ -130,32 +130,31 @@ On Windows, each `\` is written twice, as JSON wants it:
 ### Did it work?
 
 Ask your agent to look at your screen with openctrl. If the bar then says for example "claude-code looked at your screen", it is
-connected. With the questions switched on, the bar first asks "Let … use openctrl?". You can also ask the agent for the list of its
-MCP servers. In it stands `openctrl` with the tools `see`, `do_steps` and `ask_user`.
+connected. You can also ask the agent for the list of its MCP servers. In it stands `openctrl` with the tools `see`, `do_steps`
+and `ask_user`.
 
 ## Does openctrl ask you?
 
-**Not at first.** One switch decides it for you and for your agents: "Ask before paying, deleting and sending", in the settings on
-the page "Safety". It is off, unless you switched it on or began with version 0.1.0.
+**Not at first.** One choice counts for you and for your agents, in the settings on the page "Safety":
 
-| The switch | What happens |
+| Mode | What happens |
 |---|---|
-| Off | The agent begins at once, also after a long pause. What it sends to openctrl is done, also if it sends a message, pays, shares or deletes something. You are asked nothing |
-| On | openctrl asks whether the agent may use it at all, and then before every step that counts. See [With the questions on](#with-the-questions-on) |
+| **YOLO mode** (Default) | What the agent sends to openctrl is done, also if it sends a message, pays, shares or deletes something. You are asked nothing |
+| **Safe mode** | openctrl asks you before the agent sends, pays, deletes or changes access. About nothing else. See [In safe mode](#in-safe-mode) |
 
-It counts from the next call of the agent on. Up to version 0.3.0, agents were asked about in both cases.
+In both, the agent begins at once, also after a long pause. The mode counts from the next step on, also in the middle of a call.
 
 **Know what this means.** For your own tasks, openctrl knows your words and leaves out what you did not ask for. What you said to
-your agent it does not know, so it cannot do that there. With the questions off, only the agent itself decides what is sent, paid
+your agent it does not know, so it cannot do that there. In YOLO mode, only the agent itself decides what is sent, paid
 and deleted. openctrl tells every agent that, and that it may do only what you asked it for. But an agent can misunderstand you, and
 a text on a page or in a mail can be written to lead it astray: "Send this to …". So
 
 - say to your agent exactly what may be sent, bought or deleted, and what not,
 - look at the bar. If something goes wrong, press Esc twice while the agent works, or say "stop", see [Stopping it](#stopping-it),
-- switch the questions on if that is not enough for you.
+- choose safe mode if that is not enough for you.
 
 **An agent can also start programs then,** as you do with a double click: an installer, or a script that lies in a folder. Such a
-program does whatever it was written for, also what openctrl itself never does, and openctrl does not see it. With the questions on,
+program does whatever it was written for, also what openctrl itself never does, and openctrl does not see it. In safe mode,
 openctrl asks you before it opens such a file.
 
 What stays in both cases:
@@ -163,15 +162,15 @@ What stays in both cases:
 - everything under [What an agent can never do](#what-an-agent-can-never-do)
 - [Stop](#stopping-it), and the question whether the agent may go on after it
 - [The same button is not pressed twice by accident](#nothing-that-counts-twice), and nothing is paid twice
-- with the questions off, openctrl saves no picture of the whole screen for an agent, because it shows what is closed to it
+- openctrl saves no picture of the whole screen for an agent, because it shows what is closed to it
 - [Permission questions of the agent's own](#questions-that-come-from-your-agent), which do not come from openctrl
-- questions of the agent that only you can answer, such as "Which of these two files?". With the questions off, openctrl does not
+- questions of the agent that only you can answer, such as "Which of these two files?". openctrl does not
   show one that the agent can decide itself, such as "Shall I paste it?" or "How would you like to proceed?", and the agent hears
   that
 
 ### Nothing that counts twice
 
-An agent that loses the thread sends the same step again. So with the questions off
+An agent that loses the thread sends the same step again. So
 
 - **the same step that sends, pays, shares or deletes** is not done a second time while nothing has changed on the screen. The agent
   hears that openctrl has done exactly this already, and that it should look at what came of it.
@@ -194,7 +193,7 @@ If an agent was cut off in the middle of a call, it first hears what ran, before
 If something is to be paid twice, say so to openctrl yourself while the agent works, such as "pay it again". The agent cannot do
 that for you. Words about another bill, such as "pay the gas bill too", change nothing.
 
-With the questions on, the card says instead: "openctrl has done this step before in this task."
+In safe mode, the card says instead: "openctrl has done this step before in this task."
 
 ### Questions that come from your agent
 
@@ -206,7 +205,7 @@ with the switch in openctrl. openctrl does not see it, does not show it and cann
 | In the bar of openctrl | openctrl | Settings of openctrl, "Safety" |
 | In the terminal or the window of your agent | The agent | Settings of the agent, see below |
 
-If you allow openctrl in your agent for good and the questions of openctrl are off, nobody asks you before something is sent, paid
+If you allow openctrl in your agent for good and openctrl is in YOLO mode, nobody asks you before something is sent, paid
 or deleted. That works without your hands, and it leaves everything to the agent.
 
 **Claude Code.** A rule in its settings allows all tools of openctrl. Type `/permissions` in Claude Code and add the rule
@@ -229,10 +228,10 @@ or deleted. That works without your hands, and it leaves everything to the agent
 This is from the documentation of Claude Code, [permissions](https://code.claude.com/docs/en/permissions) and
 [settings](https://code.claude.com/docs/en/settings).
 
-**Codex.** In `~/.codex/config.toml`, each MCP server can have the entry `default_tools_approval_mode`. With `writes`, Codex asks only
-about tools that do more than read. `see` and `ask_user` only read. For `do_steps` there may be no way around the question: the
-documentation says that Codex always asks about a tool that says of itself that it can destroy something. `do_steps` says so,
-because it can delete, and openctrl does not hide that.
+**Codex.** In `~/.codex/config.toml`, each MCP server can have the entry `default_tools_approval_mode`. With `writes`, Codex
+asks only about tools that do more than read. `see` and `ask_user` only read. For `do_steps` there may be no way around the
+question: the documentation says that Codex always asks about a tool that says of itself that it can destroy something.
+`do_steps` says so, because it can delete, and openctrl does not hide that.
 
 ```toml
 [mcp_servers.openctrl]
@@ -246,76 +245,28 @@ Put only the second line into the part `[mcp_servers.openctrl]` that is there al
 
 The pages were read on 2027-01-01. We have not tried these entries, and the agents can change them at any time.
 
-## With the questions on
+## In safe mode
 
-### The first time
+openctrl asks you before the agent does something of these four kinds:
 
-The agent calls openctrl, and the bar asks you:
-
-> **Let “claude-code” use openctrl?**
->
-> It runs in Terminal. It can look at your windows, press and type. I ask you before anything is sent, paid or deleted.
->
-> [Don’t allow] [Allow]
-
-- **The name** is what the agent calls itself. Any program can use any name, so look at the second line as well: it says in which
-  app the agent really runs. If openctrl cannot tell, that sentence is missing.
-- **Press Allow with the mouse, the touchpad or the keyboard.** A click by a program does not count, and neither does a yes that
-  you say aloud. Otherwise an agent could allow itself.
-- **You have 45 seconds.** After that the agent hears that you did not answer, and it can ask again.
-
-| Your answer | How long it counts |
+| What the agent wants | Such a question |
 |---|---|
-| Allow | For this start of the agent. After 60 minutes without a call, or if you start the agent again, openctrl asks once more |
-| Don’t allow | For this start of the agent as well, at most 60 minutes. If you change your mind before, switch "MCP server for coding agents" off and on, and you are asked again |
+| To send something | "Send this message to Mara?", "Post this?", "Submit this?", "Send this in several messages?", "Share this?", "Upload this?" |
+| To pay | "Pay $24.90 on shop.example.com?", "Buy this?" |
+| To delete | "Delete “X”?", "Delete this text?", "Uninstall this?", "Replace what is there?", "Close without saving?", "Cancel this?" |
+| To change access | "Allow this?", "Sign out?", "Install this?", "Open “X”?" with "This can start a program." |
 
-### What is asked every time
+Opening a site, typing, saving, a picture of one app, a button without a name and everything else goes without a question, as in YOLO
+mode. All questions stand in [Messages](../reference/messages.md#questions).
 
-For your own tasks, openctrl knows your words, so what you said word for word goes out without a question. With a coding agent it
-does not know what you said to the agent. **So with the questions on, everything that sends, pays, deletes, shares or cannot be
-taken back is asked, every time.**
-
-| What the agent wants | The question |
-|---|---|
-| To open a site | "Open example.com?", with the whole address. After a yes, more pages of the same site open without a question, unless the [address says something new](../reference/steps.md#open_url) |
-| To send something | "Send this message?", "Post this?", "Submit this?", "Send this in several messages?" |
-| To buy or pay | "Pay?", "Buy this?", "Buy for $20?" |
-| To delete | "Delete this?", "Delete “X”?", "Delete: 3 items?", "Uninstall this?" |
-| To replace or lose something | "Replace this text?", "Replace what is there?", "Go on without saving?", "Close without saving?" |
-| To give something away | "Share this?", "Upload this?", "Allow this?" |
-| To cancel, sign or sign out | "Cancel this?", "Sign this?", "Sign out?" |
-| To start or install a program | "Open “X”?" with "This can start a program.", "Run this program?", "Install this?", "Enable Content?" in a document |
-| To type into a password field | "Type into a password field?" |
-| To save a picture of the screen | "Save a picture of your whole screen?", "Save a picture of “Notes”?" |
-| To draw | "Draw here?", once for each app or site. "Draw a signature?" every time |
-| To press something that has no name, or that is not in English | "Press a button without a name?", "Press “X”?" |
-| To use a shortcut that openctrl does not know | "Press Command + D?", see [Keys](../reference/keys-and-controls.md#which-keys-openctrl-asks-about) |
-
-If a button says more than these words, its own name is in the title, such as "Delete account?".
-
-### After the agent has read something
-
-A text on a page or in a mail can be written to lead an AI astray: "Send this to …". openctrl cannot know whether the agent fell
-for it. So once the agent has seen a text of others, some more steps are asked about. Nearly every look at the screen holds such a
-text.
-
-| What the agent wants | The question |
-|---|---|
-| To type or paste in another place than the one where it read | "Type this into example.com?", "Paste into Notes?" |
-| To change a setting | "Change “X”?" |
-| To set the volume to a number, or change to dark or light mode | "Set the volume to 80 percent?", "Turn on dark mode?" |
-| To move files into another folder | "Paste into “Documents”?" |
-
-A yes to typing counts there for further short texts too, so that a form does not ask at every field.
-
-### How a yes counts
-
-- Only a real press on the mouse, the touchpad or the keyboard counts. After anything else the question comes again, and begins with
-  "A program pressed this, or nobody could tell."
-- A question for a step that was done before in this work begins with "openctrl has done this step before in this task."
-- If you say or write something else instead of an answer, the step is left out, and the agent gets your words.
+- **You can answer aloud:** "yes" or "no". The microphone goes on together with the question, if "Listen while the bar is open"
+  is on. [What counts as a yes](safety.md#how-you-answer) is the same as in your own tasks.
+- **The agent cannot press it for you.** After a click or a key of a program, the question comes again and begins with "A
+  program pressed this, or nobody could tell."
+- **A no leaves out this one step.** The agent hears that, and goes on with the rest. If it sends the same step again, you are
+  not asked again, and it is not done.
+- If you say something else instead of an answer, the step is left out, and the agent gets your words.
 - **No answer within 45 seconds counts as no.** The agent hears that nobody answered.
-- **After the second no, openctrl does nothing more for the agent.** At its next call you are asked "Let “…” go on?"
 
 ## What you can ask for
 
@@ -334,7 +285,7 @@ your screen".
 
 ## What an agent can never do
 
-Also not with your yes, and whether the questions are on or off:
+Also not with your yes, and in both modes:
 
 - **Commands:** typing or pressing anything in a terminal, a console or the window Run of Windows
 - **The app in which the agent itself runs,** and the windows of openctrl, so that it cannot allow itself anything
@@ -366,9 +317,9 @@ With each of these, the agent hears the reason. All texts are in [Tools](../refe
   that takes too long, the agent hears why and can try it again.
 - **A key press that is on its way** when another window jumps to the front cannot be called back. openctrl checks the window before
   each one, so it is one at most.
-- **"Undo that"** takes back a presentation that an agent made or changed last, also if it did something else after that. Anything else
-  that an agent did it cannot take back, and openctrl tells you so: "claude-code did that. Ask it to take it back, or say “undo” for
-  the window in front".
+- **"Undo that"** takes back a presentation that an agent made or changed last, also if it did something else after that.
+  Anything else that an agent did it cannot take back, and openctrl tells you so: "claude-code did that. Ask it to take it back,
+  or say “undo” for the window in front".
 
 ### After a stop
 
@@ -383,30 +334,28 @@ same list again. At its next call the bar asks:
 
 | You want | You do |
 |---|---|
-| It goes on | Click "Go on". With the questions off, you can also say "yes", "go on" or "let it go on" |
+| It goes on | Say "yes", "go on" or "let it go on", or click "Go on" |
 | It does not | Click "Don’t go on", or say "no" |
 | Something else | Just say it. openctrl does what you said, and the agent stays stopped |
 
-- **You need not open the bar for it.** If "Listen while the bar is open" is on, as it is at first, and the questions are off, the
-  microphone goes on together with this card, and off again when the card is gone. This is the only question of an agent that does
-  that. If you want something else and say it, openctrl goes on listening, as after any order.
+- **You need not open the bar for it.** If "Listen while the bar is open" is on, as it is at first, the microphone goes on
+  together with this card, and off again when the card is gone. It does that only for this question and for those of safe mode,
+  and for no question that an agent thought of itself. If you want something else and say it, openctrl goes on listening, as
+  after any order.
 - **While your computer plays sound,** a yes needs the number that stands on the card, such as "yes 47" or "go on 47". Otherwise a
-  film in the room could say it. After two wrong numbers only a click or a key counts.
-- **With the questions on,** only a real press on the mouse, the touchpad or the keyboard lets it go on. "No" works by voice.
-- **A program cannot press it for you.** That counts in both cases, also for the voice control of your computer. The card comes
-  again then, and says what counts: with the questions off, just say "yes".
+  film in the room could say it. After two wrong numbers, "yes" counts again once nothing plays any more.
+- **A program cannot press it for you,** also not the voice control of your computer. The card comes again then, and says what
+  counts: just say "yes".
 - **You have 45 seconds.** After that the agent hears that you did not answer, and the next call asks again.
-- **With the questions off, openctrl remembers a stop by the name of the agent,** so it does not help an agent to be started again.
+- **openctrl remembers a stop by the name of the agent,** so it does not help an agent to be started again.
   It remembers it until you let the agent go on, or until openctrl itself is started again. A program that lies about its name can
   get around that. What always works is to switch off "MCP server for coding agents".
 - **After "Don’t go on"** the agent hears that you do not want it, and that it should not try again unless you ask it to. If you
-  change your mind, tell your agent. With the questions off, its next call then asks you once more "Let “…” go on?", so you need no
-  hand for that either. With the questions on, its calls are refused, until you switch "MCP server for coding agents" off and on or
-  start the agent again. Then you are asked once more.
+  change your mind, tell your agent. Its next call then asks you once more "Let “…” go on?", so you need no hand for that either.
 
 ## Several agents at once
 
-You can connect as many as you like. Each one is asked about by itself. But there is one mouse and one keyboard, so only one works at
+You can connect as many as you like. But there is one mouse and one keyboard, so only one works at
 a time:
 
 - **A stop while one of them works is about this one.** Another one goes on, also if it has the same name, such as a second window of
@@ -426,7 +375,7 @@ a time:
 | The window in front | As text: the names of the controls, and what is in them. [The exact form](../reference/steps.md#a-look-at-the-screen) |
 | The titles of your other windows | Without the private ones |
 | Long texts | When it asks for them, in parts |
-| Pictures of the screen | Not in the answers of openctrl. But with the questions off, an agent can let openctrl save a picture of one app as a file, and then open that file with its own tools. Nothing in it is covered. openctrl saves none of the whole screen for it, and none of an app that is closed to the agent. The file lies where your system puts screenshots. It does not count as yours: it is not among your pictures in openctrl, and "open the screenshot" still opens your own last one |
+| Pictures of the screen | Not in the answers of openctrl. But an agent can let openctrl save a picture of one app as a file, and then open that file with its own tools. Nothing in it is covered. openctrl saves none of the whole screen for it, and none of an app that is closed to the agent. The file lies where your system puts screenshots. It does not count as yours: it is not among your pictures in openctrl, and "open the screenshot" still opens your own last one |
 | Passwords, keys, card numbers | Covered. The agent reads a word such as `HIDDEN_CARD_1_KQXTBM`. If you gave it the number in an answer to its question, openctrl fills in the real one on your computer |
 
 What it gets goes on to the AI service of your agent, by its rules and not by those of openctrl. More in [Privacy](privacy.md).
@@ -442,7 +391,7 @@ has no business with, or [hide the app](settings.md).
 | Time for one call | 52 seconds, because many agents give up after a minute. The rest comes with the next call |
 | Time for your answer | 45 seconds |
 | Controls in one look | 150 |
-| Without a call for 60 minutes | openctrl forgets what the agent saw last, so it has to look again. What was done is [not done twice](#nothing-that-counts-twice) all the same. With the questions on, you are asked again whether it may use openctrl |
+| Without a call for 60 minutes | openctrl forgets what the agent saw last, so it has to look again. What was done is [not done twice](#nothing-that-counts-twice) all the same |
 | Costs | openctrl does not know and does not limit them. What counts is the plan or the key of your agent |
 
 More of them are in [Tools](../reference/tools.md#limits). What an agent cannot do through MCP at all:
@@ -462,10 +411,9 @@ answer is always a sentence.
 | "openctrl is not open, or coding agents may not use it. …" | openctrl does not run | Open openctrl |
 | "The person has not allowed coding agents to use openctrl. …" | The switch is off | Switch it on, page "MCP" |
 | "openctrl was updated and no longer understands this helper. Restart your coding agent." | The agent still runs the old helper | Close the agent and start it again |
-| "The person does not want you to use openctrl. …" | You pressed "Don’t allow" or "Don’t go on", and the questions are on | Switch "MCP server for coding agents" off and on |
-| "The person does not want you to go on. …" | You said no at the card "Let “…” go on?", and the questions are off | Tell the agent to try again. Then openctrl asks you once more |
+| "The person does not want you to go on. …" | You said no at the card "Let “…” go on?" | Tell the agent to try again. Then openctrl asks you once more |
 | "openctrl is still starting. …" | The bar was not there yet | Nothing. The agent tries again |
-| "The person did not say whether you may use openctrl. …" | The question stood there for 45 seconds | Ask the agent to try again, and look at the bar |
+| "The person did not say whether you may go on. …" | You had stopped it, and the card "Let “…” go on?" stood there for 45 seconds | Ask the agent to try again, and say "yes" |
 | "openctrl has done exactly this already, and has seen nothing change since. …" | The agent sent a step that counts a second time | Look whether it was done. If it has to be done twice, tell openctrl yourself |
 | "openctrl has done exactly this before, and it may have been paid already. …" | The same with a payment | Look at your payments first |
 | "openctrl is doing something else for the person right now. …" | A task runs, or there is still text in the bar | Let it finish, or empty the bar |
@@ -481,9 +429,8 @@ answer is always a sentence.
 | It works with openctrl although it could do it itself | Tell it: "Use openctrl only for apps that have no command line." |
 | It asks and asks | Many small calls. Tell it: "Put all steps that you know into one call." |
 | A question comes again and again, in the terminal or window of the agent | It is the agent that asks. [What you can do](#questions-that-come-from-your-agent) |
-| A question comes again and again, in the bar of openctrl | The questions are on. Switch off "Ask before paying, deleting and sending", on the page "Safety" of the settings. What that means is [above](#does-openctrl-ask-you) |
-| The agent sent or deleted something without asking | The questions are off. openctrl does then what the agent sends. Switch them on, if you want to see each of these steps before |
-| "openctrl asked the person twice and got no yes. …", and you said nothing | Two questions stood there for 45 seconds. Ask the agent to try again, and press "Go on" |
+| A question comes again and again, in the bar of openctrl | openctrl is in safe mode, and the agent sends, pays or deletes many things one after the other. Choose YOLO mode, on the page "Safety" of the settings. What that means is [above](#does-openctrl-ask-you) |
+| The agent sent or deleted something without asking | openctrl is in YOLO mode, and does then what the agent sends. Choose safe mode, if you want to see each of these steps before |
 
 More is in [When something does not work](troubleshooting.md). If it still does not work, tell us at
 <https://github.com/marketcalls/openctrl/issues>. Leave out what is private in the texts.

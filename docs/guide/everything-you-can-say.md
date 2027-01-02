@@ -391,15 +391,14 @@ These words count only if you say nothing else.
 | openctrl asks | You say |
 |---|---|
 | Something harmless, such as "Which one?" | "Yes", "no", the name, "the second one", "the last one" |
-| Whether to send, pay or delete | "Yes" **with the number on the card,** such as "yes 47", so that a film in the room cannot say it for you |
+| In safe mode, whether to send, pay, delete or change access, also for a coding agent | "Yes", "go ahead", "send it" or what else stands on the button, or "no". "Okay" alone is not enough, because people say it to each other. While your computer plays sound, with the number on the card: "yes 47" |
 | Whether a coding agent may go on after you stopped it | "Yes", "go on", "let it go on", or "no". While your computer plays sound, with the number on the card: "yes 47" or "go on 47" |
-| Anything about a coding agent, if you switched the questions on | Only "no" works by voice. A yes needs a click or a key |
 
 - "No", or what to do instead, always works: "No, send it to Kim".
-- After two wrong numbers, only a click or a key can say yes.
+- After two wrong numbers, "yes" counts again once nothing plays any more.
 - If an app asks something, and not openctrl, say "click" and the name of the button.
 
-Which things are asked, and how to switch that off: [Safety](safety.md).
+openctrl asks before a step only in safe mode. Which steps, and how to choose the mode: [Safety](safety.md#yolo-mode-and-safe-mode).
 
 ## In an Indian language
 
@@ -418,11 +417,11 @@ Punjabi, Odia and Urdu, also in Latin letters:
 | "screenshot lo", "screenshot edu" | Takes a screenshot |
 | "volume up karo", "scroll down pannu" | An English command with "do" behind it |
 
-Everything else goes to your AI in your own words, and it answers in your language. The words for "send", "call", "delete" and the
-like are known in these languages, also with English in between: "Ravi ku call podu", "list se sugar nikal do". If you order a message
-with a word that openctrl does not know, it still goes out if at least half of it is what you just said, and if you did not say "not",
-"type", "write" or "show me first". The words are not checked by people who speak
-these languages yet. How well the speech is understood in your language: [Speaking](speaking.md#languages).
+Everything else goes to your AI in your own words, and it answers in your language. The words for "send", "call", "delete" and
+the like are known in these languages, also with English in between: "Ravi ku call podu", "list se sugar nikal do". If you order
+a message with a word that openctrl does not know, it still goes out if at least half of it is what you just said, and if you
+did not say "not", "type", "write" or "show me first". The words are not checked by people who speak these languages yet. How
+well the speech is understood in your language: [Speaking](speaking.md#languages).
 
 ## If it did not work
 

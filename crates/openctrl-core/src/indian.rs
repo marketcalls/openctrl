@@ -460,6 +460,27 @@ pub const SHORT: &[(Short, &[&str])] = &[
     ),
 ];
 
+/// Those of the words for yes that are like "okay": people also say them to somebody beside them, or while they think.
+pub const LIKE_OKAY: &[&str] = &[
+    "जी",
+    "ठीक है",
+    "अच्छा",
+    "theek hai",
+    "thik hai",
+    "accha",
+    "achha",
+    "சரி",
+    "sari",
+    "seri",
+    "సరే",
+    "sare",
+    "ಸರಿ",
+    "ശരി",
+    "ঠিক আছে",
+    "ਠੀਕ ਹੈ",
+    "ٹھیک ہے",
+];
+
 /// "Please" and "now".
 pub const POLITE: &[&str] = &["कृपया", "अभी", "இப்போ", "దయచేసి"];
 

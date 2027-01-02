@@ -6,8 +6,9 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 "Mac only" or "Windows only" depend on something the others do not have. On Linux, a few rows are limited on Wayland, see
 [the core design](core.md). The list is checked again before each release.
 
-**Stages:** 1 Core on the Mac · 2 Core on Windows, and with it release 0.1.0 · 3 Core on Linux · 4 Voice · 5 Full desktop features · 6 More connections ·
-7 Launch. A row in stage 1 reaches Windows in stage 2 and Linux in stage 3. From stage 4 on, all three are built together.
+**Stages:** 1 Core on the Mac · 2 Core on Windows, and with it release 0.1.0 · 3 Core on Linux · 4 Voice · 5 Full desktop
+features · 6 More connections · 7 Launch. A row in stage 1 reaches Windows in stage 2 and Linux in stage 3. From stage 4 on, all
+three are built together.
 
 ## Asking and answering
 
@@ -173,7 +174,7 @@ Planned for 0.4.0 on macOS and Windows, nothing of it is built. Linux follows wi
 | Ignores orders hidden in pages, messages and files; after reading them, asks before opening a site, sending, sharing, changing settings or typing elsewhere, unless the user named it | 1 |
 | A question highlights the button it is about and can be answered with fixed keys while it has the focus, never by a program | 1 |
 | Ask about a permission question before answering; the answer appears below it while it waits | 1 |
-| A no skips only that step; a second no or "stop" ends the task | 1 |
+| A no skips only that step, and the same is not asked again; "stop" ends the task | 1 |
 | Extra warning when a message holds private details or will be public | 1 |
 | Never answers the system's own permission and password questions; leaves them to the user | 1 |
 | Commands and scripts explained in plain words before approval, with the command itself one click away; a switch turns them off | 5 |
@@ -183,7 +184,7 @@ Planned for 0.4.0 on macOS and Windows, nothing of it is built. Linux follows wi
 
 | Feature | Stage |
 |---|---|
-| Local tool server (MCP), so the user's coding agent can control the computer: many steps per call, a page of its own in the settings with copy-ready setup, also for any other app with MCP, questions of the agent shown in openctrl; asks about the agent and its steps only if the user wants questions, and after a stop, which can be answered aloud (built, not tried with a real agent) | 1 |
+| Local tool server (MCP), so the user's coding agent can control the computer: many steps per call, a page of its own in the settings with copy-ready setup, also for any other app with MCP, questions of the agent shown in openctrl; asks before a step of it only in safe mode, and whether it may go on only after a stop, and both can be answered aloud (built, not tried with a real agent) | 1 |
 | Hand over one command from a terminal: machine-readable output, turn and time limits, exit codes; steps that need a yes are asked in the app or refused (not built yet) | 1 |
 | Browser extension: uses pages through their real controls; shows its status; stays out of private windows unless allowed | 6 |
 | Optional: reads pages and opens links in background tabs through the browser's debugging port, with a small preview | 6 |

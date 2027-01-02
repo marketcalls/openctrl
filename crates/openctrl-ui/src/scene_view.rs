@@ -276,7 +276,7 @@ impl SceneView {
             };
             let button = self.button(&choice.label, kind, Pressed::Action(Action::Choose(number)));
             match choice.weight {
-                Weight::Main if self.has_keyboard => button.shortcut("↩"),
+                Weight::Main | Weight::Danger if self.has_keyboard => button.shortcut("↩"),
                 Weight::No if self.has_keyboard => button.shortcut("esc"),
                 _ => button,
             }

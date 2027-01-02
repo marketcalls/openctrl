@@ -721,9 +721,9 @@ impl Bar {
         self.pauses = Some(SystemTime::now() - time);
     }
 
-    /// What is shown belongs to words of the person, and not to work for somebody else.
-    pub fn follows_the_person(&self) -> bool {
-        !self.submitted.is_empty()
+    /// The words of the person that led to what is shown. Empty for work for somebody else.
+    pub fn words(&self) -> &str {
+        &self.submitted
     }
 
     /// The person speaks right now.
@@ -1218,7 +1218,9 @@ impl Bar {
 
     fn main_button(&self) -> Option<Pressed> {
         match self.scene.as_ref()? {
-            Scene::Question { .. } => self.choice(Weight::Main),
+            Scene::Question { .. } => {
+                (self.choice(Weight::Main)).or_else(|| self.choice(Weight::Danger))
+            }
             Scene::Problem { fix: Some(_), .. } => Some(Pressed::Action(Action::Fix)),
             Scene::Problem { fix: None, .. } => Some(Pressed::Close),
             _ => None,
@@ -3162,18 +3164,25 @@ pub mod tests {
     }
 
     #[gpui::test]
-    fn return_never_answers_a_question_without_a_main_button(cx: &mut TestAppContext) {
-        let desk = Desk::new(cx);
-        desk.write("empty it", cx);
-        desk.keys("enter", cx);
-        let mut scene = question();
-        if let Scene::Question { choices, .. } = &mut scene {
-            choices[0].weight = Weight::Danger;
+    fn return_says_yes_to_a_red_button_too_but_picks_none_of_several(cx: &mut TestAppContext) {
+        for (weight, pressed) in [
+            (Weight::Danger, &[Action::Choose(0)][..]),
+            (Weight::Quiet, &[]),
+        ] {
+            let desk = Desk::new(cx);
+            desk.write("empty it", cx);
+            desk.keys("enter", cx);
+            let mut scene = question();
+            if let Scene::Question { choices, .. } = &mut scene {
+                choices[0].weight = weight;
+            }
+            desk.show(scene, cx);
+            desk.keys("enter", cx);
+            assert!(desk.engine.pressed.borrow().is_empty(), "too soon");
+            cx.executor().advance_clock(TOO_SOON);
+            desk.keys("enter", cx);
+            assert_eq!(*desk.engine.pressed.borrow(), pressed, "{weight:?}");
         }
-        desk.show(scene, cx);
-        cx.executor().advance_clock(TOO_SOON);
-        desk.keys("enter", cx);
-        assert!(desk.engine.pressed.borrow().is_empty());
     }
 
     #[gpui::test]

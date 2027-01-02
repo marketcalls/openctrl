@@ -258,13 +258,13 @@ openctrl. Then
 
 - the agent sees the window in front as text, masked as above. openctrl gives it no picture
 - but it can let openctrl save a picture of one app as a file, and it can open that file with its own tools. **Nothing is covered in
-  such a picture.** If you [want questions](mcp.md#does-openctrl-ask-you), openctrl asks you before each one. If not, it asks nobody.
-  A picture of the whole screen it then saves for no agent, and one of an app that is closed to agents it never saves
+  such a picture.** openctrl does not ask you before it, in both [modes](mcp.md#does-openctrl-ask-you).
+  A picture of the whole screen it saves for no agent, and one of an app that is closed to agents it never saves
 - what it sees goes on to the company of that agent
 - openctrl has no influence on what the agent does with its own tools
 - it goes through a file (macOS) or a named pipe (Windows) on your computer, never through the network. Only your own user can open
   it
-- openctrl asks you before an agent begins only if you [want questions](mcp.md#does-openctrl-ask-you). If not, every program that
+- openctrl does not ask you before an agent begins, in both [modes](mcp.md#does-openctrl-ask-you). Every program that
   runs under your account can look at the window in front at any time while the switch is on, also one that you did not connect. The
   bar shows it
 
@@ -321,10 +321,10 @@ Switch the daily look off in the settings, on the page "Updates".
 Besides that:
 
 - **Your projects** are in the folder `openctrl-projects` in your home folder.
-- **Presentations** that you ask for are files in your Documents folder. If the system keeps openctrl out of it, they go into Downloads or
-  your home folder. Your name is not in them, and neither is the place where a picture was taken. If you delete one, openctrl deletes what
-  it kept of it, too: one to two hours later, because a file can also be away for a moment. openctrl has to run for that. If the whole
-  folder is away, such as on a stick or a disk in the network, openctrl waits 30 days for it.
+- **Presentations** that you ask for are files in your Documents folder. If the system keeps openctrl out of it, they go into
+  Downloads or your home folder. Your name is not in them, and neither is the place where a picture was taken. If you delete
+  one, openctrl deletes what it kept of it, too: one to two hours later, because a file can also be away for a moment. openctrl
+  has to run for that. If the whole folder is away, such as on a stick or a disk in the network, openctrl waits 30 days for it.
 - **Screenshots** that you ask for are pictures in the folder where your system puts them, such as
   `Screenshot 2026-12-31 at 10.45.33.png`. openctrl gives them to no AI. A coding agent on your computer can open them like your
   other files, if its own settings let it.
@@ -358,9 +358,9 @@ pastes it, and then gives back what was there.
 - Its own text is marked as something for a moment, so that histories of the clipboard and other devices leave it out, if they
   respect that.
 - If you copy something else in that moment, yours stays.
-- Some apps never say whether the text has arrived. Then it stays there for up to 30 seconds, because the app may still fetch it. What
-  you had copied comes back sooner if you click or go to another window while the task runs, after 2 seconds at the earliest, or if
-  you say “paste”. If you press the keys for it yourself before that, you get the text of openctrl.
+- Some apps never say whether the text has arrived. Then it stays there for up to 30 seconds, because the app may still fetch
+  it. What you had copied comes back sooner if you click or go to another window while the task runs, after 2 seconds at the
+  earliest, or if you say “paste”. If you press the keys for it yourself before that, you get the text of openctrl.
 
 The other one is a picture of the screen that you insert or send. openctrl puts it on the clipboard and pastes it. What you had
 copied before comes back after 30 seconds, because some apps fetch a picture only after a while. If you say “paste” before that,

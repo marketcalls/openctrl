@@ -292,10 +292,8 @@ pub struct Question {
     pub yes: String,
     /// What the button for no says, such as "Don’t delete".
     pub no: String,
-    /// Destroys or costs something. So no key presses yes by accident.
+    /// Destroys or costs something.
     pub danger: bool,
-    /// A yes only opens something that the person could as well have asked for. So they can say it aloud.
-    pub harmless: bool,
     /// The name of the one thing that a yes deletes.
     pub(crate) deletes: Option<String>,
     needs: unasked::Needs,
@@ -358,7 +356,6 @@ impl Rules {
                 yes: asked.yes,
                 no: asked.no,
                 danger: asked.danger,
-                harmless: asked.harmless,
                 deletes: asked.deletes,
                 needs: asked.needs,
                 pending: approved(),
@@ -399,7 +396,6 @@ pub(crate) mod fake {
             yes: "Yes".into(),
             no: "No".into(),
             danger: false,
-            harmless: false,
             deletes: None,
             needs: unasked::Needs {
                 counts_as: sensitive(title),

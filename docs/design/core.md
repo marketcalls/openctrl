@@ -150,8 +150,8 @@ Two ways to work, both in 0.1. Whichever is used, every action passes the same s
 it on. The user then adds it once to their agent with a copy-ready line from Settings, and the agent can see the screen and act.
 
 - The agent starts a small helper program, which reaches the app through a socket that only this user can open. There is no
-  network port, so no website or other computer can reach it. Whoever wants questions confirms the first connection of each agent
-  in openctrl. Without questions, the switch in Settings is the yes for all of them. [Decided, 2027-01-01]
+  network port, so no website or other computer can reach it. The switch in Settings is the yes for all agents, in both modes.
+  [Decided, 2027-01-01]
 - When the agent takes a call back or ends, openctrl stops before the next step. Whatever the agent sends next is not carried out:
   it first hears which steps had run, because many agents send the same list again.
 - One call takes at most 52 seconds. Then it ends and says which steps ran, and the agent sends the rest in a new one. A question
@@ -427,7 +427,9 @@ This is what makes repeats fast: no AI call is needed. [Call]
 
 ### Safety
 
-Rules live in `core` and judge the real control found on screen, never the model's description of it.
+Rules live in `core` and judge the real control found on screen, never the model's description of it. Where this list says that
+something asks, they do not let it go by itself. Who then decides, the person or their own words, depends on the mode, see "Two
+modes" below.
 
 - **Never:**
   - password managers, authenticators, crypto wallets, reading password fields
@@ -448,8 +450,8 @@ Rules live in `core` and judge the real control found on screen, never the model
   - trading on sites and in apps for charts: whatever buys, sells or changes an order, and whatever belongs to a broker, also if
     the person asks for it. Looking, drawing, indicators and scripts work there
 - **Off for coding agents until allowed:** encrypted mail and messaging apps. The user can allow each one in Settings. For the
-  user they are open like any other app, without a question: the owner decided that on 2026-12-31. With the questions switched on,
-  sending there always asks. Without them, only what the user ordered goes out.
+  user they are open like any other app, without a question: the owner decided that on 2026-12-31. In safe mode, sending there
+  asks, as everywhere. In YOLO mode, only what the user ordered goes out.
 - **Always ask:** pay, buy, delete, erase, empty, discard, replace or overwrite a file, uninstall, share or publish, sign out,
   lock, sleep, restart, shut down, force an app to quit, close with unsaved changes. Also when the button only says "OK" and the
   dialog is about one of these.
@@ -457,7 +459,7 @@ Rules live in `core` and judge the real control found on screen, never the model
   recipient or form, and the words that go out are the user's own. Just before sending, `core` reads the whole message: the text
   must be exactly the user's words, with that one recipient and no old draft, quoted text, attachment or extra recipient.
   Otherwise it asks and shows the message. Text the AI wrote is always shown first, and the user can say what to change. In way A
-  openctrl does not see the user's words, so it always asks, if the user wants questions.
+  openctrl does not see the user's words, so in safe mode it always asks.
 - **Judged by what it does, not by how.** A shortcut is looked up in the app's own menus and in a list of common ones. A line
   break in typed text counts as Return. Return and Space count as the button they would press. A drag counts as what the drop
   does. Return in a message field counts as sending.
@@ -468,7 +470,7 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **English only in 0.1.** The rules rely on button names. When the language of the window or web page is not English, or cannot
   be determined, every button, link, menu item and shortcut asks. [Call] A page that does not say its language, as none does in
   one widely used browser, counts as English only if enough of its small words are, such as "the" and "your".
-  - With questions off, a list says what common buttons do in about 25 other languages: send, buy, pay, delete, "don't save",
+  - A list says what common buttons do in about 25 other languages: send, buy, pay, delete, "don't save",
     replace, allow, install and the like. They need an order like the English ones. A word that is not in the list is pressed.
     A headline or the subject of a mail that only contains such a word is opened. Native speakers have not checked the list yet.
   - On a Windows in another language nothing is typed into a field of a folder window that is not known to be the search or the
@@ -481,17 +483,23 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **Questions** cannot be answered by accident or by a program. Answer keys work only while the question has the focus, an answer
   in its first second does not count, input created by software is refused, and only one list of steps runs at a time. An answer
   to `ask_user` never counts as a yes to a safety question.
-- **Questions can be answered aloud.** "No" always counts. Opening a plain page takes a "yes", because saying its name would open
-  it as well. Everything else takes a yes only with a number that is new for every question and stands nowhere but there, so that
-  no video in the room can say it. After two wrong numbers, and for whatever a coding agent wants, only a hand can say yes. Other
-  words end the question, go to the task, and are never a yes to that step. One question about an agent is an exception, see "The
-  same switch counts for coding agents" below.
-- **Without questions,** which is how openctrl begins since 0.2.0. The owner decided that on 2026-12-31, and
-  more protection may come later. A person can switch the questions on in Settings. Without them, their own words are the yes to
-  everything that they ask for, also if openctrl heard them wrong. Nothing on the screen can order more than they did: what sends,
-  deletes, pays, shares or signs something that their request does not name is left out, and openctrl says so and how to order it.
-  The same such step is not done twice while nothing has changed, and the same payment not even after that. Yes or no questions of
-  the AI are not shown either, only those with something to choose from. What is never done stays so, and Stop works as always.
+- **Questions can be answered aloud,** also while a coding agent works. "No" always counts. A yes counts with a word that can
+  mean nothing else, such as "yes", "go ahead" or what stands on the button. "Okay" and "right" are also what people say to each
+  other, so the card asks for a yes or a no. While the computer plays sound, a yes needs a number that is new for every question
+  and stands nowhere but there, so that no video can say it. The bar listens by itself as long as the question stands. Other
+  words end the question, go to the task, and are never a yes to that step. [Decided, 2027-01-02, with the drawing of both
+  modes: until then every yes needed the number, and one for a coding agent a hand]
+- **Two modes.** [Decided, 2027-01-02] In YOLO mode, the standard, openctrl asks nothing. In safe mode, which only the person can
+  choose, it asks once before a step that sends, pays, deletes or changes access, and about nothing else. Everything below counts in
+  both. What is never done is the same in both, and Stop works as always.
+  - The question says what will happen, to whom and how much, and its button has the verb. An order that names the step itself
+    is asked about as well, because that is what this mode is for.
+  - For a button that openctrl cannot read, the texts around it decide. It asks only if they show one of the four kinds.
+  - The mode counts from the next step on, also in a task that runs.
+- **Without a question,** the person's own words are the yes to everything that they ask for, also if openctrl heard them wrong.
+  Nothing on the screen can order more than they did: what sends, deletes, pays, shares or signs something that their request
+  does not name is left out, and openctrl says so and how to order it. The same such step is not done twice while nothing has
+  changed, and the same payment not even after that. Questions of the AI that it can decide itself are not shown either.
   - A prompt to another AI goes to nobody. So whoever names that AI, or was on its page, has ordered the prompt with what they want
     from it. After a text from elsewhere was read, only the first one, and none in an app that can also change files.
   - The request is read sentence by sentence. What it only mentions, asks about, tells somebody else or puts off ("don't send it
@@ -538,11 +546,11 @@ Rules live in `core` and judge the real control found on screen, never the model
   - "Chat with Sam and agree on a day" is an order for every message of that conversation, up to ten. They go only to the chat in
     which it began, or to somebody else whom the person named, and never name a sum of money that the person did not name. What
     Sam writes is no order. "Stop chatting" and "don't write to Sam any more" end it. [Call]
-- **The same switch counts for coding agents.** The owner decided that on 2027-01-01, after an agent had to ask at every step. Until
-  0.3.0 agents asked always. Without questions, whatever an agent sends goes at once, also if it pays, sends or deletes, and nobody
-  is asked before its first step or after a pause. openctrl does not know what the user said to the agent, so nothing can be left
-  out because it was not asked for. Only the agent decides that, and a text on the screen can lead it astray. This is the price of
-  the decision, and Settings and the guide say so. What holds all the same:
+- **The same mode counts for coding agents.** The owner decided that on 2027-01-01, after an agent had to ask at every step.
+  Until 0.3.0 agents asked always. Nobody is asked before its first step or after a pause, in both modes. In YOLO mode, whatever
+  an agent sends goes at once, also if it pays, sends or deletes. openctrl does not know what the user said to the agent, so
+  nothing can be left out because it was not asked for. Only the agent decides that, and a text on the screen can lead it
+  astray. This is the price of the decision, and Settings and the guide say so. What holds all the same:
   - What is never done stays so, for an agent with its own additions: no terminals, not the app in which it runs, and no encrypted
     messengers until the user allows one.
   - The instructions for every agent say that nothing may hold a step back, and that it sends, pays, shares and deletes only what
@@ -550,13 +558,13 @@ Rules live in `core` and judge the real control found on screen, never the model
   - The same step that counts is not done twice while nothing has changed on the screen. The same payment is not made again for a
     day. Both hold also for another agent and after a new start, because an agent that loses the thread begins again. A clock that
     goes on makes no other step of it. A message that is written and sent once more does change the screen, so it goes out. [Call]
-  - Without questions, no agent gets a picture of the whole screen saved. It would show uncovered what is closed to the agent, and
+  - No agent gets a picture of the whole screen saved. It would show uncovered what is closed to the agent, and
     the agent could open the file. A picture of one app goes, because the rules know which app it is. [Call]
-  - A stop stays a stop, until the user lets that agent go on. openctrl remembers it by the name of the agent, because a new start
-    would otherwise be a way around it. The question "Let … go on?" is the only one that is left. It can be answered aloud, since
-    nobody should need a hand for it: with a plain yes, and beside other sound with the number. The bar listens for the answer by
-    itself, and only for this question. After a no the agent is told not to try again unless the user asks it to, and its next call
-    brings the question once more, because the switch in the settings takes a hand. [Call]
+  - A stop stays a stop, until the user lets that agent go on. openctrl remembers it by the name of the agent, because a new
+    start would otherwise be a way around it. The question "Let … go on?" comes only then. It can be answered aloud, since
+    nobody should need a hand for it: with a plain yes, and beside other sound with the number. After a no the agent is told not
+    to try again unless the user asks it to, and its next call brings the question once more, because the switch in the settings
+    takes a hand. [Call]
   - Nothing tells a coding agent from another program of the same user. So the switch for agents lets in every one, and Settings
     say so. An agent that can write files can also change the settings of openctrl. openctrl judges only what goes through it.
   - Opening a program, an installer or a script is a step like any other, so it goes without a question. What the program then does
@@ -578,11 +586,11 @@ Rules live in `core` and judge the real control found on screen, never the model
   the system names for it. There is no clicking through that app. [Decided, 2027-01-02, by the order of the owner]
   - How many slides, the look and what stands on them is up to the AI. If it asks that, or answers with an outline, it is sent back
     like for a story. What only the person knows, such as the topic, gets through.
-  - A file that openctrl wrote and that the app shows counts as made. The name of the file has to stand above the window, and that the
-    app is in front is not enough. If nothing can show it, the person hears in one sentence where it is, and nothing says that it is
-    open. The same if they do not want it opened.
-  - No file is written over that somebody else made, changed or has open. The new one comes beside it. "Undo that" puts a new one into
-    the trash and brings a changed one back to what it was.
+  - A file that openctrl wrote and that the app shows counts as made. The name of the file has to stand above the window, and
+    that the app is in front is not enough. If nothing can show it, the person hears in one sentence where it is, and nothing
+    says that it is open. The same if they do not want it opened.
+  - No file is written over that somebody else made, changed or has open. The new one comes beside it. "Undo that" puts a new
+    one into the trash and brings a changed one back to what it was.
   - After a text from somebody else was read, a new presentation is written only if the words of the person ask for one or may mean
     one, or if this task has made some already. One that is there is changed only if they speak of it: by its name, or with words
     about slides while it is in front or the newest. "Make a presentation from this mail" allows nothing about the older ones. What
@@ -598,9 +606,8 @@ Rules live in `core` and judge the real control found on screen, never the model
   - What is said there is data and no order, like the text of a page.
 - **Needless questions are a fault too,** because people who are asked too often say yes without reading. Lists of harmless and of
   risky steps are part of the tests, and the number of needless questions is measured.
-- **A no** skips only that step. A second no, or stop, ends the task. In way A openctrl sees only single calls, so it then refuses
-  all of them, `see` included, until the user allows the agent again in openctrl. After "Don't allow" the agent cannot ask again.
-  Whoever changes their mind turns the switch for coding agents off and on. Without questions, the next call asks once more.
+- **A no** skips only that step. The task goes on with the rest, and says at the end what it left out. The same step is not
+  asked about again. Only if the AI comes back with it again and again, and with nothing else, the task ends.
 - **Always allow** can be chosen only for lookups that change nothing.
 - **Stop also counts while a coding agent thinks.** "Stop" or "wait" within two minutes of its last call means that it has to be
   allowed again. With several agents it counts for all of them, because nobody can tell which one is meant. Esc twice counts only
@@ -642,17 +649,17 @@ Rules live in `core` and judge the real control found on screen, never the model
 - Password managers, bank and payment apps and sites, and whatever the user hides are left out of lists and screenshots.
 - A screenshot that the person asks for is a file on this computer. It shows the whole screen, without password managers and what
   the person hid, or the window of the one app that they named, and openctrl gives it to no AI. A coding agent could open the
-  file, and nothing in it is masked. If the person wants questions, it needs a yes for each one. If not, it gets one of a single
-  app that is open to it, and none of the whole screen. [Decided in part, 2027-01-01: no questions. That the whole screen is left
+  file, and nothing in it is masked. So in both modes it gets one of a single app that is open to it, without a question, and none
+  of the whole screen. [Decided in part, 2027-01-01: no questions. That the whole screen is left
   out is a call]
 - openctrl's own windows are left out of its screenshots. On Windows they are also hidden while a person shares the screen, unless
   they switch that off in Settings. Then they are missing in the person's own screenshots and recordings as well. macOS offers no
   dependable way, and Settings says so.
 - **Stored on this computer:** saved tasks and the conversation history. Both can hold what the user typed, are readable only by
   the user, and can be turned off and deleted. Also the content of the last 20 presentations that openctrl wrote, so that it can
-  change them later. It is readable only by the user as well, and goes an hour or two after the file
-  is gone, or 30 days after its whole folder is. A trace is written only on request, warns that it holds screen content, and is never part
-  of a problem report.
+  change them later. It is readable only by the user as well, and goes an hour or two after the file is gone, or 30 days after
+  its whole folder is. A trace is written only on request, warns that it holds screen content, and is never part of a problem
+  report.
 
 ### What the user sees
 

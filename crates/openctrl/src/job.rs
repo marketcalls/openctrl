@@ -282,7 +282,6 @@ impl Job {
         begins: &dyn Fn(bool),
         typed: &mut Option<Typed>,
     ) -> Ended {
-        face.asks(tools.asks());
         match self.try_to_run(tools, face, signal, begins, typed) {
             Ok(ended) => ended,
             // Something was missing. As soon as it is there, the task goes on from where it was. If it began anew, everything
@@ -1506,6 +1505,8 @@ pub mod tests {
         let (show, _scenes) = Show::new();
         let signal = Signal::default();
         let (mut face, _buttons) = face(show, &signal, PATIENCE);
+        let asked = tools.clone();
+        face.asks(move || asked.asks());
         job.run(tools, &mut face, &signal, &|_| {}, &mut None)
     }
 

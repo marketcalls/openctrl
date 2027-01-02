@@ -463,8 +463,8 @@ The rules are in [Safety rules](../developers/safety-rules.md#the-two-modes). Ho
 - **The yes** has the name of the button in the app, or the word in the table. **The no** says `Don’t {verb}`, such as
   `Don’t send`, or `Go back` where the yes is `Don’t save`.
 - **No answer for 10 minutes counts as no.** For a coding agent it is 45 seconds.
-- **A no ends nothing.** openctrl leaves this step out, does the rest, and says at the end: `Left out, because you said no: {step}.` or
-  `Left out, because nobody answered: {step}.`
+- **A no ends nothing.** openctrl leaves this step out, does the rest, and says at the end: `Left out, because you said no:
+  {step}.` or `Left out, because nobody answered: {step}.`
 - **Nothing is asked twice.** If the app asks back "Are you sure?" and shows nothing new, your yes counts for that, too.
 
 | Title | The yes | It comes before |
@@ -501,35 +501,30 @@ Lines that can stand in any of them:
 | `openctrl could not read everything in this window.` | Look at the window yourself before you say yes |
 | `Part of it has no name that openctrl can read.` | Something else is concerned, too |
 | `openctrl has done this step before in this task.` | A yes does it twice, unless two people are to get the same |
-| `A program pressed this, or nobody could tell. Only the mouse, the touchpad or the keyboard of this computer can say yes to what a coding agent wants.` | Press the button yourself, with a real device |
-| `A program pressed this, or nobody could tell. Please say “yes”, or use the mouse, the touchpad or the keyboard of this computer.` | The same on the card `Let “{name}” go on?`, if you want no questions. Your voice is enough there |
+| `A program pressed this, or nobody could tell. Please say “yes”, or use the mouse, the touchpad or the keyboard of this computer.` | Only while a coding agent works, which could press the button for itself. Your voice is enough |
 
-Questions about a coding agent:
+A question about a coding agent, in both modes and only after you have stopped it:
 
-| Title | Text | Buttons | When |
-|---|---|---|---|
-| `Let “{name}” use openctrl?` | `It runs in {app}. It can look at your windows, press and type. I ask you before anything is sent, paid or deleted.` | `Allow`, `Don’t allow` | Only if you switched the questions on: before its first step, and after an hour without a call |
-| `Let “{name}” go on?` | `You stopped it before.` | `Go on`, `Don’t go on` | After your stop, also without questions. Then you can answer it aloud, see [After a stop](../guide/mcp.md#after-a-stop) |
+| Title | Text | Buttons |
+|---|---|---|
+| `Let “{name}” go on?` | `You stopped it before.` | `Go on`, `Don’t go on`. You can answer it aloud, see [After a stop](../guide/mcp.md#after-a-stop) |
 
 Afterwards the bar says `Not allowed`, `Not allowed yet` (nobody answered), `{name} looked at your screen`,
 `{name} has changed nothing`, `{name} did 1 step` or `{name} did {many} steps`.
 
 ### Answering aloud
 
-Below a question stands what you can say. If a wrong word could do harm, a yes needs a number or your hand.
+Below a question stands what you can say. Each of them can be answered without a hand.
 
 | Line | Meaning |
 |---|---|
 | `Say “yes”, “no”, or what to do instead` | Any of these |
-| `Say “yes {number}”, “no”, or what to do instead` | A plain "yes" is not enough here |
-| `You can say “no”. A yes needs a click or a key`, `You can say “no”. A yes needs a click` | What cannot be undone has no key |
-| `Say the number too: “yes {number}”` | You said only "yes" |
-| `That was another number. Now say “yes {number}”` | The number changes after a wrong one |
-| `The number was wrong twice, so please click or press a key`, `The number was wrong twice, so please click` | Do that |
-| `For a yes, please click or press a key`, `For a yes, please click` | A spoken yes does not count here |
+| `Please say “yes” or “no”` | You said something like "okay", which can also be for somebody else |
+| `That was another number. Now say “yes {number}”` | While something plays. The number changes after a wrong one |
+| `The number was wrong twice. Say “yes” once nothing plays any more` | Or click, or press the key |
 | `Say which one: “{one}” or “{other}”`, `Say which one` | "Yes" is no answer to a choice |
 | `Say which one, or something else`, `Say it or type it` | Your AI asks something. If it wants words, `Type your answer` stands in the field |
-| `Your computer plays sound, so I only hear “yes {number}” and “stop”` | A voice from the speaker must not be able to say yes. Where no spoken yes counts, `A yes needs a click or a key.` or `A yes needs a click.` stands behind the line about the sound |
+| `Your computer plays sound, so I only hear “yes {number}” and “stop”` | A voice from the speaker must not be able to say yes. Nobody who does not see the card knows the number. After two wrong ones, `A yes needs a click or a key.` stands behind the line about the sound |
 
 ## What openctrl never does
 
@@ -573,8 +568,9 @@ These three you can change in the settings, under Safety:
 
 ## Left out
 
-If `Ask before paying, deleting and sending` is off, as it is at first, openctrl asks nothing. It does what you said, leaves out what you did not say,
-and tells you. The form is `Left out, because {why}: {step}. {advice}`. Say the words of the advice if you want it after all.
+In YOLO mode openctrl asks nothing, and in safe mode only before the four kinds [above](#questions). It does what you said,
+leaves out what you did not say, and tells you. The form is `Left out, because {why}: {step}. {advice}`. Say the words of the
+advice if you want it after all.
 
 | `{why}` | `{advice}` |
 |---|---|
@@ -779,9 +775,8 @@ What an agent gets as the answer of a call through MCP. The tools themselves are
 |---|---|---|
 | `openctrl is not open, or coding agents may not use it. Ask the person to open openctrl and to turn on “MCP server for coding agents” in its settings, under “MCP”.` | The helper reached nobody | Tell the person |
 | `The person has not allowed coding agents to use openctrl. They can switch on “MCP server for coding agents” in the settings of openctrl, under “MCP”.` | The switch is off. In the middle of a call, some steps may have run before it. The first answer after it is on again says which | Tell the person |
-| `The person did not say whether you may use openctrl. Ask them to look at the openctrl bar.` | No answer within 45 seconds | Tell the person, then try once more |
-| `The person does not want you to use openctrl. Do not try again unless they ask you to. If they changed their mind, they turn “MCP server for coding agents” off and on in the settings of openctrl.` | They chose `Don’t allow` or `Don’t go on`, with the questions on | Stop |
-| `The person does not want you to go on. Do not try again unless they ask you to. At your next call, openctrl asks them once more.` | They said no at `Let “{name}” go on?`, with the questions off | Stop. Call again only if the person says so |
+| `The person did not say whether you may go on. Ask them to look at the openctrl bar.` | They had stopped you, and did not answer within 45 seconds | Tell the person, then try once more |
+| `The person does not want you to go on. Do not try again unless they ask you to. At your next call, openctrl asks them once more.` | They said no at `Let “{name}” go on?` | Stop. Call again only if the person says so |
 | `openctrl is still starting. Try again a little later.` | The bar is not there yet | Wait |
 | `openctrl is doing something else for the person right now. Try again a little later.` | A task runs, the bar is in use, or the person dictates | Wait |
 | `openctrl was updated and no longer understands this helper. Restart your coding agent.` | An old helper still runs | Restart the agent |
@@ -1022,7 +1017,7 @@ What openctrl puts around the request:
 |---|---|
 | `The person wants no questions that you can decide yourself. What they asked for, they also allowed, and openctrl does it without asking them, also if it sends, buys, shares or deletes something.` | At the start. More about what to leave out follows |
 | `This was not shown, because the person wants no questions that you can decide yourself. Do it the way they most likely meant it, and go on. If they did not ask for something, leave it out and say so at the end. Only if you cannot go on without something that they alone know, ask for just that: which one, who, when or where, or with the things to choose from.` | The AI asked whether, where or how it is to do something, or offered to do it |
-| `This was not shown. The person ordered slides, and nobody is asked about them: you decide how many, the look, the order and what stands on each. Go on now with make_slides or change_slides, and do not write an outline instead. Write what you do not know so that it is true without it, and name these slides at the end.` | Also with the questions on, because a presentation sends, pays and deletes nothing |
+| `This was not shown. The person ordered slides, and nobody is asked about them: you decide how many, the look, the order and what stands on each. Go on now with make_slides or change_slides, and do not write an outline instead. Write what you do not know so that it is true without it, and name these slides at the end.` | Also in safe mode, because a presentation sends, pays and deletes nothing |
 | `It stays undone, so do not try it again. Do the rest, and say at the end what was left out.` | After [Left out](#left-out), if nothing in the next table fits |
 | `openctrl has just done exactly this, and nothing has changed since. Do not try it again. If nothing else is missing, answer with done.` | The same step a second time |
 | `openctrl has done exactly this before in this task, and it may have been paid already. Do not try it again, and say at the end that the person should look at their payments.` | The same step on a page that paid something |

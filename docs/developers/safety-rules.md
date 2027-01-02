@@ -359,14 +359,17 @@ Nothing is asked twice, and a no holds. `task/answers.rs` keeps both:
 - **At the end** the person hears what was left out: `Left out, because you said no: …`
 
 
-For a coding agent the yes has to come from a hand: `press::last_press` must say that a keyboard, a mouse or a touchpad of the
-person was pressed within the last second. A click that a program sends does not count, and neither does a spoken yes, because any
-program can play a sound.
+For a coding agent, a press on the button has to come from a hand: `press::last_press` must say that a keyboard, a mouse or a touchpad of
+the person was pressed within the last second. A click that a program sends does not count, and the card says so.
 
-One question for an agent can be answered aloud: `Let “{name}” go on?` after the person stopped it, and only if they want no
-questions. Otherwise somebody without a mouse could stop an agent, but never let it go on. The bar says through
-`Engine::choose_aloud` that it heard the answer itself. A press of a button still needs a hand. While the computer plays sound,
-the number is needed, and after two wrong ones only a hand counts.
+A spoken yes counts for an agent as well, because somebody without a hand could not use safe mode otherwise. The bar says through
+`Engine::choose_aloud` that it heard the answer itself. How much it takes stands in `ByVoice`:
+
+- `Clearly`, for all questions of the rules: a word that can mean nothing else. "Okay" gives `Said::Unclear`, and the card asks for a yes
+  or a no.
+- `Plainly`, for `Let “{name}” go on?` after a stop and for the questions of the AI.
+- While the computer plays sound, the bar makes `WithNumber` of both, and `Never` after two wrong numbers. In silence, a yes counts
+  again.
 
 ### Without a question
 

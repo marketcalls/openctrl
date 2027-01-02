@@ -821,7 +821,7 @@ Turns the sound, the brightness, what is playing, or dark mode, or saves a pictu
 | `The volume of this speaker cannot be set from here. If it is in a display, use the buttons of the display.` | Mac |
 | `The sound of this speaker cannot be switched off from here. Try “quieter”.` | Mac |
 | `This macOS does not let openctrl change how it looks.` | Mac |
-| `openctrl does not save a picture of the whole screen for a coding agent, because it could show what is closed to the agent.` | The questions are off |
+| `openctrl does not save a picture of the whole screen for a coding agent, because it could show what is closed to the agent.` | Only for a coding agent, in both modes |
 | `This computer plays no sound that could be changed.` | Windows |
 | `This display does not let apps change its brightness.` | Windows |
 | `Windows did not take the change of its colors.` | Windows |

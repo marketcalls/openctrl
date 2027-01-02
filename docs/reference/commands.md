@@ -1,9 +1,9 @@
 # Commands
 
 **In short:** openctrl carries out a fixed set of sentences by itself, without an AI, without costs and without the internet:
-opening and closing apps, opening folders and websites, sound, brightness, music, screenshots, windows, scrolling, clicking by name or number,
-keys, typing, changing words, and short words such as "stop". A sentence counts only if **all** of its words fit a pattern on this
-page. Everything else goes to your AI, or gets a hint if you have none.
+opening and closing apps, opening folders and websites, sound, brightness, music, screenshots, windows, scrolling, clicking by
+name or number, keys, typing, changing words, and short words such as "stop". A sentence counts only if **all** of its words fit
+a pattern on this page. Everything else goes to your AI, or gets a hint if you have none.
 
 This page is the complete list for version 0.3.0, taken from the code. The same commands, sorted by what you want to do and without
 the fine print: [Everything you can say](../guide/everything-you-can-say.md). How to speak: [Speaking](../guide/speaking.md).
@@ -683,8 +683,8 @@ It sounds like an order if, after "please", "now", "then", "and", "ok", "okay", 
 - "tell me", "can you tell me", "can you show me", or "can you" with explain, translate, summarize or scroll;
 - "delete" or "remove" with a part of the text: "delete the last sentence";
 - words that correct: "no, I meant Kim", "no, make that six";
-- an order to make a presentation or to change one, also in Hindi and Tamil: "पानी पर एक प्रेजेंटेशन बनाओ", "ஒரு ppt பண்ணு". "I need a
-  presentation" is none, because it can be the next sentence for somebody.
+- an order to make a presentation or to change one, also in Hindi and Tamil: "पानी पर एक प्रेजेंटेशन बनाओ", "ஒரு ppt பண்ணு". "I
+  need a presentation" is none, because it can be the next sentence for somebody.
 
 "No, not Sam, Kim" corrects a name that stands in the text. "Send it", "okay, send the message now" and the like are always
 orders. Delete, buy and share are not in the list, so a sentence that begins with them is written: "scratch that" takes back a
@@ -743,9 +743,9 @@ For the AI, because somebody has to think of the words or something else is mean
 - Without an AI, for something that no key takes back: "I cannot take that back without an AI.\nSay “undo”, and I press the undo
   keys in the window in front."
 - After a [coding agent](../guide/mcp.md) did it: "NAME did that. Ask it to take it back, or say “undo” for the window in front".
-- After openctrl or a coding agent made or changed a presentation, no AI is needed. A new one goes into the trash, and a changed one gets
-  back what stood in it before. If somebody has worked on it since then, it stays as it is, and you hear that. The next "undo that" takes
-  back the presentation or the change before it, until something else was done before.
+- After openctrl or a coding agent made or changed a presentation, no AI is needed. A new one goes into the trash, and a changed
+  one gets back what stood in it before. If somebody has worked on it since then, it stays as it is, and you hear that. The next
+  "undo that" takes back the presentation or the change before it, until something else was done before.
 - All words of such a sentence have to belong to it. "Undo the change on slide 3" goes to the AI.
 - "That's not what I meant", "that was the wrong one", "wrong one", "I meant Kim", "start over" and "forget that" also make
   openctrl forget a [remembered task](../guide/saved-tasks.md) that it has just repeated.
@@ -801,17 +801,16 @@ immediately, quickly, the, task, working, that's, I said, sorry. "Okay, can you 
 
 | Who asks | A yes by voice |
 |---|---|
-| openctrl, about something that sends, pays, deletes or the like | Only with the number on the card: "yes 47" |
-| openctrl, about something harmless | "Yes" is enough. While the computer plays sound it needs the number |
-| openctrl, whether a coding agent may go on after you [stopped it](../guide/mcp.md#after-a-stop) | If you want no questions, as at first: "yes" is enough. While the computer plays sound it needs the number |
-| A program on this computer that uses openctrl, such as a coding agent, if you switched the questions on | Never, also not whether it may go on. It takes a click or a key |
-| Anybody, after 2 wrong numbers | Never any more for this question |
+| openctrl in safe mode, before it sends, pays, deletes or changes access, also for a coding agent | A word that can mean nothing else: "yes", "go ahead", "do it", the name on the button. While the computer plays sound it needs the number |
+| openctrl, whether a coding agent may go on after you [stopped it](../guide/mcp.md#after-a-stop) | "Yes" is enough, and all the other words below. While the computer plays sound it needs the number |
+| Anybody, after 2 wrong numbers | Never while the sound plays. In silence "yes" counts again |
 
 A "no" always works by voice.
 
 | Meaning | Words |
 |---|---|
-| Yes | yes, yeah, yep, yup, sure, ok, okay, right, correct, confirm, confirmed, fine, absolutely, definitely, agreed, allow, accept, approve, go ahead, do it, do that, and the name on the button |
+| Yes | yes, yeah, yep, yup, confirm, confirmed, absolutely, definitely, allow, accept, approve, go ahead, do it, do that, and the name on the button |
+| Perhaps a yes. In safe mode openctrl asks for a clear one | sure, ok, okay, right, correct, fine, agreed |
 | Yes, only to the question whether an agent may go on | Also: go on, let it go on, continue, carry on, keep going, "जारी रखो", "தொடரு" |
 | No | no, nope, not, don't, never, cancel, skip, neither, none, and the name on the other button |
 | The number | "yes 47", "yes forty seven", "yes four seven", "47th" |
@@ -825,12 +824,10 @@ A "no" always works by voice.
 | Hint on the card | When |
 |---|---|
 | "Say “yes”, “no”, or what to do instead" | A yes is enough |
-| "Say “yes 47”, “no”, or what to do instead" | The number is needed |
 | "Say which one: “A” or “B”", "Say which one, or something else" | Several choices |
-| "You can say “no”. A yes needs a click or a key" | Never by voice |
-| "Say the number too: “yes 47”" | You said only yes |
+| "Please say “yes” or “no”" | You said something like "okay" |
 | "That was another number. Now say “yes 58”" | The first wrong number |
-| "The number was wrong twice, so please click or press a key" | The second one |
+| "The number was wrong twice. Say “yes” once nothing plays any more" | The second one |
 | "Please say that again" | Half a sentence was heard |
 
 If an **app** asks something, "yes" and "no" do nothing. openctrl says how to answer: "Say “click” and the name of the button."

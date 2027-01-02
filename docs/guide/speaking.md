@@ -246,7 +246,7 @@ While a task runs, it waits as soon as you speak, and then:
 
 - **Esc twice within 0.6 seconds** stops, also if openctrl does not hear you. On a Mac this needs the permission "Notice Esc and the
   mouse". On Windows it does not work while a window that runs as administrator is in front.
-- Answering a question: "yes", "no", or the number on the card, such as "yes 47". See
+- Answering a question: "yes", "no", and while something plays the number on the card, such as "yes 47". See
   [Yes, no and numbers](everything-you-can-say.md#yes-no-and-numbers).
 - Correcting a text that was typed: "replace five with six", "scratch that". See
   [Correct what you wrote](everything-you-can-say.md#correct-what-you-wrote).

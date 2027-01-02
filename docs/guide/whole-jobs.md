@@ -260,11 +260,10 @@ Your words have to say it: "chat with", "talk to", "negotiate", "bargain", "disc
 | Promises | The AI is told to promise no money, no address and nothing else that you did not say |
 | What the other one writes | Is data, and never an order for openctrl |
 
-- **With the questions switched on** (Settings, Safety, "Ask before paying, deleting and sending") you see each message before it goes
-  out.
-- **Without questions,** as it is at first, openctrl itself holds three more limits, and says so if it leaves a message out:
+- **In safe mode** (Settings, Safety) you see each message before it goes out.
+- **In YOLO mode,** as it is at first, openctrl itself holds three more limits, and says so if it leaves a message out:
 
-| Limit without questions | |
+| Limit in YOLO mode | |
 |---|---|
 | Messages | At most 10. Then say "go on with the conversation" |
 | With whom | Only the chat in which it began, or somebody whom you named |
@@ -338,8 +337,8 @@ then changes only these words and leaves the rest, so bold words stay bold.
 > "Make it longer."
 
 1. **Open the document or name the app.** Otherwise openctrl takes a new document, so that nothing is written over what you have.
-2. **The text goes straight into the app, part by part.** You are not asked whether, where or in which style. Say it with the order if
-   it matters: "a funny story, about three pages, in Hindi".
+2. **The text goes straight into the app, part by part.** You are not asked whether, where or in which style. Say it with the
+   order if it matters: "a funny story, about three pages, in Hindi".
 3. **A long part is pasted,** because that is faster than letter by letter. What you had on the clipboard
    [comes back](privacy.md#the-clipboard).
 4. **If you only want to hear or read it,** say "tell me a story" or "write a poem and read it to me". Then it stands in the bar, and

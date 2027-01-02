@@ -6,7 +6,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{Context, Task};
 use openctrl_core::answer::ByVoice;
-use openctrl_core::{Scene, Weight};
+use openctrl_core::{Choice, Scene, Weight};
 
 pub(super) fn show_visits(
     mut visits: UnboundedReceiver<UnboundedReceiver<Scene>>,
@@ -28,46 +28,53 @@ pub(super) fn show_visits(
     })
 }
 
-/// Whether an agent may go on after a stop. Nobody else asks for a plain yes, and an agent cannot show a question like that.
-fn is_about_going_on(scene: &Scene) -> bool {
+/// Whether openctrl itself asks for a yes: before something is sent, paid or deleted, or whether an agent may go on after a stop. An
+/// agent cannot show a question like that in words of its own.
+fn wants_a_yes(scene: &Scene) -> bool {
     let Scene::Question {
         choices, by_voice, ..
     } = scene
     else {
         return false;
     };
-    let has_yes = choices.iter().any(|it| it.weight == Weight::Main);
-    *by_voice == ByVoice::Plainly && has_yes
+    let is_yes = |it: &Choice| matches!(it.weight, Weight::Main | Weight::Danger);
+    matches!(by_voice, ByVoice::Plainly | ByVoice::Clearly) && choices.iter().any(is_yes)
 }
 
 impl Overlay {
-    /// That question comes by itself, and nobody has opened the bar for it. Whoever works without their hands is heard then, but
-    /// only as long as it is there: what they say after it may be for somebody else.
-    pub(super) fn listens_for_going_on(&mut self, cx: &mut Context<Self>) {
-        if self.scene(cx, is_about_going_on) {
+    /// That question comes by itself, and nobody has opened the bar for it, or they typed the order. Whoever works without their hands
+    /// is heard then, but only as long as it is there: what they say after it may be for somebody else.
+    pub(super) fn listens_for_a_yes(&mut self, cx: &mut Context<Self>) {
+        let words = self.words(cx);
+        if self.scene(cx, wants_a_yes) {
             let hands_free = self.preferences.read(cx).settings().speech.hands_free;
             if hands_free && !self.has_let_go && !self.listens_soon(cx) {
-                self.listens_for_answer = true;
+                self.listens_for_answer = words;
                 cx.emit(Listens::WithTheBar);
             }
-        } else if std::mem::take(&mut self.listens_for_answer) && !self.follows_the_person(cx) {
+        // With other words in the bar, they have said something else instead, and are speaking to openctrl now.
+        } else if self
+            .listens_for_answer
+            .take()
+            .is_some_and(|it| Some(it) == words)
+        {
             cx.emit(Listens::Not);
         }
     }
 
     fn listens_soon(&self, cx: &Context<Self>) -> bool {
-        self.listens_for_answer || self.bar_is(cx, Bar::is_open_soon)
+        self.listens_for_answer.is_some() || self.in_bar(cx, Bar::is_open_soon) == Some(true)
     }
 
-    /// Whether they said something else instead, so that they are speaking to openctrl now.
-    fn follows_the_person(&self, cx: &Context<Self>) -> bool {
-        self.bar_is(cx, Bar::follows_the_person)
+    fn words(&self, cx: &Context<Self>) -> Option<String> {
+        self.in_bar(cx, |bar| bar.words().to_owned())
     }
 
-    fn bar_is(&self, cx: &Context<Self>, like: impl Fn(&Bar) -> bool) -> bool {
+    /// Nothing while there is no bar.
+    fn in_bar<T>(&self, cx: &Context<Self>, read: impl Fn(&Bar) -> T) -> Option<T> {
         let Slot::Open { window, .. } = self.slot else {
-            return false;
+            return None;
         };
-        window.read(cx).is_ok_and(like)
+        window.read(cx).ok().map(read)
     }
 }

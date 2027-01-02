@@ -2,7 +2,7 @@
 
 use crate::tools::who_hides_keys;
 use openctrl_core::answer::ByVoice;
-use openctrl_core::safety::Question;
+use openctrl_core::safety::{Question, Sensitive, Wording};
 use openctrl_core::screen::{Signal, Trouble};
 use openctrl_core::task::{Consent, Person};
 use openctrl_core::{Action, Choice, Progress, Scene, Weight, Wish};
@@ -21,10 +21,7 @@ const LOOK_AGAIN: Duration = Duration::from_millis(50);
 const LATE: Duration = Duration::from_millis(400);
 /// Two people can get the same message, so this is no warning yet.
 const AGAIN: &str = "openctrl has done this step before in this task.";
-const NO_PERSON: &str = "A program pressed this, or nobody could tell. Only the mouse, the touchpad or the keyboard of this computer can \
-                         say yes to what a coding agent wants.";
-
-/// The same where a spoken yes counts.
+/// A coding agent runs on this computer, and could press the button for itself.
 const SAY_YES: &str = "A program pressed this, or nobody could tell. Please say “yes”, or use the mouse, the touchpad or the keyboard of \
                        this computer.";
 
@@ -42,8 +39,8 @@ pub struct Face {
     who_hides_keys: fn() -> Option<String>,
     /// Tells who pressed last, if only a person may say yes.
     who: Option<Box<dyn Fn() -> Press + Send>>,
-    /// Off for a person whose words are the yes to everything that they asked for.
-    asks: bool,
+    /// Whether the person has chosen safe mode. Asked before every step, because they can change it while a task runs.
+    asks: Box<dyn Fn() -> bool + Send>,
 }
 
 /// The side of the bar.
@@ -85,7 +82,6 @@ enum Takes {
     Wishes,
     /// They are a new command, and that ends whatever waits here.
     Commands,
-    Nothing,
 }
 
 enum Answer {
@@ -114,7 +110,7 @@ pub fn face(show: Show, signal: &Signal, patience: Duration) -> (Face, Buttons) 
         away: AWAY,
         who_hides_keys,
         who: None,
-        asks: true,
+        asks: Box::new(|| true),
     };
     (face, buttons)
 }
@@ -161,7 +157,6 @@ impl Buttons {
             match now.asking {
                 Some(Takes::Words) => now.end(Answer::Words(wish.clone())),
                 Some(Takes::Commands) => return false,
-                Some(Takes::Nothing) => {}
                 asking => {
                     // Before the task goes on, or it would take one more step without them.
                     now.added.push(wish.clone());
@@ -235,8 +230,8 @@ impl Face {
         &self.progress
     }
 
-    /// A question of openctrl itself about whoever works here. Nothing if there was no answer. Whoever wants no questions works
-    /// without their hands, so they can answer this one aloud, and go on with something else instead.
+    /// A question of openctrl itself about whoever works here. Nothing if there was no answer. A person without a hand can answer it
+    /// aloud, and go on with something else instead.
     pub fn confirms(
         &mut self,
         title: String,
@@ -251,23 +246,17 @@ impl Face {
             about,
             choices,
             write: false,
-            by_voice: match self.asks {
-                true => ByVoice::Never,
-                false => ByVoice::Plainly,
-            },
-            takes: match self.asks {
-                true => Takes::Nothing,
-                false => Takes::Commands,
-            },
+            by_voice: ByVoice::Plainly,
+            takes: Takes::Commands,
             is_a_yes: true,
         };
         self.ask(asked, signal)
             .map(|answer| matches!(answer, Answer::Choice(0)))
     }
 
-    /// Whether the person wants to be asked before something is sent, deleted or bought.
-    pub fn asks(&mut self, asks: bool) {
-        self.asks = asks;
+    /// Whether the person wants to be asked before something is sent, paid or deleted, as it is at that moment.
+    pub fn asks(&mut self, asks: impl Fn() -> bool + Send + 'static) {
+        self.asks = Box::new(asks);
     }
 
     /// For someone who could press the buttons of openctrl as well, because they run on the same computer.
@@ -291,15 +280,10 @@ impl Face {
                 _ => true, // words are never a yes
             };
             // A program can press a button, but it cannot say a plain yes: beside any sound the bar wants the number.
-            let by_voice = is_aloud && question.by_voice != ByVoice::Never;
-            if is_no || !question.is_a_yes || by_voice || self.is_from_a_person() {
+            if is_no || !question.is_a_yes || is_aloud || self.is_from_a_person() {
                 return Some(answer);
             }
-            let why = match question.by_voice {
-                ByVoice::Never => NO_PERSON,
-                _ => SAY_YES,
-            };
-            question.about = format!("{why}\n\n{about}");
+            question.about = format!("{SAY_YES}\n\n{about}");
         }
     }
 
@@ -389,35 +373,31 @@ impl Person for Face {
     }
 
     fn wants_no_questions(&self) -> bool {
-        !self.asks
+        !(self.asks)()
     }
 
     fn allows(&mut self, question: &Question, again: bool, signal: &Signal) -> Consent {
-        let about = &question.about;
+        let Wording {
+            title,
+            about,
+            yes,
+            no,
+        } = question.wording();
         let about = match (again, about.is_empty()) {
-            (false, _) => about.clone(),
+            (false, _) => about,
             (true, true) => AGAIN.into(),
             (true, false) => format!("{AGAIN}\n\n{about}"),
         };
-        let weight = if question.danger {
-            Weight::Danger
-        } else {
-            Weight::Main
+        let weight = match question.sensitive() {
+            Some(Sensitive::Deletes) => Weight::Danger,
+            _ => Weight::Main,
         };
         let asked = Asked {
-            title: question.title.clone(),
+            title,
             about,
-            choices: vec![
-                choice(&question.yes, weight),
-                choice(&question.no, Weight::No),
-            ],
+            choices: vec![choice(yes, weight), choice(no, Weight::No)],
             write: false,
-            by_voice: match question.harmless {
-                // Any program can play a sound.
-                _ if self.who.is_some() => ByVoice::Never,
-                true => ByVoice::Plainly,
-                false => ByVoice::WithNumber,
-            },
+            by_voice: ByVoice::Clearly,
             takes: Takes::Wishes,
             is_a_yes: true,
         };
@@ -564,8 +544,13 @@ mod tests {
                 face = face.only_from_a_person(|| Press::Program);
             }
             assert!(!face.wants_no_questions());
-            face.asks(false);
+            // They can change it at any moment, and the next step goes by it.
+            let asks = Arc::new(Mutex::new(false));
+            let now = asks.clone();
+            face.asks(move || *now.lock().unwrap());
             assert!(face.wants_no_questions());
+            *asks.lock().unwrap() = true;
+            assert!(!face.wants_no_questions());
         }
     }
 
@@ -651,7 +636,6 @@ mod tests {
             assert_eq!(progress.now(), "Pressing Delete");
             assert!(title.contains("Delete"), "{title}");
             assert!(!write, "nobody can talk their way past a rule");
-            // It cannot be taken back, so no key presses it.
             assert_eq!(choices[0].weight, Weight::Danger);
             assert_eq!(choices[1].weight, Weight::No);
             assert_eq!(choices[1].label, "Don’t delete");
@@ -753,7 +737,7 @@ mod tests {
             let Scene::Question { about, choices, .. } = next() else {
                 panic!("no second question");
             };
-            assert!(about.starts_with(NO_PERSON) && about.ends_with(&first));
+            assert!(about.starts_with(SAY_YES) && about.ends_with(&first));
             assert_eq!(choices.len(), 2);
             *person.lock().unwrap() = true;
             buttons.press(Action::Choose(0));
@@ -766,11 +750,10 @@ mod tests {
 
     /// "Let “Agent” go on?", after the person had stopped it. Nobody who works without their hands can press that.
     #[test]
-    fn whoever_wants_no_questions_lets_an_agent_go_on_by_voice() {
-        let says = |asks, by: fn(&Buttons)| {
+    fn whether_an_agent_may_go_on_is_answered_by_voice() {
+        let says = |by: fn(&Buttons)| {
             let mut desk = Desk::new(Duration::from_millis(600));
             desk.face = desk.face.only_from_a_person(|| Press::Program);
-            desk.face.asks(asks);
             let (send, seen) = std::sync::mpsc::channel();
             desk.then(move |buttons, scene| {
                 let Scene::Question { by_voice, .. } = scene else {
@@ -786,67 +769,52 @@ mod tests {
             (seen.recv().unwrap(), said)
         };
         let plainly = ByVoice::Plainly;
-        assert_eq!(says(false, |it| it.choose_aloud(0)), (plainly, Some(true)));
-        assert_eq!(says(false, |it| it.choose_aloud(1)), (plainly, Some(false)));
+        assert_eq!(says(|it| it.choose_aloud(0)), (plainly, Some(true)));
+        assert_eq!(says(|it| it.choose_aloud(1)), (plainly, Some(false)));
         // An agent can press the button itself, and that counts as little as before.
         let presses = |it: &Buttons| it.press(Action::Choose(0));
-        assert_eq!(says(false, presses), (plainly, None));
-        // Whoever wants the questions answers this one with a hand.
-        assert_eq!(says(true, |it| it.choose_aloud(0)), (ByVoice::Never, None));
-        let no = says(true, |it| it.choose_aloud(1));
-        assert_eq!(no, (ByVoice::Never, Some(false)));
+        assert_eq!(says(presses), (plainly, None));
     }
 
     /// Voice control presses as a program does. Whoever uses it has no hand for what the card would ask of them.
     #[test]
     fn after_a_press_of_a_program_the_card_says_what_counts_instead() {
-        let about = |asks| {
-            let mut desk = Desk::new(Duration::from_millis(600));
-            desk.face = desk.face.only_from_a_person(|| Press::Program);
-            desk.face.asks(asks);
-            let mut scenes = std::mem::replace(&mut desk.scenes, Show::new().1);
-            let buttons = desk.buttons.clone();
-            let cards = thread::spawn(move || {
-                let mut cards = Vec::new();
-                while cards.len() < 2 {
-                    if let Scene::Question { about, .. } = block_on(scenes.next()).unwrap() {
-                        cards.push(about);
-                        buttons.press(Action::Choose(0));
-                    }
+        let mut desk = Desk::new(Duration::from_millis(600));
+        desk.face = desk.face.only_from_a_person(|| Press::Program);
+        let mut scenes = std::mem::replace(&mut desk.scenes, Show::new().1);
+        let buttons = desk.buttons.clone();
+        let cards = thread::spawn(move || {
+            let mut cards = Vec::new();
+            while cards.len() < 2 {
+                if let Scene::Question { about, .. } = block_on(scenes.next()).unwrap() {
+                    cards.push(about);
+                    buttons.press(Action::Choose(0));
                 }
-                cards
-            });
-            let signal = desk.signal.clone();
-            let title = "Let “Agent” go on?".to_owned();
-            let said = (desk.face).confirms(title, String::new(), "Go on", "No", &signal);
-            assert_eq!(said, None);
-            let cards = cards.join().unwrap();
-            assert_eq!(cards[0], "");
-            cards[1].clone()
-        };
-        assert!(about(false).contains("say “yes”"));
-        assert!(!about(true).contains("say “yes”"));
-        assert!(about(true).contains("Only the mouse"));
+            }
+            cards
+        });
+        let signal = desk.signal.clone();
+        let title = "Let “Agent” go on?".to_owned();
+        let said = (desk.face).confirms(title, String::new(), "Go on", "No", &signal);
+        assert_eq!(said, None);
+        let cards = cards.join().unwrap();
+        assert_eq!(cards[0], "");
+        assert!(cards[1].contains("say “yes”"), "{}", cards[1]);
     }
 
     /// Otherwise nothing could be done without a hand until the card is gone.
     #[test]
     fn other_words_at_the_card_for_an_agent_are_a_new_command() {
-        let hears = |asks| {
-            let mut desk = Desk::new(Duration::from_millis(200));
-            desk.face.asks(asks);
-            let (send, heard) = std::sync::mpsc::channel();
-            desk.then(move |buttons, _| {
-                send.send(buttons.add(&"open the calendar".into())).unwrap();
-            });
-            let signal = desk.signal.clone();
-            let title = "Let “Agent” go on?".to_owned();
-            let said = (desk.face).confirms(title, String::new(), "Go on", "No", &signal);
-            assert_eq!(said, None);
-            heard.recv().unwrap()
-        };
-        assert!(!hears(false));
-        assert!(hears(true), "it waits for an answer, as it always did");
+        let mut desk = Desk::new(Duration::from_millis(200));
+        let (send, heard) = std::sync::mpsc::channel();
+        desk.then(move |buttons, _| {
+            send.send(buttons.add(&"open the calendar".into())).unwrap();
+        });
+        let signal = desk.signal.clone();
+        let title = "Let “Agent” go on?".to_owned();
+        let said = (desk.face).confirms(title, String::new(), "Go on", "No", &signal);
+        assert_eq!(said, None);
+        assert!(!heard.recv().unwrap());
     }
 
     #[test]
@@ -925,45 +893,26 @@ mod tests {
         let answer = desk.face.answers("Which one?", "", &choices, &signal);
         assert_eq!(answer, Some("the blue one".into()));
         assert!(desk.face.added().is_empty());
-        // Whether a program may work here has nothing to do with them.
-        let mut desk = Desk::new(PATIENCE);
-        desk.then(|buttons, _| {
-            assert!(buttons.add(&"the blue one".into()));
-            thread::sleep(LOOK_AGAIN);
-            buttons.press(Action::Choose(0));
-        });
-        let title = "Let it work?".to_owned();
-        let yes = desk
-            .face
-            .confirms(title, String::new(), "Yes", "No", &signal);
-        assert_eq!(yes, Some(true));
-        assert!(desk.face.added().is_empty());
     }
 
+    /// Whoever works without their hands can answer what safe mode asks, also while a coding agent works.
     #[test]
-    fn a_yes_by_voice_needs_the_number_and_from_a_program_it_never_counts() {
-        let shown = |harmless, by_program| {
+    fn a_clear_yes_by_voice_is_enough_also_for_what_an_agent_wants() {
+        for by_program in [false, true] {
             let mut desk = Desk::new(PATIENCE);
             if by_program {
-                desk.face = desk.face.only_from_a_person(|| Press::Person);
+                desk.face = desk.face.only_from_a_person(|| Press::Program);
             }
-            let (send, seen) = std::sync::mpsc::channel();
             desk.then(move |buttons, scene| {
                 let Scene::Question { by_voice, .. } = scene else {
                     panic!("{scene:?}");
                 };
-                send.send(by_voice).unwrap();
-                buttons.press(Action::Choose(1));
+                assert_eq!(by_voice, ByVoice::Clearly);
+                buttons.choose_aloud(0);
             });
-            let mut question = question();
-            question.harmless = harmless;
             let signal = desk.signal.clone();
-            desk.face.allows(&question, false, &signal);
-            seen.recv().unwrap()
-        };
-        assert_eq!(shown(false, false), ByVoice::WithNumber);
-        assert_eq!(shown(true, false), ByVoice::Plainly);
-        assert_eq!(shown(true, true), ByVoice::Never);
+            assert_eq!(desk.face.allows(&question(), false, &signal), Consent::Yes);
+        }
     }
 
     #[test]
