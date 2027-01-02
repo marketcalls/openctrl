@@ -179,6 +179,7 @@ impl Film {
     /// After something went wrong. Waits a little, because a graphics card needs a moment to come back.
     fn again(&mut self, why: &str) -> Result<Way, End> {
         self.failures += 1;
+        println!("ASK again: {why}");
         if self.misses >= MISSES {
             return Err(End::Lost(format!("{NO_PICTURES}: {why}")));
         }

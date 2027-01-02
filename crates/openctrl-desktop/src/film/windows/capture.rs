@@ -180,7 +180,20 @@ impl Capture {
             self.memory = Some(card.memory(wanted.0, wanted.1)?);
         }
         if let Some(memory) = self.memory.as_ref().filter(|_| !part.is_empty()) {
-            card.copy(&frame.Surface()?, part, memory)?;
+            let surface = frame.Surface()?;
+            let real = surface.Description()?;
+            if (real.Width, real.Height) != (self.size.Width, self.size.Height)
+                || content != self.size
+            {
+                println!(
+                    "ASK content {content:?}, pool {:?}, surface {}x{}, part {part:?}, memory {}x{}",
+                    self.size, real.Width, real.Height, memory.width, memory.height
+                );
+            }
+            card.copy(&surface, part, memory)?;
+            if let Some(why) = card.removed() {
+                println!("ASK REMOVED after the copy: {why:?}");
+            }
         }
         self.content = Some(Content {
             width: side(content.Width),
@@ -194,8 +207,11 @@ impl Capture {
             self.size = content;
             let form = DirectXPixelFormat::B8G8R8A8UIntNormalized;
             // All pictures of the old size go, so the last change may be among them.
-            self.pool
-                .Recreate(&card.for_pictures, form, BUFFERS, content)?;
+            let result = self
+                .pool
+                .Recreate(&card.for_pictures, form, BUFFERS, content);
+            println!("ASK new size {result:?}, {:?}", card.removed());
+            result?;
             self.is_doubtful = true;
         }
         Ok(())

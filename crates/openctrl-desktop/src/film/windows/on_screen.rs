@@ -681,3 +681,23 @@ fn a_window_of_openctrl_is_in_no_picture_of_a_video_and_can_be_seen_again_afterw
         thread::sleep(Duration::from_millis(50));
     }
 }
+
+/// Only for trying.
+#[test]
+#[ignore = "only asks"]
+fn what_a_new_size_does_again_and_again() {
+    let bench = Bench::new();
+    let film = Film::of(&What::Front);
+    let flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE;
+    let area = system::seen(bench.handle).unwrap();
+    for round in 0..150 {
+        let (wide, high) = [(-100, -80), (200, 120), (0, 0), (90, -60), (-60, 90)][round % 5];
+        // SAFETY: only changes a window of the test.
+        unsafe {
+            let (width, height) = (area.width() + wide, area.height() + high);
+            SetWindowPos(bench.handle, None, 0, 0, width, height, flags).unwrap();
+        }
+        println!("ASK round {round}");
+        film.all(Duration::from_millis(40 + 37 * (round as u64 % 7)));
+    }
+}
