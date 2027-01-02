@@ -439,8 +439,8 @@ impl Now {
                 sentence.besides = Some(sentence.besides.map_or(besides, |it| it.with(besides)));
                 if besides == Besides::Call {
                     sentence.beside_player = false; // they turned to somebody else, and no video may disturb that
-                    // A service must not get what is said in a call. Nor does it get that of a recording, see `beside`.
-                    if !body.works() {
+                    // A service must not get what is said in a call, or only for a task, see `beside`.
+                    if !body.at_work().task {
                         *self = Now::Ignored;
                     }
                 }
@@ -659,7 +659,7 @@ impl Sentence {
         changes: &Receiver<Change>,
         show: &mut dyn FnMut(Moment),
     ) -> Option<Caught> {
-        let stays_here = besides == Besides::Call && !body.works();
+        let stays_here = besides == Besides::Call && !body.at_work().task;
         let recognize = |body: &mut B, tell| match stays_here {
             true => body.recognize_here(tell),
             false => body.recognize(tell),
@@ -1251,6 +1251,7 @@ mod tests {
             let mut world = world(next.chain(room(10)).chain([STOP]));
             world.final_words = words;
             world.recording = Some(film.clone());
+            world.other_works = true;
             let (shown, did) = run(world);
             assert!(commands(&shown).is_empty(), "{shown:?}");
             let only_here = count(&did, "only here") > 0;

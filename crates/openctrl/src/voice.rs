@@ -20,7 +20,7 @@ use openctrl_core::spoken::with_usual_sites;
 use openctrl_core::{Part, Wish};
 use openctrl_desktop::microphone::{Event, Trouble};
 use openctrl_speech::{Heard, Lost, SAMPLES_A_SECOND};
-use openctrl_ui::{Aim, Listening, Moment, RunningFilm};
+use openctrl_ui::{Aim, AtWork, Listening, Moment, RunningFilm};
 pub use own_sound::without_own_sound;
 use std::any::Any;
 use std::sync::Arc;
@@ -60,8 +60,11 @@ pub trait Body {
     fn own_plays(&self) -> bool;
     /// Whether another program uses a microphone right now, such as for a call. Then the person talks to somebody else.
     fn in_a_call(&mut self) -> bool;
-    /// Whether openctrl does something right now that a word could stop.
-    fn works(&mut self) -> bool;
+    /// What openctrl does right now that a word could stop.
+    fn at_work(&self) -> AtWork;
+    fn works(&self) -> bool {
+        self.at_work().is_any()
+    }
     /// Whoever speaks into the room then may be anybody. Asked all the time.
     fn is_locked(&mut self) -> bool;
     /// Keeps the display on until this is dropped, because speech is no input for the system.
@@ -455,7 +458,10 @@ pub mod tests {
         plays: Rc<RefCell<bool>>,
         own_plays: Rc<RefCell<bool>>,
         call: Rc<RefCell<bool>>,
+        /// A task does.
         pub works: bool,
+        /// Something else does, such as the recording.
+        pub other_works: bool,
         pub locked: Rc<RefCell<bool>>,
         /// What the display was told, after how many steps were left to come.
         pub display: Rc<RefCell<Vec<(&'static str, usize)>>>,
@@ -495,6 +501,7 @@ pub mod tests {
                 own_plays: Rc::default(),
                 call: Rc::default(),
                 works: false,
+                other_works: false,
                 locked: Rc::default(),
                 display: Rc::default(),
                 ending: Ending::Typed,
@@ -707,8 +714,11 @@ pub mod tests {
             *self.call.borrow()
         }
 
-        fn works(&mut self) -> bool {
-            self.works
+        fn at_work(&self) -> AtWork {
+            AtWork {
+                task: self.works,
+                other: self.other_works,
+            }
         }
 
         fn is_locked(&mut self) -> bool {

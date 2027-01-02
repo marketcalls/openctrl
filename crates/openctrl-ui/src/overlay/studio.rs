@@ -3,12 +3,13 @@
 use super::{Overlay, Slot};
 use crate::place::{self, Display};
 use crate::studio::{InFront, Studio};
+use crate::voice::AtWork;
 use futures::StreamExt;
 use gpui::{App, Context, Entity, Pixels, Point};
-use openctrl_core::ForStudio;
 use openctrl_core::album::{Does, Find, Search};
 use openctrl_core::film::{self, Record};
 use openctrl_core::taking::{Take, What};
+use openctrl_core::{ForStudio, Scene};
 use std::time::Instant;
 
 impl Overlay {
@@ -40,6 +41,16 @@ impl Overlay {
     pub fn records_or_saves(&self, cx: &App) -> bool {
         let studio = self.studio.as_ref();
         studio.is_some_and(|studio| studio.read(cx).is_at_work())
+    }
+
+    /// For the ears. The question which app to open comes before any task.
+    pub fn at_work(&self, cx: &App) -> AtWork {
+        let asks = self.scene(cx, |scene| matches!(scene, Scene::Question { .. }));
+        let studio = self.studio.as_ref();
+        AtWork {
+            task: self.is_working() || asks,
+            other: studio.is_some_and(|studio| studio.read(cx).can_stop(cx)),
+        }
     }
 
     fn corner_over_area(&self, cx: &App) -> Option<Point<Pixels>> {

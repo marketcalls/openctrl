@@ -1359,8 +1359,8 @@ pub mod tests {
             false
         }
 
-        fn works(&mut self) -> bool {
-            false
+        fn at_work(&self) -> openctrl_ui::AtWork {
+            openctrl_ui::AtWork::default()
         }
 
         fn is_locked(&mut self) -> bool {

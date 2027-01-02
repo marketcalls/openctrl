@@ -176,10 +176,10 @@ fn listen(
                 Aim::Field => bubbles.update(cx, |bubbles, cx| bubbles.hear(moment, cx)),
                 Aim::Bar => {
                     let hear = |overlay: &mut Overlay, cx: &mut Context<Overlay>| {
-                        (overlay.hear(moment, cx), overlay.can_stop(cx))
+                        (overlay.hear(moment, cx), overlay.at_work(cx))
                     };
-                    let (is_seen, works) = overlay.update(cx, hear);
-                    ears.works(works);
+                    let (is_seen, now) = overlay.update(cx, hear);
+                    ears.at_work(now);
                     if !is_seen {
                         ears.stop();
                     }
@@ -661,7 +661,7 @@ mod tests {
                 self.0.borrow_mut().push("not");
             }
             fn stop(&self) {}
-            fn works(&self, _: bool) {}
+            fn at_work(&self, _: crate::AtWork) {}
             fn plays(&self, plays: bool) {
                 self.0
                     .borrow_mut()

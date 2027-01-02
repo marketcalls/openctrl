@@ -32,7 +32,7 @@ use openctrl_desktop::permissions;
 use openctrl_desktop::session::{self, StayAwake};
 use openctrl_desktop::stop::StopWatch;
 use openctrl_speech::{Heard, Installed, Language, Speech};
-use openctrl_ui::{Aim, Ears, Films, Moment, RunningFilm};
+use openctrl_ui::{Aim, AtWork, Ears, Films, Moment, RunningFilm};
 use router::Router;
 use std::any::Any;
 use std::cell::RefCell;
@@ -186,8 +186,8 @@ impl Ears for RealEars {
         self.router.stop();
     }
 
-    fn works(&self, works: bool) {
-        self.router.works.store(works, Ordering::Relaxed);
+    fn at_work(&self, now: AtWork) {
+        *lock(&self.router.at_work) = now;
     }
 
     fn plays(&self, plays: bool) {
@@ -781,9 +781,11 @@ impl Body for ThisComputer<'_> {
         microphone::others_record()
     }
 
-    fn works(&mut self) -> bool {
+    fn at_work(&self) -> AtWork {
+        let mut now = lock(&self.router.at_work).clone();
         // Also a video that somebody watches, so that "stop" counts beside a call as well.
-        self.router.works.load(Ordering::Relaxed) || self.router.player.is_heard()
+        now.other |= self.router.player.is_heard();
+        now
     }
 
     /// Asked for every bit of sound, and the system takes a moment for each answer.

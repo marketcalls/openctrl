@@ -432,12 +432,9 @@ impl Overlay {
         window.read(cx).is_ok_and(|bar| bar.uses(cx))
     }
 
-    /// Whether a "stop" would mean something. The question which app to open comes before any task.
+    /// Whether a "stop" would mean something.
     pub fn can_stop(&self, cx: &App) -> bool {
-        let studio = self.studio.as_ref();
-        self.is_working()
-            || self.scene(cx, |scene| matches!(scene, Scene::Question { .. }))
-            || studio.is_some_and(|studio| studio.read(cx).can_stop(cx))
+        self.at_work(cx).is_any()
     }
 
     /// Whether the bar shows a scene like that.

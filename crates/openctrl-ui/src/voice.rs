@@ -25,12 +25,27 @@ pub trait Ears {
     /// Nobody can see that it listens, so it must not.
     fn stop(&self);
 
-    /// Whether openctrl does something right now that a word could stop.
-    fn works(&self, works: bool);
+    /// What goes on right now. Said with every moment that the bar has shown.
+    fn at_work(&self, now: AtWork);
 
     /// Whether openctrl's own player plays from now on. The microphone hears it as well, and no system tells about the sound of openctrl
     /// itself.
     fn plays(&self, plays: bool);
+}
+
+/// What openctrl does while the person speaks, as far as a word could stop or answer it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AtWork {
+    /// A task works, or waits for the person.
+    pub task: bool,
+    /// Something else goes on: a recording, a file that is being made, or something that is on its way into an app.
+    pub other: bool,
+}
+
+impl AtWork {
+    pub fn is_any(&self) -> bool {
+        self.task || self.other
+    }
 }
 
 /// Where the words go.

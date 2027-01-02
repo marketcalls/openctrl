@@ -3,7 +3,8 @@
 use super::{Order, lock};
 use crate::voice::player::OwnPlayer;
 use openctrl_core::hold::{Cancel, Change, HoldKey};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use openctrl_ui::AtWork;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
@@ -14,8 +15,8 @@ pub struct Router {
     held: Arc<Mutex<Option<Held>>>,
     /// Counts the times that it listened hands-free.
     number: Arc<AtomicU64>,
-    /// Whether openctrl does something that a word could stop. The bar tells with every moment that it shows.
-    pub works: Arc<AtomicBool>,
+    /// What openctrl does that a word could stop. The bar tells with every moment that it shows.
+    pub at_work: Arc<Mutex<AtWork>>,
     pub player: OwnPlayer,
 }
 

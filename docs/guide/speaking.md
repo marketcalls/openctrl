@@ -364,8 +364,9 @@ openctrl never changes by itself between the service and your computer. If the s
 
 - openctrl can cover keys and card numbers in a text, but not in a voice. By default Sarvam keeps your voice for 30 days and
   trains its AI with it. You can turn that off in your account there.
-- In a call, nothing is understood or sent while no task runs. While one runs, openctrl listens for "stop", and with the speech
-  service, short sayings that your microphone picks up then go there.
+- In a call, nothing is understood or sent while openctrl does nothing. While a task runs, it listens for "stop", and with the
+  speech service, short sayings that your microphone picks up then go there. While you only record a video, it listens for "stop"
+  as well, but what it hears then is understood on your computer and never sent.
 - Speech on this computer costs nothing and works without the internet.
 - openctrl writes no log file with your words. Only [tasks that it remembers](saved-tasks.md) are stored with the words that you
   used.
