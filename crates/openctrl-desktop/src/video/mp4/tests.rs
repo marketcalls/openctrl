@@ -1,6 +1,9 @@
 //! How a file is built, on every system. On a Mac the system also reads what was written.
 
 use super::*;
+use crate::video::kinds::kinds;
+use crate::video::tests::Folder;
+use std::fs;
 use std::io::Cursor;
 
 const SETS: [u8; 17] = [
@@ -98,6 +101,34 @@ fn it_grows_in_pieces_and_ends_as_a_usual_file() {
     assert_eq!(lengths, [0, 2, 74, 3_000, 1, 12_000]);
 }
 
+/// Windows lists them in another order, so each has to be known by what it says about itself. Also after a crash.
+#[test]
+fn no_two_tracks_say_the_same_about_themselves() {
+    let folder = Folder::new();
+    let file = folder.file("same.mp4");
+    for sounds in [[1, 1], [2, 2]] {
+        let mut out = Mp4::new(Cursor::new(Vec::new()), (64, 64), &sounds, 0);
+        for second in 0..3 {
+            out.add_picture(millis(second * 1_000), &unit(true, 9))
+                .unwrap();
+            out.add_sound(0, vec![1; 9]);
+            out.add_sound(1, vec![2; 9]);
+        }
+        let after_a_crash = written(&out);
+        out.finish(millis(3_000)).unwrap();
+        let mut all = Vec::new();
+        for bytes in [after_a_crash, written(&out)] {
+            fs::write(&file, bytes).unwrap();
+            all.push(kinds(&file).unwrap());
+        }
+        assert_eq!(all[0], all[1]);
+        let [picture, one, other] = &all[0][..] else {
+            panic!("{} tracks", all[0].len());
+        };
+        assert!(one != other && one != picture);
+    }
+}
+
 #[test]
 fn times_that_make_no_sense_do_not_break_the_file() {
     let mut out = Mp4::new(Cursor::new(Vec::new()), (64, 64), &[], 0);
@@ -177,10 +208,9 @@ fn a_full_disk_is_noticed() {
 mod on_a_mac {
     use super::*;
     use crate::video::tests::{
-        Folder, SIZE, format, number, numbered, strength, time_of, tone, write, writer,
+        SIZE, format, number, numbered, strength, time_of, tone, write, writer,
     };
     use crate::video::{Pace, Reader, Trouble, list_first, system::Source};
-    use std::fs;
     use std::path::Path;
 
     /// Of the encoder of a Mac.

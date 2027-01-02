@@ -143,7 +143,7 @@ fn table<W>(into: &mut Vec<u8>, all: &Mp4<W>, track: &Track, is_beginning: bool)
     full(into, b"stsd", (0, 0), |it| {
         put(it, [1]);
         match (track.channels, &all.sets) {
-            (Some(channels), _) => sound(it, channels),
+            (Some(channels), _) => sound(it, channels, track.number),
             (None, Some(sets)) => picture(it, all, sets),
             (None, None) => {}
         }
@@ -246,7 +246,9 @@ fn picture<W>(into: &mut Vec<u8>, all: &Mp4<W>, sets: &Sets) {
     });
 }
 
-fn sound(into: &mut Vec<u8>, channels: u16) {
+/// No player needs the number. It is there so that no two tracks say the same about themselves, because on Windows they can only be
+/// told apart by that.
+fn sound(into: &mut Vec<u8>, channels: u16, number: u32) {
     /// 48,000 samples a second and the simple kind of AAC that every player knows.
     const KIND: u16 = 2 << 11 | 3 << 7;
     let bits = 96_000 * u32::from(channels);
@@ -256,7 +258,9 @@ fn sound(into: &mut Vec<u8>, channels: u16) {
         put_short(it, [channels, 16, 0, 0]);
         put(it, [RATE << 16]);
         full(it, b"esds", (0, 0), |it| {
-            it.extend([3, 25, 0, 0, 0]);
+            it.extend([3, 25]);
+            put_short(it, [number as u16]);
+            it.push(0);
             it.extend([4, 17, 0x40, 0x15, 0, 0, 0]);
             put(it, [bits, bits]);
             it.extend([5, 2]);
