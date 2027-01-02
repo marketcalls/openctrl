@@ -517,9 +517,17 @@ cargo run -p openctrl-slides --example samples -- FOLDER
 ```
 
 On a Mac, `qlmanage -t -s 1280 -o FOLDER FILE` draws the first slide as a picture and opens no window. That preview is no proof for
-the app. In Arabic it puts the dash at the wrong end, and it does not turn the columns of a table around. A word that is longer than
-its line runs out of the box, unless the text stands at the top. It also ignores a map of colors that exchanges dark and light,
-which is why the theme for the look "night" calls a light color dark.
+the app. In Arabic it puts the dash at the wrong end. A word that is longer than its line runs out of the box, unless the text stands
+at the top. It also ignores a map of colors that exchanges dark and light, which is why the theme for the look "night" calls a light
+color dark.
+
+**The app of a Mac reads three things in its own way,** seen on 2 January 2027 in the real one. Who changes a table or a font looks at
+it there:
+
+- It leaves out the room above and below the text of a cell. So the text stands in the middle of its row and not at the top.
+- It puts a table that is marked as read from the right outside the slide. So the columns of an Arabic table are written in the order in
+  which they are seen, without that mark.
+- It names a font that this Mac does not have in a message on every slide.
 
 ### The app that shows them
 
