@@ -1,5 +1,6 @@
 //! Keeps the settings in a file, and does what the settings window asks of the system.
 
+use crate::decision_keys::InStore;
 use crate::learned::Learned;
 use crate::purse::Purse;
 use crate::services::{self, LastAgent, Store};
@@ -11,8 +12,8 @@ use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_desktop::permissions;
 use openctrl_drivers::{AgentKind, Provider};
 use openctrl_ui::{
-    Connecting, Costs, Films, Home, KnownAgent, KnownApp, Permission, SavedTask, Service,
-    ServiceAt, SpeechNow,
+    Connecting, Costs, DecisionKeys, Films, Home, KnownAgent, KnownApp, Permission, SavedTask,
+    Service, ServiceAt, SpeechNow,
 };
 use std::cell::Cell;
 use std::env;
@@ -333,6 +334,10 @@ impl<C: Computer> Home for FileHome<C> {
 
     fn lets_choose_effort(&self, ai: &AiChoice) -> bool {
         lets_choose_effort(ai)
+    }
+
+    fn decision_keys(&self) -> Arc<dyn DecisionKeys> {
+        Arc::new(InStore)
     }
 
     fn saved_tasks(&self) -> Vec<SavedTask> {

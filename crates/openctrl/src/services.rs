@@ -45,7 +45,7 @@ impl Keys for Store {
     }
 }
 
-type Offers<'a> = &'a dyn Fn(&Provider, &str) -> Result<Vec<Offer>, AiTrouble>;
+pub type Offers<'a> = &'a dyn Fn(&Provider, &str) -> Result<Vec<Offer>, AiTrouble>;
 
 /// The agents come first, because they need no key, and of them those that are on this computer.
 pub fn known(is_here: impl Fn(AgentKind) -> bool) -> Vec<Service> {
