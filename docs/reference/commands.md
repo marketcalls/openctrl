@@ -1321,7 +1321,7 @@ needs an AI, and no AI hears them.
   counts from the next order on. A task that waits, because you said "wait", waits on. Only while the task asks something they count
   as the answer to that.
 - They count with a picture, a video or the library in front as well, while you choose an area, and while openctrl records. The window and
-  the recording stay as they are.
+  the recording stay as they are. If your voice is in the recording, say "openctrl" first, as for everything else.
 - **Where something else can be meant, say `use` or `switch to` and the whole name.** That is while a task runs, as an answer to your
   AI, and right behind a text that openctrl has typed for you. There "and sort first", "sort first" and "just use the decisions" belong to
   the order, the answer or the text. "Use sort first", "turn off the decisions", "take the decisions from Gemini" and "use the key I

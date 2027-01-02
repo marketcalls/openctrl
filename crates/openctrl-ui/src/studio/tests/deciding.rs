@@ -59,7 +59,7 @@ fn opens(desk: &Desk, what: ForStudio, cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn beside_a_picture(cx: &mut TestAppContext) {
+fn the_way_is_chosen_beside_a_picture(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);
     desk.says("take a picture", cx);
     desk.engine_shows(picture(), cx);
@@ -74,7 +74,7 @@ fn beside_a_picture(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn beside_a_video(cx: &mut TestAppContext) {
+fn the_way_is_chosen_beside_a_video(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);
     opens(
         &desk,
@@ -86,7 +86,7 @@ fn beside_a_video(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn beside_the_library(cx: &mut TestAppContext) {
+fn the_way_is_chosen_beside_the_library(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);
     desk.says("show my pictures", cx);
     let find = openctrl_core::album::read("show my pictures").unwrap();
@@ -95,7 +95,7 @@ fn beside_the_library(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn while_openctrl_records(cx: &mut TestAppContext) {
+fn the_way_is_chosen_while_openctrl_records(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);
     let film = desk.films.records(film::read("record the screen").unwrap());
     cx.run_until_parked();
@@ -105,7 +105,7 @@ fn while_openctrl_records(cx: &mut TestAppContext) {
 
 /// The bar lies above the dark window, and nobody has to choose the area anew because of it.
 #[gpui::test]
-fn while_an_area_is_chosen(cx: &mut TestAppContext) {
+fn the_way_is_chosen_while_they_choose_an_area(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);
     desk.says("take a picture of an area", cx);
     let (take, more) = (Take::of(What::AreaByHand), String::new());
