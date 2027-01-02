@@ -470,6 +470,8 @@ can stand in quotes.
 - "Send it to NAME" gives your AI the task to send it, and "put it on slide 2" the task to change that slide. "Insert it" and a mere
   "send" paste it where you worked before, and send nothing. What is said before it is done first, and if that is not for the picture,
   as in "make a presentation about boats and send it to Mara", the whole sentence goes to your AI and the picture to nobody.
+- A sentence that first takes a new picture or video is about that one: "take a picture of this window and put a red arrow on Save",
+  "take a screenshot and send it to Mara". The open one stays as it is.
 - "Show in folder", "forget the original" and "delete this picture" mean the same as in the library.
 - Several orders in one sentence are one step for "undo".
 - What the editor does not understand goes to your AI once. Its answer can only be orders of this table, apart from Use, Back and

@@ -5,7 +5,7 @@ use super::reading::without_politeness;
 use super::words::{Mark, Word};
 use super::{Seen, about, amount, slides, understand};
 use crate::editor::{At, Order, Said, Which};
-use crate::indian::{orders, pictures, slides as in_indian, taking};
+use crate::indian::{album, orders, pictures, slides as in_indian, taking};
 use crate::touch::{self, Touch};
 
 /// "Hide the mail address and send it to Mara".
@@ -91,7 +91,11 @@ fn sends_one<'a>(text: &'a str, of: &Named) -> Option<Sends<'a>> {
         let ends = |word: &&Word| !is_and(word);
         let before = words[..at].iter().rev().find(ends);
         let before_it = before.map_or("", |last| text[..last.place.end].trim());
-        if !for_slides && about::is_for_something_else(before_it) {
+        let is_about_another = match for_slides {
+            true => about::takes_a_new_one(before_it),
+            false => about::is_for_something_else(before_it),
+        };
+        if is_about_another {
             return None;
         }
         let begin = match before {
@@ -190,7 +194,9 @@ fn goes_in_indian(text: &str, words: &[Word], whole: &[&str]) -> Option<bool> {
     }
     let is_it = |word: &Word| pictures::is_it(&word.plain);
     let is_of = |all: &[&str], word: &Word| all.contains(&word.plain.as_str());
-    if words.iter().any(|word| is_of(OTHERS, word)) && !words.iter().any(is_it) {
+    let plain: Vec<_> = words.iter().map(|word| word.plain.as_str()).collect();
+    let are_others = words.iter().any(|word| is_of(OTHERS, word)) || album::are_others(&plain);
+    if are_others && !words.iter().any(is_it) {
         return None;
     }
     // All before the words that send.

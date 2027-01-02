@@ -33,6 +33,7 @@ mod which;
 pub(crate) mod wider;
 pub(crate) mod words;
 
+pub(crate) use about::begins_with_a_new_one;
 pub use about::{has_consequences, is_harmless, is_only_for_a_picture};
 pub use ask::{answer, is_for_others, request};
 pub use asked::Asked;
@@ -81,6 +82,7 @@ pub fn understand(text: &str, seen: &Seen) -> Said {
         Some(orders) => Said::Orders(orders),
         None if seen.can_redo && comes_back(&text.into()) => Said::Orders(vec![Order::Redo(1)]),
         None if about::is_a_story(&sentence) => Said::NotForTheEditor,
+        None if about::begins_with_a_new_one(text) => Said::NotForTheEditor,
         None if about::is_about_the_picture(&sentence) => Said::ForTheAi,
         None => Said::NotForTheEditor,
     }
