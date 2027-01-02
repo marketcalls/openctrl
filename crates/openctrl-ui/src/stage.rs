@@ -14,7 +14,7 @@ use crate::photo::PhotoWindow;
 use crate::quit;
 use crate::studio::{Films, Finished, LibraryWindow, Pictures, Studio};
 use crate::voice::Moment;
-use futures::channel::mpsc::UnboundedReceiver;
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gpui::{
     AnyWindowHandle, AppContext, Context, Entity, MouseDownEvent, MouseUpEvent, Render,
     TestAppContext, VisualTestContext, Window, WindowHandle, px, size,
@@ -38,6 +38,15 @@ pub struct Stage {
     engine: Rc<Bridge>,
 }
 
+/// What the bar asks.
+#[derive(Debug)]
+pub struct Question {
+    pub title: String,
+    pub about: String,
+    /// The buttons below it.
+    pub answers: Vec<String>,
+}
+
 impl Stage {
     pub fn new(
         pictures: Arc<dyn Pictures>,
@@ -46,8 +55,10 @@ impl Stage {
     ) -> Stage {
         let cx = TestAppContext::single();
         let engine = Rc::new(Bridge {
+            visits: RefCell::new(engine.visits().map(Visits::between)),
             engine: Box::new(engine),
             on_their_way: RefCell::default(),
+            waits: RefCell::default(),
         });
         let (for_bar, for_studio) = (engine.clone(), engine.clone());
         let overlay = cx.update(|cx| {
@@ -78,7 +89,8 @@ impl Stage {
     }
 
     /// Said aloud. If one of its windows is in front, that one hears it first.
-    pub fn hears(&mut self, words: &str) {
+    pub fn hears(&mut self, words: impl Into<Wish>) {
+        let wish = words.into();
         let front = self.cx.update(|cx| cx.active_window());
         self.hear(Moment::Starting);
         // The bar only floats above the others, but here every new window is the active one.
@@ -86,7 +98,7 @@ impl Stage {
             let _ = front.update(&mut self.cx, |_, window, _| window.activate_window());
             self.cx.run_until_parked();
         }
-        self.hear(Moment::Over(words.into()));
+        self.hear(Moment::Over(wish));
         self.goes_on();
     }
 
@@ -106,8 +118,18 @@ impl Stage {
         self.clicks_times(name, 2);
     }
 
+    /// The same in the bar, which never comes in front of the app behind it by itself.
+    pub fn clicks_in_bar(&mut self, name: &'static str) {
+        let bar = self.bar().unwrap();
+        self.clicks_in(bar.into(), name, 1);
+    }
+
     fn clicks_times(&mut self, name: &'static str, times: usize) {
         let window = self.cx.update(|cx| cx.active_window()).unwrap();
+        self.clicks_in(window, name, times);
+    }
+
+    fn clicks_in(&mut self, window: AnyWindowHandle, name: &'static str, times: usize) {
         let mut view = VisualTestContext::from_window(window, &self.cx);
         // High enough for everything in it, so nobody has to scroll.
         view.simulate_resize(size(px(1440.0), px(2000.0)));
@@ -201,6 +223,41 @@ impl Stage {
         }
     }
 
+    /// What it asks right now.
+    pub fn question(&mut self) -> Option<Question> {
+        let bar = self.bar()?;
+        let scene = bar.update(&mut self.cx, |bar, _, _| bar.scene().cloned());
+        match scene.ok().flatten()? {
+            Scene::Question {
+                title,
+                about,
+                choices,
+                ..
+            } => Some(Question {
+                title,
+                about,
+                answers: choices.into_iter().map(|it| it.label).collect(),
+            }),
+            _ => None,
+        }
+    }
+
+    /// The titles of everything so far that did not go on without the person: each question, each pause and each problem. One that came
+    /// back counts again.
+    pub fn waited_for(&self) -> Vec<String> {
+        self.engine.waits.borrow().clone()
+    }
+
+    /// How many steps the end of an order shows, and how many of them are done.
+    pub fn steps(&mut self) -> Option<(usize, usize)> {
+        let bar = self.bar()?;
+        let scene = bar.update(&mut self.cx, |bar, _, _| bar.scene().cloned());
+        match scene.ok().flatten()? {
+            Scene::Done { progress, .. } => Some((progress.finished(), progress.steps.len())),
+            _ => None,
+        }
+    }
+
     pub fn has_editor(&mut self) -> bool {
         self.window::<PhotoWindow>().is_some()
     }
@@ -260,6 +317,36 @@ impl Stage {
 struct Bridge {
     engine: Box<dyn Engine>,
     on_their_way: RefCell<Vec<(Show, UnboundedReceiver<Scene>)>>,
+    visits: RefCell<Option<Visits>>,
+    waits: RefCell<Vec<String>>,
+}
+
+type Scenes = UnboundedReceiver<Scene>;
+
+/// What coding agents do, from the threads of the engine to that of the windows.
+struct Visits {
+    from: UnboundedReceiver<Scenes>,
+    to: UnboundedSender<Scenes>,
+    /// For the bar, until it takes it.
+    there: Option<UnboundedReceiver<Scenes>>,
+}
+
+impl Visits {
+    fn between(from: UnboundedReceiver<Scenes>) -> Visits {
+        let (to, there) = unbounded();
+        let there = Some(there);
+        Visits { from, to, there }
+    }
+}
+
+/// What it says while it does not go on without the person.
+fn waits_for(scene: &Scene) -> Option<String> {
+    match scene {
+        Scene::Question { title, .. } | Scene::Problem { title, .. } => Some(title.clone()),
+        Scene::Paused(_) => Some("Paused".into()),
+        Scene::Numbers(_) => Some("Which one?".into()),
+        _ => None,
+    }
 }
 
 impl Bridge {
@@ -273,9 +360,18 @@ impl Bridge {
     /// Whether there was anything. As soon as nobody looks at one any more, the engine notices that, too.
     fn brings(&self) -> bool {
         let mut came = false;
+        if let Some(visits) = self.visits.borrow_mut().as_mut() {
+            while let Ok(scenes) = visits.from.try_recv() {
+                came = true;
+                let (show, theirs) = Show::new();
+                self.on_their_way.borrow_mut().push((show, scenes));
+                let _ = visits.to.unbounded_send(theirs);
+            }
+        }
         self.on_their_way.borrow_mut().retain_mut(|(show, scenes)| {
             while let Ok(scene) = scenes.try_recv() {
                 came = true;
+                self.waits.borrow_mut().extend(waits_for(&scene));
                 if !show.scene(scene) {
                     return false;
                 }
@@ -297,6 +393,18 @@ impl Engine for Bridge {
 
     fn press(&self, action: Action) {
         self.engine.press(action);
+    }
+
+    fn can_show(&self) -> bool {
+        self.engine.can_show()
+    }
+
+    fn has_agent(&self) -> bool {
+        self.engine.has_agent()
+    }
+
+    fn visits(&self) -> Option<UnboundedReceiver<Scenes>> {
+        self.visits.borrow_mut().as_mut()?.there.take()
     }
 
     fn choose_aloud(&self, choice: usize) {

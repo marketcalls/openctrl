@@ -1,6 +1,11 @@
 //! Whole ways of a picture, as a person goes them: with the real library, the real editor and the real engine. Only the system is
 //! made up, which is the screen, the clipboard, the trash, the printer and the AI.
 
+mod answers;
+pub mod computer;
+mod modes;
+mod orders;
+
 use crate::engine::LocalEngine;
 use crate::engine::tests::FakeSystem;
 use crate::job::tests::{A_PICTURE, FakeTools};
@@ -200,7 +205,7 @@ impl Story {
         let all = self.stage.library().len();
         assert_eq!(all, 1, "the only one is there");
         self.stage
-            .hears(&format!("find the picture with the word {word}"));
+            .hears(format!("find the picture with the word {word}"));
         !self.stage.library().is_empty()
     }
 

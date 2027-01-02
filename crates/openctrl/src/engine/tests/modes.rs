@@ -216,6 +216,24 @@ fn safe_mode_counts_from_the_next_step_of_a_task_that_runs() {
     );
 }
 
+/// They have gone away. Nothing is deleted, the rest of the order goes on, and the end comes without them.
+#[test]
+fn no_answer_for_a_long_time_is_no_yes_and_no_end() {
+    let press = AiStep::Do(Deed::Press(ControlId(1)));
+    let replies = vec![
+        vec![delete()],
+        vec![press, AiStep::Done("The rest is done".into())],
+    ];
+    let (mut desk, tools) = in_mode(Mode::Safe, replies);
+    desk.engine.worker.waits = Duration::from_millis(50);
+    desk.hears("delete the note and make a new one");
+    assert!(matches!(desk.next(), Scene::Question { .. }));
+    assert!(desk.answer().starts_with("The rest is done"));
+    assert_eq!(pressed(&tools), 1, "only the other step");
+    let heard = tools.0.heard.lock().unwrap().join("\n");
+    assert!(heard.contains("Nobody answered the question"), "{heard}");
+}
+
 /// And what waits for an answer still waits for one.
 #[test]
 fn yolo_mode_is_no_yes_to_the_question_on_the_screen() {

@@ -303,6 +303,7 @@ impl<S: System> LocalEngine<S> {
                 tools: Arc::new(tools),
                 turn: Arc::default(),
                 patience: LONGEST_OPENING,
+                waits: PATIENCE,
                 last: Last::default(),
             },
             warmed: Mutex::default(),
@@ -752,6 +753,8 @@ struct Worker {
     turn: Arc<Mutex<()>>,
     /// How long the next command waits for an app that opens.
     patience: Duration,
+    /// And how long a question waits for the person.
+    waits: Duration,
     /// What is known about the last picture.
     last: Last,
 }
@@ -791,7 +794,7 @@ impl Worker {
             let Some(show) = task.show.clone().filter(|_| task.number == number) else {
                 return;
             };
-            let (mut face, mut buttons) = face(show, &signal, PATIENCE);
+            let (mut face, mut buttons) = face(show, &signal, self.waits);
             let tools = self.tools.clone();
             face.asks(move || tools.asks());
             buttons.hears = job.hears();

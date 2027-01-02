@@ -867,6 +867,7 @@ pub mod tests {
     use crate::face::{PATIENCE, face};
     use crate::films::tests::Recorder;
     use crate::slides::Slides;
+    use crate::stories::computer::Pretended;
     use openctrl_core::ai::{AiTrouble, Reply, Request, Step, Thought, Turn, Usage};
     use openctrl_core::hearing::{self, Heard};
     use openctrl_core::insert::Loan;
@@ -1009,6 +1010,8 @@ pub mod tests {
         pub board: Arc<Board>,
         /// The words in every picture.
         pub words: Mutex<Vec<Vec<Word>>>,
+        /// The apps and windows of a whole story, instead of the notes.
+        pub computer: Mutex<Option<Pretended>>,
     }
 
     /// Stands in [`Inside::heard`] for a picture.
@@ -1165,6 +1168,9 @@ pub mod tests {
         }
 
         fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {
+            if let Some(computer) = self.0.computer.lock().unwrap().clone() {
+                return Ok(Box::new(computer));
+            }
             Ok(Box::new(self.clone()))
         }
 

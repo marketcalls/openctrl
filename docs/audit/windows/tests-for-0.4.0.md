@@ -89,7 +89,7 @@ The window for this is being built. Begin once "record this window" opens it.
 
 ## Part 4: coding agents
 
-- [ ] With "Ask before paying, deleting and sending" off, an agent works in an app, and openctrl asks nothing.
+- [ ] In YOLO mode, an agent works in an app, and openctrl asks nothing.
 - [ ] "Stop" stops the agent at once. Afterwards it goes on only when you allow it.
 - [ ] A password manager, a page of a bank and a terminal stay closed to it.
 - [ ] Let an agent write a long text into a document, part by part. While it thinks between two calls, click into the middle of the text.
@@ -189,6 +189,25 @@ them again. Keep what it prints. If a window stays open, close it without saving
 - [ ] `undo_that_closes_the_window_and_do_it_again_opens_it`. It uses the recycle bin. (10)
 
 On a Mac the same sentences count. There the system asks once whether openctrl may use the Documents folder, and only you can answer.
+
+## Part 8: YOLO mode and safe mode
+
+About fifteen minutes, with a chat and a mail to yourself. Say everything, and keep the hands off.
+
+- [ ] A new start, or the update from 0.3.0 with the questions off: say "which mode is on?". It is YOLO mode.
+- [ ] Update from 0.3.0 with "Ask before paying, deleting and sending" on: it is safe mode. From 0.1.0 it is YOLO mode.
+- [ ] YOLO mode: "write a mail to" yourself "that we meet on Friday, and send it". It arrives once, and nobody asked anything.
+- [ ] Go to another window while it works. At the end say "show it": the window of the mail comes back. Once more with the button.
+- [ ] "Safe mode", and the same mail. One card, before the last step: "Send this message to" and your name. Say "okay": nothing happens.
+      Say "yes": it arrives once.
+- [ ] The same, and say "no, write six o'clock". The new mail is asked about again.
+- [ ] The same, and click on "Send" in the mail app yourself while the card stands there. Then say "yes". It arrives once.
+- [ ] Safe mode, with a coding agent: let it send a message to yourself. The card waits for your voice, and you need no click.
+- [ ] Safe mode: put a book into a basket of a shop, and let it go to the checkout. No card on the way. **Say "no" at the card for the
+      button that pays.**
+- [ ] Safe mode: delete three files of your own in the Explorer in one go. One card. Once more with Delete on the keyboard.
+- [ ] Safe mode: "delete the folder test in the terminal". One card, before the command is typed.
+- [ ] The page "Safety" in the settings: both modes can be read at 100 and at 200 percent, and a click changes the mode. (10)
 
 ## Good to know
 

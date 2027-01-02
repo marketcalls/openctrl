@@ -59,7 +59,7 @@ pub use photo::{
     Another, Answer, Brought, Host, KeptStyle, LastPicture, PhotoWindow, open as open_picture,
 };
 #[cfg(feature = "test-support")]
-pub use stage::Stage;
+pub use stage::{Question, Stage};
 pub use studio::{
     Back, Became, Card, Counts, Deletion, Films, Finished, Left, Made, May, NEWER_STYLES, Pictures,
     RunningFilm, SaveAs, SaveFilm, Saving, There, Told, Unfinished,
