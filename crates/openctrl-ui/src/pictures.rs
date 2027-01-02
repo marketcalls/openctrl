@@ -690,9 +690,14 @@ fn hints() {
                 close,
             };
             let shown = |window: &mut Window, cx: &mut gpui::App| {
-                cx.new(|cx| HintWindow::new(hint, window, cx).with_look(dark))
+                cx.new(|cx| HintWindow::new(hint, window, cx))
             };
             let window = cx.open_window(hint::SIZE, shown).unwrap();
+            // A window without a screen tells once that it is light, and nothing before that lasts.
+            cx.run_until_parked();
+            window
+                .update(&mut cx, |it, _, cx| it.set_look(dark, cx))
+                .unwrap();
             cx.run_until_parked();
             save(&mut cx, window.into(), &format!("hint-{name}-{look}.png"));
         }
