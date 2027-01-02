@@ -1,8 +1,9 @@
 //! Whole tasks with a recorded AI, a pretend computer and the real rules: what was ordered is there at the end, and nobody was asked.
 
 use super::*;
+use crate::Wish;
 use crate::ai::{AiTrouble, Step};
-use crate::safety::Rules;
+use crate::safety::{Rules, Told};
 use crate::scene::Scene;
 use crate::slides::{Field, Slide};
 use crate::task::earlier::{Earlier, End};
@@ -16,6 +17,7 @@ use std::time::Instant;
 mod again;
 mod agents;
 mod foreign;
+mod meant;
 mod questions;
 mod troubles;
 

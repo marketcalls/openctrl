@@ -3,16 +3,16 @@
 
 mod words;
 
-use super::orders::{DELETE, DO_NOT, GIVE, NOT, NOT_NEEDED, wants_a_change};
-use super::{DOES, ONE, WRITE, is, without_endings};
+use super::orders::{DELETE, DO_NOT, GIVE, NOT, NOT_NEEDED, SEND, wants_a_change};
+use super::{DOES, ONE, OPEN, WRITE, is, without_endings};
 use crate::safety::Said;
 use crate::spoken::plain_words;
 use words::{
-    ABOUT, ADDS, ADDS_WITH_DO, AND, ANY, BEGUN, BEGUN_AND_GIVES, DO_IS_MAKE, GIVES, HAS_TO_MAKE,
-    HAVING, HOW, HOW_IT_IS, HOW_MANY, INTO, IS, IT, LATER, LATIN_SLIDE, LITTLE, MAKE, MAKES_IT,
-    MANY, ME, MORE, NEEDS, NUMBERS, PICTURE, PRESENTATION, READY, SHOWS, SLIDE, SOMETHING_ELSE,
-    TAKES_OUT, TAKES_OUT_BEGUN, TELLS, THAT, THIS, THIS_ONE, TO_MAKE, TURNS, WHICH, WHICH_ENDS,
-    WHOLE,
+    ABOUT, ADDS, ADDS_BEGUN, ADDS_WITH_DO, AND, ANY, BEGUN, BEGUN_AND_GIVES, DO_IS_MAKE, GIVES,
+    HAS_TO_MAKE, HAVING, HAVING_MADE, HOW, HOW_IT_IS, HOW_MANY, INTO, IS, IS_KNOWN, IS_KNOWN_ENDS,
+    IT, LATER, LATIN_SLIDE, LITTLE, MAKE, MAKES_IT, MAKING, MANY, ME, MORE, NEEDS, NUMBERS,
+    PICTURE, PRESENTATION, READY, SHOWS, SLIDE, SOMETHING_ELSE, TAKES_OUT, TAKES_OUT_BEGUN, TELLS,
+    THAT, THIS, THIS_ONE, TO_MAKE, TURNS, WAS, WHICH, WHICH_ENDS, WHOLE,
 };
 
 /// So many words may stand between the slides and the verb.
@@ -133,6 +133,57 @@ fn says(words: &[&str]) -> Option<Said> {
     changes.then_some(Said::Changes)
 }
 
+/// "इस प्रेजेंटेशन को", "presentation ah", "பிரசன்டேஷனை": with such a word behind it or such an end, it is one that everybody knows.
+pub(crate) fn speaks_of_slides_there(text: &str) -> bool {
+    let words = plain_words(&plain(text));
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    let is_known = |at: usize| {
+        let before = at.checked_sub(1).map(|at| words[at]);
+        let next = words.get(at + 1);
+        before.is_some_and(|word| is(THIS, word))
+            || next.is_some_and(|word| is(IS_KNOWN, word))
+            || IS_KNOWN_ENDS.iter().any(|end| words[at].ends_with(end))
+    };
+    (0..words.len()).any(|at| is_slides(words[at]) && is_known(at))
+}
+
+/// "इसे तमिल में कर दो", "இதை சின்னதாக்கு", "प्रेजेंटेशन को हिंदी में बनाओ": what becomes of one that is there.
+pub(crate) fn changes_it(text: &str) -> bool {
+    text.lines().any(|line| {
+        let words = plain_words(&plain(line));
+        let words: Vec<_> = words.iter().map(String::as_str).collect();
+        let has = |lists: &[&[&str]]| {
+            let is_one = |word: &&str| lists.iter().any(|list| is(list, word));
+            words.iter().any(is_one)
+        };
+        let becomes = |at: usize| {
+            is(TURNS, words[at])
+                || makes(&words[at..]).is_some()
+                || is(INTO, words[at]) && does(&words[at + 1..]).is_some()
+                || MAKES_IT.iter().any(|end| words[at].ends_with(end))
+        };
+        let is_it = has(&[THIS_ONE, IT]) || speaks_of_slides_there(line);
+        let is_changed = is_it && !has(&[SOMETHING_ELSE]) && (0..words.len()).any(becomes);
+        is_changed && !words.iter().any(says_no) || wants_a_change(line)
+    })
+}
+
+/// A form of "make", whatever its end is.
+pub(crate) fn speaks_of_making(word: &str) -> bool {
+    let word = plain(word);
+    MAKING.iter().any(|root| word.starts_with(root))
+}
+
+/// It was made already, it is to be later, somebody else is to do it, or nobody is.
+pub(crate) fn only_tells(words: &[String]) -> bool {
+    let words: Vec<_> = words.iter().map(|it| plain(it)).collect();
+    let lists = [NOT, NOT_NEEDED, LATER, TELLS, HOW, IS, WAS];
+    let has_one = |word: &String| {
+        lists.iter().any(|list| is(list, word)) || DO_NOT.iter().any(|end| word.ends_with(end))
+    };
+    words.iter().any(has_one)
+}
+
 /// "कितनी स्लाइड", "எத்தனை ஸ்லைடு"
 pub(crate) fn asks_how_many(words: &[&str]) -> bool {
     words
@@ -196,6 +247,10 @@ fn has_many(words: &[&str]) -> bool {
 
 /// How many of these words say to make something.
 fn makes(words: &[&str]) -> Option<usize> {
+    goes_on(words).or_else(|| makes_at_once(words))
+}
+
+fn makes_at_once(words: &[&str]) -> Option<usize> {
     match words {
         [ready, rest @ ..] if is(READY, ready) => does(rest).map(|length| length + 1),
         [begun, gives, ..] if is(BEGUN, begun) && (is(GIVES, gives) || is(GIVE, gives)) => Some(2),
@@ -222,6 +277,26 @@ fn makes(words: &[&str]) -> Option<usize> {
         }
         _ => None,
     }
+}
+
+/// "बनाके मारा को भेजो", "ready பண்ணி குடு": having made it, the same breath goes on with the next order. How many words the first of
+/// them has, and nothing if none follows, as in "बनाकर भेजी है".
+fn goes_on(words: &[&str]) -> Option<usize> {
+    let ready = usize::from(words.first().is_some_and(|word| is(READY, word)));
+    let length = match words[ready..] {
+        [begun, having, ..] if is(BEGUN, begun) && is(HAVING, having) => 2,
+        [made, ..] if is(HAVING_MADE, made) => 1,
+        _ => return None,
+    };
+    let rest = &words[ready + length..];
+    let orders = [GIVE, GIVES, DOES, DO_IS_MAKE, MAKE, SEND, SHOWS, OPEN];
+    let last = rest.iter().rev().find(|word| !is(LITTLE, word))?;
+    let is_order = orders.iter().any(|list| is(list, last));
+    (is_order && !rest.iter().any(says_no)).then_some(ready + length)
+}
+
+fn says_no(word: &&str) -> bool {
+    is(NOT, word) || is(NOT_NEEDED, word) || DO_NOT.iter().any(|end| word.ends_with(end))
 }
 
 /// How many of these words are "do", as in "करो" and "कर दो".
@@ -274,8 +349,10 @@ fn needs_one(words: &[&str]) -> bool {
 /// "एक स्लाइड और जोड़ो", "ஒரு ஸ்லைடு add பண்ணு"
 fn adds_a_slide(words: &[&str]) -> bool {
     (0..words.len()).any(|at| {
-        let adds =
-            is(ADDS, words[at]) || is(ADDS_WITH_DO, words[at]) && does(&words[at + 1..]).is_some();
+        let next = words.get(at + 1);
+        let adds = is(ADDS, words[at])
+            || is(ADDS_WITH_DO, words[at]) && does(&words[at + 1..]).is_some()
+            || is(ADDS_BEGUN, words[at]) && next.is_some_and(|word| is(GIVE, word));
         let mut before = words[..at]
             .iter()
             .rev()
@@ -301,17 +378,14 @@ fn changes_one(words: &[&str]) -> bool {
     let names_one = (0..words.len())
         .any(|at| is_a_slide(words[at]) && (is_which(at.checked_sub(1)) || is_which(Some(at + 1))));
     let changes = |(at, word): (usize, &&str)| {
-        let begun = is(&["हटा", "मिटा", "बदल", "hata", "mita"], word)
-            && words.get(at + 1).is_some_and(|it| is(GIVE, it));
+        let begun = is(&["हटा", "मिटा", "बदल", "hata", "mita"], word) || is(ADDS_BEGUN, word);
+        let begun = begun && words.get(at + 1).is_some_and(|it| is(GIVE, it));
         begun
             || takes_it_out(words, at)
             || [ADDS, DELETE, DOES, DO_IS_MAKE, MAKE, WRITE]
                 .iter()
                 .any(|list| is(list, word))
             || MAKES_IT.iter().any(|end| word.ends_with(end))
-    };
-    let says_no = |word: &&str| {
-        is(NOT, word) || is(NOT_NEEDED, word) || DO_NOT.iter().any(|end| word.ends_with(end))
     };
     names_one
         && !words.iter().any(says_no)

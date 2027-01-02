@@ -582,8 +582,10 @@ Rules live in `core` and judge the real control found on screen, never the model
     it is, and nothing says that it is open.
   - No file is written over that somebody else made, changed or has open. The new one comes beside it. "Undo that" puts a new one into
     the trash and brings a changed one back to what it was.
-  - After a text from somebody else was read, slides are written only if the person ordered some, or if this task has made some
-    already. A coding agent always may, because its person decides there.
+  - After a text from somebody else was read, a new presentation is written only if the words of the person ask for one or may mean
+    one, or if this task has made some already. One that is there is changed only if they speak of it: by its name, or with words
+    about slides while it is in front or the newest. "Make a presentation from this mail" allows nothing about the older ones. What
+    openctrl wrote onto slides itself counts as no such text here. A coding agent always may, because its person decides there.
   - Presentations that openctrl did not make are changed in their app, like everything else there.
 - **openctrl listens to an app** only if the person's own words are about something that is heard or played. A page, a mail or a
   coding agent cannot ask for it. [Call]

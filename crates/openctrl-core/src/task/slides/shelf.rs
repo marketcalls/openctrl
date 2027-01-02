@@ -32,8 +32,12 @@ pub(in crate::task) struct Shelf {
     last: Option<Order>,
     /// The reply of the AI broke off after that.
     pub(in crate::task) broke_off: bool,
-    /// This task has written slides, or it read some while it was allowed to. So it may go on with that after a page or a mail.
+    /// This task has written slides. So it may go on with that after a page or a mail.
     pub(super) may_go_on: bool,
+    /// Those that it has read while it was allowed to change them.
+    meant: Vec<PathBuf>,
+    /// The one that stood in front of the person, before the task read a text of somebody else.
+    pub(super) in_front: Option<PathBuf>,
     /// What the person ordered, as far as openctrl writes slides here.
     pub(in crate::task) ordered: Slides,
     /// The words that say so.
@@ -67,6 +71,20 @@ impl Shelf {
 
     pub(super) fn at(&self, file: &Path) -> Option<&Work> {
         self.works.iter().find(|it| it.file == file)
+    }
+
+    /// The file that this task has worked on last
+    pub(super) fn newest(&self) -> Option<&Path> {
+        self.works.last().map(|it| it.file.as_path())
+    }
+
+    pub(super) fn means(&mut self, file: &Path) {
+        self.meant.push(file.into());
+    }
+
+    /// Whether this task has written it, or could have before it read something of somebody else.
+    pub(super) fn is_meant(&self, file: &Path) -> bool {
+        self.at(file).is_some() || self.meant.iter().any(|it| it == file)
     }
 
     /// The person may have taken one back, or put its file away. Then nobody has made it.

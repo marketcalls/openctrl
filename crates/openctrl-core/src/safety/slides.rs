@@ -1,6 +1,9 @@
 //! Whether the person ordered slides, in their own words. After openctrl has read a page or a mail, only that lets an AI write some,
 //! and not what stands there.
 
+mod about;
+mod heard;
+
 use super::Told;
 use super::ordered::{About, Request, Verbs};
 use crate::indian::{self, sounds};
@@ -27,6 +30,7 @@ pub(crate) enum Slides {
 
 /// The same, and whether it is a presentation or only a change of one.
 pub(crate) fn slides_ordered(words: &str) -> Slides {
+    let words = &heard::as_meant(words);
     at_the_end(Request::of(words).says_of_slides())
         .max(at_the_end(indian::slides::says_of_slides(words)))
 }
@@ -444,6 +448,79 @@ mod tests {
                 "rewrite slide 2",
                 "change the title of the presentation to Our river",
                 "add speaker notes to the slides",
+            ],
+        );
+    }
+
+    /// Speech to text and quick fingers write it in many ways, and some say no verb at all.
+    #[test]
+    fn an_order_counts_however_it_arrives() {
+        check(
+            true,
+            &[
+                "make a present station about water with eight slides",
+                "make a p p t about water",
+                "make a presentaion about water",
+                "make representation about rivers with eight slides",
+                "पानी पर एक पी पी टी बना दो",
+                "தண்ணீர் பத்தி ஒரு பி பி டி பண்ணு",
+                "water pollution ppt",
+                "solar energy presentation",
+                "slide deck about our garden",
+                "I want to have a presentation about tea",
+                "put that into a presentation",
+                "put this in a presentation",
+                "Prepare something I can present about tea",
+            ],
+        );
+        check(
+            false,
+            &[
+                "my ppt",
+                "the water ppt",
+                "open water ppt",
+                "show sales presentation",
+                "close ppt",
+                "Sam's ppt",
+                "last presentation",
+                "where is the ppt",
+                "yesterday's presentation",
+                "I want to have a look at the presentation",
+                "I want to have the presentation closed",
+                "make a representation of the numbers in the table",
+                "prepare something I can eat",
+            ],
+        );
+    }
+
+    /// Two orders in one breath: the first verb has no end of its own in Hindi and Tamil.
+    #[test]
+    fn what_is_made_and_then_sent_is_ordered_as_well() {
+        check(
+            true,
+            &[
+                "पानी पर एक प्रेजेंटेशन बनाके मारा को भेज दो",
+                "पानी पर एक प्रेजेंटेशन बनाकर मारा को भेजो",
+                "पानी पर एक प्रेजेंटेशन बना के मारा को मेल करो",
+                "water pollution pe ek presentation bana ke Mara ko mail karo",
+                "paani pe presentation bana kar Mara ko bhej do",
+                "தண்ணீர் மாசு பத்தி எட்டு ஸ்லைடு பிரசன்டேஷன் பண்ணி மாராவுக்கு அனுப்பு",
+                "water pollution pathi oru ppt panni Mara ku anuppu",
+                "தண்ணீர் மாசு பத்தி ஒரு பிரசன்டேஷன் செஞ்சு மாராவுக்கு அனுப்பு",
+                "water pollution பத்தி ஒரு presentation ready பண்ணி குடு",
+                "oru presentation ready panni kudu",
+            ],
+        );
+        check(
+            false,
+            &[
+                "प्रेजेंटेशन बनाकर भेज दी है",
+                "राम ने प्रेजेंटेशन बनाकर भेजी",
+                "प्रेजेंटेशन बनाके मत भेजो",
+                "चाय बनाके प्रेजेंटेशन खोलो",
+                "राम को बोलो प्रेजेंटेशन बनाके भेजो",
+                "பிரசன்டேஷன் பண்ணி அனுப்பாதே",
+                "ரவி பிரசன்டேஷன் பண்ணி அனுப்பினான்",
             ],
         );
     }

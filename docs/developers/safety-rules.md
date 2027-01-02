@@ -252,6 +252,7 @@ site something that it did not show itself (`safety/visited.rs`).
 | `words` | The own words of the person. `None` for a coding agent. Then no request can allow anything, and whoever wants no questions has allowed it with the switch for agents |
 | `english` | A translation. It can add a doubt but no permission, because the person has not seen it |
 | `read_foreign_text`, `read_in` | A text from the web, a mail, a chat or a document was read, and where. That makes it stricter |
+| `read_others` | The same without the slides of openctrl itself and without earlier tasks. Only for slides |
 | `agreed_sites`, `agreed_to_type`, `agreed_keys`, `allowed` | What the person said yes to during this task |
 | `agreed_to_delete` | What they just agreed to delete, in case the app asks the same once more. Only until the next input |
 | `began_in`, `said_to` | What was in front when they began |
@@ -271,11 +272,19 @@ In `Told::default()` there are no words of a person. So nothing counts as ordere
 
 No key is pressed for a presentation, so no rule about buttons sees it. `task/slides.rs` asks `Told` instead:
 
-- Before the AI has read a foreign text, and for a coding agent, slides are always written.
-- After it, the own words have to order some (`wants_slides` in `safety/slides.rs`), or this task has written some already. Whoever says
-  the name of a presentation app that is installed means a presentation as well, also in two words or in Indian letters
-  (`indian/sounds.rs`). The names come from the system (`Presenter::names_of_apps`), and no list of them stands in the code.
-- "Make it shorter" or "the title should be Rain" is enough for a change, if the presentation is in front or was ordered just before.
+- Before this task has read a foreign text, and for a coding agent, slides are always written. `read_others` says that, and not
+  `read_foreign_text`: what an earlier task has read does not count here, and neither do the slides that openctrl wrote itself, as long
+  as nobody has changed the file. For every other rule they do.
+- **A new one** (`Run::may_make` in `task/slides/allowed.rs`): the own words have to order slides (`wants_slides` in `safety/slides.rs`),
+  this task has written some already, or the words name slides and speak of making, and nothing says no, later or somebody else
+  (`may_mean_slides` in `safety/slides/about.rs`). What could come of a mistake is a new file in Documents.
+- **One that is there** (`Run::may_change`): this task has made it, or the person speaks of it. That is a word of its name, or words
+  about slides while it is the one meant without a name: the one that this task worked on last, the one in front, or the newest. For
+  "make it shorter" it has to be in front, or ordered just before. An order for a new one allows nothing about the others.
+- A window counts as such a presentation only if its app is one that shows presentations. A page can have any title.
+- Whoever says the name of a presentation app that is installed means a presentation as well, also in two words or in Indian letters
+  (`indian/sounds.rs`). The names come from the system (`Presenter::names_of_apps`), and no list of them stands in the code. "P p t" and
+  "present station", as speech to text writes them, count as well (`safety/slides/heard.rs`).
 
 What was hidden from the AI goes into the file only if the person gave it, or if it stood in this presentation before.
 

@@ -7,6 +7,7 @@ use crate::own_window::OwnWindow;
 use crate::safety::typing::is_for_slides;
 use crate::safety::{Told, Verdict};
 use crate::screen::{ControlId, Look, Running, Target, Trouble, Window, WindowId};
+use crate::slides::Presenter;
 use crate::task::{Hands, Outcome};
 use std::path::Path;
 use std::thread;
@@ -56,7 +57,7 @@ pub fn close(file: &Path, told: &Told, hands: &mut Hands) -> Result<Closed, Outc
     };
     let mut closing = Closing {
         name,
-        app: hands.presenter.and_then(|it| it.app_for(None)),
+        apps: Apps::of(hands.presenter),
         told,
         hands: &mut hands,
     };
@@ -72,11 +73,33 @@ pub fn close(file: &Path, told: &Told, hands: &mut Hands) -> Result<Closed, Outc
     Ok(Closed::Stays)
 }
 
+/// The apps that show presentations on this computer. Asking the system for them takes a moment, so whoever looks at many windows asks once.
+pub(crate) struct Apps {
+    default: Option<Running>,
+    names: Vec<String>,
+}
+
+impl Apps {
+    pub(crate) fn of(presenter: Option<&dyn Presenter>) -> Apps {
+        Apps {
+            default: presenter.and_then(|it| it.app_for(None)),
+            names: presenter.map_or_else(Vec::new, |it| it.names_of_apps()),
+        }
+    }
+
+    pub(crate) fn have(&self, app: &Running) -> bool {
+        let is_default = |it: &Running| it.id.eq_ignore_ascii_case(&app.id);
+        let is_it = |name: &String| name.to_lowercase() == app.name.to_lowercase();
+        is_for_slides(&app.id)
+            || self.default.as_ref().is_some_and(is_default)
+            || self.names.iter().any(is_it)
+    }
+}
+
 struct Closing<'a, 'b> {
     /// Of the file, without its ending.
     name: &'a str,
-    /// The one that shows presentations here.
-    app: Option<Running>,
+    apps: Apps,
     told: &'a Told,
     hands: &'a mut Hands<'b>,
 }
@@ -100,15 +123,10 @@ impl Closing<'_, '_> {
     /// The window in front comes first.
     fn shown_in(&self, look: &Look) -> Option<Window> {
         let windows = look.window.iter().chain(&look.others);
-        let mut windows = windows.filter(|it| !it.dialog && self.presents(&it.app));
+        let mut windows = windows.filter(|it| !it.dialog && self.apps.have(&it.app));
         windows
             .find(|it| is_title_of(&it.title, self.name))
             .cloned()
-    }
-
-    fn presents(&self, app: &Running) -> bool {
-        let is_default = |it: &Running| it.id.eq_ignore_ascii_case(&app.id);
-        self.app.as_ref().is_some_and(is_default) || is_for_slides(&app.id)
     }
 
     /// Whether this window goes away.
@@ -142,7 +160,7 @@ impl Closing<'_, '_> {
             let began = Instant::now();
             let look = self.look()?;
             let asks = look.window.as_ref().filter(|it| it.dialog);
-            if asks.is_some_and(|it| self.presents(&it.app)) {
+            if asks.is_some_and(|it| self.apps.have(&it.app)) {
                 self.cancels(&look, began)?;
                 return Ok(false);
             }

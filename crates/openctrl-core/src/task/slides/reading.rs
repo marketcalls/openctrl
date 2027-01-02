@@ -13,10 +13,12 @@ impl Run<'_, '_> {
     pub(super) fn reads(&mut self, presenter: &dyn Presenter, kept: &Kept) -> Tried {
         let is_own = self.memory.shelf.at(&kept.file).is_some();
         if !is_own {
-            // Whoever may change it before reading it may do so afterwards.
-            self.memory.shelf.may_go_on |= self.may_write_slides(presenter, Some(kept));
+            // Whoever may change it before reading it may do so afterwards, whatever else the task reads until then.
+            if self.may_change(presenter, kept) {
+                self.memory.shelf.means(&kept.file);
+            }
             // An AI wrote it, and it may have got its words from a page.
-            self.memory.told.has_read(None);
+            self.memory.told.has_read_none_of_others(None);
         }
         let masker = &mut self.memory.masker;
         let name = page::quote(name_of(&kept.file), page::NAME, masker);

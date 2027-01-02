@@ -5,7 +5,9 @@ mod named;
 mod plans;
 
 use super::talk::only;
-use super::{ADVERBS, BEFORE_AN_ORDER, Found, Gap, Request, Verbs, Within, is_in, known};
+use super::{
+    ADVERBS, BEFORE_AN_ORDER, FORBIDS, Found, Gap, HANDLES, Request, Verbs, Within, is_in, known,
+};
 use crate::safety::slides::Said;
 use named::{Kind, Slides};
 use plans::Meant;
@@ -29,6 +31,7 @@ const TURNS: &str = "turn, convert, transform, change, put, summarize, summarise
 const OLD: &str = "the my your his her their our its this that these those every each all both first second third fourth fifth \
                    last next previous current same";
 const ONE: &str = "a an one another some";
+const SLIDE: &str = "slide slides";
 
 /// What the person wants of something that is said.
 #[derive(Clone, Copy, PartialEq)]
@@ -54,6 +57,15 @@ impl Request {
                 .or_else(|| self.changes_slides(at))
                 .or_else(wishes)
                 .or_else(|| self.has_to_give_one(at).then_some(Said::Told))
+        })
+    }
+
+    /// "The presentation", "slide 3", "these slides"
+    pub(in crate::safety) fn speaks_of_slides_there(&self) -> bool {
+        (0..self.words.len()).any(|at| {
+            let first = self.text(at);
+            let begins = is_in(OLD, first) || is_in(SLIDE, first);
+            begins && self.slides_at(at).is_some_and(|it| !it.is_new)
         })
     }
 
@@ -97,6 +109,9 @@ impl Request {
         let length = self.verb_of(at, MAKES)?;
         let wish = self.is_wanted(at, length)?;
         let next = self.object_of(at + length - 1)?;
+        if wish == Wish::Wanted && self.is_to_be_presented(next) {
+            return Some(Said::Makes);
+        }
         if is_in("it one any", self.text(next)) && self.is_over(next) {
             return match wish {
                 Wish::Wanted => Some(Said::MakesIt),
@@ -121,6 +136,17 @@ impl Request {
             (Wish::Wanted, Some(_)) => Some(Said::Makes),
             (Wish::Told, Some(_)) => Some(Said::Told),
         }
+    }
+
+    /// "Prepare something I can present"
+    fn is_to_be_presented(&self, at: usize) -> bool {
+        let behind = |word: usize| self.after(at + word);
+        let presents = |at: usize| is_in("present", self.after(at));
+        is_in("something anything", self.text(at))
+            && (behind(0) == "to" && presents(at + 1)
+                || is_in("i we", behind(0))
+                    && is_in("can could will should must", behind(1))
+                    && presents(at + 2))
     }
 
     /// What a no to these slides is about. "Don't make a title slide" says nothing against the others, and "don't make a long
@@ -240,10 +266,12 @@ impl Request {
             "to" | "in" => !is_in("write make change", self.text(verb)),
             _ => false,
         };
+        let leads_to_some =
+            |it: usize| is_far(self.text(it)) && self.slides_at(it + 1).is_some_and(|it| it.is_new);
+        // Behind "put that", the words could be a text for somebody, and here they name the slides.
+        let is_that = || self.after(next - 1) == "that" && !self.after(next).is_empty();
         self.verb_of(verb, TURNS).is_some()
-            && self.breath(verb, next).any(|it| {
-                is_far(self.text(it)) && self.slides_at(it + 1).is_some_and(|it| it.is_new)
-            })
+            && (self.breath(verb, next).any(leads_to_some) || is_that() && leads_to_some(next + 1))
     }
 
     /// "Make the heading on slide 3 larger", "add a table to the slides". Not "write a report on the presentation" and "make a copy
@@ -350,7 +378,12 @@ impl Request {
         let asks = is_ours && is_in("can could may", before);
         let would = is_in("id wed", who) || who == "would" && is_in("i we", before);
         let has = is_in("have get", self.after(at + 1)) && self.after(at) == "to";
+        // "I want to have a presentation tomorrow" can be the talk itself.
+        let has_one_about = has
+            && (self.slides_at(at + 3))
+                .is_some_and(|it| is_in("about on with of", self.after(it.end)));
         let (wishes, next) = match self.text(at) {
+            "want" | "need" if has_one_about => (is_ours, at + 3),
             "want" | "need" | "wanna" => (is_ours, at + 1),
             "like" | "love" if has => (would, at + 3),
             "like" | "love" => (would, at + 1),
@@ -374,6 +407,29 @@ impl Request {
             && self.slides_at(at + 1).is_some_and(|slides| slides.is_new)
     }
 
+    /// "Water pollution ppt" and nothing else. With a verb in front or a word for an old one, it could be one that is there.
+    fn has_a_topic(&self, begin: usize, end: usize) -> bool {
+        const DOES: &str = "start play show present go stop end close open pause resume continue share export mute call ask tell give \
+                            take bring buy pay install use try hide see watch who what whats which where when why how";
+        const THERE: &str = "latest newest oldest old final finished last recent yesterday yesterdays today todays tomorrow \
+                             tomorrows next whole full only just more less fewer";
+        let mut before = begin..end;
+        let is_all = begin == 0 && self.words.len() <= end + 2;
+        is_all
+            && self
+                .slides_at(begin)
+                .is_some_and(|it| it.kind == Kind::Certain)
+            && !before.any(|at| {
+                let verbs = [MAKES, ADDS, CHANGES, SORTS];
+                self.words[at].owns
+                    || self.is_count(at)
+                    || verbs.iter().any(|verbs| self.verb_of(at, verbs).is_some())
+                    || [HANDLES, FORBIDS, DOES, THERE]
+                        .iter()
+                        .any(|it| is_in(it, self.text(at)))
+            })
+    }
+
     /// "Presentation about water pollution", "ten slides on rivers", and nothing that says more about it
     fn names_only_slides(&self, at: usize) -> bool {
         const SAYS_MORE: &str = "is are was were has have had starts begins ends needs takes";
@@ -395,6 +451,7 @@ impl Request {
             "on" => !known::is_name(self.text(behind)) && !self.is_count(behind),
             "of" | "for" => self.is_count(at),
             "with" => self.slides_at(behind).is_some(),
+            "" | "please" => self.has_a_topic(at, slides.end),
             _ => false,
         };
         is_about && !(at..self.end(at, Gap::Stop)).any(|it| is_in(SAYS_MORE, self.text(it)))

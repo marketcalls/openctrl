@@ -983,7 +983,7 @@ Changes slides of a presentation that openctrl made, also an hour or a day later
 
 | Part | Type | |
 |---|---|---|
-| `name` | string | Can be left out. Then it is the last one |
+| `name` | string | Can be left out. Then it is the one in front, if openctrl made it, and otherwise the last one |
 | `changes` | list | 1 to 200 changes, and at most 10 of them `add_after` |
 
 | Part of a change | Type | |
@@ -1019,7 +1019,7 @@ know.
 
 | Part | Type | |
 |---|---|---|
-| `name` | string | Can be left out. Then it is the last one |
+| `name` | string | Can be left out. Then it is the one in front, if openctrl made it, and otherwise the last one |
 
 ```json
 {"do": "read_slides"}

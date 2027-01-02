@@ -559,19 +559,25 @@ impl<'w, 'a> Run<'w, 'a> {
         turns
     }
 
+    /// Somebody wrote what stands in the window in front, and mostly nobody knows who.
+    pub(super) fn has_read_in(&mut self, look: &Look) {
+        let place = place_of(&look.front, look.window.as_ref());
+        match self.shows_own_slides(look) {
+            true => self.memory.told.has_read_none_of_others(place),
+            false => self.memory.told.has_read(place),
+        }
+    }
+
     /// Adds what happened and what is on the screen to the conversation.
     pub(super) fn tell(&mut self, seen: &Seen) {
         let described = page::describe(seen, &mut self.memory.masker);
         let about_picture = self.cover(seen);
-        let memory = &mut self.memory;
-        let words = memory.told.words.as_deref().unwrap_or_default();
+        let words = self.memory.told.words.as_deref().unwrap_or_default();
         // Nobody can say who wrote or painted what is in a picture.
         if self.picture.is_some() || page::foreign(&seen.look, words) {
-            let look = &seen.look;
-            memory
-                .told
-                .has_read(place_of(&look.front, look.window.as_ref()));
+            self.has_read_in(&seen.look);
         }
+        let memory = &mut self.memory;
         let brief = memory.brief();
         let mut text = String::new();
         // Again if a task goes on the next day.

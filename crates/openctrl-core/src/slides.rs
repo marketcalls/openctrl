@@ -17,7 +17,7 @@ use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
 pub use change::Change;
-pub(crate) use closing::is_title_of;
+pub(crate) use closing::{Apps, is_title_of};
 pub use closing::{Closed, close};
 pub use look::Look;
 pub use slide::{

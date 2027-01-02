@@ -816,7 +816,7 @@ This is the `inputSchema` of `do_steps`:
         },
         {
           "type": "object",
-          "description": "Changes slides of a presentation that openctrl made: the one with this name, or else the last one. In with, give only what becomes different. An empty text or list takes away what is there.",
+          "description": "Changes slides of a presentation that openctrl made: the one with this name, or else the one in front or the last one. In with, give only what becomes different. An empty text or list takes away what is there.",
           "properties": {
             "do": {"type": "string", "enum": ["change_slides"]},
             "name": {"type": "string"},
@@ -872,7 +872,7 @@ This is the `inputSchema` of `do_steps`:
         },
         {
           "type": "object",
-          "description": "Gives you what stands on the slides of a presentation that openctrl made, with their numbers: the one with this name, or else the last one.",
+          "description": "Gives you what stands on the slides of a presentation that openctrl made, with their numbers: the one with this name, or else the one in front or the last one.",
           "properties": {"do": {"type": "string", "enum": ["read_slides"]}, "name": {"type": "string"}},
           "required": ["do"],
           "additionalProperties": false

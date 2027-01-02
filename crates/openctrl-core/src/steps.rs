@@ -228,14 +228,14 @@ static OFFERS: [Offer; 43] = [
     ),
     (
         "change_slides",
-        "Changes slides of a presentation that openctrl made: the one with this name, or else the last one. In with, give only what \
+        "Changes slides of a presentation that openctrl made: the one with this name, or else the one in front or the last one. In with, give only what \
          becomes different. An empty text or list takes away what is there.",
         &["name?", "changes"],
     ),
     (
         "read_slides",
         "Gives you what stands on the slides of a presentation that openctrl made, with their numbers: the one with this name, or \
-         else the last one.",
+         else the one in front or the last one.",
         &["name?"],
     ),
     (

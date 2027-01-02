@@ -1106,9 +1106,8 @@ impl Run<'_, '_> {
     fn remember_reading(&mut self, text: &str) {
         let words = self.memory.told.words.as_deref().unwrap_or_default();
         if !words.contains(text.trim()) {
-            let look = &self.shown.look;
-            let place = place_of(&look.front, look.window.as_ref());
-            self.memory.told.has_read(place);
+            let look = self.shown.look.clone();
+            self.has_read_in(&look);
         }
         let mut hash = DefaultHasher::new();
         text.hash(&mut hash);

@@ -62,8 +62,9 @@ could not be opened, the person hears in one sentence where it is, and nothing s
 
 - No file is written over that somebody else made or changed. After "don't save over the old one" none of openctrl is either, and the
   new version comes beside it.
-- After the AI has read a page, a mail or a chat, it writes slides only if the person ordered a presentation or this task has made
-  one already. A coding agent always may, because its person decides there.
+- After the AI has read a page, a mail or a chat, it makes a new presentation only if the words of the person ask for one or may mean
+  one, or if this task has made one already. It changes one that is there only if they speak of that one. A coding agent always may,
+  because its person decides there.
 - An app that openctrl has to stay out of stays closed. Then the person hears where the file is.
 - There is no macro, no formula, no link to outside and no name of the person in the file.
 - "Stop" counts before each portion, before closing and before opening. What is saved until then is told.

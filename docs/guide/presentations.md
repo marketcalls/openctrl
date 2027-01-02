@@ -32,7 +32,10 @@ files with the ending `.pptx`.
 
 ## Change it
 
-The presentation that you made last is meant, if you name no other one. This also works hours or days later.
+The presentation in front of you is meant if openctrl made it, and otherwise the one that was made last. For any other one, say its
+name. This also works hours or days later.
+
+Say it as it comes: "slide 3 is too long", "more pictures, please" and "इसे तमिल में कर दो" are understood as well.
 
 | You say | What happens |
 |---|---|
@@ -103,7 +106,7 @@ title, and nothing is lost.
 | "The system does not let me write into your documents" | Mac: allow it under Privacy & Security, "Files and Folders". Windows: "Controlled folder access" in Windows Security |
 | A window for signing in or about news of the app lies on it | Say "close this window". openctrl signs in nowhere |
 | The AI did something else in the app | Say "stop", and then "make a presentation about …" with the word "presentation" in it |
-| "Add a slide" changed another presentation | Say its name: "add a slide about wells to Clean water" |
+| "Add a slide" changed another presentation | Bring the right one to the front, or say its name: "add a slide about wells to Clean water" |
 
 All sentences of openctrl stand in [Messages](../reference/messages.md).
 

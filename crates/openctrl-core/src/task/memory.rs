@@ -228,7 +228,7 @@ impl Rest {
     pub fn after(mut self, earlier: Vec<Earlier>) -> Rest {
         let earlier = remembered(earlier);
         for place in earlier.iter().flat_map(|earlier| earlier.end.read_in()) {
-            self.told.has_read(Some(place.clone()));
+            self.told.has_read_none_of_others(Some(place.clone()));
         }
         // The newest one knows best what they do there, and the first one counts.
         let painted = earlier.iter().rev().flat_map(Earlier::painted);

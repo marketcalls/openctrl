@@ -160,6 +160,23 @@ pub(super) const BEGUN: &[&str] = &[
     "seyya",
     "uruvakki",
 ];
+/// "Having made it" in one word. Something else is ordered behind it.
+pub(super) const HAVING_MADE: &[&str] = &[
+    "बनाकर",
+    "बनाके",
+    "banakar",
+    "banake",
+    "பண்ணி",
+    "செய்து",
+    "செஞ்சு",
+    "உருவாக்கி",
+    "தயாரித்து",
+    "தயாரிச்சு",
+    "panni",
+    "senju",
+    "seithu",
+    "uruvakki",
+];
 pub(super) const GIVES: &[&str] = &[
     "दे",
     "दोगे",
@@ -319,12 +336,14 @@ pub(super) const ADDS: &[&str] = &[
     "रखिए",
     "rakho",
     "சேர்",
+    "சேரு",
     "சேர்க்கவும்",
     "சேர்த்துடு",
     "சேருங்க",
     "போடு",
     "போடுங்க",
     "ser",
+    "seru",
     "serthudu",
     "podu",
     "podunga",
@@ -385,6 +404,85 @@ pub(super) const PICTURE: &[&str] = &[
     "ஸ்கிரீன்ஷாட்",
     "இமேஜ்",
 ];
+/// With "give" behind it
+pub(super) const ADDS_BEGUN: &[&str] = &[
+    "जोड",
+    "डाल",
+    "लगा",
+    "रख",
+    "jod",
+    "daal",
+    "dal",
+    "laga",
+    "rakh",
+];
+/// How a word for "make" begins, in all of these languages
+pub(super) const MAKING: &[&str] = &[
+    "बना",
+    "बनव",
+    "तैयार",
+    "तयार",
+    "bana",
+    "taiyar",
+    "taiyaar",
+    "பண்ண",
+    "பண்ற",
+    "பண்றி",
+    "pann",
+    "panr",
+    "செய்",
+    "செஞ்",
+    "seyy",
+    "senj",
+    "உருவாக்",
+    "uruva",
+    "தயார",
+    "thayar",
+    "చేయ",
+    "చేసి",
+    "చెయ",
+    "తయారు",
+    "chesi",
+    "chey",
+    "ಮಾಡ",
+    "ತಯಾರ",
+    "maad",
+    "ഉണ്ടാക്ക",
+    "തയ്യാറ",
+    "ചെയ്",
+    "undakk",
+    "বানা",
+    "তৈরি",
+    "তৈরী",
+    "બનાવ",
+    "તૈયાર",
+    "ਬਣਾ",
+    "ਤਿਆਰ",
+    "بنا",
+    "تیار",
+];
+/// It was made, or somebody else did it: "राम ने बनाई"
+pub(super) const WAS: &[&str] = &[
+    "था",
+    "थी",
+    "थे",
+    "ने",
+    "tha",
+    "thi",
+    "ne",
+    "गई",
+    "गया",
+    "gayi",
+    "gaya",
+    "இருக்கு",
+    "irukku",
+    "आई",
+    "आया",
+];
+/// Behind something that both know: "प्रेजेंटेशन को"
+pub(super) const IS_KNOWN: &[&str] = &["को", "ko", "का", "की", "ka", "ki", "ah", "ai", "ஐ", "ஆ"];
+/// The same as the end of the word
+pub(super) const IS_KNOWN_ENDS: &[&str] = &["னை", "டை", "ஐ"];
 pub(super) const ADDS_WITH_DO: &[&str] = &["add", "insert", "ऐड", "एड", "ஆட்"];
 /// How somebody wants a whole presentation, with "do" behind it
 pub(super) const HOW_IT_IS: &[&str] = &[
