@@ -217,20 +217,3 @@ fn where_it_goes_on_after_a_jump() {
         what_comes(&file, SIZE, Some(time_of(index)));
     }
 }
-
-#[test]
-#[ignore = "only asks"]
-fn is_it_readable_while_somebody_has_it_open() {
-    let folder = Folder::new();
-    let file = folder.file("open.mp4");
-    let mut out = File::create(&file, &format(SIZE, &[1], Pace::Patient)).unwrap();
-    for index in 0..30 {
-        out.picture(&numbered(index, SIZE)).unwrap();
-    }
-    out.finish(time_of(30)).unwrap();
-    println!("the writer has it: {:?}", Run::open(&file).err());
-    println!("the writer has it: {:?}", Source::open(&file).err());
-    drop(out);
-    println!("nobody has it: {:?}", Run::open(&file).err());
-    println!("nobody has it: {:?}", Source::open(&file).err());
-}

@@ -73,29 +73,18 @@ jobs:
         if: "!cancelled() && steps.build.outcome == 'success'"
         timeout-minutes: 20
         run: |
-          cargo test --locked -p openctrl-desktop --lib --no-fail-fast is_it_readable -- --ignored --test-threads 1 --show-output
-      - name: What ends the process
+          cargo test --locked -p openctrl-desktop --lib --no-fail-fast ::ask:: -- --ignored --test-threads 1 --show-output
+      - name: Videos and recordings
         if: "!cancelled() && steps.build.outcome == 'success'"
-        timeout-minutes: 60
+        timeout-minutes: 30
         run: |
-          ls "/c/Program Files (x86)/Windows Kits/10/Debuggers/x64" | head -50 || true
-          cargo test --locked -p openctrl-desktop --lib --no-run --config 'profile.dev.package.openctrl-desktop.debug="line-tables-only"' \
-            --message-format json > built.json
-          program=$(python -I -c 'import json; print([it["executable"] for it in map(json.loads, open("built.json")) if it.get("executable")][-1])')
-          echo "$program"
-          export MSYS2_ARG_CONV_EXCL='*'
-          for round in $(seq 1 30); do
-            "/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe" -g -G -lines \
-              -y 'srv*C:\symbols*https://msdl.microsoft.com/download/symbols' \
-              -c '.echo STOPPED; .lastevent; .ecxr; k 60; .echo ALL THREADS; ~*k 40; !analyze -v; q' \
-              "$program" a_window_moves_changes --ignored --nocapture --test-threads 1 < /dev/null > "round $round.txt" 2>&1 || true
-            /usr/bin/grep -aE "test result|STOPPED|panicked" "round $round.txt" || true
-            if /usr/bin/grep -aq "STOPPED" "round $round.txt"; then
-              cat "round $round.txt"
-              break
-            fi
-          done
-          tail -60 "round 1.txt"
+          cargo test --locked -p openctrl-desktop --lib --no-fail-fast -- film:: video:: --show-output
+      - name: On the screen
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        timeout-minutes: 30
+        run: |
+          cargo test --locked -p openctrl-desktop --lib --no-fail-fast -- film::windows:: video::windows::tests \
+            --ignored --test-threads 1 --show-output
       - name: Keep only what the next run can use
         if: "!cancelled() && steps.build.outcome == 'success' && steps.earlier.outputs.cache-hit != 'true'"
         run: rm -rf target/debug/build/openctrl* target/debug/openctrl* target/debug/examples || true
