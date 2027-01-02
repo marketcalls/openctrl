@@ -38,7 +38,7 @@ Counted on 2027-01-02:
 | 1452 | `crates/openctrl-desktop/src/mac/act.rs` |
 | 1375 | `crates/openctrl-core/src/safety/meaning.rs` |
 | 1345 | `crates/openctrl-core/src/safety/ordered.rs` |
-| 1126 | `crates/openctrl/src/engine.rs` |
+| 1132 | `crates/openctrl/src/engine.rs` |
 | 1014 | `crates/openctrl/src/job.rs` |
 
 ## How
