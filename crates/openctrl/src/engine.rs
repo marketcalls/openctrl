@@ -1,6 +1,7 @@
 //! Carries out what the person asks for: by itself if it can, otherwise as a task with the AI.
 
 mod agents;
+mod between;
 mod early;
 mod filming;
 pub mod numbers;
@@ -701,35 +702,7 @@ impl<S: System> Engine for LocalEngine<S> {
     }
 
     fn add(&self, wish: &Wish) -> bool {
-        match wish.short() {
-            Some(Short::Stop) => {
-                self.press(Action::Stop); // if it has just ended by itself, that is what they wanted, too
-                return true;
-            }
-            Some(Short::Afresh) if self.is_working() => {
-                self.press(Action::Stop);
-                let mut task = lock(&self.task);
-                task.wish = None;
-                task.forget();
-                return true;
-            }
-            _ => {}
-        }
-        let mut task = lock(&self.task);
-        let taken_back = takes_back(wish).then(|| task.all_that_waits()).flatten();
-        let with_that = taken_back.map(|mut all| {
-            all.add(wish);
-            all
-        });
-        let wish = with_that.as_ref().unwrap_or(wish);
-        let added = matches!(&task.now, Now::Working(buttons) if buttons.add(wish));
-        if added && with_that.is_some() {
-            task.next.clear();
-        }
-        if added && let Some(all) = &mut task.wish {
-            all.add(wish);
-        }
-        added
+        self.hears_between(wish)
     }
 
     fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {
