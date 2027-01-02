@@ -127,3 +127,56 @@ fn ask_when_a_list_is_as_it_stays() {
         }
     }
 }
+
+fn seconds() -> u64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    now.unwrap().as_secs() % 60
+}
+
+/// Found before the clock in the taskbar goes on, and pressed after it.
+#[test]
+#[ignore = "only for trying"]
+fn ask_over_the_turn_of_a_minute() {
+    for round in 0..4 {
+        let mut bench = Bench::new();
+        opens(&mut bench);
+        let look = bench.look();
+        let blue = Action::Press(id(&look, Role::Row, "Blue"));
+        let since = Instant::now();
+        let target = bench.windows.find(&blue, &look).unwrap();
+        println!(
+            "ASK minute {round}: found in {:?}, around {:?}",
+            since.elapsed(),
+            target.around
+        );
+        std::thread::sleep(Duration::from_secs(64 - seconds()));
+        let since = Instant::now();
+        let result = bench
+            .windows
+            .act(approve(&blue, &target), &Signal::default());
+        println!(
+            "ASK RESULT minute {round}: {result:?} in {:?}",
+            since.elapsed()
+        );
+    }
+}
+
+/// Whether other lists and menus hold something of other windows, too.
+#[test]
+#[ignore = "only for trying"]
+fn ask_what_a_menu_holds() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let status = id(&look, Role::Text, "Waiting");
+    assert_eq!(bench.run(&look, Action::RightClick(status)), Ok(None));
+    bench.windows.settle(LONG);
+    let look = bench.look();
+    let forget = Action::Press(id(&look, Role::MenuItem, "Forget it"));
+    let target = bench.windows.find(&forget, &look).unwrap();
+    let names: Vec<_> = look
+        .controls
+        .iter()
+        .map(|it| (it.role, it.name.clone()))
+        .collect();
+    println!("ASK menu: around {:?}, all {names:?}", target.around);
+}

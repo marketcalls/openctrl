@@ -571,7 +571,8 @@ fn writes_until_it_is_killed() {
         std::time::Instant::now(),
         super::writer::tests::tells(&writer),
     );
-    while has_to_write(&writer) {
+    let is_old = env::var_os("TRY_OLD").is_some();
+    while !is_old && has_to_write(&writer) {
         thread::sleep(Duration::from_millis(5));
     }
     {
@@ -579,13 +580,29 @@ fn writes_until_it_is_killed() {
         let took = since.elapsed();
         let _ = writeln!(
             std::io::stderr(),
-            "ASK crash: {took:?} until nothing waited any more, before that {waits}"
+            "ASK crash {}: old {is_old}, {took:?} until nothing waited any more, before that {waits}",
+            std::process::id()
         );
     }
     // Renamed when it is complete, so that nobody reads half of a number.
     let [half, done] = ["half", "done"].map(|it| Path::new(&file).with_extension(it));
     fs::write(&half, writer.left_out().to_string()).unwrap();
     fs::rename(half, done).unwrap();
+    for _ in 0..30 {
+        use std::io::Write;
+        let _ = writeln!(
+            std::io::stderr(),
+            "ASK after {}: {:?} {}, file {:?}",
+            std::process::id(),
+            since.elapsed(),
+            super::writer::tests::tells(&writer),
+            fs::metadata(&file).map(|it| it.len())
+        );
+        if !has_to_write(&writer) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
     thread::sleep(Duration::from_secs(60));
 }
 
@@ -620,7 +637,8 @@ fn a_crash_leaves_what_was_recorded() {
     let left_out: usize = left_out.parse().unwrap();
     let reader = Reader::open(&file).unwrap();
     println!(
-        "{left_out} left out, {:?} of 20 s are left",
+        "ASK ended {}: {left_out} left out, {:?} of 20 s are left",
+        child.id(),
         reader.about().length
     );
     assert!(reader.about().length > Duration::from_secs(15));
@@ -630,24 +648,46 @@ fn a_crash_leaves_what_was_recorded() {
     assert!(sound(&reader, 0, Duration::ZERO).len() > 15 * RATE as usize);
 }
 
-/// Only for trying.
-#[test]
-#[ignore = "only for trying"]
-fn ask_what_waits_on_a_busy_computer() {
-    let is_over = std::sync::atomic::AtomicBool::new(false);
-    thread::scope(|scope| {
+/// Only for trying. Keeps all cores busy until it is dropped, also if the test fails.
+pub(crate) struct Busy(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Busy {
+    pub(crate) fn new(times: usize) -> Busy {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let is_over = std::sync::Arc::new(AtomicBool::new(false));
         let cores = thread::available_parallelism().map_or(4, usize::from);
-        for _ in 0..cores * 2 {
-            scope.spawn(|| {
+        for _ in 0..cores * times {
+            let is_over = is_over.clone();
+            thread::spawn(move || {
                 let mut it = 1_u64;
-                while !is_over.load(std::sync::atomic::Ordering::Relaxed) {
+                while !is_over.load(Ordering::Relaxed) {
                     it = std::hint::black_box(it.wrapping_mul(6_364_136_223_846_793_005) + 1);
                 }
             });
         }
-        for _ in 0..15 {
-            a_crash_leaves_what_was_recorded();
+        Busy(is_over)
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Only for trying. Several at once, which is enough to keep the computer busy.
+#[test]
+#[ignore = "only for trying"]
+fn ask_what_waits_on_a_busy_computer() {
+    let began = std::time::Instant::now();
+    thread::scope(|scope| {
+        for _ in 0..3 {
+            scope.spawn(|| {
+                while began.elapsed() < Duration::from_secs(360) {
+                    let one = std::panic::catch_unwind(a_crash_leaves_what_was_recorded);
+                    println!("ASK RESULT crash: {}", one.is_ok());
+                }
+            });
         }
-        is_over.store(true, std::sync::atomic::Ordering::Relaxed);
     });
 }

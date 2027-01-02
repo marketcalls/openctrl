@@ -114,20 +114,11 @@ mod tests {
     #[ignore = "only for trying"]
     fn ask_where_the_time_goes() {
         use crate::video::tests::{tone, writer};
-        use std::sync::atomic::{AtomicBool, Ordering};
         use std::time::Instant;
-        let (folder, is_over) = (Folder::new(), AtomicBool::new(false));
+        let folder = Folder::new();
         let size = (320, 240);
-        std::thread::scope(|scope| {
-            let cores = std::thread::available_parallelism().map_or(4, usize::from);
-            for _ in 0..cores * 3 {
-                scope.spawn(|| {
-                    let mut it = 1_u64;
-                    while !is_over.load(Ordering::Relaxed) {
-                        it = std::hint::black_box(it.wrapping_mul(6_364_136_223_846_793_005) + 1);
-                    }
-                });
-            }
+        let busy = crate::video::tests::Busy::new(3);
+        {
             let media = media::Media::start().unwrap();
             let all = Instant::now();
             for round in 0..60 {
@@ -166,7 +157,7 @@ mod tests {
                     last.map(|it| format!("NEVER {it}, now {:?}", media.reader(&file).err()));
                 println!("ASK time {round}: {times:?} {}", never.unwrap_or_default());
             }
-            is_over.store(true, Ordering::Relaxed);
-        });
+        }
+        drop(busy);
     }
 }

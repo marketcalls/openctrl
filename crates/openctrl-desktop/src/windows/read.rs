@@ -383,7 +383,7 @@ fn is_beside_the_list(inside: i32, element: &Element) -> bool {
         kind.is_some_and(|it| matches!(it, is::LIST | is::TREE))
     };
     let is_window = || element.handle().is_some_and(|it| system::root(it) == it);
-    inside == is::COMBO_BOX && !is_list() && is_window()
+    std::env::var_os("TRY_OLD").is_none() && inside == is::COMBO_BOX && !is_list() && is_window()
 }
 
 /// Many apps make the rows of a long list only when they come into view, and bringing them there would move what the person
