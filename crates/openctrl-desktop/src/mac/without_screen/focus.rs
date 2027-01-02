@@ -1,6 +1,7 @@
 //! Which control has the keyboard, and what openctrl says if it is the wrong one.
 
 use super::*;
+use std::sync::mpsc::SyncSender;
 
 #[test]
 fn a_button_that_cannot_have_the_focus_is_named_together_with_what_has_it() {
@@ -49,6 +50,30 @@ fn a_key_in_the_window_to_save_a_file_goes_to_the_process_that_shows_it() {
     fake::is_called(ours, PANELS);
     fake::set(&panel, "AXFocusedUIElement", Value::One(drawn[0].clone()));
     assert_eq!(escape(), [ours]);
+}
+
+/// The app also tells that the field has got the keyboard and that somebody reads it. That is no sign that the key has arrived.
+#[test]
+fn what_changed_before_a_key_is_no_sign_that_it_has_arrived() {
+    fn each_time(field: Element, tell: SyncSender<(Instant, u64)>) {
+        let asked = field.clone();
+        fake::when_asked(&asked, "AXValue", move || {
+            let _ = tell.try_send((Instant::now(), 7));
+            each_time(field, tell);
+        });
+    }
+    let (mut desk, drawn) = Desk::new("AXTextField Search=\nAXTextField Name=Kim");
+    desk.app.focus(&drawn[0]);
+    let look = desk.look();
+    let (tell, watch) = Watch::told(fake::APP);
+    desk.mac.watch = Some(watch);
+    each_time(drawn[1].clone(), tell);
+    let down = Action::Key(id(&look, "Name"), keys("down", false));
+    let start = Instant::now();
+    assert_eq!(desk.run(&look, down), Ok(None));
+    // This app says nothing about the key, so openctrl waits as long as an app may take for an answer.
+    let took = start.elapsed();
+    assert!(took >= Duration::from_millis(150), "{took:?}");
 }
 
 /// The file is what a person means. The keyboard belongs to the list around it, and no row can have it.

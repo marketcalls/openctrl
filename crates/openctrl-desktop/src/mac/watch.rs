@@ -77,6 +77,18 @@ impl Watch {
         })
     }
 
+    /// One that hears only what a test tells it.
+    #[cfg(test)]
+    pub fn told(pid: u32) -> (SyncSender<News>, Watch) {
+        let (give, take) = sync_channel(1);
+        let hear = move |news: &SyncSender<News>, ready: &Ready| {
+            give.send(news.clone()).unwrap();
+            ready.say();
+        };
+        let watch = Watch::by(pid, hear).unwrap();
+        (take.recv().unwrap(), watch)
+    }
+
     /// Whether something changes, at most this long from now on, or has changed since somebody last asked. Whoever listens later
     /// still gets to know of it.
     pub fn hears(&self, limit: Duration) -> bool {

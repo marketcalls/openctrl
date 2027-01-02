@@ -445,8 +445,10 @@ impl Found {
         watch: Option<&Watch>,
         signal: &Signal,
     ) -> Result<(), Trouble> {
+        let wait = |limit| hears(watch, limit);
+        forget(wait);
         self.post_key(&[input], anywhere, signal)?;
-        settle(|limit| hears(watch, limit));
+        settle(wait);
         Ok(())
     }
 
@@ -542,8 +544,7 @@ impl Found {
                     _ => None,
                 };
                 let wait = |limit| hears(watch, limit);
-                // What changed until now says nothing about the key that comes next.
-                (0..20).find(|_| !wait(Duration::ZERO));
+                forget(wait);
                 self.post_key(&typing(std::slice::from_ref(piece)), false, signal)?;
                 match (piece, before) {
                     // It writes its lines anew, so only that something has come says anything.
@@ -569,6 +570,11 @@ impl Found {
         }
         Ok(())
     }
+}
+
+/// What changed until now says nothing about the key that comes next. An app that never stops talking is not listened to without end.
+fn forget(wait: impl Fn(Duration) -> bool) {
+    (0..20).find(|_| !wait(Duration::ZERO));
 }
 
 /// Until the app says that something has changed, and at most this long.
