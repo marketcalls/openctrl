@@ -87,8 +87,13 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   into the text. On a Mac, too.
 - **The AI waits less in vain.** It now knows that openctrl waits after each step by itself, and that it need not be asked once more only
   to say "done". This is for everybody, also with an AI and no other key, and there is nothing to set. Whoever wants it as in 0.3 can have
-  that with `decides` in the [settings file](reference/settings-file.md#how-openctrl-decides). How much sooner a task ends in the app is not
-  measured yet.
+  that with "AI only, as before" [in the settings](guide/settings.md#how-it-decides-one-of-five). How much sooner a task ends in the app
+  is not measured yet.
+- **Choose how openctrl decides,** in the settings under "Your AI". "AI only" is the standard, and "AI only, as before" is the way of
+  0.3. With a key for a small model that only picks buttons there are three more: "Decisions first", "AI and decisions together" and
+  "Sort first". It never presses what sends, pays, deletes or changes a setting, and your AI gets whatever it is not sure of. The
+  decisions come from Gemini or OpenAI, also over OpenRouter, or from Jev over OpenRouter, whichever you have a key for. A key that
+  your AI uses counts. Tried with pretend services on a pretend computer only, not in the real app and not on Windows yet.
 - **Nothing is done before the AI has seen the next page.** An AI could press "Continue" and say "done" in one breath, and never saw that
   the next page had extras chosen already. Now it has to look at a page, a window or a question that came up. Whoever only says "open the
   settings" or "open the last mail" does not wait longer for that. Tried with made-up pages, not yet in real apps or on Windows.
@@ -114,10 +119,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   player. Not tried on Windows yet.
 - **An app is found also if its name was heard in two words or in one:** "open sketch barn" for Sketchbarn, "tuneshed" for Tune
   Shed, and "calc" for the calculator. Only if a single app fits.
-- **Choose by voice how openctrl decides.** "Use AI only", "AI only as before", "decisions first", "AI and decisions together", "sort
-  first", "take the decisions from Jev", and "what are you using?" need no AI, in English and nine languages of India. The decisions come
-  from Gemini or OpenAI, also over OpenRouter, or from Jev over OpenRouter, whichever you have a key for. A key that your AI uses
-  counts. Nobody who speaks these languages has checked the words yet.
+- **The same by voice.** "Use AI only", "AI only as before", "decisions first", "AI and decisions together", "sort first", "take the
+  decisions from Jev", and "what are you using?" need no AI, in English and nine languages of India. Nobody who speaks these
+  languages has checked the words yet.
 - **"Use the key I copied"** takes a key off the clipboard, tries it, and keeps it in the key store of your system. So nobody has to
   paste one. openctrl looks first whose key it is, and sends it to nobody else. Not tried with a real clipboard yet.
 - **If the service for decisions does not work,** you hear it once, and your AI does the order as always. The next source that you have a

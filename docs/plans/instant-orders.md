@@ -1,8 +1,8 @@
 # Simple orders at once, hard ones with the AI
 
 Date: 2027-01-02. Status: the test is done. What helps everybody without a second key is built, and nobody has measured it in the
-real app yet. The owner has ordered all five ways to choose from. All five work with pretend services, and they are chosen by voice. The
-choice in the window is next.
+real app yet. The owner has ordered all five ways to choose from. All five are built, and they are chosen
+in the settings and by voice. They work with pretend services. Nobody has tried them in the real app.
 
 - **Goal:** simple orders happen instantly, and the AI does everything that is complex.
 - **Most people** need only their AI. So that part came first, always on and without a setting.
@@ -53,9 +53,9 @@ just as plain are among them.
 
 ## The person chooses
 
-In the settings and by voice, with any AI that they have. Until both are there, only the
-[settings file](../reference/settings-file.md#how-openctrl-decides) knows the choice. "AI only" is the standard, and everything works
-with it. The owner ordered on 2027-01-02 that all five are to be built and that "AI + Decisions" is called "Recommended".
+In [the settings](../guide/settings.md#how-it-decides-one-of-five) and by voice, with any AI that they have. "AI only" is the
+standard, and everything works with it. The owner ordered on 2027-01-02 that all five are to be built and that "AI + Decisions" is
+called "Recommended".
 
 | Group | Way | In the table above | State |
 |---|---|---|---|
@@ -95,7 +95,7 @@ with it. The owner ordered on 2027-01-02 that all five are to be built and that 
       asked, and nothing was tried on Windows yet. The benchmark can choose the way and counts what came of it.
 - [x] The five services with their keys, tested with a small web server of our own. Only OpenRouter was asked with a real key before.
 - [x] The choice by voice, and a key that was copied.
-- [ ] The choice in the window. It is drawn and approved.
+- [x] The choice in the window, with the source and its key. Drawn and approved first. Not tried on Windows yet.
 - [ ] Old and new do the same jobs in the real app, with a subscription and with a key, on macOS and Windows. A part stays only where
       it is faster and as often right.
 - [x] The owner has decided about "Sort first" and "AI and decisions together": both are to be built.

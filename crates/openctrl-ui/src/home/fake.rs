@@ -4,6 +4,7 @@ use super::*;
 use gpui::{AppContext, Entity};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 #[derive(Default)]
 pub struct FakeHome {
@@ -37,6 +38,62 @@ pub struct FakeHome {
     pub fixed_effort: Cell<bool>,
     /// Whose sign-in was started.
     pub signed_in: RefCell<Vec<String>>,
+    pub decision_keys: Arc<FakeKeys>,
+}
+
+/// The keys for decision models, in memory.
+#[derive(Default)]
+pub struct FakeKeys(Mutex<KeysNow>);
+
+#[derive(Default)]
+pub struct KeysNow {
+    pub there: Vec<(KeyOf, String)>,
+    /// The key store says nothing else.
+    pub locked: Option<String>,
+    /// What a company says about a new key.
+    pub refuses: Option<String>,
+    /// Every key that was tried, with where it was for.
+    pub tried: Vec<(DecisionsFrom, String)>,
+    /// Whose key was read, each time.
+    pub read: Vec<KeyOf>,
+}
+
+impl FakeKeys {
+    pub fn now(&self) -> MutexGuard<'_, KeysNow> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn open(&self) -> Result<MutexGuard<'_, KeysNow>, String> {
+        let now = self.now();
+        match &now.locked {
+            Some(why) => Err(why.clone()),
+            None => Ok(now),
+        }
+    }
+}
+
+impl DecisionKeys for FakeKeys {
+    fn are_there(&self) -> Result<Vec<KeyOf>, String> {
+        Ok(self.open()?.there.iter().map(|(whose, _)| *whose).collect())
+    }
+
+    fn end_of(&self, whose: KeyOf) -> Result<Option<String>, String> {
+        let mut now = self.open()?;
+        now.read.push(whose);
+        let key = now.there.iter().find(|(other, _)| *other == whose);
+        Ok(key.and_then(|(_, key)| Some(key.get(key.len().checked_sub(4)?..)?.into())))
+    }
+
+    fn connect(&self, to: DecisionsFrom, key: &str) -> Result<(), String> {
+        self.now().tried.push((to, key.into()));
+        let mut now = self.open()?;
+        if let Some(why) = &now.refuses {
+            return Err(why.clone());
+        }
+        now.there.retain(|(other, _)| *other != to.key());
+        now.there.push((to.key(), key.into()));
+        Ok(())
+    }
 }
 
 impl Default for SpeechNow {
@@ -216,6 +273,10 @@ impl Home for FakeHome {
 
     fn lets_choose_effort(&self, _: &AiChoice) -> bool {
         !self.fixed_effort.get()
+    }
+
+    fn decision_keys(&self) -> Arc<dyn DecisionKeys> {
+        self.decision_keys.clone()
     }
 
     fn saved_tasks(&self) -> Vec<SavedTask> {

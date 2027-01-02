@@ -7,9 +7,11 @@ use crate::panel;
 use crate::shortcut::{self, ShortcutError, Shortcuts};
 use crate::theme::Theme;
 use gpui::{Context, EventEmitter, Window, WindowAppearance};
+use openctrl_core::decisions::{DecisionsFrom, KeyOf};
 use openctrl_core::hold::HoldKey;
 use openctrl_core::settings::{AiChoice, Appearance, Keys, Settings};
 use std::rc::Rc;
+use std::sync::Arc;
 
 pub trait Home {
     /// As they were kept, and what is wrong with them in words for the person, if anything is.
@@ -53,6 +55,7 @@ pub trait Home {
     fn costs(&self, ai: &AiChoice) -> Costs;
     /// Whether it makes a difference how long the person wants this AI to think.
     fn lets_choose_effort(&self, ai: &AiChoice) -> bool;
+    fn decision_keys(&self) -> Arc<dyn DecisionKeys>;
 
     /// What can be done again without the AI, last used first.
     fn saved_tasks(&self) -> Vec<SavedTask>;
@@ -81,6 +84,20 @@ pub trait Home {
     fn ask_for_microphone(&self);
     /// The same for noticing that a key is held.
     fn ask_for_keys(&self);
+}
+
+/// The keys that a decision model can be asked with. Whoever uses such a company for their AI with a key has one there already. The
+/// sign-in of an agent is none. Everything here can take a moment, so nobody calls it on the main thread. What goes wrong is said in
+/// words for the person.
+pub trait DecisionKeys: Send + Sync {
+    /// Whose keys are there. The system asks the person nothing because of that.
+    fn are_there(&self) -> Result<Vec<KeyOf>, String>;
+    /// The last letters of this one, so that the person knows which it is. Nothing if it is so short that they would tell too much.
+    /// The system may ask the person before it gives a key away, so this is only for the one that is used now.
+    fn end_of(&self, whose: KeyOf) -> Result<Option<String>, String>;
+    /// Puts one small question to the company with this key, which costs far less than a cent. Only a key that works is kept, in place
+    /// of the one from before.
+    fn connect(&self, to: DecisionsFrom, key: &str) -> Result<(), String>;
 }
 
 /// What the page about speech shows, besides what is set.

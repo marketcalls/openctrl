@@ -6,6 +6,7 @@
 mod by_voice;
 mod copied;
 mod health;
+mod in_window;
 mod news;
 
 use crate::services::{self, Keys};
@@ -19,6 +20,7 @@ pub use by_voice::ByVoice;
 pub use copied::OfTheSystem;
 pub use health::Health;
 use health::Watched;
+pub use in_window::InWindow;
 
 /// The name of the key in the key store.
 fn kept_as(whose: KeyOf) -> String {

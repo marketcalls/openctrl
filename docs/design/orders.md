@@ -101,8 +101,8 @@ Only where a part is there already. The other open rows have no test yet, or nob
   for all commands. An everyday order is also carried out at once if the AI has just asked something, and only a sum counts as the
   answer then.
 - **Five ways to decide:** the owner ordered on 2027-01-02 that all five are to be built, also "Sort first" and "AI and decisions together",
-  which were no better in the [test](../plans/instant-orders.md). There are the setting in the file, all five ways with their safety
-  rules, the five sources with their keys, and the choice by voice. What is missing: the page in the settings.
+  which were no better in the [test](../plans/instant-orders.md). All five are built, with their safety rules, the five sources with
+  their keys, the page in the settings and the choice by voice. Not tried in the real app or on Windows yet.
 - **The order Gemini, OpenAI, Jev:** `without_a_choice_the_first_model_with_a_key_decides`,
   `what_the_person_chose_is_never_replaced_by_another_one`, `the_first_source_with_a_key_is_asked` and
   `the_person_hears_once_what_is_wrong_and_who_decides_now` hold the rule.

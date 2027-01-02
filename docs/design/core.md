@@ -207,8 +207,8 @@ need no AI in any of them, and the standard needs nothing besides the AI.
 | | AI and decisions together | Both begin at the same moment. The first sure answer counts, the other one is dropped |
 | | Sort first | The decision model says who gets the order, and then that one does it |
 
-*State: the first two work. The other three work with the five sources and their keys, tested with pretend ones. Nobody has tried
-them with a real key and a real app yet. What is missing is the page in the settings. Until then they are chosen by voice.*
+*State: all five are built, with the page "Your AI" in the settings, the choice by voice, the five sources and their keys. All of it was
+tried with pretend services and a pretend computer. Nobody has tried it with a real key and a real app yet, nor on Windows.*
 
 - **A decision model** writes nothing and plans nothing. It gets the order, what was done for it, and the names of the controls, all
   masked and without a picture. It says which one fits and how sure it is. What goes between it and the core is in
