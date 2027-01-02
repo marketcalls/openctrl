@@ -926,7 +926,7 @@ Hands-free, the microphone hears a film, too. So only these count, spoken alone 
 | Stop, and its forms | Stops the task |
 | Wait, hold on | The task waits |
 | Pause | The task waits. Without a task it presses the media key |
-| `play \| pause music \| song \| track`, `stop \| pause it \| music \| song \| track \| video \| film \| movie`, `stop playing [it \| music \| ...]`, `turn \| switch off` with the same | Presses the media key |
+| `play \| pause music \| song \| track`, `stop \| halt \| pause it \| music \| song \| track \| video \| film \| movie \| playback`, `stop \| pause playing` with the same, `stop playing`, `turn \| switch off` with the same, `music \| song \| track off` | Presses the media key |
 | Next, next song, next track | The next track |
 | Louder, quieter, turn up the volume and the like | One step |
 | Mute, unmute | The sound off or on |
