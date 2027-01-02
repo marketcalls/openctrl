@@ -332,13 +332,13 @@ openctrl does the work later or slower, and does not fail.
 | `BREATH`, `THINKS`, `CAREFUL`, `LONG`, `WHOLE` | 2 s, 1.5 s, 900 ms, 600 ms, 450 ms | `openctrl-core/src/early.rs` |
 | `MOST_DRAFTS` | 2 for each sentence | `openctrl/src/engine/early.rs` |
 | `MOST`, `LOOK`, `LONGEST` | 150 ms, 20 ms, 20 s | `openctrl/src/draft.rs` |
-| `LONGEST_DECISION` for one answer of a decision model, and `GRACE` after it | 1 s, 100 ms | `openctrl-core/src/ai/decision.rs`, `task/deciding.rs` |
-| `REST`, `IN_A_ROW` for a service that decides nothing | 60 s, 2 troubles | `openctrl/src/job/troubles.rs` |
+| `LONGEST_DECISION` for one answer of a decision model with the way there, and `GRACE` after it | 1 s, 100 ms | `openctrl-core/src/ai/decision.rs`, `task/deciding.rs` |
+| `FIRST_REST`, `SHORT_REST`, `LONG_REST` for a service for decisions that does not work | 60 s, 5 min, 1 h | `openctrl/src/decisions/health.rs` |
+| `SLOW` for one of its answers, and `MOST_IN_A_ROW` of these or of odd ones | 800 ms, 3 | `openctrl/src/decisions/health.rs` |
 | `MOST_QUESTIONS`, `USELESS_QUESTIONS` to a decision model in one task | 30, 2 in a row | `openctrl-core/src/task/run/picking.rs` |
 | `STAYS_OPEN`, `FOUND_IS_OLD` | 100 s, 30 s | `openctrl/src/engine.rs` |
 | `KEEP_OPEN`, `STILL_THERE`, `A_NAP`, `TO_CONNECT` | 120 s, 30 s, 10 s, 10 s | `openctrl-drivers/src/network.rs` |
 | `SILENCE`, `SILENCE_HERE`, `READ_ON`, `READ_ON_SILENCE` | 60 s, 300 s, 2 s, 500 ms | `openctrl-drivers/src/connection.rs` |
-| `LONGEST_DECISION` for a decision model, with the way there | 1 s | `openctrl-core/src/ai/decision.rs` |
 | `KEEP`, `SWEEP`, `MOST`, `TO_END` | 120 s, 10 s, 2, 2 s | `openctrl-drivers/src/own_agent/pool.rs` |
 | `STILL`, `RECENT`, `STEADY` | 120 ms, 10 s, 500 ms | `openctrl-desktop/src/seen/quiet.rs` |
 | `REACTION`, `STILL`, `NEARLY` | 150 ms, 20 ms, 50 ms | `openctrl-desktop/src/seen/shown.rs` |

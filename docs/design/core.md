@@ -222,26 +222,26 @@ tried with pretend services and a pretend computer. Nobody has tried it with a r
 - **It gets no way around the safety rules,** in YOLO mode and in safe mode. Only the rules can make an approval. However sure it is, it
   never presses what sends, pays, deletes, accepts, buys, signs in or sets something, no button whose name is not known to lead on, no
   name that openctrl cannot read, no button beside a price, nothing in a dialog that asks something or in a window that shows a total,
-  nothing in another room or file than the one that was named, and nothing if the list was cut. All that goes to the AI, without a question to the person. Whatever the rules would only let
-  pass because the person ordered it goes there, too.
+  nothing in another room or file than the one that was named, and nothing if the list was cut. All that goes to the AI, without a
+  question to the person. Whatever the rules would only let pass because the person ordered it goes there, too.
 - **When it is asked:** only for an order that looks like presses, and only in a window in English, because the rules cannot read the
   names in another one. A text, a question, something to switch on or off, and what takes thought are for the AI at once. "Decisions
   first" asks before each request to the AI, until the decision model is not sure twice in a row or its answers have cost a second.
   The other two ways ask once for each order, because there one press has to be all of it.
 - **"Done" from it counts** only if the AI took no part in the order, its last press changed something, and nothing speaks against the
-  end, such as a page that nobody has seen or a text that says that something went wrong. Otherwise the AI
-  looks. An AI that goes on hears what was pressed.
+  end, such as a page that nobody has seen or a text that says that something went wrong. Otherwise the AI looks. An AI that goes on
+  hears what was pressed.
 - **Nobody waits for it:** after one second without an answer, or if the key or the credit is gone, the AI does the order as always,
   once, and the person hears of it once. With the AI alone, and while nobody orders anything, no decision model is asked.
 - **A source that does not work rests:** an hour if its key is refused, has no credit or does not reach the model, a minute if it stays
   silent, and 5 minutes if it does so again, makes no sense or is slow three times in a row. All sources with the same key rest
-  together, unless only one model is missing. From the next order on, the next one with a key takes its place, unless the person chose the source. A
-  new key is tried at once. [Call]
-- **All of it can be set by voice,** and no AI hears it: the way, the source, what is on now, and a key. "Use the key I copied" takes it from
-  the clipboard, the only time that openctrl looks there. It goes to nobody but its own company, is kept only if it works, and is taken
+  together, unless only one model is missing. From the next order on, the next one with a key takes its place, unless the person chose
+  the source. A new key is tried at once. [Call]
+- **All of it can be set by voice,** and no AI hears it: the way, the source, what is on now, and a key. "Use the key I copied" takes it
+  from the clipboard, the only time that openctrl looks there. It goes to nobody but its own company, is kept only if it works, and is taken
   off the clipboard. Only a good key without credit is kept as well, if there is none yet. Whoever names a source while the AI decides
-  alone gets "Decisions first" with it. While a task runs, as an answer to the AI and right behind a dictated text, only a sentence with
-  "use" or "switch to" and the whole name counts, because "and sort first" is a part of an order. [Call]
+  alone gets "Decisions first" with it. While a task runs, as an answer to the AI and right behind a dictated text, only a sentence that
+  can mean nothing else counts, such as "use sort first", because "and sort first" is a part of an order. [Call]
 - **What the decisions cost counts for the limit of the day.** Once that is reached, the AI decides alone. [Call]
 
 **The provider library is `rig-core`** (MIT license). It speaks to more than 20 providers from inside the app, so users do not have
