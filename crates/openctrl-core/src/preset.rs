@@ -268,13 +268,21 @@ fn checked(name: &str) -> Result<String, String> {
     Ok(name.into())
 }
 
-/// "My report picture", and not "a draft": somebody who says "keep this as" can mean anything, and here only a picture.
-pub fn names_a_picture(name: &str) -> bool {
+/// "My report picture" and "my lesson video", and not "a draft": somebody who says "keep this as" can mean anything, and here only a
+/// way of taking one.
+pub fn names_one(name: &str) -> bool {
+    const KINDS: [&str; 7] = [
+        "picture",
+        "pictures",
+        "screenshot",
+        "photo",
+        "image",
+        "video",
+        "recording",
+    ];
     let words = bare(name);
-    let is_picture = |word: &String| {
-        ["picture", "pictures", "screenshot", "photo", "image"].contains(&word.as_str())
-    };
-    words.last().is_some_and(is_picture) && !words.iter().all(is_picture)
+    let is_kind = |word: &String| KINDS.contains(&word.as_str());
+    words.last().is_some_and(is_kind) && !words.iter().all(is_kind)
 }
 
 /// The words in which any picture is asked for.
@@ -382,7 +390,7 @@ pub fn forgets_an_unknown_one(text: &str, presets: &Presets) -> Option<String> {
         _ => return None,
     };
     let name = &text[words[start].0.start..words.last()?.0.end];
-    let is_unknown = names_a_picture(name) && presets.exactly(name).is_none();
+    let is_unknown = names_one(name) && presets.exactly(name).is_none();
     is_unknown.then(|| presets.unknown(name))
 }
 
@@ -472,18 +480,24 @@ mod tests {
     }
 
     #[test]
-    fn some_names_can_only_be_for_a_picture() {
-        for name in ["my report picture", "weekly screenshot", "The Cabin Photo"] {
-            assert!(names_a_picture(name), "{name}");
+    fn some_names_can_only_be_for_a_picture_or_a_video() {
+        for name in [
+            "my report picture",
+            "weekly screenshot",
+            "The Cabin Photo",
+            "my lesson video",
+        ] {
+            assert!(names_one(name), "{name}");
         }
         for name in [
             "a draft",
             "a picture",
             "picture",
+            "my video",
             "picture of the cabin",
             "",
         ] {
-            assert!(!names_a_picture(name), "{name}");
+            assert!(!names_one(name), "{name}");
         }
     }
 

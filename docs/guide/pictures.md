@@ -205,7 +205,7 @@ If you often take the same picture, keep the way. Take it once, and then say a n
 | "forget my report picture" | It is gone. "Undo" brings it back |
 
 It works with the window in front, the whole screen, an area, a whole page and [videos](videos.md). It does not work with one app,
-one display or one button. There is room for 50.
+one display or one button. There is room for 50. You can also say these sentences while the editor or the window for cutting is open.
 
 ## Where everything is, and for how long
 

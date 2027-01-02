@@ -1,6 +1,7 @@
 //! The way of a picture through the UI, with an engine and a library that only write down what they are asked for.
 
 mod deciding;
+mod elsewhere;
 mod fake;
 pub mod films;
 

@@ -7,7 +7,7 @@ use openctrl_core::album::Id;
 use openctrl_core::film;
 use openctrl_core::taking::Take;
 
-const SAID: [&str; 18] = [
+const SAID: [&str; 37] = [
     "use AI only",
     "AI only as before",
     "decisions first",
@@ -26,6 +26,25 @@ const SAID: [&str; 18] = [
     "पहले decisions",
     "AI only use pannu",
     "நான் copy பண்ண key-ஐ use பண்ணு",
+    "choose decisions first",
+    "pick AI only",
+    "select sort first",
+    "change to AI only",
+    "change to AI only as before",
+    "change to decisions first",
+    "change to AI and decisions together",
+    "change to sort first",
+    "remove my Google key",
+    "remove the Google key",
+    "keep the key I copied",
+    "save the key I copied",
+    "add a key",
+    "add my Google key",
+    "turn off the decisions",
+    "where do you get the decisions",
+    "पहले जैसा सिर्फ AI use करो",
+    "sirf AI pehle jaisa use karo",
+    "जो key मैंने copy की है उसे use करो",
 ];
 
 /// Only those that openctrl understands at all: how each of them is said is tested where that is.

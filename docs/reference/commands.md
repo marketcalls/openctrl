@@ -506,6 +506,9 @@ The first table works everywhere, the second only while the library is in use.
 | "take my report picture", "record my lesson video", "my report picture" | The same again. Only names that you kept count |
 | "rename my report picture to weekly picture", "forget my report picture", "show my presets" | |
 
+They also count with a picture or a video in front. There "keep this as" needs a name that ends with picture, screenshot, photo, image,
+video or recording, because "keep this as my soft style" is about the look of a mark.
+
 ## Videos
 
 From 0.4.0, for people only, and so far tried with made-up pictures and sound. What it is good for: [Videos](../guide/videos.md).

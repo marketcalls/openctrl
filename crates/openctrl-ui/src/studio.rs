@@ -78,9 +78,10 @@ use futures::future::Shared;
 use gpui::{App, AppContext, Context, DisplayId, Entity, EventEmitter, PathPromptOptions, Task};
 use openctrl_core::album::{Id, Kind};
 use openctrl_core::film::Record;
+use openctrl_core::preset;
 use openctrl_core::short::Short;
 use openctrl_core::taking::Take;
-use openctrl_core::{Action, ForStudio, Progress, Scene, Wish};
+use openctrl_core::{Action, ForStudio, Progress, Scene, Wish, about_deciding};
 use openctrl_picture::Letters;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
@@ -227,6 +228,7 @@ impl Studio {
         }
         let is_heard = match self.window_for(wish, cx) {
             _ if self.is_about_the_engine(wish, cx) => false,
+            Some(Part::Editor | Part::Cutting) if self.is_for_openctrl_itself(wish, cx) => false,
             Some(Part::Editor) => self.editor_hears(wish, cx),
             Some(Part::Area) => self.area_hears(wish, cx),
             Some(Part::Library) => self.library_hears(wish, cx),
@@ -238,6 +240,21 @@ impl Studio {
             self.is_for_the_engine(cx);
         }
         is_heard
+    }
+
+    /// How openctrl decides, and the names that the person gave to ways of taking a picture. The engine knows both, and an AI that only
+    /// knows the picture or the video can do nothing with them. The library leaves them alone by itself.
+    fn is_for_openctrl_itself(&self, wish: &Wish, cx: &App) -> bool {
+        let presets = &self.preferences.read(cx).settings().presets;
+        let names_a_way = |text: &String| match preset::read(text, presets) {
+            // Otherwise it is the name of a look: "keep this as my soft style".
+            Some(preset::Said::Keep(name)) => preset::names_one(&name),
+            said => said.is_some() || preset::forgets_an_unknown_one(text, presets).is_some(),
+        };
+        about_deciding(wish).is_some_and(|about| !about.is_a_guess())
+            || std::iter::once(&wish.words)
+                .chain(&wish.english)
+                .any(names_a_way)
     }
 
     /// It may put the last picture on a slide, and would wait for the next pause of the person.
