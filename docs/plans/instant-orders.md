@@ -83,8 +83,9 @@ editors and a recording are as before in all five ways.
 
 - The safety rules on the computer judge every click, and nothing new asks for a yes. If a decision model is not sure, the AI gets the
   order.
-- A decision model never presses what sends, pays, deletes, accepts or sets something, however sure it is, and by rules that know
-  all languages of the app. A name that openctrl does not know and a window that shows a price are only for the AI.
+- A decision model never presses what sends, pays, deletes, accepts or sets something, however sure it is. A button passes only if every
+  word of its name is known to lead on, so an unknown name and one in another language are for the AI. So is every button in a window
+  that shows a price, and everything in one that shows a total.
 - If a decision takes longer than a second, the AI begins. If the key stops working, the AI goes on alone, and the person hears it
   once. Without the internet it is the same for an AI on this computer.
 - "AI only" sends the AI word by word what it got before there was a choice. "AI only, as before" sends what 0.3 sent, except for what was

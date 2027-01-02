@@ -419,20 +419,27 @@ after `find` and before `act`:
 `may_be_picked` lets pass only a press on a button, a link, a tab, a picture or an entry of a list that leads on, opens or shows
 something. It keeps back:
 
-- what sends, pays, deletes, accepts, buys, signs in or sets something, also where the other rules are content with an order;
-- buttons that begin something at home, in a machine, in an account or with other people, such as "Start engine", "Disarm", "Archive"
-  or "Go long" (`TAKES_EFFECT`). As the name of a tab or of an entry in a list, these words only say where something is;
-- switches and sliders everywhere, and check boxes, radio buttons and menus in settings and in forms. Elsewhere those only filter;
-- a name that is empty, disguised or in a language that the rules do not know, and every price. A plain English name that stands on no
-  list, such as "Rotate left", passes: otherwise nearly nothing would be left that it may press;
-- everything in a dialog that asks something, in a window that shows a total, and in a list that was cut.
+- **every button, link, picture and menu item whose name is not known to lead on.** What such a button does can only be told from its
+  name, and somebody invents a new one every day. So `safety/leads.rs` lists the words that open, show, arrange or play something, and
+  one other word in the name is enough for the AI: "Next page", "Sort by date" and "Show all photos" pass, and "Reply", "Rotate left",
+  "Flatten", "trash.fill" and "Kitchen" do not. The same holds for check boxes, radio buttons and menus that only filter;
+- what sends, pays, deletes, accepts, buys, signs in or sets something, also where the other rules are content with an order, and the
+  same words in other languages when they are written in plain letters, such as "Bhejo" and "Akzeptieren" (`SETS` in `foreign.rs`);
+- an entry of a list or a tab may have any other name, because it opens what it is called. It is kept back if it can be switched, such
+  as "Living room light", if it is on or off, and if a longer name begins with an order, such as "Delete this contact and all messages".
+  In the settings, a longer name may hold no such word at all;
+- switches and sliders everywhere, and check boxes, radio buttons and menus in settings and in forms;
+- a name that is empty, disguised or in a language that the rules do not know, and every price, also "Rs. 499" and "12 credits";
+- every button in a window that shows a price, and everything in one that shows a total, in a dialog that asks something, in a list
+  that was cut, and where a part of the window could not be read.
 
 The same questions are asked about the list before the press begins, so the bar shows no step that the rules would only stop. What
 is kept back leaves no trace: no note, no question, and the AI gets the order as if nobody had picked anything (`Fate::HeldBack`).
 It is the same with questions and without.
 
 **Whoever adds a word that does harm** adds it to the words in `meaning.rs`, and this rule knows it, too. Only what is fine after an
-order, and still not for a decision model, belongs into `DOES_MORE` or `TAKES_EFFECT` in `picked.rs`.
+order, and still not for a decision model, belongs into `DOES_MORE` in `picked.rs`. **Whoever adds a word to `leads.rs`** makes more
+names free, so it may do no harm beside each of the others: "up" is missing there because of "Back up".
 
 ## The stop signal and the focus
 

@@ -220,9 +220,9 @@ tried with pretend services and a pretend computer. Nobody has tried it with a r
 - **Each model has its own limit of certainty:** 0.92 for Gemini, 0.97 for OpenAI, 0.96 for Jev, from a test on a pretend computer.
   Below it, the order goes to the AI.
 - **It gets no way around the safety rules,** in YOLO mode and in safe mode. Only the rules can make an approval. However sure it is, it
-  never presses what sends, pays, deletes, accepts, buys, signs in or sets something, no name that openctrl cannot read or does not know,
-  nothing in a dialog that asks something or in a window that shows a total, nothing in another room or file than the one that was
-  named, and nothing if the list was cut. All that goes to the AI, without a question to the person. Whatever the rules would only let
+  never presses what sends, pays, deletes, accepts, buys, signs in or sets something, no button whose name is not known to lead on, no
+  name that openctrl cannot read, no button beside a price, nothing in a dialog that asks something or in a window that shows a total,
+  nothing in another room or file than the one that was named, and nothing if the list was cut. All that goes to the AI, without a question to the person. Whatever the rules would only let
   pass because the person ordered it goes there, too.
 - **When it is asked:** only for an order that looks like presses. A text, a question, something to switch on or off, and what takes
   thought are for the AI at once. "Decisions first" asks before each request to the AI, until the decision model is not sure twice in a
