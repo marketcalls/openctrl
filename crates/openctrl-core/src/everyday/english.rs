@@ -322,10 +322,7 @@ const DIALS: &[Said] = &[
     ),
     (
         dial(Dial::Volume(50)),
-        &[
-            "[set|put|turn] volume|sound [down|up] [to|at] half",
-            "half volume",
-        ],
+        &["[set|put|turn] volume|sound [to|at] half", "half volume"],
     ),
     (
         dial(Dial::Brightness(100)),
@@ -339,7 +336,7 @@ const DIALS: &[Said] = &[
     (
         dial(Dial::Brightness(50)),
         &[
-            "[set|put|turn] [screen|display] brightness [down|up] [to|at] half",
+            "[set|put|turn] [screen|display] brightness [to|at] half",
             "half brightness",
         ],
     ),
@@ -355,6 +352,8 @@ const WITH_REASON: &[(Why, Said)] = &[
             &["on mute [it|this|sound]", "un mute [it|this|sound]"],
         ),
     ),
+    // Alone, it is for the task that runs.
+    (Why::TooLoud, (plays(Playing::Stops), &["pause"])),
     // "Make the text bigger" alone can be about the chosen words of a document.
     (
         Why::TooSmall,
@@ -455,10 +454,17 @@ pub(super) fn read(text: &str) -> Option<Meaning> {
     let words: Vec<_> = plain.iter().map(String::as_str).collect();
     let end = words.iter().rposition(|word| !AT_THE_END.contains(word))?;
     let words = &words[..=end];
+    (!is_half_of_it(words)).then_some(())?;
     let order = without_nothing(words);
     meaning(&order)
         .or_else(|| with_reason(words))
         .or_else(|| corrected(&order))
+}
+
+/// "Half the volume" is half of what it is now, and "half volume" is 50 percent.
+fn is_half_of_it(words: &[&str]) -> bool {
+    let is_it = |two: &[&str]| two[0] == "half" && ["the", "my"].contains(&two[1]);
+    words.windows(2).any(is_it)
 }
 
 /// Everything that stands in the lists, for their test.
@@ -527,10 +533,11 @@ fn because(order: &[&str], reason: &[&str]) -> Option<Meaning> {
         let mut all = WITH_REASON.iter().filter(|(of, _)| *of == why);
         all.find_map(|(_, said)| found(slice::from_ref(said), words))
     };
+    let goes_with = |meaning: &Meaning| why.goes_with(meaning);
     meaning(&order)
+        .filter(goes_with)
         .or_else(|| of_reason(&order))
         .or_else(|| of_reason(&without_amount(&order)?))
-        .filter(|meaning| why.goes_with(meaning))
 }
 
 /// "Volume 60, no, 45": the second number counts.

@@ -201,7 +201,7 @@ fn the_sound_follows_everyday_words() {
     );
     mean(
         "volume 50 percent",
-        "half volume|set the volume to half|turn the volume down to half",
+        "half volume|volume half|set the volume to half|put the volume at half",
     );
     are_for_the_ai(
         "on mute it|on mute|put it on mute|the sound is too loud|I can't hear anything|I can't hear you|more|less|volume|\
@@ -210,6 +210,27 @@ fn the_sound_follows_everyday_words() {
          quieter, I can't hear anything|louder, it's too loud|louder, a call is coming|write louder|half the volume of the box|\
          full volume of the book|volume 3 of the book|silence the critics",
     );
+}
+
+/// Nobody knows here how loud it is now. At 20, the half of it is 10, and 50 would be much louder.
+#[test]
+fn half_the_volume_is_half_of_what_it_is_now() {
+    are_for_the_ai(
+        "half the volume|turn the volume down half|turn the volume down to half|turn down the volume to half|volume down to half|\
+         half the sound|turn the volume up to half|half of the volume",
+    );
+}
+
+/// One key pauses and plays. With nothing playing, music would begin while the phone rings.
+#[test]
+fn a_pause_for_a_call_never_begins_to_play() {
+    are(
+        &plays(Playing::Stops),
+        "the phone is ringing, pause|it is too loud, pause|pause, I got a call|pause, please, a call is coming|\
+         somebody is calling me, pause the music|call aa raha hai, pause karo|call varudhu, pause pannu",
+    );
+    are_for_the_ai("the phone is ringing, play|it is too loud, play|play, I'm in a meeting");
+    mean("pause", "can you pause|pause please");
 }
 
 #[test]
@@ -257,6 +278,10 @@ fn the_light_follows_everyday_words() {
     mean(
         "brightness 50 percent",
         "brightness to half|half brightness",
+    );
+    // At 20, the half of it is 10, and 50 would blind them.
+    are_for_the_ai(
+        "half the brightness|turn the brightness down half|turn the brightness down to half|brightness down to half",
     );
     are_for_the_ai(
         "switch back to light mode in the editor|how do I switch back to light mode|which apps have a light mode|dark mode or light mode|\

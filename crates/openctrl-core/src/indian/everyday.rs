@@ -332,6 +332,7 @@ const WITH_REASON: &[(Why, Said)] = &[
         Why::TooLoud,
         (dial(Dial::Quieter), &["lower", "less|soft do"]),
     ),
+    (Why::TooLoud, (plays(Playing::Stops), &["pause"])),
     (
         Why::TooSmall,
         (

@@ -449,11 +449,13 @@ What can stand around them:
   "yaar", "bhai", "bro", "na" and "da".
 - The same words twice: "louder, louder". It stays one step.
 - The reason, before or behind it, if it fits: "louder, I can't hear anything", "the text is too small, make it bigger", "mute the
-  sound, a call is coming", "reopen that tab, I closed it by mistake". "Close this, it's too loud" goes to the AI.
+  sound, a call is coming", "reopen that tab, I closed it by mistake". "Close this, it's too loud" goes to the AI. "The phone is
+  ringing, pause" is `stop the music`: if nothing plays, nothing begins.
 
 Left to the AI, although they look alike: "zoom in a bit on the roof in the photo", "close this deal with a kind mail", "close it",
 "make it bigger", "make the letters larger, I can't see them" (that can mean the whole system), "last song", "turn off the
-video" (in a call that is the camera), "continue", "more", "less".
+video" (in a call that is the camera), "half the volume" and "turn the volume down to half" (half of what it is now, and not 50
+percent), "continue", "more", "less".
 
 ## Sums
 
