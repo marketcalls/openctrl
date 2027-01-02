@@ -249,6 +249,21 @@ fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
     );
     // Whatever lies beside it, it is another window.
     let outside = (area.left - 40, inside.1);
+    for n in 0..6 {
+        let there = system::at(inside).map(|it| {
+            (
+                system::number(it),
+                system::class(it),
+                system::title(it),
+                system::thread_and_process(it),
+            )
+        });
+        println!("TRY {n}: at {inside:?} is {there:?}, wanted {window}, area {area:?}");
+        if there.is_some_and(|it| it.0 == window) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(500));
+    }
     assert!(reached(inside).windows.contains(&window));
     assert!(!reached(outside).windows.contains(&window));
     let now = Instant::now();
@@ -277,51 +292,68 @@ fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
 #[test]
 #[ignore = "needs a screen"]
 fn where_presses_land() {
-    use super::super::hook::KEEPS;
-    for (what, is_watched, keeps, slow, many) in [
-        ("nobody watches", false, true, 0, 300),
-        ("watched as before", true, true, 0, 300),
-        ("lets go", true, false, 0, 300),
-        ("watched as before, slow", true, true, 5, 100),
-        ("lets go, slow", true, false, 5, 100),
-    ] {
-        let mut bench = Bench::new();
-        let _watch = is_watched.then(|| StopWatch::for_task(Signal::default()).unwrap());
-        let _slow = dawdle(Duration::from_millis(slow));
-        KEEPS.store(keeps, Ordering::SeqCst);
-        let look = bench.windows.look(true).unwrap();
-        let free = control(&look, Role::Text, "Waiting").place;
-        let scale = system::scale(bench.handle);
-        let place = scale.pixel(free.x + free.width / 2.0, free.y + free.height / 2.0);
-        let around =
-            [(30, 0), (-20, 10), (0, 15), (25, -5)].map(|(x, y)| (place.0 + x, place.1 + y));
-        for (how, hand) in [
-            ("like a mouse", Hand::moves()),
-            ("like a pen", Hand::jumps(around.to_vec())),
+    use super::super::hook::HOW;
+    use std::collections::BTreeMap;
+    for round in 1..=3 {
+        for (what, is_watched, how, slow, many) in [
+            ("nobody watches", false, 0, 0, 300),
+            ("nobody watches, pinned", false, 2, 0, 300),
+            ("watched as before", true, 0, 0, 300),
+            ("lets go", true, 1, 0, 300),
+            ("pinned", true, 2, 0, 300),
+            ("watched as before, slow", true, 0, 5, 60),
+            ("lets go, slow", true, 1, 5, 60),
+            ("pinned, slow", true, 2, 5, 60),
         ] {
-            let mut off = std::collections::BTreeMap::<(i32, i32), usize>::new();
-            let mut times = Vec::new();
-            for _ in 0..many {
-                let began = Instant::now();
-                post(&clicks(Button::Left, place, 1)).unwrap();
-                times.push(began.elapsed());
-                let others = bench.expect("up window");
-                let at = others.iter().find_map(|it| {
-                    let (x, y) = it.strip_prefix("at ")?.split_once(' ')?;
-                    Some((x.parse::<i32>().ok()?, y.parse::<i32>().ok()?))
-                });
-                let (x, y) = at.expect("the window tells where it was pressed");
-                *off.entry((x - place.0, y - place.1)).or_default() += 1;
+            let mut bench = Bench::new();
+            let _watch = is_watched.then(|| StopWatch::for_task(Signal::default()).unwrap());
+            let _slow = dawdle(Duration::from_millis(slow));
+            HOW.store(how, Ordering::SeqCst);
+            let look = bench.windows.look(true).unwrap();
+            let free = control(&look, Role::Text, "Waiting").place;
+            let scale = system::scale(bench.handle);
+            let place = scale.pixel(free.x + free.width / 2.0, free.y + free.height / 2.0);
+            let around =
+                [(30, 0), (-20, 10), (0, 15), (25, -5)].map(|(x, y)| (place.0 + x, place.1 + y));
+            for which in ["a mouse", "a pen", "both"] {
+                let _mouse = (which != "a pen").then(Hand::moves);
+                let _pen = (which != "a mouse").then(|| Hand::jumps(around.to_vec()));
+                let mut off = BTreeMap::<String, usize>::new();
+                let mut times = Vec::new();
+                for _ in 0..many {
+                    let began = Instant::now();
+                    post(&clicks(Button::Left, place, 1)).unwrap();
+                    times.push(began.elapsed());
+                    let mut got = Vec::new();
+                    while let Ok(line) = bench.events.recv_timeout(Duration::from_secs(1)) {
+                        let is_over = line == "up window";
+                        got.push(line);
+                        if is_over {
+                            break;
+                        }
+                    }
+                    let at = got.iter().find_map(|it| {
+                        let (x, y) = it.strip_prefix("at ")?.split_once(' ')?;
+                        Some((
+                            x.parse::<i32>().ok()? - place.0,
+                            y.parse::<i32>().ok()? - place.1,
+                        ))
+                    });
+                    let it = match at {
+                        Some((0, 0)) if got.iter().any(|it| it == "up window") => "there".into(),
+                        Some(at) => format!("{at:?}, {got:?}"),
+                        None => format!("elsewhere, {got:?}"),
+                    };
+                    *off.entry(it).or_default() += 1;
+                }
+                times.sort_unstable();
+                let (all, most) = (times.len(), times[times.len() - 1]);
+                println!(
+                    "TRY round {round}, {what}, {which}: {off:?} of {many}, one took {:?} in the middle and {most:?} at most",
+                    times[all / 2]
+                );
             }
-            drop(hand);
-            times.sort_unstable();
-            let beside: usize = off.iter().filter(|it| *it.0 != (0, 0)).map(|it| it.1).sum();
-            println!(
-                "TRY {what}, {how}: {beside} of {many} beside, {off:?}, one took {:?} in the middle and {:?} at most",
-                times[times.len() / 2],
-                times[times.len() - 1]
-            );
+            HOW.store(1, Ordering::SeqCst);
         }
-        KEEPS.store(false, Ordering::SeqCst);
     }
 }

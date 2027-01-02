@@ -8,13 +8,14 @@ use crate::press;
 use openctrl_core::screen::Trouble;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::Foundation::{LPARAM, POINT, WPARAM};
+use windows::Win32::Foundation::{LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DLGC_HASSETSEL, DLGC_WANTCHARS, GUI_INMENUMODE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE,
-    GUITHREADINFO, GetCursorPos, GetGUIThreadInfo, GetSystemMetrics, SM_CXVIRTUALSCREEN,
-    SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SMTO_ABORTIFHUNG,
-    SendMessageTimeoutW, SendNotifyMessageW, WM_CHAR, WM_GETDLGCODE, WM_NULL,
+    ClipCursor, DLGC_HASSETSEL, DLGC_WANTCHARS, GUI_INMENUMODE, GUI_POPUPMENUMODE,
+    GUI_SYSTEMMENUMODE, GUITHREADINFO, GetClipCursor, GetCursorPos, GetGUIThreadInfo,
+    GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN, SMTO_ABORTIFHUNG, SendMessageTimeoutW, SendNotifyMessageW, WM_CHAR,
+    WM_GETDLGCODE, WM_NULL,
 };
 
 /// All events of one input at once.
@@ -23,7 +24,13 @@ pub fn post(input: &Input) -> Result<(), Trouble> {
     let events: Vec<INPUT> = input.iter().map(|it| event(*it, displays)).collect();
     let presses = input.iter().any(|it| matches!(it, Event::Mouse { .. }));
     let turns = input.iter().any(|it| matches!(it, Event::Wheel { .. }));
-    let _undisturbed = (presses || turns).then(Undisturbed::begin);
+    let how = super::hook::HOW.load(std::sync::atomic::Ordering::SeqCst);
+    let _undisturbed = (how == 1 && (presses || turns)).then(Undisturbed::begin);
+    let at = input.iter().find_map(|it| match it {
+        Event::Mouse { at, .. } | Event::Wheel { at, .. } => Some(*at),
+        _ => None,
+    });
+    let _pinned = at.filter(|_| how == 2).and_then(Pinned::at);
     if presses {
         press::note_ours();
     }
@@ -42,6 +49,35 @@ pub fn post(input: &Input) -> Result<(), Trouble> {
             }
             Err(Trouble::Unclear)
         }
+    }
+}
+
+/// Only for trying: Windows keeps the pointer at this pixel until this is dropped.
+struct Pinned(RECT);
+
+impl Pinned {
+    fn at((x, y): (i32, i32)) -> Option<Pinned> {
+        let (mut before, mut now) = (RECT::default(), RECT::default());
+        let only = RECT {
+            left: x,
+            top: y,
+            right: x + 1,
+            bottom: y + 1,
+        };
+        // SAFETY: the places are valid.
+        let done = unsafe { GetClipCursor(&mut before).and_then(|()| ClipCursor(Some(&only))) };
+        // SAFETY: as above.
+        let _ = unsafe { GetClipCursor(&mut now) };
+        static TOLD: std::sync::Once = std::sync::Once::new();
+        TOLD.call_once(|| eprintln!("TRY pinned {done:?}: {before:?} then {now:?}"));
+        done.ok().map(|()| Pinned(before))
+    }
+}
+
+impl Drop for Pinned {
+    fn drop(&mut self) {
+        // SAFETY: a valid area.
+        let _ = unsafe { ClipCursor(Some(&self.0)) };
     }
 }
 

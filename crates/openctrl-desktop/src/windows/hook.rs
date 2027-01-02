@@ -118,15 +118,11 @@ impl Drop for Mouse {
 /// While this lives, Windows asks nobody in openctrl about the mouse.
 pub struct Undisturbed(());
 
-/// Only for trying: what happened before this was written.
-pub static KEEPS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Only for trying: 0 as before, 1 lets go, 2 pins the pointer.
+pub static HOW: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(1);
 
 impl Undisturbed {
     pub fn begin() -> Undisturbed {
-        if KEEPS.load(std::sync::atomic::Ordering::SeqCst) {
-            watchers().presses += 1;
-            return Undisturbed(());
-        }
         let mut watchers = watchers();
         watchers.presses += 1;
         watchers.tell_all();
@@ -141,9 +137,6 @@ impl Drop for Undisturbed {
     fn drop(&mut self) {
         let mut watchers = watchers();
         watchers.presses = watchers.presses.saturating_sub(1);
-        if KEEPS.load(std::sync::atomic::Ordering::SeqCst) {
-            return;
-        }
         watchers.tell_all();
     }
 }

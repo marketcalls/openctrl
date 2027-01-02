@@ -247,25 +247,32 @@ mod tests {
     /// Only for trying.
     #[test]
     fn how_wide_parts_are() {
-        let measure = Measure::new(&Letters::new());
-        let drawn = |text: &str| measure.shaped(text.into(), TEXT).lines(10.0, None).longest;
-        for text in [
-            "1",
-            "1\u{fe0f}",
-            "\u{20e3}",
-            "1\u{20e3}",
-            "1\u{fe0f}\u{20e3}",
-            "\u{1f535}",
-            "\u{1f1ee}",
-            "\u{1f1ee}\u{1f1f3}",
-            "\u{1f468}",
-            "\u{1f3fd}",
+        let letters = Letters::new();
+        println!("TRY fonts {:?}", letters.names());
+        for family in [
+            "Arial",
+            "Liberation Sans",
+            "Arimo",
+            "DejaVu Sans",
+            "Noto Sans",
+            "Georgia",
+            "Liberation Serif",
+            "Gelasio",
+            "nothing",
         ] {
-            println!(
-                "TRY {text:?}: drawn {}, measured {}",
-                drawn(text),
-                measure.width(text, TEXT, 10.0)
-            );
+            for bold in [false, true] {
+                let words = "Abwasserbehandlungsanlage".to_owned();
+                let style = Style {
+                    words,
+                    font: Some(family.to_owned()),
+                    bold,
+                    ..Style::of(Tool::Text)
+                };
+                println!(
+                    "TRY {family}, bold {bold}: {}",
+                    letters.shaped(&style).lines(18.0, None).longest
+                );
+            }
         }
     }
 }
