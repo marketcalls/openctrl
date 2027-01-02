@@ -22,8 +22,8 @@ use openctrl_core::local::{Local, says_it_is_brighter, speaks_of_a_photo};
 use openctrl_core::preset::Presets;
 use openctrl_core::privacy::Mark;
 use openctrl_core::projects::Workshop;
-use openctrl_core::safety::{Rules, Told};
-use openctrl_core::screen::{Desktop, InFront, Look, Running, Signal, Trouble};
+use openctrl_core::safety::{Rules, Told, Verdict};
+use openctrl_core::screen::{Desktop, InFront, Look, Running, Signal, Target, Trouble};
 use openctrl_core::taking::{NotTaken, Take, Taken};
 use openctrl_core::task::{
     Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Worker,
@@ -382,10 +382,6 @@ impl Job {
         }
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/plans/code-quality.md"
-    )]
     fn try_to_run(
         &mut self,
         tools: &dyn Tools,
@@ -432,6 +428,17 @@ impl Job {
             return Ok(self.over(Outcome::Said(why), tools));
         }
         self.local = None; // from here on, it is a task like any other
+        self.as_a_task(tools, face, signal, begins)
+    }
+
+    /// As it was done before, if there is something for exactly these words. Otherwise, or if that does not work any more, by the AI.
+    fn as_a_task(
+        &mut self,
+        tools: &dyn Tools,
+        face: &mut Face,
+        signal: &Signal,
+        begins: &dyn Fn(bool),
+    ) -> Result<Ended, Problem> {
         let known = self.fresh.as_ref();
         // The person did not say these words themselves, and in English they may have meant something else.
         let known = known.filter(|wish| wish.translated_from.is_none());
@@ -447,7 +454,6 @@ impl Job {
         let judge = |action: &_, target: &_, told: &_| {
             lent.judge(action, target, || rules.judge(action, target, told))
         };
-        let first = tools.budget();
         if let Some(task) = known {
             let mut player = Player {
                 desktop: &mut *desktop,
@@ -479,6 +485,19 @@ impl Job {
             }
         }
         let ai = ready.map_or_else(ai, Ok)?;
+        Ok(self.by_the_ai(ai, &mut *desktop, &judge, tools, face, signal))
+    }
+
+    fn by_the_ai(
+        &mut self,
+        ai: Service,
+        desktop: &mut dyn Desktop,
+        judge: &dyn Fn(&Action, &Target, &Told) -> Verdict,
+        tools: &dyn Tools,
+        face: &mut Face,
+        signal: &Signal,
+    ) -> Ended {
+        let first = tools.budget();
         let draft = self.draft.take();
         if let Some(draft) = &draft {
             self.rest.hides_like(draft.mark.clone());
@@ -494,10 +513,10 @@ impl Job {
         let meter = Meter::new(&ai, decisions.clone(), tools, self.counted);
         let (workshop, hears) = (tools.workshop(), tools.hears());
         let mut worker = Worker {
-            desktop: &mut *desktop,
+            desktop,
             ai: &meter,
             person: face,
-            judge: &judge,
+            judge,
             signal,
             budget: Budget {
                 per_day: first.per_day + self.more,
@@ -547,7 +566,7 @@ impl Job {
         });
         let scene = with_what_was_found(scene, report.so_far.found_out);
         let numbered = None;
-        Ok(Ended {
+        Ended {
             scene,
             job,
             end,
@@ -556,7 +575,7 @@ impl Job {
             wrote: false,
             entered: false,
             must_be_read: report.must_be_read,
-        })
+        }
     }
 
     /// Nothing watches the stop keys here, because it is over before anybody could press them. So this also works before the

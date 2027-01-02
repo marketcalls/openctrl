@@ -12,7 +12,7 @@ Counted on 2027-01-02:
 
 - No `unwrap` and no `panic` in the program. The few `expect` say why they cannot fail.
 - The core depends on none of the other crates.
-- 11 functions of the program and one of the test app are longer than 100 lines. Each has a mark. A new one fails the check, and
+- 10 functions of the program and one of the test app are longer than 100 lines. Each has a mark. A new one fails the check, and
   so does a mark that is no longer needed.
 - 9 files have more than 1,000 lines without their tests, and two more are only lists of words. No check counts that.
 
@@ -25,7 +25,6 @@ Counted on 2027-01-02:
 | 187 | `speech` | `crates/openctrl-ui/src/settings/speech.rs` |
 | 184 | `carry_out` | `crates/openctrl-core/src/touch.rs` |
 | 172 | `open` | `crates/openctrl-test-app/src/controls.rs` |
-| 166 | `try_to_run` | `crates/openctrl/src/job.rs` |
 | 137 | `attend` | `crates/openctrl/src/voice.rs` |
 | 135 | `hear` | `crates/openctrl-ui/src/bar.rs` |
 | 135 | `understand` | `crates/openctrl-desktop/src/mac/read.rs` |
