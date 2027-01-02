@@ -1,0 +1,196 @@
+name: Try a few tests
+
+# Only on its own branch, and it never goes to main. Knows no keys and publishes nothing.
+on:
+  push:
+    branches: [try-rest]
+
+permissions:
+  contents: read
+
+# A newer push ends the older run.
+concurrency:
+  group: try-rest
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  GIT_PAGER: cat
+  PAGER: cat
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  windows:
+    name: A few (${{ matrix.computer }})
+    strategy:
+      fail-fast: false
+      matrix:
+        computer: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.computer }}
+    timeout-minutes: 90
+    steps:
+      - &code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &windows
+        name: As the other checks on Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Add-Content -Path $env:GITHUB_ENV -Value "MSYSTEM=MINGW64"
+          Add-Content -Path $env:GITHUB_ENV -Value "OPENCTRL_TESTS_NEED_VIDEO=1"
+          if (-not (Get-WindowsFeature Server-Media-Foundation).Installed) { Install-WindowsFeature Server-Media-Foundation | Format-Table Success, RestartNeeded }
+          Start-Service AudioEndpointBuilder, Audiosrv
+      - &earlier
+        name: Take what an earlier run has loaded and built
+        id: earlier
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &kept |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: try-rest-1-${{ github.job }}-${{ matrix.computer }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: try-rest-1-${{ github.job }}-${{ matrix.computer }}-
+      - &rust
+        run: rustup toolchain install --no-self-update && rustc --version
+      - name: Build
+        run: cargo test --locked -p openctrl-desktop -p openctrl-slides --lib --no-run
+      - name: Slides, three times
+        if: "!cancelled()"
+        run: |
+          for n in 1 2 3; do echo "round $n"
+            cargo test --locked -p openctrl-desktop -p openctrl-slides --lib --no-fail-fast -- measure:: place::tests::a_long_word --show-output || failed=1
+          done
+          [ -z "${failed:-}" ]
+      - name: Hands, stop and clipboard, six times
+        if: "!cancelled()"
+        run: |
+          for n in 1 2 3 4 5 6; do echo "round $n"
+            cargo test --locked -p openctrl-desktop -p openctrl-slides --lib --no-fail-fast -- windows::on_screen::hands:: windows::stop:: windows::clipboard:: \
+              --include-ignored --test-threads 1 --show-output || failed=1
+          done
+          [ -z "${failed:-}" ]
+      - name: Everything of Windows on the screen, as in the real checks
+        if: "!cancelled()"
+        run: |
+          cargo test --locked -p openctrl-desktop -p openctrl-slides --lib --no-fail-fast -- windows:: \
+            --include-ignored --skip film:: --skip video:: --test-threads 1
+      # Until somebody has gone through them, the window with the page stays hidden. The first round has brought them up.
+      - name: Leave out the first steps of the browser
+        if: "!cancelled()"
+        shell: powershell
+        run: |
+          Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+          New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | Out-Null
+          Set-ItemProperty -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name HideFirstRunExperience -Value 1 -Type DWord
+      - name: Everything of Windows on the screen, two times more
+        if: "!cancelled()"
+        run: |
+          for n in 2 3; do echo "round $n"
+            cargo test --locked -p openctrl-desktop -p openctrl-slides --lib --no-fail-fast -- windows:: \
+              --include-ignored --skip film:: --skip video:: --test-threads 1 || failed=1
+          done
+          [ -z "${failed:-}" ]
+      - &clean
+        name: Keep only what the next run can use
+        if: "!cancelled() && steps.earlier.outputs.cache-hit != 'true'"
+        run: rm -rf target/debug/build/openctrl* target/debug/openctrl* target/debug/examples || true
+      - &keep
+        name: Keep it for the next run
+        if: "!cancelled() && steps.earlier.outputs.cache-hit != 'true'"
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *kept
+          key: ${{ steps.earlier.outputs.cache-primary-key }}
+
+  app:
+    name: The app and its benchmark (${{ matrix.computer }})
+    strategy:
+      fail-fast: false
+      matrix:
+        computer: [windows-2022, windows-2025, xcode-27]
+    runs-on: ${{ matrix.computer }}
+    timeout-minutes: 120
+    steps:
+      - *code
+      - *windows
+      - name: The same Xcode as for the other checks
+        if: runner.os == 'macOS'
+        run: |
+          xcode=/Applications/Xcode_27.3.app
+          if [ -d "$xcode" ]; then sudo xcode-select --switch "$xcode"; fi
+          xcodebuild -version; sw_vers
+      - *earlier
+      - *rust
+      - name: The build that only the benchmark uses, its lints
+        run: cargo clippy --locked -p openctrl --features benchmark --all-targets -- -D warnings
+      - name: The camera, three times
+        if: "!cancelled()"
+        run: |
+          for n in 1 2 3; do echo "round $n"
+            cargo test --locked -p openctrl --features benchmark --bin openctrl -- stories::videos::a_camera --show-output || failed=1
+          done
+          [ -z "${failed:-}" ]
+      - name: The build that only the benchmark uses, its tests
+        if: "!cancelled()"
+        run: cargo test --locked -p openctrl --features benchmark --no-fail-fast
+      - *clean
+      - *keep
+
+  mac:
+    name: All checks (Mac)
+    strategy:
+      fail-fast: false
+      matrix:
+        computer: [xcode-27, macos-26]
+    runs-on: ${{ matrix.computer }}
+    timeout-minutes: 120
+    steps:
+      - *code
+      - name: The same Xcode as for the other checks
+        run: |
+          xcode=/Applications/Xcode_27.3.app
+          if [ -d "$xcode" ]; then sudo xcode-select --switch "$xcode"; fi
+          xcodebuild -version; sw_vers
+      - *earlier
+      - *rust
+      - name: Text in pictures, three times
+        run: |
+          for n in 1 2 3; do echo "round $n"
+            cargo test --locked -p openctrl-desktop --lib --no-fail-fast -- mac::text:: --test-threads 1 --show-output || failed=1
+          done
+          [ -z "${failed:-}" ]
+      - name: All checks
+        if: "!cancelled() && matrix.computer == 'xcode-27'"
+        run: bash scripts/check.sh
+      - name: All tests, without stopping at the first program that fails
+        if: "failure() && matrix.computer == 'xcode-27'"
+        run: cargo test --workspace --locked --no-fail-fast
+      - *clean
+      - *keep
+
+  linux:
+    name: All tests (Linux)
+    strategy:
+      matrix:
+        computer: [ubuntu-24.04]
+    runs-on: ${{ matrix.computer }}
+    timeout-minutes: 90
+    steps:
+      - *code
+      - *earlier
+      - *rust
+      - name: All checks
+        run: bash scripts/check.sh
+      - name: All tests, without stopping at the first program that fails
+        if: failure()
+        run: cargo test --workspace --locked --no-fail-fast
+      - *clean
+      - *keep
