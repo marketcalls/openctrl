@@ -67,6 +67,7 @@ mod tests {
                 writes.picture(&numbered(index, size))?;
             }
             writes.finish(time_of(PICTURES))?;
+            drop(writes); // Windows reads no video that somebody still has open to write it
             let about = Reader::open(&file)?.about().clone();
             let last = Reader::open(&file)?.picture_at(time_of(PICTURES - 1))?;
             Ok::<_, Trouble>((about.width, about.height, number(&last, size)))
