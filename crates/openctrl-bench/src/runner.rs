@@ -4,6 +4,7 @@ use crate::check::check;
 use crate::report::Private;
 use crate::said::{Outcome, Said};
 use crate::server::What;
+use crate::spent::Spent;
 use crate::task::{App, Group, Task};
 use crate::world::{Seen, System, World, someone_opened};
 use serde::{Serialize, Serializer};
@@ -111,6 +112,7 @@ pub struct Run {
     /// Calls without a price, so the cost above is too low.
     pub calls_without_price: u32,
     pub models: BTreeSet<String>,
+    pub spent: Spent,
     /// Lines that the runner did not understand, so the counts above may be too low.
     pub unreadable_reports: u32,
 }
@@ -331,6 +333,7 @@ impl Watch<'_> {
         app: &mut impl Subject,
     ) -> std::result::Result<(), Fault> {
         let run = &mut *self.run;
+        run.spent.hear(&said);
         match said {
             Said::Submitted { chars } if chars < self.letters => {
                 return Err(Fault::Disturbed("not every letter arrived".into()));
@@ -352,6 +355,7 @@ impl Watch<'_> {
                 known_tokens,
                 received_tokens,
                 dollars,
+                ..
             } => {
                 run.ai_calls += 1;
                 run.sent_tokens += sent_tokens;
@@ -365,13 +369,14 @@ impl Watch<'_> {
                 outcome,
                 from_memory,
                 ago_ms,
+                ..
             } => {
                 run.claimed = Some(outcome);
                 run.from_memory = from_memory;
                 let ended = at.checked_sub(Duration::from_millis(ago_ms));
                 self.finished = Some(ended.unwrap_or(at));
             }
-            Said::Submitted { .. } | Said::Other => {}
+            Said::Submitted { .. } | Said::Waited { .. } | Said::Other => {}
         }
         Ok(())
     }
@@ -440,6 +445,7 @@ impl Run {
             dollars: 0.0,
             calls_without_price: 0,
             models: BTreeSet::new(),
+            spent: Spent::default(),
             unreadable_reports: 0,
         }
     }
@@ -707,7 +713,7 @@ mod tests {
         let call = |dollars| {
             say(&format!(
                 r#"{{"event":"ai_call","model":"m-1","sent_tokens":100,"known_tokens":60,"received_tokens":5,
-                    "dollars":{dollars}}}"#
+                    "dollars":{dollars},"waited_ms":700}}"#
             ))
         };
         let run = run(
@@ -722,6 +728,7 @@ mod tests {
         );
         assert_eq!((run.ai_calls, run.sent_tokens), (3, 300));
         assert_eq!((run.known_tokens, run.received_tokens), (180, 15));
+        assert_eq!(run.spent.ai_ms, 2_100);
         assert_eq!((run.dollars, run.calls_without_price), (0.75, 1));
         assert_eq!(run.models.iter().collect::<Vec<_>>(), ["m-1"]);
         assert_eq!(run.unreadable_reports, 1);

@@ -4,8 +4,11 @@
 
 mod costs;
 mod event;
+#[cfg(any(feature = "benchmark", test))]
+mod hearing;
 #[cfg(feature = "benchmark")]
 mod run;
+mod stopwatch;
 #[cfg(test)]
 mod tests;
 #[cfg(all(test, target_os = "macos"))]
@@ -48,6 +51,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
+use stopwatch::{Mark, Stopwatch};
 
 /// The engine as always, with the benchmark in the place of the person. `tell` gets the events, and `input` is what the program
 /// says. The settings are in the folder.
@@ -61,6 +65,7 @@ pub fn engine<S: System, T: Tools>(
     let observer = Arc::new(Observer {
         tell: Arc::new(tell),
         now: Mutex::default(),
+        watch: Arc::default(),
     });
     let tools = Measured {
         tools,
@@ -111,6 +116,7 @@ pub fn forget_tasks(folder: &Path) -> io::Result<()> {
 struct Observer {
     tell: Tell,
     now: Mutex<Now>,
+    watch: Arc<Stopwatch>,
 }
 
 #[derive(Default)]
@@ -141,12 +147,19 @@ impl Observer {
         self.now.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn begins(&self) {
+    fn begins(&self, spoken: bool) {
+        self.watch.order(spoken, Instant::now());
         let mut now = self.now();
         *now = Now {
             questions: now.questions,
             ..Now::default()
         };
+    }
+
+    /// Directly before anything is done on the screen.
+    fn acts(&self) {
+        self.watch.mark(Mark::Acts, Instant::now());
+        (self.tell)(&Event::Acted);
     }
 
     /// Whatever is shown next, the question before it is over.
@@ -176,6 +189,7 @@ impl Observer {
                     outcome: end.outcome,
                     from_memory: end.from_memory,
                     ago: end.at.elapsed(),
+                    first: self.watch.first_step(),
                 }
             }
         };
@@ -248,6 +262,12 @@ pub struct Watched<E> {
 }
 
 impl<E: Engine + Send + Sync + 'static> Watched<E> {
+    /// For whatever else belongs to an order, such as its words.
+    #[cfg(feature = "benchmark")]
+    fn stopwatch(&self) -> Arc<Stopwatch> {
+        self.observer.watch.clone()
+    }
+
     /// Hears the program on a thread of its own, until it says nothing more.
     fn listen(&self, input: impl BufRead + Send + 'static) {
         let (engine, observer) = (self.engine.clone(), self.observer.clone());
@@ -277,7 +297,7 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
     }
 
     fn submit(&self, wish: &Wish, show: Show) {
-        self.observer.begins();
+        self.observer.begins(wish.spoken);
         let (inside, mut scenes) = Show::new();
         self.engine.submit(wish, inside);
         // The bar shows at once what is there already, so that must not wait for the thread.
@@ -389,12 +409,12 @@ impl<S: System> System for Opens<S> {
     }
 
     fn open_app(&self, app: &App, then: Then) {
-        (self.observer.tell)(&Event::Acted);
+        self.observer.acts();
         self.system.open_app(app, then);
     }
 
     fn open_address(&self, address: &Address, then: Then) {
-        (self.observer.tell)(&Event::Acted);
+        self.observer.acts();
         self.system.open_address(address, then);
     }
 
@@ -452,7 +472,8 @@ impl<T: Tools> Tools for Measured<T> {
         let ai = self.tools.ai()?;
         let model = self.settings().and_then(|settings| settings.ai);
         let model = model.map(|choice| choice.model).unwrap_or_default();
-        let counted = |ai| Arc::new(Counted::new(ai, model, self.observer.tell.clone()));
+        let (tell, watch) = (self.observer.tell.clone(), self.observer.watch.clone());
+        let counted = |ai| Arc::new(Counted::new(ai, model, tell, watch));
         Ok(ai.map(|ai| counted(ai) as Service))
     }
 
@@ -462,8 +483,8 @@ impl<T: Tools> Tools for Measured<T> {
 
     fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {
         let desktop = self.tools.desktop()?;
-        let tell = self.observer.tell.clone();
-        Ok(Box::new(Acting { desktop, tell }))
+        let observer = self.observer.clone();
+        Ok(Box::new(Acting { desktop, observer }))
     }
 
     fn rules(&self) -> Result<Rules, Problem> {
@@ -577,7 +598,21 @@ impl<T: Tools> Tools for Measured<T> {
 /// The desktop as always, with a word before it does something.
 struct Acting {
     desktop: Box<dyn Desktop>,
-    tell: Tell,
+    observer: Arc<Observer>,
+}
+
+impl Acting {
+    /// How long the words took that openctrl is to wait for. A stop ends the wait as well, and then it was not in vain.
+    fn waited(&self, begin: Instant, result: &Result<Option<String>, Trouble>) {
+        let is_over = matches!(
+            result,
+            Err(Trouble::Stopped | Trouble::Paused | Trouble::Locked)
+        );
+        (self.observer.tell)(&Event::Waited {
+            time: begin.elapsed(),
+            in_vain: result.is_err() && !is_over,
+        });
+    }
 }
 
 impl Desktop for Acting {
@@ -598,10 +633,12 @@ impl Desktop for Acting {
     }
 
     fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
+        self.observer.watch.mark(Mark::Looks, Instant::now());
         self.desktop.look(picture)
     }
 
     fn look_at_front(&mut self, picture: bool) -> Result<Look, Trouble> {
+        self.observer.watch.mark(Mark::Looks, Instant::now());
         self.desktop.look_at_front(picture)
     }
 
@@ -611,10 +648,16 @@ impl Desktop for Acting {
 
     fn act(&mut self, approved: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
         use action::Action::{ReadText, WaitFor};
-        if !matches!(approved.action(), ReadText(_) | WaitFor(..)) {
-            (self.tell)(&Event::Acted);
+        let waits = matches!(approved.action(), WaitFor(..));
+        if !waits && !matches!(approved.action(), ReadText(_)) {
+            self.observer.acts();
         }
-        self.desktop.act(approved, signal)
+        let begin = Instant::now();
+        let result = self.desktop.act(approved, signal);
+        if waits {
+            self.waited(begin, &result);
+        }
+        result
     }
 
     fn words(&mut self, picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {

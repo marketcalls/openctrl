@@ -19,6 +19,7 @@ pub mod results;
 pub mod runner;
 pub mod said;
 pub mod server;
+pub mod spent;
 pub mod task;
 pub mod tasks;
 pub mod world;

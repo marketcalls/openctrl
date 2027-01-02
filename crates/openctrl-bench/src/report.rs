@@ -2,6 +2,7 @@
 
 use crate::percentile;
 use crate::runner::{Kind, Run, Verdict};
+use crate::spent;
 use crate::task::{Group, Task};
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -128,6 +129,11 @@ pub fn summary(setup: &Setup, tasks: &[&Task], runs: &[Run]) -> String {
         let runs = runs.iter().filter(|run| run.kind == kind);
         text += &costs(title, &runs.collect::<Vec<_>>());
     }
+    let kinds = KINDS.map(|(kind, title)| {
+        let runs = runs.iter().filter(|run| run.kind == kind);
+        (title, runs.collect())
+    });
+    text += &spent::section(&kinds);
     text += &each_task(tasks, runs);
     text += &failures(runs);
     text

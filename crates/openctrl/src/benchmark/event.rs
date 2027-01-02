@@ -1,6 +1,7 @@
 //! What is told, as the runner of the benchmark reads it. An event has only places for numbers, fixed words and the name of the
 //! model, so nothing that was typed, shown or said can get into one.
 
+use super::stopwatch::{Call, FirstStep, in_ms};
 use openctrl_core::ai::{AiTrouble, Usage};
 use openctrl_core::screen::Trouble;
 use openctrl_core::task::Outcome;
@@ -24,13 +25,21 @@ pub enum Event {
     /// What the program said, as openctrl understood it.
     Answered { number: u64, yes: bool },
     /// One request has ended.
-    AiCall { model: String, used: Usage },
+    AiCall {
+        model: String,
+        used: Usage,
+        call: Call,
+    },
+    /// The AI let openctrl wait until some words are there. In vain if they did not come.
+    Waited { time: Duration, in_vain: bool },
     Finished {
         outcome: &'static str,
         /// A saved task did it, without the AI.
         from_memory: bool,
         /// The costs of the last request can come a little later than the end.
         ago: Duration,
+        /// Nothing if openctrl did nothing on the screen.
+        first: Option<FirstStep>,
     },
 }
 
@@ -42,6 +51,7 @@ impl Event {
             Event::Question { .. } => "question",
             Event::Answered { .. } => "answered",
             Event::AiCall { .. } => "ai_call",
+            Event::Waited { .. } => "waited",
             Event::Finished { .. } => "finished",
         }
     }
@@ -54,22 +64,31 @@ impl Event {
                 format!(r#""number":{number},"safety":{safety}"#)
             }
             Event::Answered { number, yes } => format!(r#""number":{number},"yes":{yes}"#),
-            Event::AiCall { model, used } => format!(
-                r#""model":{},"sent_tokens":{},"known_tokens":{},"received_tokens":{},"dollars":{}"#,
+            Event::AiCall { model, used, call } => format!(
+                r#""model":{},"sent_tokens":{},"known_tokens":{},"received_tokens":{},"dollars":{},"waited_ms":{},"only_done":{}"#,
                 Value::from(model.as_str()),
                 used.sent_tokens,
                 used.known_tokens,
                 used.received_tokens,
                 Value::from(used.dollars),
+                in_ms(call.waited),
+                call.only_done,
             ),
+            Event::Waited { time, in_vain } => {
+                format!(r#""ms":{},"in_vain":{in_vain}"#, in_ms(*time))
+            }
             Event::Finished {
                 outcome,
                 from_memory,
                 ago,
-            } => format!(
-                r#""outcome":"{outcome}","from_memory":{from_memory},"ago_ms":{}"#,
-                ago.as_millis()
-            ),
+                first,
+            } => {
+                let first = first.map_or(Value::Null, |first| first.json());
+                format!(
+                    r#""outcome":"{outcome}","from_memory":{from_memory},"ago_ms":{},"first":{first}"#,
+                    ago.as_millis()
+                )
+            }
         }
     }
 }

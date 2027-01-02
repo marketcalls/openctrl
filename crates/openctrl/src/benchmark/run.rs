@@ -1,5 +1,6 @@
 //! The app as a person starts it, with the benchmark in the place of the person.
 
+use super::hearing::Hears;
 use super::{engine, forget_tasks};
 use crate::job::Tools;
 use crate::services::LastAgent;
@@ -42,6 +43,8 @@ pub fn run(options: Options, forget: bool) -> ExitCode {
         models,
         films.clone(),
     );
+    let watch = engine.stopwatch();
+    let ears = Hears { ears, watch };
     let (_, never) = futures::channel::mpsc::unbounded();
     let parts = Parts {
         engine,

@@ -146,8 +146,20 @@ It reports these events besides those above:
 | `paused` | | It waits, because it was told to, because somebody speaks, or until the person is done in another window. Such a run is not measured |
 | `question` | `number`, `safety` | A question is open. `safety` is false if only a person can know the answer |
 | `answered` | `number`, `yes` | How it understood the answer |
-| `ai_call` | `model`, `sent_tokens`, `known_tokens`, `received_tokens`, `dollars` | One call of the AI is over. `dollars` is `null` if nobody knows the price |
-| `finished` | `outcome`, `from_memory`, `ago_ms` | The task is over |
+| `ai_call` | `model`, `sent_tokens`, `known_tokens`, `received_tokens`, `dollars`, `waited_ms`, `only_done` | One call of the AI is over. `dollars` is `null` if nobody knows the price. `waited_ms` is without the time in which openctrl carried out steps of this call. `only_done`: it brought nothing but the word that the task is done |
+| `waited` | `ms`, `in_vain` | The AI let openctrl wait until some words are there. `in_vain` if they did not come |
+| `finished` | `outcome`, `from_memory`, `ago_ms`, `first` | The task is over. `first` is `null` if nothing was done on the screen |
+
+`first` says where the time went until the first thing that openctrl did on the screen, in milliseconds: one stretch after the other.
+A stretch that there was not is `null`, and its time belongs to the next one.
+
+| In `first` | From where to where |
+|---|---|
+| `hears_ms` | From the last new word in the bar until all of the order was there. Only if it was spoken. The pause after which openctrl begins is in it, and a translation, too |
+| `begins_ms` | From the order to the first look at the screen |
+| `looks_ms` | Until the request to the AI goes out |
+| `thinks_ms` | Until its first step is there. If the AI began to think while the person still spoke, it can be `null` or short |
+| `acts_ms` | Until something happens on the screen |
 
 `outcome` is one of `done`, `said`, `stopped`, `refused`, `stuck`, `too_long`, `too_expensive` and `ai_failed`. An answer is one
 line:

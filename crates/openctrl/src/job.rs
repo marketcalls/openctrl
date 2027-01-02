@@ -1143,6 +1143,7 @@ pub mod tests {
     use std::collections::VecDeque;
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
+    use std::thread;
     use std::time::SystemTime;
 
     /// A notes app with one button, an AI that says what the test wrote down, and a purse.
@@ -1152,7 +1153,7 @@ pub mod tests {
     #[derive(Default)]
     pub struct Inside {
         /// The threads on which the line to the AI was opened.
-        pub warmed: Mutex<Vec<std::thread::ThreadId>>,
+        pub warmed: Mutex<Vec<thread::ThreadId>>,
         /// How often somebody wanted the AI, which needs its key.
         pub connected: Mutex<usize>,
         /// How often it was asked for all windows.
@@ -1238,6 +1239,9 @@ pub mod tests {
         pub unreadable: Mutex<bool>,
         /// The app in front does not answer.
         pub cannot_look: Mutex<bool>,
+        /// How long each look takes, and how long the AI thinks before its first step.
+        pub looks_for: Mutex<Duration>,
+        pub thinks_for: Mutex<Duration>,
         /// Where software is written. Without it, nobody can.
         pub projects: Mutex<Option<PathBuf>>,
         /// What is said in the clip. Without it, nobody can listen. And how often somebody did.
@@ -1539,6 +1543,7 @@ pub mod tests {
             if signal.check() == Err(Trouble::Stopped) {
                 return Err(AiTrouble::Stopped);
             }
+            thread::sleep(*self.0.thinks_for.lock().unwrap());
             let reply = self.0.replies.lock().unwrap().pop_front();
             for step in reply.unwrap_or(Err(AiTrouble::Other("Nothing prepared".into())))? {
                 if each(step).is_break() {
@@ -1584,6 +1589,7 @@ pub mod tests {
             if *self.0.cannot_look.lock().unwrap() {
                 return Err(Trouble::NoAnswer);
             }
+            thread::sleep(*self.0.looks_for.lock().unwrap());
             let place = |y, width, height| Place {
                 x: 0.0,
                 y,
@@ -1676,7 +1682,7 @@ pub mod tests {
                         ..Target::default()
                     });
                 }
-                Action::Arrange(..) => {
+                Action::Arrange(..) | Action::WaitFor(..) => {
                     return Ok(Target {
                         app: app(),
                         window: look.window.clone(),
@@ -1705,6 +1711,11 @@ pub mod tests {
             }
             if let Action::Select(..) = it.action() {
                 return Ok(None);
+            }
+            // Nothing ever appears here.
+            if let Action::WaitFor(words, limit) = it.action() {
+                thread::sleep(*limit);
+                return Err(Trouble::Failed(format!("{words} did not appear")));
             }
             if let Action::OpenApp(name) = it.action() {
                 self.0.opened.lock().unwrap().push(name.clone());

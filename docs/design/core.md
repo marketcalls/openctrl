@@ -757,7 +757,9 @@ check sends no ID, no version and nothing about the user. [Call]
 - **Clock:** from Return to the first action, and to the moment the result is in place, observed by the runner. When the app
   asks a question, the runner answers yes at once. Only a benchmark build that is never released accepts answers from software.
   The number of questions is reported.
-- **Also measured:** idle memory and processor use over 5 minutes, app size, AI calls, tokens and cost. Way A is measured
+- **Also measured:** idle memory and processor use over 5 minutes, app size, AI calls, tokens and cost. Decided on 2027-01-02: also
+  the time that openctrl waits for the AI, waits that end in vain, requests that bring nothing but "done", and each stretch from the
+  order to the first step. They are numbers by openctrl's own clock, and count for no result. Way A is measured
   separately, with the agent's own memory reported next to openctrl's.
 - **Published:** tasks, runner, raw results and summary, including failures.
 

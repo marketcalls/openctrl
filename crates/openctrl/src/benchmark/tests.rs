@@ -199,6 +199,14 @@ impl Desktop for Slow {
     }
 }
 
+fn observer(tell: impl Fn(&Event) + Send + Sync + 'static) -> Arc<Observer> {
+    Arc::new(Observer {
+        tell: Arc::new(tell),
+        now: Mutex::default(),
+        watch: Arc::default(),
+    })
+}
+
 /// Otherwise the benchmark would measure something slower than what people use.
 #[test]
 fn another_ai_can_be_measured_than_the_one_in_the_settings() {
@@ -229,9 +237,26 @@ fn another_ai_can_be_measured_than_the_one_in_the_settings() {
 fn a_look_at_the_front_window_stays_one() {
     let mut desktop = Acting {
         desktop: Box::new(Slow),
-        tell: Arc::new(|_: &Event| ()),
+        observer: observer(|_| ()),
     };
     assert_eq!(desktop.look_at_front(false), Ok(Look::default()));
+}
+
+#[test]
+fn whichever_way_it_looks_the_time_until_then_is_known() {
+    type Looks = fn(&mut Acting) -> Result<Look, Trouble>;
+    let ways: [Looks; 2] = [|it| it.look(false), |it| it.look_at_front(false)];
+    for (number, look) in ways.into_iter().enumerate() {
+        let mut desktop = Acting {
+            desktop: Box::new(FakeTools::default()),
+            observer: observer(|_| ()),
+        };
+        desktop.observer.begins(false);
+        look(&mut desktop).unwrap();
+        desktop.observer.acts();
+        let first = desktop.observer.watch.first_step().unwrap();
+        assert!(first.begins.is_some(), "way {number}");
+    }
 }
 
 /// Without that everything compiles, but no window is brought back, and nobody sees that the person has ordered it already.
@@ -239,7 +264,7 @@ fn a_look_at_the_front_window_stays_one() {
 fn whoever_wraps_a_desktop_passes_on_what_the_hands_of_the_person_did() {
     let acting = Acting {
         desktop: Box::new(Slow),
-        tell: Arc::new(|_: &Event| ()),
+        observer: observer(|_| ()),
     };
     let only_looks = OnlyLooks(Box::new(Slow));
     let wrappers: [Box<dyn Desktop>; 2] = [Box::new(acting), Box::new(only_looks)];
@@ -333,10 +358,7 @@ fn a_question_is_over_as_soon_as_the_person_pressed_something() {
     };
     for pressed in [Action::Choose(1), Action::Stop] {
         let (send, told) = channel();
-        let observer = Observer {
-            tell: Arc::new(move |event: &Event| send.send(event.clone()).unwrap()),
-            now: Mutex::default(),
-        };
+        let observer = observer(move |event| send.send(event.clone()).unwrap());
         observer.sees(&asks);
         observer.person_pressed(pressed);
         observer.hears(1, true, |action| panic!("pressed {action:?}"));
@@ -414,12 +436,14 @@ fn every_end_has_a_word_that_the_runner_knows() {
             outcome: outcome(&how),
             from_memory: true,
             ago: Duration::from_millis(7),
+            first: None,
         };
         let line = format!(r#"{{"event":"{}",{}}}"#, event.name(), event.more());
         let expected = Said::Finished {
             outcome: heard,
             from_memory: true,
             ago_ms: 7,
+            first: None,
         };
         assert_eq!(Said::read(&line), Some(expected), "{how:?}");
     }
@@ -433,6 +457,7 @@ fn what_needs_no_ai_is_told_too() {
         outcome,
         from_memory: false,
         ago_ms: 0,
+        first: None,
     };
     for words in ["open calculator", "open example.com/news", "mute"] {
         desk.submit(words);
@@ -488,6 +513,72 @@ fn every_request_to_the_ai_is_told_before_the_end() {
         [("m \"1\"", Some(0.25)); 2],
         "{told:?}"
     );
+}
+
+/// What is slow here is known, so the time has to stand in the right place. All of it together is no more than what really passed.
+#[test]
+fn known_waits_stand_in_the_stretch_to_which_they_belong() {
+    const LOOK: u64 = 60;
+    const THINK: u64 = 250;
+    const WAIT: u64 = 120;
+    let wait = action::Action::WaitFor("Moon".into(), Duration::from_millis(WAIT));
+    let replies = [
+        vec![press()],
+        vec![Step::Do(wait)],
+        vec![done()],
+        vec![done()],
+    ];
+    let tools = FakeTools::saying(replies);
+    *tools.0.looks_for.lock().unwrap() = Duration::from_millis(LOOK);
+    *tools.0.thinks_for.lock().unwrap() = Duration::from_millis(THINK);
+    let mut desk = Desk::new(&tools, &Folder::new());
+    let start = Instant::now();
+    desk.submit("make a new note");
+    let told = desk.until_the_end();
+    let passed = start.elapsed().as_millis() as u64;
+    let Some(Said::Finished {
+        first: Some(first), ..
+    }) = told.last()
+    else {
+        panic!("{told:?}");
+    };
+    // Some systems wake up a little early.
+    const EARLY: u64 = 5;
+    assert!(first.looks_ms >= Some(LOOK - EARLY), "{first:?}");
+    assert!(first.thinks_ms >= Some(THINK - EARLY), "{first:?}");
+    assert_eq!(first.hears_ms, None, "nobody spoke");
+    let all = [
+        first.begins_ms,
+        first.looks_ms,
+        first.thinks_ms,
+        first.acts_ms,
+    ];
+    let all: u64 = all.into_iter().flatten().sum();
+    // Each of the four is rounded up.
+    assert!(all <= passed + 4, "{first:?} in {passed} ms");
+
+    let calls: Vec<_> = (told.iter())
+        .filter_map(|said| match said {
+            Said::AiCall {
+                waited_ms,
+                only_done,
+                ..
+            } => Some((*waited_ms >= THINK - EARLY, *only_done)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        calls.get(..3),
+        Some(&[(true, false), (true, false), (true, true)][..]),
+        "{told:?}"
+    );
+    let waits: Vec<_> = (told.iter())
+        .filter_map(|said| match said {
+            Said::Waited { ms, in_vain } => Some((*ms >= WAIT - EARLY, *in_vain)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(waits, [(true, true)], "{told:?}");
 }
 
 /// Forgetting them must cost the person nothing.
@@ -548,7 +639,9 @@ fn nothing_is_done_from_memory_while_the_settings_cannot_be_read() {
 fn no_event_holds_what_was_typed_shown_or_said() {
     let word = || "Zebra".to_string();
     let folder = Folder::new();
-    let answers: [Vec<Step>; 4] = [
+    let wait = action::Action::WaitFor(word(), Duration::from_millis(1));
+    let answers: [Vec<Step>; 5] = [
+        vec![Step::Do(wait)],
         vec![Step::Ask(word(), vec![word()])],
         vec![Step::Say(word()), press()],
         delete(),
@@ -568,7 +661,11 @@ fn no_event_holds_what_was_typed_shown_or_said() {
         "open zebra.example",
         "open https://zebra.example@192.0.2.7",
     ] {
-        desk.submit(words);
+        // Said aloud, and with what it means.
+        let (show, scenes) = Show::new();
+        let wish = Wish::spoken(words, Some(words));
+        desk.engine.submit(&wish, show);
+        desk.scenes = Some(scenes);
         loop {
             let line = desk.line();
             let said = Said::read(&line).expect("a line for the runner");
@@ -584,6 +681,12 @@ fn no_event_holds_what_was_typed_shown_or_said() {
         }
     }
     assert!(questions >= 1 && lines.len() > 8, "{lines:#?}");
+    for told in [r#""event":"waited""#, r#""thinks_ms":"#, r#""only_done":"#] {
+        assert!(
+            lines.iter().any(|line| line.contains(told)),
+            "{told} in {lines:#?}"
+        );
+    }
     for line in lines {
         assert!(!line.to_lowercase().contains("zebra"), "{line}");
     }
@@ -633,10 +736,7 @@ fn a_drawing_is_not_the_end_of_a_task() {
 #[test]
 fn a_wait_for_the_person_is_told_once_for_each_time() {
     let (send, told) = channel();
-    let observer = Observer {
-        tell: Arc::new(move |event: &Event| send.send(event.name()).unwrap()),
-        now: Mutex::default(),
-    };
+    let observer = observer(move |event| send.send(event.name()).unwrap());
     let at = |text: &str| openctrl_core::Progress {
         steps: vec![openctrl_core::Step {
             text: text.into(),

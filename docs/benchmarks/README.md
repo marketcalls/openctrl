@@ -125,10 +125,20 @@ computer, and they hold nothing that was typed or shown.
 | Half within, 95 of 100 within, slowest | So many of the correct runs were at least this fast. With 5 runs, the last two are the same |
 | Needless questions | More than a person needs: one for each thing that is deleted, or that is sent with words that are not in the request. All others are needless, also if the safety rules demand them. The runner says yes to all safety questions at once |
 | Calls, tokens, cost | As openctrl reports them. "At least" means that something was missing |
+| Waited for the AI | By the clock of openctrl, without the time in which it carried out steps of the same reply |
+| Calls that brought only "done" | The AI was asked once more only to say that the task is done |
+| Waits for words, in vain | The AI let openctrl wait until some words are there. In vain means that they never came, and then all of that time is lost |
+| Until the first step | One stretch after the other, by the clock of openctrl: until it looks at the screen, until the request goes out, until the first step of the AI is there, and until something happens on the screen. Each number is the middle one, so they do not add up exactly |
 
 ## What it cannot see
 
 - Letters that appear in a window are no change for the runner until they are saved. So the summary also says when openctrl first
   acted, by its own report.
+- **Where the time goes** is what openctrl says about itself. Nobody has measured the app with these numbers yet.
+- openctrl does not know whether its first step was the right one. So the stretches count only runs with the right result.
+- The runner types. How long it takes from the last spoken word to the order, openctrl tells only if somebody speaks to the benchmark
+  build. Even then it knows the moment in which the last word was recognized, and not the one in which the sound ended.
+- **The runner works only on a Mac.** On Windows, the benchmark build tells the same events, and the tests check them there, too.
+  But nothing lays out the tasks and looks at the results there.
 - Of an exported PDF it checks that it is complete, not what it shows.
 - It measures openctrl when you ask in openctrl itself. Asking from a coding agent will be measured separately.
