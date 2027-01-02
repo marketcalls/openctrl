@@ -5,7 +5,7 @@ use super::xml::{emu, ink, points, safe};
 use crate::place::{Table, Words};
 use crate::role::{Ink, Role};
 use crate::script::{LINE_OF_APP, Slot};
-use crate::writing::{Run, Writing, line_of_font};
+use crate::writing::{Run, Writing};
 use openctrl_core::slides::look::{DASH, Letters, TEXT_FONT};
 
 /// Writes the texts of one presentation.
@@ -118,7 +118,7 @@ impl Pen<'_> {
     }
 
     fn paragraph(&self, text: &str, tone: &Tone, usual: Option<&Usual>) -> String {
-        let line = line(tone.role, &tone.letters, line_of_font(text));
+        let line = line(tone.role, &tone.letters, self.writing.line_of_font(text));
         let from_the_right = self.writing.is_text_from_the_right(text);
         let mut about = String::new();
         if usual.is_none_or(|it| it.from_the_right != from_the_right) {

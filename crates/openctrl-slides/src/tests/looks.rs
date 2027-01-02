@@ -169,7 +169,7 @@ fn is_as_placed(text: &Text, words: &Words, name: &str) {
             assert!(is_close(run.spacing, spacing * run.size), "{name}: {run:?}");
         }
         let of_app = match crate::writing::stands_higher(paragraph) {
-            true => crate::writing::line_of_font(paragraph),
+            true => Writing::of(&[paragraph], Fonts::only(&[])).line_of_font(paragraph),
             false => LINE_OF_APP,
         };
         highest = highest.max(shown.line * words.letters.size * of_app);

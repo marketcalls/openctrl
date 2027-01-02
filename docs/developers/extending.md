@@ -462,6 +462,7 @@ pub fn make(
 |---|---|
 | `clean.rs` | Takes out the signs that the format forbids, and what nobody would see |
 | `script.rs`, `writing.rs` | Which script, which language, which font, and from which side it is read |
+| `fonts.rs` | Of the fonts for a script, the first one that this computer has |
 | `role.rs` | What a text on a slide is, and how it looks because of that |
 | `layout.rs` | The eight layouts and their places |
 | `measure.rs`, `divide.rs` | How much room a text needs, and on how many slides it goes |
@@ -485,6 +486,12 @@ are tried before the word is torn, and a table becomes up to five sizes smaller.
 of a width is used that another font may be 5 % wider, and 10 % for Indian scripts, Arabic and others, because each system has its own
 fonts for them. A line counts as 1.21 times as high as its letters, because the app makes it about that high in every font. Measuring is
 what takes the time, so `measure.rs` asks the fonts once for each text and only counts the lines again.
+
+**The file names fonts that this computer has.** For a script that Georgia and Arial do not have, `script.rs` lists one that comes with
+Windows and one that comes with a Mac, each with the height of its lines. The first one that is here goes into the file. With one that
+is missing, the app of a Mac shows a message on every slide, and its lines were up to a tenth higher than drawn. Whoever adds a font
+measures it in the app: the distance between two lines, divided by the size and by the share in `a:lnSpc`. That app first rounds the
+size to whole points.
 
 **Every change writes the whole file again,** from the slides as they stand in it, and the others have to look the same then. So a part
 of a longer slide notes in `Slide::taken` how large its texts became together with the others, and how wide the columns of its table

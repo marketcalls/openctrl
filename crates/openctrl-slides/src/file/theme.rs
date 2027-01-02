@@ -64,7 +64,7 @@ fn mixed(one: u32, other: u32) -> u32 {
 /// Every one of the three fonts has to be there, also without a name. A file without one of them is called damaged.
 fn fonts(writing: &Writing) -> String {
     let others = SCRIPTS.iter().filter_map(|script| {
-        let (tag, font) = (script.tag, script.font?);
+        let (tag, font) = (script.tag, writing.font_of(script)?.name);
         // These are found by the font of the run.
         (script.slot == Slot::Complex)
             .then(|| format!(r#"<a:font script="{tag}" typeface="{font}"/>"#))
