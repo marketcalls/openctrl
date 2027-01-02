@@ -6,6 +6,7 @@ use crate::services::{self, LastAgent, Store};
 use crate::speech_page::{self, SpeechPage};
 use crate::tools;
 use openctrl_core::ai::Thought;
+use openctrl_core::decisions::{Deciding, DecisionsFrom};
 use openctrl_core::preset::Presets;
 use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_desktop::permissions;
@@ -156,6 +157,13 @@ pub fn think_with(folder: &Path, ai: AiChoice) -> io::Result<()> {
 pub fn think(folder: &Path, effort: Option<Thought>) -> io::Result<()> {
     let mut settings = look_closely(folder)?;
     settings.thinks = effort;
+    write(folder, &settings)
+}
+
+/// Who decides from now on, and where a decision model is asked. No source means the first one with a key.
+pub fn decide(folder: &Path, way: Deciding, from: Option<DecisionsFrom>) -> io::Result<()> {
+    let mut settings = look_closely(folder)?;
+    (settings.decides, settings.decisions_from) = (way, from);
     write(folder, &settings)
 }
 

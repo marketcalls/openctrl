@@ -193,21 +193,6 @@ characters of them.
 | `An address outside of this computer has to begin with https://.` | The same |
 | `There is more than an address in it. The key belongs in its own field.` | The same |
 
-### With the quick decisions
-
-These stand below an answer or behind `Done`, once. The AI has done the order already. `{service}` is where the decision model is
-asked, such as `Gemini`. See [How openctrl decides](settings-file.md#how-openctrl-decides).
-
-| Text | What to do |
-|---|---|
-| `There is no key for {service}, so your AI did it alone. Enter one in the settings.` | Enter a key, or choose "AI only" |
-| `{service} did not accept your key, so your AI did it alone. Enter it again in the settings.` | Make a new key with the service and enter it |
-| `Your credit or limit at {service} is used up, so your AI did it alone. Look at your account there.` | Look at your account |
-| `{service} did not answer in time, so your AI did it alone.` | Nothing. It comes back by itself |
-| `{service} could not decide, so your AI did it alone.` | If it happens often, choose another source |
-
-The first three come again only if it has worked in between. A service that does not work is left alone for a minute.
-
 ### With your own agent
 
 Claude Code, Codex, Antigravity or OpenCode think for openctrl. `{name}` is one of them.
@@ -266,6 +251,66 @@ Answers about the AI itself. They come at once and cost nothing:
 | `There is no key for {name} yet` | `Enter it once in the settings.` | Settings, Your AI |
 | `I can’t use {name} now` | One of the texts of [the connection check](#connecting-an-ai), or `It does not say which models it has. Enter the name of one in the settings.` | See there |
 | `I can’t change the effort` | `Your settings could not be saved: {error}.` | Is the disk full? |
+
+### If the decisions do not come
+
+With "Decisions first", "AI and decisions together" and "Sort first", a service besides your AI decides which button is pressed. If it
+does not work, your AI does the order as always. You hear of it once, below the answer to that order. The sentences stand in this order:
+
+| Part | Text |
+|---|---|
+| What it was | `The decisions come from {source}. {company} did not answer in time.` |
+| | `The decisions come from {source}. The credit at {company} is used up, or a limit is reached.` |
+| | `The decisions come from {source}. {company} takes no more requests right now.`, `… has a problem right now.`, `… did not take this question.` |
+| | `The decisions come from {source}. {company} has nobody for {source} who keeps nothing of what is sent.`, `… does not offer the model that decides to this key.` |
+| | `{company} does not take your key for the decisions.` |
+| | `The answers of {source} about the decisions make no sense.` |
+| | `I could not get the key for the decisions, so my AI did this alone: {reason}` |
+| Who decides now | `So my AI went on alone.` The next order asks the same source again |
+| | `My AI went on alone. From the next order on, the decisions come from {source}.` |
+| | `My AI decides alone until that is better.` |
+| What helps | `Copy a new key, and say “use the key I copied”.` |
+| | `If you have added credit, say “{way}”, and I try it again.` |
+
+What openctrl does, and how long it lasts:
+
+| Trouble | The source is not asked for | You hear of it |
+|---|---|---|
+| The key is refused, or the credit is used up | An hour. It counts for each source with this key | Once, until it worked again in between |
+| The company does not offer the model | An hour | The same |
+| It wants a pause | As long as it says, 5 minutes at most | Once for each start of openctrl |
+| No answer within a second | Nothing at first. 5 minutes after three in a row | Once for each start of openctrl |
+| An answer that makes no sense | The same | After three in a row |
+| There is no internet connection | Nothing | Your AI says it |
+
+Then the next source with a key takes its place: Gemini, Gemini over OpenRouter, OpenAI, OpenAI over OpenRouter, Jev over OpenRouter.
+If you chose one yourself, none does, because that company would get what you say. A new key is tried at once.
+
+### A key that you copied
+
+After "use the key I copied". The answer stands on a card, and the key never does.
+
+| Text | When, and what to do |
+|---|---|
+| `Your {company} key works. It is in the key store of your Mac now. It is no longer on your clipboard.` Behind it stands who decides now | On Windows: `the key store of Windows` |
+| `I could not take it off your clipboard. Copy something else, and it is gone.` | Instead of the last sentence |
+| `Your AI uses it from now on, too.` | Your AI is at the same company |
+| `My AI still decides alone. Say “Decisions first” to change that.` | "AI only" is on. The key is kept |
+| `Say “take the decisions from {source}” to use this one.` | The decisions come from somewhere else |
+| `Your {company} key is gone.`, `There is no {company} key here.` | After "forget my {company} key" |
+
+| Title | Text | What to do |
+|---|---|---|
+| `I see no key that you copied` | `Copy it on the page of the service, and say it again.` | The clipboard is empty, or a picture is on it |
+| `I may not read what you copied` | `Your Mac asks you about that. Allow it, and say it again. Or allow openctrl to paste from other apps in the system settings, under Privacy & Security.` | Mac |
+| `I can’t read what you copied` | `Another app holds the clipboard at the moment. Please say it again.` | Windows |
+| `What you copied is no key that I can use` | `I have sent it to nobody. For the decisions, a key of Google, OpenAI or OpenRouter fits. Copy only the key.` | It is a text, a password, or a key of another company |
+| `I can’t tell whose key this is` | `I have sent it to nobody. Say it with the company, such as “use the key I copied for OpenAI”.` | Say the company |
+| `This is no {company} key` | `It looks like one of {other}. I have sent it to nobody. If you want to use it, say “use the key I copied for {other}”.` | You named another company |
+| `I can’t use this {company} key` | `{company} does not take this key. I have not kept it.` Also with the other reasons [above](#if-the-decisions-do-not-come) | Copy it again. A key that was there before stays |
+| `I have kept your {company} key` | `Your AI needs it, too. Choose another AI before.` | After "forget my {company} key" |
+| `I can’t look for your keys` | The words of the key store | Unlock it |
+| `I can’t change how I decide` | `Your settings could not be saved: {error}.` | Is the disk full? |
 
 ## Opening things and short commands
 

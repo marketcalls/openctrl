@@ -10,9 +10,10 @@ use std::sync::Arc;
 /// Adds what a task costs to the day after every reply, because openctrl can quit before the task has ended.
 pub struct Meter<'a> {
     ai: &'a dyn Ai,
+    /// Nothing if the AI decides alone.
     decisions: Option<Arc<dyn DecisionModel>>,
     tools: &'a dyn Tools,
-    /// Dollars of this task that are not on the bill of these two.
+    /// Dollars of this task that are not on the bills of these two.
     before: f64,
     /// Dollars of this task that were added to the day.
     pub counted: Cell<f64>,
@@ -32,13 +33,11 @@ impl<'a> Meter<'a> {
             before: 0.0,
             counted: Cell::new(counted),
         };
-        Meter {
-            before: counted - meter.bill(),
-            ..meter
-        }
+        let before = counted - meter.bills();
+        Meter { before, ..meter }
     }
 
-    fn bill(&self) -> f64 {
+    fn bills(&self) -> f64 {
         let decisions = self.decisions.as_ref().map(|it| it.used());
         let used = self.ai.used() + decisions.unwrap_or_default();
         used.dollars.unwrap_or_default()
@@ -47,7 +46,7 @@ impl<'a> Meter<'a> {
     /// Always the difference to what was counted before, so that nothing counts twice. An estimate that was too high is taken
     /// back like this, too.
     pub fn count(&self) {
-        let cost = self.before + self.bill();
+        let cost = self.before + self.bills();
         let new = cost - self.counted.replace(cost);
         if new != 0.0 {
             self.tools.spent(new);
@@ -71,6 +70,7 @@ impl Ai for Meter<'_> {
         self.ai.sees()
     }
 
+    /// Only of the AI. Whoever asks the decision model counts that in the task itself.
     fn used(&self) -> Usage {
         self.ai.used()
     }

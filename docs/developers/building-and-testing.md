@@ -199,6 +199,7 @@ Run one group of tests: `cargo test -p openctrl-core task::tests`. All of the co
 | `openctrl-desktop/src/mac/fake.rs` | An app that exists only in a test, and can hang, lose the focus or change its list at the wrong moment |
 | `openctrl-drivers/src/tests/` | A small web server on this computer that plays every service in its real format, as slowly and as badly as the test wants |
 | `openctrl-drivers/src/own_agent/` | Own agents, with a prepared program in their place |
+| `openctrl-drivers/src/decisions/tests.rs` | The services for decisions, with the same small web server |
 | `openctrl-ui/src/` | Windows and bar, without showing anything |
 | `openctrl-speech/tests/` | The process for speech, also with one that breaks |
 | `openctrl-slides/src/tests.rs` | Finished presentations, read again. `tests/check.rs` holds what the apps are strict about, and `tests/looks.rs` that every text has its place, size, font and color |
@@ -394,6 +395,15 @@ The second line gives the rest to an agent on your computer and asks it at most 
 plan. `computer.json` holds the apps and what they show, `requests.jsonl` one request in each line. The comment at the top of
 `crates/openctrl-drivers/examples/asks.rs` says how both are written. The pretend computer only says that it did something, so this
 tells whether the steps are the right ones, not whether they work.
+
+## One small question to a service for decisions
+
+`decides` asks each source for which a variable holds a key. Two questions each, about a made-up window, for far less than a cent. It
+never prints the key:
+
+```bash
+OPENROUTER_API_KEY=... cargo run -p openctrl-drivers --example decides
+```
 
 ## Before you send a change
 

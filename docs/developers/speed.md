@@ -102,11 +102,11 @@ Two things follow from it:
 
 With a key for one, a decision model picks a press from the list, in a fraction of the time that the AI takes for a request. It writes
 nothing and plans nothing, so it is asked only for what looks like presses. The three ways in which it takes part, and when it is not
-asked, stand in [how-it-works.md](how-it-works.md#with-a-decision-model). No service for it is connected yet.
+asked, stand in [how-it-works.md](how-it-works.md#with-a-decision-model).
 
 It can also cost time. A question that is of no use makes the order longer by as much as the answer takes, and a service that hangs by
 1.1 seconds. So "Decisions first" stops asking after two answers in a row that were of no use, and in every way after the first
-trouble. After two troubles in a row, or if the key is refused, the service is left alone for a minute. "AI and decisions together"
+trouble. After three troubles in a row, or if the key is refused, the service is left alone for a while. "AI and decisions together"
 loses no time, but both are paid.
 
 ## Beginning while the person still speaks
@@ -331,6 +331,7 @@ openctrl does the work later or slower, and does not fail.
 | `STAYS_OPEN`, `FOUND_IS_OLD` | 100 s, 30 s | `openctrl/src/engine.rs` |
 | `KEEP_OPEN`, `STILL_THERE`, `A_NAP`, `TO_CONNECT` | 120 s, 30 s, 10 s, 10 s | `openctrl-drivers/src/network.rs` |
 | `SILENCE`, `SILENCE_HERE`, `READ_ON`, `READ_ON_SILENCE` | 60 s, 300 s, 2 s, 500 ms | `openctrl-drivers/src/connection.rs` |
+| `LONGEST_DECISION` for a decision model, with the way there | 1 s | `openctrl-core/src/ai/decision.rs` |
 | `KEEP`, `SWEEP`, `MOST`, `TO_END` | 120 s, 10 s, 2, 2 s | `openctrl-drivers/src/own_agent/pool.rs` |
 | `STILL`, `RECENT`, `STEADY` | 120 ms, 10 s, 500 ms | `openctrl-desktop/src/seen/quiet.rs` |
 | `REACTION`, `STILL`, `NEARLY` | 150 ms, 20 ms, 50 ms | `openctrl-desktop/src/seen/shown.rs` |

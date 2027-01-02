@@ -10,6 +10,8 @@ mod benchmark;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod clip;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+mod decisions;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod draft;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod ears;

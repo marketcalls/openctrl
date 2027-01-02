@@ -18,7 +18,6 @@ mod whole;
 use crate::ending::Problem;
 use crate::engine::{LocalEngine, System, Then};
 use crate::home;
-use crate::job::troubles::Troubles;
 use crate::job::{Service, Tools};
 use crate::learned::Learned;
 use costs::Counted;
@@ -28,7 +27,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::executor::block_on;
 use openctrl_core::ai::{DecisionModel, Thought};
-use openctrl_core::decisions::{Deciding, DecisionsFrom};
+use openctrl_core::decisions::{Deciding, DecidingWith, DecisionsFrom};
 use openctrl_core::hands::{FOR_THEIR_HANDS, PersonDid};
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
@@ -43,7 +42,9 @@ use openctrl_core::screen::{
 use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_core::taking::{NotTaken, Take, Taken};
 use openctrl_core::task::{Budget, Decided, Hands, Outcome, Report};
-use openctrl_core::{Action, Address, App, Choice, Fix, Part, Scene, Way, Weight, Wish, action};
+use openctrl_core::{
+    AboutDeciding, Action, Address, App, Choice, Fix, Part, Scene, Way, Weight, Wish, action,
+};
 use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Films, Finished, Pictures, Show, Suggestion};
 #[cfg(feature = "benchmark")]
 pub use run::run;
@@ -556,6 +557,10 @@ impl<T: Tools> Tools for Measured<T> {
     }
 
     fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
+        // The person may have chosen another way than the one that is measured.
+        if self.decides.group() == DecidingWith::AiOnly {
+            return None;
+        }
         let (model, watch) = (self.tools.decisions()?, self.observer.watch.clone());
         Some(Arc::new(Timed { model, watch }))
     }
@@ -568,8 +573,12 @@ impl<T: Tools> Tools for Measured<T> {
         });
     }
 
-    fn troubles(&self) -> &Troubles {
-        self.tools.troubles()
+    fn news_of_decisions(&self) -> Option<String> {
+        self.tools.news_of_decisions()
+    }
+
+    fn decide(&self, _: AboutDeciding, _: &Signal) -> Result<Outcome, Problem> {
+        Ok(Outcome::Done(String::new()))
     }
 
     fn think(&self, _: Option<Thought>) -> Result<String, Problem> {

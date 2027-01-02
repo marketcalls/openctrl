@@ -147,7 +147,7 @@ impl Provider {
         }
         let (send, answer) = channel();
         network.runtime.spawn(async move {
-            let _ = send.send(read(request).await);
+            let _ = send.send(read(request, LONGEST).await);
         });
         let (status, body) = answer
             .recv()
@@ -168,14 +168,14 @@ impl Provider {
     }
 }
 
-/// Its number and what is in it. What is too long is cut, and then it is no list any more.
-async fn read(request: RequestBuilder) -> Result<(u16, Vec<u8>), Error> {
+/// Its number and what is in it. What is too long is cut, and then nobody can read it any more.
+pub(crate) async fn read(request: RequestBuilder, longest: usize) -> Result<(u16, Vec<u8>), Error> {
     let mut answer = request.send().await?;
     let status = answer.status().as_u16();
     let mut body = vec![];
     while let Some(piece) = answer.chunk().await? {
         body.extend_from_slice(&piece);
-        if body.len() > LONGEST {
+        if body.len() > longest {
             break;
         }
     }

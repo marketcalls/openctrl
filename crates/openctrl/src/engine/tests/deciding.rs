@@ -1,10 +1,12 @@
-//! The ways with a decision model, from the sentence to the end, and what it is asked while they still speak.
+//! How openctrl decides: the choice by voice, and the ways with a decision model from the sentence to the end. Also what it is asked
+//! while they still speak.
 
 use super::early::{a_while, asked, begins, cents, pressed};
 use super::*;
 use crate::draft::fake::{Decisions, Says};
 use openctrl_core::ai::AiTrouble;
-use openctrl_core::decisions::Deciding;
+use openctrl_core::decisions::{Deciding, DecisionsFrom};
+use openctrl_core::{AboutDeciding, Source};
 
 const WITH_DECISIONS: [Deciding; 3] = [
     Deciding::DecisionsFirst,
@@ -23,8 +25,7 @@ fn tools(way: Deciding, says: &[Says]) -> (FakeTools, Arc<Decisions>) {
 
 fn with(tools: &FakeTools, way: Deciding, says: &[Says]) -> Arc<Decisions> {
     let decisions = Decisions::saying(says.to_vec());
-    *tools.0.decides.lock().unwrap() = way;
-    *tools.0.decisions.lock().unwrap() = Some(decisions.clone());
+    tools.with_decisions(way, &decisions);
     decisions
 }
 
@@ -201,30 +202,74 @@ fn with_the_ai_alone_no_decision_model_is_asked() {
 #[test]
 fn the_person_hears_once_that_the_service_does_not_work() {
     for way in [Deciding::DecisionsFirst, Deciding::SortFirst] {
-        for (trouble, words) in [
-            (AiTrouble::KeyRefused, "did not accept your key"),
-            (AiTrouble::KeyMissing, "no key for Gemini"),
-            (AiTrouble::Limit(String::new()), "credit or limit"),
-            (
-                AiTrouble::Unreachable(String::new()),
-                "did not answer in time",
-            ),
+        for (trouble, words, questions) in [
+            (AiTrouble::KeyRefused, "Google does not take your key", 1),
+            (AiTrouble::Limit("No credit.".into()), "No credit.", 1),
+            (AiTrouble::Unreachable("Too slow.".into()), "Too slow.", 3),
         ] {
             let fails = || Says::Fails(trouble.clone());
             let (tools, decisions) = tools(way, &[fails(), fails(), fails()]);
             let mut desk = Desk::with(tools.clone(), NEW_NOTE);
-            let answer = desk.answer();
-            assert!(answer.starts_with("Made it. "), "{answer}");
-            assert!(answer.contains(words), "{answer}");
-            assert!(answer.contains("your AI did it alone"), "{answer}");
+            let Scene::Answer { title, text, .. } = desk.next() else {
+                panic!("{way:?} {trouble:?}");
+            };
+            assert_eq!(title, "Made it");
+            assert!(text.contains(words), "{text}");
+            assert!(text.to_lowercase().contains("my ai"), "{text}");
             for _ in 0..3 {
                 let replies = [vec![press()], vec![AiStep::Done("Made it".into())]];
                 tools.0.replies.lock().unwrap().extend(replies.map(Ok));
                 desk.hears(NEW_NOTE);
-                assert_eq!(desk.answer(), "Made it", "{way:?} {trouble:?}");
+                let scene = desk.next();
+                let is_all = matches!(&scene, Scene::Done { text, .. } if text == "Made it");
+                assert!(is_all, "{way:?} {trouble:?}: {scene:?}");
             }
-            assert!(decisions.questions() <= 2, "it is left alone for a while");
+            assert_eq!(decisions.questions(), questions, "then it is left alone");
             assert_eq!(tools.0.pressed.lock().unwrap().to_owned(), 4);
         }
     }
+}
+
+/// No AI hears any of it.
+#[test]
+fn how_openctrl_decides_is_chosen_by_voice() {
+    let tools = FakeTools::default();
+    *tools.0.no_ai.lock().unwrap() = true;
+    let mut desk = Desk::with(tools.clone(), "Decisions first.");
+    assert_eq!(desk.answer(), "It is another way now");
+    for words in [
+        "use AI and decisions together",
+        "sirf AI use karo",
+        "take the decisions from Jev",
+        "what are you using?",
+        "use the key I copied",
+    ] {
+        desk.then(words);
+        assert_eq!(desk.answer(), "It is another way now", "{words}");
+    }
+    let jev = Source::Exactly(DecisionsFrom::JevOverOpenRouter);
+    assert_eq!(
+        *tools.0.about_deciding.lock().unwrap(),
+        [
+            AboutDeciding::Way(Deciding::DecisionsFirst),
+            AboutDeciding::Way(Deciding::Together),
+            AboutDeciding::Way(Deciding::AiOnly),
+            AboutDeciding::From(jev),
+            AboutDeciding::Which,
+            AboutDeciding::CopiedKey(None),
+        ]
+    );
+    assert_eq!(*tools.0.asked.lock().unwrap(), 0);
+}
+
+/// It looks like one of these sentences, and it is work.
+#[test]
+fn an_order_that_begins_like_a_choice_is_done() {
+    let says = || vec![press(), AiStep::Done("Sorted".into())];
+    let tools = FakeTools::saying([says(), says()]);
+    let mut desk = Desk::with(tools.clone(), "sort first the mails from today");
+    assert_eq!(desk.answer(), "Sorted");
+    desk.then("use AI only for this letter");
+    assert_eq!(desk.answer(), "Sorted");
+    assert!(tools.0.about_deciding.lock().unwrap().is_empty());
 }

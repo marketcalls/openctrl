@@ -1,10 +1,10 @@
 //! What a task needs, from this computer and from the person's settings.
 
 use crate::clip;
+use crate::decisions::{self, ByVoice, Health, OfTheSystem};
 use crate::ending::{Problem, ai_failed, problem};
 use crate::films::Films;
 use crate::home;
-use crate::job::troubles::Troubles;
 use crate::job::{Service, Tools};
 use crate::learned::Learned;
 use crate::models::Models;
@@ -22,8 +22,8 @@ use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Desktop, Running, Signal};
 use openctrl_core::settings::{AiChoice, Settings, SpeechBy};
 use openctrl_core::taking::{NotTaken, Take, Taken};
-use openctrl_core::task::{Budget, Hands, Report};
-use openctrl_core::{Part, Way};
+use openctrl_core::task::{Budget, Hands, Outcome, Report};
+use openctrl_core::{AboutDeciding, Part, Way};
 use openctrl_desktop::projects::Here;
 use openctrl_desktop::stop::{StopProof, StopWatch};
 use openctrl_desktop::{Press, apps, keep, keys, last_press, microphone, on_screenshot, taking};
@@ -43,7 +43,8 @@ pub struct RealTools {
     models: Option<Models>,
     pictures: Arc<Store>,
     films: Arc<Films>,
-    troubles: Troubles,
+    /// Whether the services for decisions work.
+    health: Arc<Health>,
 }
 
 /// Both share the library and the trash.
@@ -63,7 +64,7 @@ impl RealTools {
             films,
             folder,
             models: None,
-            troubles: Troubles::default(),
+            health: Health::shared(),
         }
     }
 
@@ -138,7 +139,11 @@ impl Tools for RealTools {
     }
 
     fn warm_up(&self) {
-        let choice = self.settings().and_then(|settings| settings.ai);
+        let settings = self.settings();
+        if let Some(settings) = &settings {
+            decisions::warm_up(settings, &services::Store, &self.health);
+        }
+        let choice = settings.and_then(|settings| settings.ai);
         if let Some((kind, choice)) = own_agent(choice.as_ref()) {
             if let Some(agent) = services::own_agent(kind, choice, &self.folder) {
                 agent.warm_up();
@@ -211,13 +216,35 @@ impl Tools for RealTools {
         self.settings().unwrap_or_default().decides
     }
 
-    /// No service for it is built yet, so the AI decides alone whatever the person chose.
     fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
-        None
+        let (settings, spent) = (self.settings()?, self.purse.today());
+        decisions::model(
+            &settings,
+            spent,
+            &services::Store,
+            &self.health,
+            &decisions::service,
+        )
     }
 
-    fn troubles(&self) -> &Troubles {
-        &self.troubles
+    fn news_of_decisions(&self) -> Option<String> {
+        decisions::news(&self.settings()?, &services::Store, &self.health)
+    }
+
+    fn decide(&self, about: AboutDeciding, signal: &Signal) -> Result<Outcome, Problem> {
+        let set = self.settings().ok_or_else(unreadable)?;
+        let by_voice = ByVoice {
+            folder: &self.folder,
+            which_ai: which_ai(&set),
+            set,
+            spent_today: self.purse.today(),
+            keys: &services::Store,
+            health: &self.health,
+            tries: &decisions::tries,
+        };
+        let outcome = by_voice.does(about, &mut OfTheSystem::new(signal))?;
+        self.warm_up();
+        Ok(outcome)
     }
 
     fn think(&self, effort: Option<Thought>) -> Result<String, Problem> {

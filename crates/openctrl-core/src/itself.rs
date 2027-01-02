@@ -1,9 +1,12 @@
 //! What a person says about openctrl itself, and what needs no AI: which one it thinks with. They would have to open the settings
 //! for that otherwise, and take the mouse.
 
+pub(crate) mod deciding;
+
 use crate::ai::Thought;
 use crate::spoken::{plain_words, usual::sounds_like};
 use crate::{Wish, indian};
+pub use deciding::{AboutDeciding, Source};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Itself {
@@ -12,11 +15,17 @@ pub enum Itself {
     WhichAi,
     /// It thinks so long from now on. Nothing means that openctrl decides.
     Think(Option<Thought>),
+    /// With the AI alone or also with a decision model, and where that is.
+    Decide(AboutDeciding),
 }
 
 /// Nothing if the words say more than that, because then they are a task. `ais` are names, each with its place in the list. One can
 /// have several.
 pub fn about_itself(wish: &Wish, ais: &[(&str, usize)]) -> Option<Itself> {
+    // First, because "only" says nothing more behind the name of an AI.
+    if let Some(about) = deciding::about_deciding(wish) {
+        return Some(Itself::Decide(about));
+    }
     let texts = [Some(wish.in_english()), Some(&*wish.words)];
     let mut texts = texts.into_iter().flatten();
     texts.find_map(|text| {
@@ -352,7 +361,7 @@ mod tests {
     #[test]
     fn a_question_about_something_else_is_for_the_ai() {
         for words in [
-            "what are you using",
+            "what are you using for it",
             "what is this",
             "which are you",
             "what do you use",

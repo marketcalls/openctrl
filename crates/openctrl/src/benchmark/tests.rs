@@ -584,9 +584,8 @@ fn what_a_decision_model_did_is_told_before_the_end() {
         (Some(SortFirst), "sort_first", 1),
     ] {
         let tools = FakeTools::saying([vec![press(), done()]]);
-        *tools.0.decides.lock().unwrap() = Together;
         let says = [Says::Press("New note"), Says::Done];
-        *tools.0.decisions.lock().unwrap() = Some(Decisions::saying(says));
+        tools.with_decisions(Together, &Decisions::saying(says));
         if questions > 0 {
             // The AI is the second one, however busy this computer is.
             *tools.0.thinks_for.lock().unwrap() = PATIENCE;
@@ -629,7 +628,7 @@ fn the_time_of_a_decision_model_stands_in_the_stretch_of_thinking() {
     let tools = FakeTools::default();
     let decisions = Decisions::saying([Says::Press("New note"), Says::Done]);
     *decisions.takes.lock().unwrap() = Duration::from_millis(THINK);
-    *tools.0.decisions.lock().unwrap() = Some(decisions);
+    tools.with_decisions(Deciding::DecisionsFirst, &decisions);
     let mut desk = Desk::deciding(&tools, &Folder::new(), Some(Deciding::DecisionsFirst));
     desk.submit("make a new note");
     let told = desk.until_the_end();

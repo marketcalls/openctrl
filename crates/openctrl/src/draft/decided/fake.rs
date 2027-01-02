@@ -25,6 +25,8 @@ pub struct Decisions {
     pub says: Mutex<VecDeque<Says>>,
     /// The order of each question.
     pub asked: Mutex<Vec<String>>,
+    /// Which source had to answer it, and with which key.
+    pub with: Mutex<Vec<(DecisionsFrom, String)>>,
     /// So long it thinks.
     pub takes: Mutex<Duration>,
 }
@@ -44,13 +46,17 @@ impl Decisions {
 
 /// A new one for each task, as the app makes them.
 pub struct FakeModel {
+    from: DecisionsFrom,
+    key: String,
     decisions: Arc<Decisions>,
     questions: Mutex<u32>,
 }
 
 impl FakeModel {
-    pub fn new(decisions: Arc<Decisions>) -> FakeModel {
+    pub fn new(from: DecisionsFrom, key: &str, decisions: Arc<Decisions>) -> FakeModel {
         FakeModel {
+            from,
+            key: key.into(),
             decisions,
             questions: Mutex::default(),
         }
@@ -59,6 +65,7 @@ impl FakeModel {
     fn answer(&self, request: &DecisionRequest, signal: &Signal) -> Result<Sure<Pick>, AiTrouble> {
         *lock(&self.questions) += 1;
         lock(&self.decisions.asked).push(request.order.as_str().into());
+        lock(&self.decisions.with).push((self.from, self.key.clone()));
         let end = Instant::now() + *lock(&self.decisions.takes);
         while Instant::now() < end {
             if signal.check().is_err() {
@@ -93,7 +100,7 @@ const COST: Usage = Usage {
 
 impl DecisionModel for FakeModel {
     fn from(&self) -> DecisionsFrom {
-        DecisionsFrom::Gemini
+        self.from
     }
 
     fn pick(

@@ -39,7 +39,7 @@ const FROM_NOW_ON: &[&str] = &[
     "ਹੁਣ ਤੋਂ",
 ];
 
-const YOU: &[&str] = &[
+pub(crate) const YOU: &[&str] = &[
     "तुम",
     "आप",
     "तू",
@@ -114,7 +114,7 @@ const WHICH: &[&str] = &[
 ];
 
 /// "Are you using", "do you use", "are you" and "is this".
-const DO_YOU: &[&str] = &[
+pub(crate) const DO_YOU: &[&str] = &[
     "करते हो",
     "करते हैं",
     "कर रहे हो",

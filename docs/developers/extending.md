@@ -48,6 +48,7 @@ fit. An Indian word for "do" may stand behind them, such as "scroll down कर�
 | Opening an app or a site | `command.rs` | `Meaning::Open`, `Meaning::Visit` |
 | Short words while something runs: stop, wait, again | `short.rs` | `Short` |
 | Questions about openctrl: which AI, think longer | `itself.rs` | `Itself` |
+| How it decides, from where, and with which key | `itself/deciding.rs`, `indian/deciding.rs` | `AboutDeciding` |
 
 ### Other words for a command that exists
 
@@ -333,6 +334,32 @@ are needed.
 
 Then update [../guide/choosing-your-ai.md](../guide/choosing-your-ai.md).
 
+## A decision model
+
+It picks one entry of a list and says how sure it is, and it writes nothing. The trait is `DecisionModel` in
+`openctrl-core/src/ai/decision.rs`, and `DecisionService` in `openctrl-drivers` is the one for OpenRouter, OpenAI and Google. To add
+a source:
+
+| File | What |
+|---|---|
+| `openctrl-core/src/decisions.rs` | The variant of `DecisionsFrom`, its name, its key, how sure it has to be, and its place in the order |
+| `openctrl-drivers/src/decisions/service.rs` | The name of the model, its price, and the form of a request and an answer |
+| `openctrl-drivers/src/decisions/question.rs` | The questions. They are the same for all, and the limits of certainty were measured with these words |
+| `openctrl-drivers/src/decisions/tests.rs` | The new source in the tests. They go through `DecisionsFrom::ALL` |
+
+- A new model needs a limit of its own. Take it from a test with made-up windows, never from another model.
+- A request is sent once. After a second it is too late, and after a stop it ends at once. `used` also counts answers that came too late.
+- What the service writes is never passed on. It could repeat what was sent.
+
+Try it once with a real key. The window in it is made up, and it prints what was picked, how sure that is, the time and the cost:
+
+```bash
+GEMINI_API_KEY=... cargo run -p openctrl-drivers --example decides -- gemini
+```
+
+*State: OpenRouter was tried with a real key in an earlier test, but without the wish for hosts that keep nothing. OpenAI and Google
+themselves were never tried with one.*
+
 ## An agent
 
 Two directions are easy to mix up:
@@ -429,6 +456,7 @@ people who speak them can correct them:
 | `indian/everyday/words.rs` | Sound, light, music, pages, tabs and windows. One row for each meaning, one line for each script |
 | `indian/sums.rs` | Asking for a sum. Hindi and Tamil so far |
 | `indian/itself.rs` | "From now on", and the question which AI it is |
+| `indian/deciding/words.rs` | How openctrl decides, from where, and "use the key I copied". One row for each meaning |
 | `indian/orders.rs` | What a request orders, for the safety rules when questions are off |
 | `indian/asks.rs`, `indian/hearing.rs` | Not to ask, and listening to what plays |
 | `indian/slides.rs` | Ordering a presentation or a change of its slides |

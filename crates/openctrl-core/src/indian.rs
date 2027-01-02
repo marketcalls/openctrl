@@ -5,6 +5,7 @@ pub(crate) mod album;
 mod answers;
 pub mod asks;
 pub(crate) mod choosing;
+pub(crate) mod deciding;
 pub(crate) mod everyday;
 pub(crate) mod film;
 pub mod hearing;

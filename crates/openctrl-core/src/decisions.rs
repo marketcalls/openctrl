@@ -164,14 +164,25 @@ pub fn decides_from(
     chosen: Option<DecisionsFrom>,
     keys: &[KeyOf],
 ) -> Option<DecisionsFrom> {
+    decides_from_without(deciding, chosen, keys, &[])
+}
+
+/// The same while some of them do not work, such as without credit. The next one takes their place, and after the last one the AI
+/// decides alone.
+pub fn decides_from_without(
+    deciding: Deciding,
+    chosen: Option<DecisionsFrom>,
+    keys: &[KeyOf],
+    not_working: &[DecisionsFrom],
+) -> Option<DecisionsFrom> {
     if deciding.group() == DecidingWith::AiOnly {
         return None;
     }
-    let has_key = |it: &DecisionsFrom| keys.contains(&it.key());
+    let works = |it: &DecisionsFrom| keys.contains(&it.key()) && !not_working.contains(it);
     match chosen {
         // Otherwise a company that they did not choose would get their order.
-        Some(chosen) => Some(chosen).filter(has_key),
-        None => BY_ITSELF.into_iter().find(has_key),
+        Some(chosen) => Some(chosen).filter(works),
+        None => BY_ITSELF.into_iter().find(works),
     }
 }
 
@@ -249,6 +260,25 @@ mod tests {
                 assert_eq!(decides_from(deciding, Some(chosen), &others), None);
             }
         }
+    }
+
+    /// A key without credit is still a key. Then the next one in the same order is asked, and never one that the person did not choose.
+    #[test]
+    fn the_next_one_takes_the_place_of_one_that_does_not_work() {
+        let keys = [KeyOf::Google, KeyOf::OpenRouter];
+        let from = |chosen, silent: &[DecisionsFrom]| {
+            decides_from_without(Deciding::DecisionsFirst, chosen, &keys, silent)
+        };
+        assert_eq!(from(None, &[]), Some(Gemini));
+        assert_eq!(from(None, &[Gemini]), Some(GeminiOverOpenRouter));
+        let silent = [Gemini, GeminiOverOpenRouter];
+        assert_eq!(from(None, &silent), Some(OpenAiOverOpenRouter));
+        assert_eq!(from(None, &DecisionsFrom::ALL), None, "the AI alone");
+        assert_eq!(from(Some(Gemini), &[Gemini]), None);
+        assert_eq!(
+            from(Some(JevOverOpenRouter), &silent),
+            Some(JevOverOpenRouter)
+        );
     }
 
     #[test]

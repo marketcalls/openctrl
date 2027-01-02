@@ -207,9 +207,8 @@ need no AI in any of them, and the standard needs nothing besides the AI.
 | | AI and decisions together | Both begin at the same moment. The first sure answer counts, the other one is dropped |
 | | Sort first | The decision model says who gets the order, and then that one does it |
 
-*State: the first two work. For the other three, the core does its part, tested with a pretend decision model. What is missing are the
-services with their keys, the page in the settings and the choice by voice. Until then no decision model is asked, and they work like
-"AI only".*
+*State: the first two work. The other three work with the five sources and their keys, tested with pretend ones. Nobody has tried
+them with a real key and a real app yet. What is missing is the page in the settings. Until then they are chosen by voice.*
 
 - **A decision model** writes nothing and plans nothing. It gets the order, what was done for it, and the names of the controls, all
   masked and without a picture. It says which one fits and how sure it is. What goes between it and the core is in
@@ -231,8 +230,14 @@ services with their keys, the page in the settings and the choice by voice. Unti
 - **"Done" from it counts** only if the AI took no part in the order, its last press changed something, and nothing speaks against the
   end, such as a page that nobody has seen. Otherwise the AI looks. An AI that goes on hears what was pressed.
 - **Nobody waits for it:** after one second without an answer, or if the key or the credit is gone, the AI does the order as always,
-  once, and the person hears of it once. A service that does not work is left alone for a minute, so that not every order waits for
-  it. With the AI alone, and while nobody orders anything, no decision model is asked.
+  once, and the person hears of it once. With the AI alone, and while nobody orders anything, no decision model is asked.
+- **A source that does not work rests:** an hour if its key is refused, has no credit or does not reach the model, and 5 minutes after
+  three troubles in a row. From the next order on, the next one with a key takes its place, unless the person chose the source. A
+  new key is tried at once. [Call]
+- **All of it can be set by voice,** and no AI hears it: the way, the source, what is on now, and a key. "Use the key I copied" takes it from
+  the clipboard, the only time that openctrl looks there. It goes to nobody but its own company, is kept only if it works, and is taken
+  off the clipboard. Whoever names a source while the AI decides alone gets "Decisions first" with it. [Call]
+- **What the decisions cost counts for the limit of the day.** Once that is reached, the AI decides alone. [Call]
 
 **The provider library is `rig-core`** (MIT license). It speaks to more than 20 providers from inside the app, so users do not have
 to run a separate gateway. It passes on a step while it is still being written, sends pictures, and supports prompt caching and
@@ -683,7 +688,7 @@ Rules live in `core` and judge the real control found on screen, never the model
 - Screen content goes only to the AI the user chose. If that is a router, also to the host it uses, which Settings names. If it
   is a coding agent, to that agent's company. No telemetry.
 - **Whoever chooses a way with decisions** also sends the order, what was done for it and the names of the controls to the source of the
-  decisions, masked as everything else, and never a picture. Over OpenRouter, the company behind it gets them, too. Not built yet.
+  decisions, masked as everything else, and never a picture. Over OpenRouter, the company behind it gets them, too.
 - **Everything that leaves the computer is masked first:** controls, window titles, text that was read or copied, the clipboard
   and every picture. Keys, tokens, ID and card numbers are found by pattern, in pictures with on-device OCR. **One exception:** a
   voice cannot be masked. It leaves the computer only for a person who chose a cloud service for speech, and Settings says so.

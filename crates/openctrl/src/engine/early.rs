@@ -3,6 +3,7 @@
 use super::{LocalEngine, Now, Opening, System, Task, lock, opened};
 use crate::draft::Draft;
 use crate::job::Job;
+use crate::services::about_ai;
 use openctrl_core::action::Action as Deed;
 use openctrl_core::early::{is_worth_a_try, opens_first};
 use openctrl_core::touch::Typed;
@@ -78,7 +79,8 @@ impl<S: System> LocalEngine<S> {
         let is_for_the_ai = rests
             && is_worth_a_try(words)
             && meant(&wish, &known.apps) == Meaning::Unknown
-            && !asks_for_the_browser(&wish, &known.apps);
+            && !asks_for_the_browser(&wish, &known.apps)
+            && about_ai(&wish, &self.system.used_ais()).is_none();
         if !is_for_the_ai || task.instead.is_some() || task.early.drafts >= MOST_DRAFTS {
             return;
         }

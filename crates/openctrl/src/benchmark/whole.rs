@@ -11,7 +11,6 @@
 use super::tests::{Folder, Quick};
 use super::{Event, engine, forget_tasks};
 use crate::ending::Problem;
-use crate::job::troubles::Troubles;
 use crate::job::{Service, Tools};
 use openctrl_bench::browse::Site;
 use openctrl_bench::openctrl::Openctrl;
@@ -21,6 +20,7 @@ use openctrl_bench::runner::{Fault, Heard, Kind, Limits, Run, Runner, Subject, V
 use openctrl_bench::task::Task;
 use openctrl_bench::tasks::TASKS;
 use openctrl_bench::world::World;
+use openctrl_core::AboutDeciding;
 use openctrl_core::action::Action;
 use openctrl_core::ai::{Ai, AiTrouble, DecisionModel, Reply, Request, Step, Thought, Usage};
 use openctrl_core::decisions::Deciding;
@@ -35,7 +35,7 @@ use openctrl_core::screen::{
     Window, WindowId,
 };
 use openctrl_core::taking::{NotTaken, Take, Taken};
-use openctrl_core::task::{Budget, Hands, Report};
+use openctrl_core::task::{Budget, Hands, Outcome, Report};
 use openctrl_ui::{Engine, Events, Films, Pictures, Show};
 use std::any::Any;
 use std::collections::VecDeque;
@@ -274,7 +274,6 @@ struct Inside {
     window: Mutex<Shown>,
     replies: Mutex<VecDeque<Vec<Step>>>,
     bill: Arc<Mutex<Usage>>,
-    troubles: Troubles,
 }
 
 #[derive(Clone)]
@@ -330,7 +329,6 @@ impl Stage {
             window: Mutex::new(window),
             replies: Mutex::new(replies.into()),
             bill: Arc::default(),
-            troubles: Troubles::default(),
         }))
     }
 
@@ -571,8 +569,12 @@ impl Tools for Stage {
         None
     }
 
-    fn troubles(&self) -> &Troubles {
-        &self.0.troubles
+    fn news_of_decisions(&self) -> Option<String> {
+        None
+    }
+
+    fn decide(&self, _: AboutDeciding, _: &Signal) -> Result<Outcome, Problem> {
+        Ok(Outcome::Done(String::new()))
     }
 
     fn think(&self, _: Option<Thought>) -> Result<String, Problem> {
