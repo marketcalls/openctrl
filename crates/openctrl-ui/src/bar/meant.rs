@@ -303,7 +303,7 @@ impl Bar {
 mod tests {
     use super::super::tests::*;
     use super::*;
-    use crate::voice::{Moment, Open};
+    use crate::voice::{Listening, Moment, Open};
     use gpui::{TestAppContext, VisualTestContext, size};
     use openctrl_core::{Progress, State, Step};
     use std::time::Duration;
@@ -354,6 +354,31 @@ mod tests {
         hear_over(&desk, "Please show it.", cx);
         assert_eq!(*desk.engine.pressed.borrow(), [Action::Show]);
         assert_eq!(*desk.engine.submitted.borrow(), ["plan it"], "no new order");
+    }
+
+    /// With the key they begin to speak before the window is there, and its end comes in the middle of their sentence.
+    #[gpui::test]
+    fn who_speaks_while_something_ends_is_heard(cx: &mut TestAppContext) {
+        for meanwhile in [
+            vec![Scene::Working(Progress::default()), ends(0)],
+            vec![Scene::Working(Progress::default())],
+            vec![],
+        ] {
+            let desk = at_work(cx);
+            desk.show(ends(6), cx);
+            let now = Listening {
+                words: "undo".into(),
+                ..Listening::default()
+            };
+            hear(&desk, [Moment::Starting], cx);
+            for scene in meanwhile {
+                desk.show(scene, cx);
+            }
+            hear(&desk, [Moment::Listening(now)], cx);
+            assert_eq!(desk.text(cx), "undo", "they see their words");
+            hear(&desk, [over("undo that")], cx);
+            assert_eq!(*desk.engine.submitted.borrow(), ["plan it", "undo that"]);
+        }
     }
 
     /// A long order would reach beyond the screen otherwise, and nobody could read its first steps.

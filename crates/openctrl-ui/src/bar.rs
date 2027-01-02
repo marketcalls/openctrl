@@ -369,10 +369,11 @@ impl Bar {
             To::Question if !matches!(self.scene, Some(Scene::Question { write: true, .. })) => {
                 return self.question_hears(moment, window, cx);
             }
-            // What was done before is over. With a key, opening the bar does this.
-            To::Bar if self.open.is_some() && is_first => self.put_away(cx),
-            To::Bar if self.open.is_some() => self.scene = None,
-            To::Bar | To::Question => {}
+            // What was done before is over. With a key, opening the bar does this, unless something still works.
+            To::Bar if is_first => self.put_away(cx),
+            // It ended while they speak. Their words would be lost behind it.
+            To::Bar => self.scene = None,
+            To::Question => {}
         }
         if to == To::Bar {
             self.tells_so_far(is_first, &moment, cx);
@@ -1492,7 +1493,7 @@ pub mod tests {
             cx.run_until_parked();
         }
 
-        fn text(&self, cx: &mut TestAppContext) -> String {
+        pub fn text(&self, cx: &mut TestAppContext) -> String {
             let read = |bar: &mut Bar, _: &mut Window, cx: &mut Context<Bar>| {
                 bar.input.read(cx).text().to_string()
             };

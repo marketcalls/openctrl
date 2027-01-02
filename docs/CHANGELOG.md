@@ -76,6 +76,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **"Show it" at the end of an order.** Nothing waits for you in YOLO mode, so you can work elsewhere meanwhile. At the end, the bar
   says what was done and in how many steps. "Show it", said or clicked, brings back the window in which the order ended, also after
   a coding agent. "Show steps" opens the list. Both are understood in Hindi and Tamil, too.
+- **Words are not lost any more when something ends while you speak.** If you held the key to speak and the end of something before
+  came in the middle of your sentence, the bar showed that end and forgot what you had said.
 - **You change the mode by voice:** "YOLO mode", "safe mode", "stop asking me", "ask me before you send anything", and "which mode is
   on?". Also in the languages of India, and while a task runs or a coding agent works. Only you can do that, never an AI, an agent,
   a page or a file. [All sentences](reference/commands.md#yolo-mode-and-safe-mode)
