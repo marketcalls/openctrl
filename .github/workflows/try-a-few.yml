@@ -65,13 +65,10 @@ jobs:
       - name: What lies over the window
         if: "!cancelled()"
         run: |
-          for n in 1 2 3 4 5 6 7 8; do echo "start $n"
-            cargo test --locked -p openctrl-desktop -p openctrl-slides --lib --no-fail-fast -- what_lies_over_the_window windows::clipboard:: --include-ignored --test-threads 1 --show-output || true
+          for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do echo "round $n"
+            cargo test --locked -p openctrl-desktop -p openctrl-slides --lib --no-fail-fast -- windows::on_screen::hands:: windows::stop:: windows::clipboard:: \
+              --include-ignored --test-threads 1 --show-output || true
           done
-      - name: What a page does
-        if: "!cancelled()"
-        run: |
-          cargo test --locked -p openctrl-desktop -p openctrl-slides --lib --no-fail-fast -- what_a_page_does --include-ignored --test-threads 1 --show-output || true
       - &clean
         name: Keep only what the next run can use
         if: "!cancelled() && steps.earlier.outputs.cache-hit != 'true'"

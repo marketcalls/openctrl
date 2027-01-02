@@ -239,6 +239,8 @@ fn nothing_is_clicked_while_the_person_holds_a_button_of_the_mouse() {
 #[test]
 #[ignore = "needs a screen"]
 fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
+    let first = system::foreground().map(said);
+    println!("TRY first {first:?} pointer {:?}", pointer());
     let mut bench = Bench::new();
     let window = system::number(bench.handle);
     let area = system::seen(bench.handle).unwrap();
@@ -248,11 +250,7 @@ fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
     );
     // Whatever lies beside it, it is another window.
     let outside = (area.left - 40, inside.1);
-    // A window counts as the one in front a moment before it lies over the others.
-    let end = Instant::now() + LONG;
-    while !reached(inside).windows.contains(&window) && Instant::now() < end {
-        thread::sleep(Duration::from_millis(5));
-    }
+    place_of(bench.handle, inside, &first);
     assert!(reached(inside).windows.contains(&window));
     assert!(!reached(outside).windows.contains(&window));
     let now = Instant::now();
@@ -296,83 +294,78 @@ fn said(window: HWND) -> String {
     )
 }
 
-/// Only for trying.
-#[test]
-#[ignore = "needs a screen"]
-fn what_lies_over_the_window() {
+fn place_of(window: HWND, inside: (i32, i32), first: &Option<String>) {
     use windows::Win32::UI::WindowsAndMessaging::{
         BringWindowToTop, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
         SetWindowPos,
     };
-    for round in 0..4 {
-        let first = system::foreground().map(said);
-        let bench = Bench::new();
-        let began = Instant::now();
-        let window = bench.handle;
-        let area = system::seen(window).unwrap();
-        let inside = (
-            i32::midpoint(area.left, area.right),
-            i32::midpoint(area.top, area.bottom),
+    let began = Instant::now();
+    let mut last = (None, None);
+    let mut is_there = false;
+    let order = |when: &str| {
+        println!(
+            "TRY order {when}, {:?}, at the place: {:?}",
+            began.elapsed(),
+            system::at(inside).map(said)
         );
-        let mut last = (None, None);
-        let mut is_there = false;
-        while began.elapsed() < LONG {
-            let now = (system::at(inside), system::foreground());
-            if now != last {
-                println!(
-                    "TRY round {round} {:?}: at {:?}; front {:?}",
-                    began.elapsed(),
-                    now.0.map(system::number),
-                    now.1.map(system::number)
-                );
-                last = now;
+        println!(
+            "TRY    in front {:?}, pointer {:?}",
+            system::foreground().map(system::number),
+            pointer()
+        );
+        let visible = system::windows()
+            .into_iter()
+            .filter(|it| system::is_visible(*it));
+        for it in visible.take(14) {
+            println!("TRY    {}", said(it));
+            if it == window {
+                break;
             }
-            is_there = now.0 == Some(window);
-            thread::sleep(Duration::from_millis(2));
         }
-        if is_there {
-            continue;
-        }
-        println!("TRY COVERED round {round}, before it in front: {first:?}");
-        let order = |when: &str| {
+    };
+    while began.elapsed() < LONG {
+        let now = (system::at(inside), system::foreground());
+        if now != last {
             println!(
-                "TRY order {when}, at the place: {:?}",
-                system::at(inside).map(said)
+                "TRY {:?}: at {:?}; front {:?}",
+                began.elapsed(),
+                now.0.map(system::number),
+                now.1.map(system::number)
             );
-            for it in system::windows()
-                .into_iter()
-                .filter(|it| system::is_visible(*it))
-                .take(12)
-            {
-                println!("TRY    {}", said(it));
-                if it == window {
-                    break;
-                }
+            if last == (None, None) && now.0 != Some(window) {
+                println!("TRY COVERED, before it in front: {first:?}");
+                order("at once");
             }
-        };
-        order("as it is");
-        let none = windows::Win32::UI::WindowsAndMessaging::SET_WINDOW_POS_FLAGS(0);
-        let _ = none;
-        println!("TRY foreground again: {:?}", unsafe {
-            SetForegroundWindow(window)
-        });
-        thread::sleep(Duration::from_millis(300));
-        order("after foreground");
-        println!("TRY to the top: {:?}", unsafe { BringWindowToTop(window) });
-        thread::sleep(Duration::from_millis(300));
-        order("after to the top");
-        println!("TRY position: {:?}", unsafe {
-            SetWindowPos(
-                window,
-                Some(HWND_TOP),
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-            )
-        });
-        thread::sleep(Duration::from_millis(300));
-        order("after position");
+            last = now;
+        }
+        is_there = now.0 == Some(window);
+        thread::sleep(Duration::from_millis(2));
     }
+    if is_there {
+        return;
+    }
+    order("after 2 seconds");
+    println!("TRY foreground again: {:?}", unsafe {
+        SetForegroundWindow(window)
+    });
+    thread::sleep(Duration::from_millis(300));
+    order("after foreground");
+    println!("TRY to the top: {:?}", unsafe { BringWindowToTop(window) });
+    thread::sleep(Duration::from_millis(300));
+    order("after to the top");
+    println!("TRY position: {:?}", unsafe {
+        SetWindowPos(
+            window,
+            Some(HWND_TOP),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+    });
+    thread::sleep(Duration::from_millis(300));
+    order("after position");
+    thread::sleep(Duration::from_secs(5));
+    order("5 seconds later");
 }
