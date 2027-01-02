@@ -188,25 +188,28 @@ mod tests {
         is_bold: false,
     };
 
-    /// A font without the joined picture shows its parts beside each other, and that is wider.
+    /// A font without the joined picture shows its parts beside each other, and that is wider. Each part is measured by itself, because
+    /// signs are not all of one width: in Windows 10 a man is narrower than a woman, and everywhere a digit is narrower than both.
     #[test]
     fn joined_signs_are_as_wide_as_their_parts() {
         for letters in [Letters::none(), Letters::new()] {
             let measure = Measure::new(&letters);
-            let width = |text| measure.width(text, TEXT, 10.0);
-            let one = width("\u{1f469}");
-            assert!(one > 0.0);
-            for (joined, many) in [
-                (
-                    "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}",
-                    4.0,
-                ),
-                ("\u{1f44d}\u{1f3fd}", 2.0),
-                ("\u{1f1ee}\u{1f1f3}", 2.0),
-                ("1\u{fe0f}\u{20e3}", 1.5),
+            let drawn = |text: &str| measure.shaped(text.into(), TEXT).lines(10.0, None).longest;
+            let of_a_family = ["\u{1f468}", "\u{1f469}", "\u{1f467}", "\u{1f466}"];
+            for (joined, parts) in [
+                (of_a_family.join("\u{200d}").as_str(), &of_a_family[..]),
+                ("\u{1f44d}\u{1f3fd}", &["\u{1f44d}", "\u{1f3fd}"]),
+                ("\u{1f1ee}\u{1f1f3}", &["\u{1f1ee}", "\u{1f1f3}"]),
+                ("1\u{fe0f}\u{20e3}", &["1", "\u{20e3}"]),
             ] {
-                let found = width(joined);
-                assert!(found >= many * one * 0.99, "{joined}: {found} and {one}");
+                let measured = measure.width(joined, TEXT, 10.0);
+                let apart: f32 = parts.iter().map(|part| drawn(part)).sum();
+                let needed = apart.max(drawn(joined));
+                assert!(needed > 0.0);
+                assert!(
+                    measured >= needed * 0.99,
+                    "{joined}: {measured} and {needed}"
+                );
             }
         }
         assert_eq!(
