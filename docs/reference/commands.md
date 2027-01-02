@@ -1221,6 +1221,7 @@ Yes:
 | Bengali, Assamese | হ্যাঁ, ঠিক আছে |
 | Gujarati | હા, હો |
 | Punjabi | ਹਾਂ, ਠੀਕ ਹੈ |
+| Odia | ହଁ |
 | Urdu | ہاں, ٹھیک ہے |
 | Latin letters | haan, ji haan, theek hai, thik hai, accha, achha, aama, aamaam, sari, seri, avunu, sare, haudu |
 
@@ -1228,16 +1229,17 @@ No:
 
 | Letters | Words |
 |---|---|
-| Devanagari (Hindi, Marathi, Nepali) | नहीं, नही, नाही, जी नहीं |
+| Devanagari (Hindi, Marathi, Nepali) | नहीं, नही, नाही, जी नहीं, नको, नका |
 | Tamil | இல்லை, இல்ல |
-| Telugu | లేదు, కాదు |
+| Telugu | లేదు, కాదు, వద్దు, వద్దండి |
 | Kannada | ಇಲ್ಲ, ಬೇಡ |
-| Malayalam | ഇല്ല, അല്ല |
+| Malayalam | ഇല്ല, അല്ല, വേണ്ട |
 | Bengali, Assamese | না |
-| Gujarati | ના |
+| Gujarati | ના, નહીં, નહિ |
 | Punjabi | ਨਹੀਂ |
+| Odia | ନା, ନାହିଁ |
 | Urdu | نہیں |
-| Latin letters | nahi, nahin, ji nahi, ji nahin, illai, illa, ledu, kaadu |
+| Latin letters | nahi, nahin, ji nahi, ji nahin, illai, illa, ledu, kaadu, vaddu, vaddhu, beda, venda, nako |
 
 Thanks:
 
