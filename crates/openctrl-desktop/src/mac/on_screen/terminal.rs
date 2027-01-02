@@ -12,6 +12,7 @@ const SHELL: &str = "#!/bin/zsh -f\nexport PS1='%% '; cd /; clear; exec /bin/zsh
 struct Shell {
     mac: Mac,
     pid: u32,
+    folder: PathBuf,
 }
 
 fn all() -> Vec<u32> {
@@ -42,7 +43,7 @@ impl Shell {
         };
         let mut mac = Mac::new(&folder.join("switched"));
         mac.only = Some(pid);
-        let mut shell = Shell { mac, pid };
+        let mut shell = Shell { mac, pid, folder };
         shell.until(|text| text.trim_end().ends_with('%'));
         shell
     }
@@ -89,6 +90,7 @@ impl Drop for Shell {
         let _ = Command::new("kill")
             .args(["-9", &self.pid.to_string()])
             .status();
+        let _ = fs::remove_dir_all(&self.folder);
     }
 }
 
