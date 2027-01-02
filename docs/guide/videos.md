@@ -44,7 +44,8 @@ camera, and nothing of it on Windows. Begin with a short video and look at it be
 ## While it records
 
 A sign stands on the screen as long as it records: the length, how loud it is, what is recorded, and Pause and Stop. First it counts
-down. Drag it wherever you like. It is never in the video. If openctrl cannot show it, it does not record.
+down. Say "move the sign to the left" or "the sign is in the way", or drag it wherever you like. It is never in the video. If openctrl
+cannot show it, it does not record.
 
 | You say | What happens |
 |---|---|

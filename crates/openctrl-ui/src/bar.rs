@@ -83,6 +83,8 @@ pub enum BarEvent {
     Move(Vec<Edge>),
     /// To another display.
     Over(Over),
+    /// To where it does not cover what they want to see.
+    MoveAway,
     /// To where it was before that.
     MoveBack,
     /// What is shown got higher or lower.
@@ -692,6 +694,7 @@ impl Bar {
         self.leaves = false;
         let wish = self.after_recording(wish, cx);
         if self.says_what_is_shown(&wish, cx)
+            || self.arranges_openctrl(&wish, cx)
             || self.is_for_studio(&wish, cx)
             || self.is_about_openctrl(&wish, cx)
         {

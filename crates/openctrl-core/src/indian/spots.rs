@@ -75,6 +75,21 @@ const AROUND: &[&str] = &[
     "moolaiyil",
 ];
 
+/// One word for a side, also in English.
+pub(super) fn side(word: &str) -> Option<&'static str> {
+    let all = [
+        ("top", TOP, &["top", "up", "टॉप", "டாப்"][..]),
+        ("bottom", BOTTOM, &["bottom", "down", "बॉटम"]),
+        ("left", LEFT, &["left", "लेफ्ट", "लेफ़्ट", "லெஃப்ட்", "லெப்ட்"]),
+        ("right", RIGHT, &["right", "राइट", "ரைட்"]),
+        ("middle", MIDDLE, &["middle", "मिडिल", "மிடில்"]),
+    ];
+    let found = all
+        .iter()
+        .find(|(_, own, english)| is(own, word) || is(english, word));
+    found.map(|(side, ..)| *side)
+}
+
 /// What an English sentence says for it, and how many of the words say it. They stand at the beginning.
 pub(crate) fn spot(words: &[&str]) -> Option<(&'static str, usize)> {
     let lists = [TOP, BOTTOM, LEFT, RIGHT, MIDDLE];

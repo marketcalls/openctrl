@@ -272,6 +272,8 @@ call, so hold the key while you say this.
 | "close this window" | Closes the settings, if they are in front |
 | "move the bar to the top", "put the bar in the middle" | Another place for the bar |
 | "move the bar to the other screen" | The next display |
+| "you are in the way", "move out of the way" | The bar goes to the top or the bottom, and the sign of a recording, too |
+| "बार को ऊपर ले जाओ", "பாரை கீழே நகர்த்து" | The same in Hindi and Tamil |
 | "use Claude Code", "use Codex", "switch your AI to OpenRouter" | Another AI from now on: "I think with Codex now" |
 | "set the effort to high", "medium effort", "set the effort to automatic" | How long the AI thinks |
 | "which AI are you using?" | Its name, the model and the effort |

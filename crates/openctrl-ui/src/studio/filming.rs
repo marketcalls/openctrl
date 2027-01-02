@@ -39,6 +39,7 @@ pub use sign::Sign;
 
 use super::{Became, Part, RunningFilm, Studio, Unfinished};
 use crate::on_its_way::OnItsWay;
+use crate::own::SignGoes;
 use futures::StreamExt;
 use gpui::Context;
 use openctrl_core::Wish;
@@ -60,6 +61,8 @@ pub(super) struct Filming {
     /// What they want with the one that is ending, said together with that.
     then: Option<(Wish, OnItsWay)>,
     system: standing::System,
+    /// Where the person wants the sign, until it goes there.
+    sign_goes: Option<SignGoes>,
 }
 
 #[cfg(feature = "test-support")]
@@ -117,6 +120,15 @@ impl Studio {
     /// Whether one runs, also in its countdown and while its files are completed.
     pub fn is_recording(&self) -> bool {
         self.filming.film.is_some()
+    }
+
+    /// Nothing happens without one.
+    pub fn sends_sign(&mut self, goes: SignGoes) -> bool {
+        let is_there = self.is_recording();
+        if is_there {
+            self.filming.sign_goes = Some(goes);
+        }
+        is_there
     }
 
     /// What they say is for the video then, as the ears know it, too.

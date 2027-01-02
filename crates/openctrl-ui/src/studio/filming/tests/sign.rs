@@ -314,6 +314,40 @@ fn what_the_person_has_to_know_stands_below_it(cx: &mut TestAppContext) {
     assert_eq!(read(window, Sign::size), large.size, "so its window grows");
 }
 
+/// It covers what they show, and nobody has to take the mouse for that. At the lower half of the screen, it grows to the top.
+#[gpui::test]
+fn it_goes_where_they_say(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    desk.hears("move the sign to the top", cx);
+    assert_eq!(
+        desk.engine.submitted.take(),
+        ["move the sign to the top"],
+        "there is none"
+    );
+    records(&desk, usual(), cx);
+    for (words, is_low) in [
+        ("move the sign to the top", false),
+        ("put the sign at the bottom", true),
+        ("undo that", false),
+        ("you are in the way", true),
+        ("साइन को ऊपर ले जाओ", false),
+        ("சைனை கீழே நகர்த்து", true),
+        ("move the sign out of the way", false),
+        ("move the sign back", true),
+    ] {
+        desk.hears(words, cx);
+        looks_again(cx);
+        assert_eq!(read(cx, |sign| sign.grows_up), is_low, "{words}");
+        assert!(desk.engine.submitted.take().is_empty(), "{words}");
+    }
+    // Beside a task as well.
+    desk.works(cx);
+    desk.hears("move the sign to the top", cx);
+    looks_again(cx);
+    assert!(!read(cx, |sign| sign.grows_up));
+    assert!(desk.engine.added.take().is_empty());
+}
+
 /// Somebody plugs in another screen, or takes one away. The recording goes on.
 #[gpui::test]
 fn it_goes_on_with_other_displays(cx: &mut TestAppContext) {

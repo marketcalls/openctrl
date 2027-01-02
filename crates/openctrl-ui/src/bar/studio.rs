@@ -4,6 +4,7 @@
 use super::meant::is_still_meant;
 use super::{Bar, BarEvent, To};
 use crate::overlay::stays;
+use crate::own::SignGoes;
 use crate::scene_view::Pressed;
 use crate::studio::{Beside, SAY_AGAIN, Shows, Studio};
 use crate::voice::{Aside, Open};
@@ -108,6 +109,9 @@ impl Bar {
 
     /// Whether the task that runs has nothing to do with these words, and goes on: a window did that, or it is about openctrl.
     pub(super) fn is_beside_task(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
+        if self.arranges_openctrl(wish, cx) {
+            return true;
+        }
         let studio = self.studio.clone();
         let is_for_window =
             studio.is_some_and(|it| it.update(cx, |it, cx| it.hear_beside_task(wish, cx)));
@@ -115,6 +119,12 @@ impl Bar {
             self.own = None;
         }
         is_for_window || self.is_about_openctrl(wish, cx)
+    }
+
+    /// Whether there is a sign that could go anywhere.
+    pub(super) fn sends_sign(&self, goes: SignGoes, cx: &mut Context<Self>) -> bool {
+        let studio = self.studio.clone();
+        studio.is_some_and(|it| it.update(cx, |it, _| it.sends_sign(goes)))
     }
 
     /// The same for a task that asks something. Then only the recording is asked, because everything else may be the answer.

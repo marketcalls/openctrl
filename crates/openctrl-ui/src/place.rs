@@ -133,6 +133,13 @@ pub fn sent(displays: &[Display], corner: Point<Pixels>, edges: &[Edge]) -> (Poi
     (to, moved(displays, to))
 }
 
+/// Where it does not cover what is under it: at the top or at the bottom, whichever is further away.
+pub fn away(displays: &[Display], corner: Point<Pixels>) -> Edge {
+    let is_low = display_of(displays, corner)
+        .is_some_and(|it| corner.y > it.area.center().y - SMALLEST.height * it.scale / 2.0);
+    if is_low { Edge::Top } else { Edge::Bottom }
+}
+
 /// Which of several displays the bar goes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Over {
@@ -742,6 +749,18 @@ mod tests {
                 assert_eq!(fit(&displays, corner, card).size, card, "{scale}, by voice");
             }
         }
+    }
+
+    #[test]
+    fn out_of_the_way_is_the_edge_further_away() {
+        let displays = displays();
+        let first = open_at(&displays, at(10.0, 40.0), None);
+        assert_eq!(away(&displays, first), Edge::Bottom);
+        let low = sent(&displays, first, &[Edge::Bottom]).0;
+        assert_eq!(away(&displays, low), Edge::Top);
+        let high = sent(&displays, low, &[Edge::Top]).0;
+        assert_eq!(away(&displays, high), Edge::Bottom);
+        assert_eq!(away(&[], first), Edge::Bottom);
     }
 
     #[test]

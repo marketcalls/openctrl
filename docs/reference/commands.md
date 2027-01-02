@@ -560,9 +560,10 @@ without. So is "pause" for the music that plays. Whoever names the recording mea
 
 Right after the end, "it", "this", "the video" and "the recording" are the one that was just kept: "cut it", "copy the video",
 "delete it", "send it to Mara", "put it on slide 2", "insert the recording into the presentation", "वीडियो को स्लाइड 2 पर लगाओ",
-"play it", "cut off the first second", "उसे मिटा दो", "அதை திற". Everything from the next part counts, and what the [library](#pictures) does with a video. Not "play" or "louder" alone. "Hide" counts for what strangers may not read, such
-as "hide the address", "blur my name" and "पता छुपाओ", and for everything with a time. In one sentence with the end, it counts for
-anything: "stop recording and hide the sidebar".
+"play it", "cut off the first second", "उसे मिटा दो", "அதை திற". Everything from the next part counts, and what the
+[library](#pictures) does with a video. Not "play" or "louder" alone. "Hide" counts for what strangers may not read, such as "hide the
+address", "blur my name" and "पता छुपाओ", and for everything with a time. In one sentence with the end, it counts for anything: "stop
+recording and hide the sidebar".
 
 ### To cut a video
 
@@ -1120,7 +1121,19 @@ with music and in a call.
 | `move \| put bar [to \| at \| on \| ...] top \| up \| upper \| bottom \| down \| lower \| left \| right`, also two of them for a corner | Moves the bar to that edge or corner of the display |
 | `move \| put bar back \| to middle \| center \| centre` | Back to its first place |
 | `move \| put \| send \| bring bar [over] to \| on other \| next \| second \| another \| left \| right screen \| display \| monitor`, also "the screen on the left" | To another display |
-| `undo that` within 5 minutes | Takes it back |
+| `move openctrl \| yourself \| bar`, `move \| get out of the way`, `you are in the way`, `the bar is in the way` | To the top or the bottom, whichever is further away |
+| `undo that` within 5 minutes | Takes it back. If a window of openctrl is in front, "undo" is about that one |
+
+While it records, `move \| put the [recording] sign` with the same places, and `the sign is in the way`, move the sign of the recording.
+"You are in the way" moves both. All of this also counts with a picture or a video open, and beside a task. In Hindi and Tamil:
+
+| Meaning | Hindi | Tamil |
+|---|---|---|
+| To an edge, or to the other screen | "बार को ऊपर ले जाओ", "बार को बाईं तरफ करो", "बार को दूसरी स्क्रीन पर ले जाओ" | "பாரை மேலே நகர்த்து", "பாரை இடது பக்கம் வை", "பாரை அடுத்த ஸ்கிரீனுக்கு நகர்த்து" |
+| Back to its first place | "बार को बीच में रखो", "बार को वापस ले जाओ" | "பாரை நடுவுல வை", "பாரை திரும்ப கொண்டு போ" |
+| Out of the way | "रास्ते से हटो", "तुम रास्ते में हो" | "வழியை விடு", "நீ மறைக்கிற", "தள்ளி போ" |
+| The sign of a recording | "साइन को बाएँ ले जाओ" | "சைனை இடது பக்கம் நகர்த்து" |
+| The settings of openctrl | "अपनी सेटिंग्स खोलो", "openctrl की सेटिंग्स खोलो" | "உன் செட்டிங்ஸ் திற" |
 
 "Move the bar up and down" is no such command. With one display: "I see only one screen" / "Say “move the bar down” if it is in
 the way here."
@@ -1565,7 +1578,7 @@ A translated sentence is never typed as a text. Half a sentence is never carried
 | `crates/openctrl-core/src/folder.rs` | Your folders |
 | `crates/openctrl-core/src/local.rs` | Sound, brightness, music, colors, screenshots, windows, scrolling, the suggested commands |
 | `crates/openctrl-core/src/touch.rs`, `touch/` | Clicks, numbers, grid, menus, keys, typing, changing words, signs |
-| `crates/openctrl-core/src/short.rs` | Short words |
+| `crates/openctrl-core/src/short.rs`, `short/work.rs` | Short words, and "stop the agent" |
 | `crates/openctrl-core/src/answer.rs` | Answers to a question |
 | `crates/openctrl-core/src/itself.rs` | Which AI, and the effort |
 | `crates/openctrl-core/src/taking/read.rs`, `taking/choose/said.rs` | "Take a picture", and the words on the darker screen |

@@ -125,8 +125,9 @@ impl Studio {
     /// below a dark window. Everything else was perhaps only heard wrong, and no AI begins to work because of that: then `why`
     /// says what they can do.
     fn area_is_not_meant(&mut self, wish: &Wish, why: String, cx: &mut Context<Self>) -> bool {
-        match about_openctrl(wish) {
-            Some(Own::Move(_) | Own::Over(_)) => return false, // the bar, and it lies above the dark window
+        match own::of(wish) {
+            // The bar, and it lies above the dark window
+            Some(Own::Move(_) | Own::Over(_) | Own::Away | Own::Sign(_)) => return false,
             Some(Own::Close | Own::Minimize) => {
                 self.area_leaves(cx);
                 return true;
@@ -158,11 +159,4 @@ fn ends_it(text: &str) -> bool {
 /// As it was said, and in English.
 fn texts(wish: &Wish) -> impl Iterator<Item = &str> {
     std::iter::once(wish.words.as_str()).chain(wish.english.as_deref())
-}
-
-fn about_openctrl(wish: &Wish) -> Option<Own> {
-    let words = wish.in_english().to_lowercase();
-    let words = words.split(|c: char| !c.is_alphanumeric());
-    let words = words.filter(|word| !["", "please", "the"].contains(word));
-    own::read(&words.map(String::from).collect::<Vec<_>>())
 }

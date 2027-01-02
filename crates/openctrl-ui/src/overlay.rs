@@ -552,6 +552,13 @@ impl Overlay {
                 });
             }
             BarEvent::Studio(what) => self.opens_in_studio(what.clone(), cx),
+            BarEvent::MoveAway => self.place_after(
+                |this, displays, cx| {
+                    let away = place::away(displays, this.corner);
+                    this.send_to(&[away], displays, panel::pointer(), cx);
+                },
+                cx,
+            ),
             BarEvent::MoveBack => self.place_after(|this, _, cx| this.send_back(cx), cx),
             BarEvent::Listen(true) => {
                 self.numbers

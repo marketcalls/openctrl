@@ -1,6 +1,10 @@
 //! What is said, what the picture looks like then, and what the person hears.
 
 use super::*;
+use crate::bar::BarEvent;
+use crate::place::Edge;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 /// The story that the whole version is for.
 #[gpui::test]
@@ -486,4 +490,33 @@ fn a_mistake_is_told_in_words(cx: &mut TestAppContext) {
     let says = story.hears("undo", cx);
     assert!(!says.is_empty());
     assert_eq!(story.read(cx, |photo| photo.seen().tool), Tool::Move);
+}
+
+/// The AI of the picture would look for a bar in it.
+#[gpui::test]
+fn the_bar_moves_while_a_picture_is_open(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.engine().submitted.take();
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let bar = story.desk.bar(cx).entity(cx).unwrap();
+    let _heard = cx.update(|cx| {
+        let told = told.clone();
+        cx.subscribe(&bar, move |_, event, _| {
+            told.borrow_mut().push(event.clone());
+        })
+    });
+    for (words, event) in [
+        ("move the bar to the top", BarEvent::Move(vec![Edge::Top])),
+        ("put the bar in the middle", BarEvent::Move(vec![])),
+        ("बार को नीचे ले जाओ", BarEvent::Move(vec![Edge::Bottom])),
+        ("பாரை மேலே நகர்த்து", BarEvent::Move(vec![Edge::Top])),
+        ("you are in the way", BarEvent::MoveAway),
+        ("open your settings", BarEvent::WantsSettings(None)),
+    ] {
+        story.desk.hears(words, cx);
+        assert!(told.take().contains(&event), "{words}");
+    }
+    assert!(story.engine().orders.borrow().is_empty());
+    assert!(story.engine().submitted.borrow().is_empty());
+    assert!(story.marks(cx).is_empty());
 }
