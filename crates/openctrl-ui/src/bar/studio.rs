@@ -13,7 +13,7 @@ use gpui::{App, Context, Entity, Window};
 use openctrl_core::film::During;
 use openctrl_core::slides::surely_goes_back;
 use openctrl_core::touch::takes_back;
-use openctrl_core::{AboutDeciding, Action, ForStudio, Scene, Wish, about_deciding};
+use openctrl_core::{Action, ForStudio, Scene, Wish, chosen};
 use std::time::{Instant, SystemTime};
 
 impl Bar {
@@ -39,7 +39,7 @@ impl Bar {
         }
         let did = match scene {
             Scene::Done { undo: Some(_), .. } => Did::Work,
-            Scene::Answer { .. } if self.chooses_way => Did::Choice,
+            Scene::Answer { .. } if self.chooses => Did::Choice,
             _ => return,
         };
         if self.for_studio.is_none()
@@ -136,7 +136,7 @@ impl Bar {
         }
         let is_answered = self.engine.answers_between(wish);
         if is_answered
-            && about_deciding(wish).is_some_and(AboutDeciding::is_a_choice)
+            && chosen(wish).is_some()
             && let Some(studio) = self.studio.clone()
         {
             studio.update(cx, |studio, cx| studio.engine_did(Did::Choice, cx));

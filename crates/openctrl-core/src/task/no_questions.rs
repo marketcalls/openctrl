@@ -1,4 +1,5 @@
-//! What is different for a person who wants no questions.
+//! What a person is not asked, and what happens instead. In YOLO mode that is everything, and in safe mode all that neither sends,
+//! pays nor deletes something and lets nobody in.
 
 use super::run::Run;
 use super::step::Fate;
@@ -12,8 +13,6 @@ pub(super) const WANTED: &str = "The person wants no questions that you can deci
     permission, whether you understood them, or whether, where, how and in which style you are to do it, and do not offer it \
     either. Carry out what they most likely meant. Do not do what they did not ask for, do not look for a way around a rule, and \
     say at the end what was left out.";
-pub(super) const SAY_WHAT_CAME_OF_IT: &str =
-    "and if it does not show it, do not do it again, and say so at the end.";
 /// In both modes, after a question about a presentation that is still to be made.
 pub(super) const NOT_ABOUT_SLIDES: &str = "This was not shown. The person ordered slides, and nobody is asked about them: you decide how many, the \
     look, the order and what stands on each. Go on now with make_slides or change_slides, and do not write an outline instead. Write \
@@ -88,8 +87,10 @@ pub(super) const FOR_AN_AGENT: Hints = Hints {
 impl Run<'_, '_> {
     /// Nothing if the person has to be asked.
     pub(super) fn unasked(&self, question: &Question) -> Option<Unasked> {
-        let wants_none = self.worker.person.wants_no_questions();
-        wants_none.then(|| question.unasked(&self.memory.told))
+        let asks = !self.worker.person.wants_no_questions();
+        let told = &self.memory.told;
+        let has_agreed = || self.memory.answers.have_agreed(question, told);
+        (question.settled(asks, told)).or_else(|| has_agreed().then_some(Unasked::Goes))
     }
 
     /// Why a step that nobody is asked about is not done: it was not ordered, or it would be a second time. Nothing if it goes.
@@ -370,9 +371,9 @@ mod played {
         assert_eq!(report.outcome, Outcome::Done("On.".into()));
     }
 
-    /// The AI is told twice that a yes will not come: before the task, and nowhere the opposite.
+    /// The AI hears before the task who asks, and nowhere the opposite. It never asks for a yes itself.
     #[test]
-    fn the_ai_knows_from_the_first_reply_on_that_nobody_is_asked() {
+    fn the_ai_knows_the_mode_from_the_first_reply_on() {
         let rules = |wants_none: bool| {
             let mut stage = stage(page(), [says([press("Light")]), says([done("On.")])]);
             stage.person.wants_no_questions = wants_none;
@@ -380,12 +381,11 @@ mod played {
             stage.told_ai(0)
         };
         let (asks, never) = (rules(false), rules(true));
-        for only_asks in [
-            "asks the person by itself",
-            "ask the person if it does not show it",
-        ] {
-            contains(&asks, only_asks);
-            assert!(!never.contains(only_asks), "{never}");
+        contains(&asks, "asks the person by itself");
+        assert!(!never.contains("asks the person by itself"), "{never}");
+        for rules in [&asks, &never] {
+            contains(rules, "do not ask for permission");
+            contains(rules, "if it does not show it, do not do it again");
         }
         let place = never.find("wants no questions").unwrap();
         assert!(place < never.find("switch on the light").unwrap());
@@ -463,7 +463,7 @@ mod played {
     #[test]
     fn the_person_hears_it_if_the_ai_insists() {
         let insists = || says([press("Delete")]);
-        let mut stage = wants_none([insists(), insists()]);
+        let mut stage = wants_none([insists(), insists(), insists()]);
         let report = stage.play("read it to me");
         let Outcome::Stuck(Trouble::Failed(why)) = report.outcome else {
             panic!("{report:?}");
@@ -493,16 +493,6 @@ mod played {
         stage.person.answers = ["The first".into()].into();
         stage.play("switch on the light");
         assert_eq!(stage.person.questions, ["Which light?"]);
-    }
-
-    /// "Keep going?" is a question as well. What a task may cost still ends it.
-    #[test]
-    fn a_long_task_goes_on_by_itself() {
-        let mut stage = wants_none([]);
-        stage.ai.otherwise = Some(Box::new(|_| says([press("Light")])));
-        let report = stage.play("light");
-        assert_eq!(report.outcome, Outcome::TooLong);
-        assert_eq!(report.turns, 120);
     }
 
     /// Nobody can say whether it worked, so nobody may do it a second time by themselves.

@@ -5,7 +5,7 @@ use crate::job::Ended;
 use openctrl_core::slides::goes_back;
 use openctrl_core::task::{Earlier, End};
 use openctrl_core::touch::{self, Touch};
-use openctrl_core::{AboutDeciding, App, Meaning, Wish, about_deciding, meant};
+use openctrl_core::{App, Chosen, Meaning, Wish, chosen, meant};
 use std::time::{Duration, Instant, SystemTime};
 
 /// A command that is over.
@@ -133,22 +133,20 @@ impl Task {
         just_now.find(|it| it.has_done_something())
     }
 
-    /// Whether they said right before how openctrl shall decide. In the apps, nothing was done then. What a coding agent has done since is
-    /// newer.
-    pub(super) fn chose_a_way_last(&self) -> bool {
-        if self.chose_a_way_beside() {
-            return true;
-        }
-        let Some(last) = self.before.last().filter(|it| it.is_within(JUST_DONE)) else {
-            return false;
-        };
-        let about = about_deciding(&last.earlier.wish);
-        about.is_some_and(AboutDeciding::is_a_choice) && !self.agent_did_after(last.since)
+    /// What they have chosen right before about openctrl itself. In the apps, nothing was done then. What a coding agent has done since is
+    /// newer, and words that were written into a text are no choice.
+    pub(super) fn chosen_last(&self) -> Option<Chosen> {
+        self.chosen_beside().or_else(|| {
+            let last = self.before.last()?;
+            let is_last =
+                last.is_within(JUST_DONE) && !last.wrote && !self.agent_did_after(last.since);
+            chosen(&last.earlier.wish).filter(|_| is_last)
+        })
     }
 
-    /// Whether these words take that choice back. Then they are not about what was made before it.
-    pub(super) fn takes_choice_back(&self, wish: &Wish) -> bool {
-        undoes(wish) && self.chose_a_way_last()
+    /// The choice that these words take back. Then they are not about what was made before it.
+    pub(super) fn takes_choice_back(&self, wish: &Wish) -> Option<Chosen> {
+        self.chosen_last().filter(|_| undoes(wish))
     }
 
     /// What "undo that" is about, if openctrl has just done something. Otherwise they mean what they did themselves.
@@ -184,6 +182,7 @@ impl Task {
     }
 
     pub(super) fn ended(&mut self, end: End, worked: Worked) {
+        self.ended_in = None;
         let Some(wish) = self.wish.take() else { return };
         self.over_since = Some(Instant::now());
         let ago = Duration::ZERO;

@@ -79,14 +79,15 @@ If nothing at all happens:
 4. **Wait for `Speak now`** or for the moving bars before you speak.
 5. **"Start when you let go" is off?** Then your words wait in the bar until you press Return.
 
-**"Hey openctrl" does nothing?**
+**"Hey control" does nothing?**
 
 1. **Is "Listen for its name" on?** It is in Settings, Speech, and off at first. Without it, openctrl hears nothing while its bar is
    closed, unless you hold a key.
 2. **Does another app record?** In a call, openctrl does not listen for its name.
 3. **Is a Bluetooth headset your only microphone?** Then openctrl waits for its name only if you choose the headset under
    "Microphone", because music sounds worse meanwhile.
-4. **Say it as "open control",** close to the microphone. Noise behind your voice makes it harder.
+4. **Say the "Hey" clearly,** close to the microphone. "Control" alone is a word of every day and opens nothing. Noise behind your
+   voice makes it harder.
 5. **The bar opens, but nothing happens?** Then openctrl could not tell where your command began. Say it again, without the name.
 6. **The bar leaves after a moment?** After its name it listens until 10 seconds pass without a word. Say the name again.
 
@@ -120,8 +121,8 @@ openctrl works in the window that was in front when you called it.
 1. **Press Esc twice.** What was done stays done.
 2. **Click the right window, then open the bar.** With two windows of one app, name the title: "in the window Budget, …".
 3. **Say the app:** "in the calendar, …".
-4. **If you click into another window while it works,** it does not go on there. The bar says `Waiting until you are done there`. Once
-   your hands rest, openctrl brings its own window back and goes on. If you need the screen for longer, say "wait".
+4. **If you click into another window while it works,** it does not go on there. The bar says `Waiting until you are done
+   there`. Once your hands rest, openctrl brings its own window back and goes on. If you need the screen for longer, say "wait".
 5. **If something comes to the front by itself,** such as a call or a reminder, openctrl notices it, and the AI looks for a way
    around. If there is none, it says `{app} came to the front, so I did not go on.` Close that window, then say "go on". Switch such
    messages off for longer tasks.
@@ -182,8 +183,7 @@ screen, and in the question whether an app may make changes. Start that app with
 
 | Card | Limit | What to do |
 |---|---|---|
-| `This would cost more than you allowed` | $1 for one task, or your limit for a day, $5 at first | Say "go on": it may cost $1 more at most. Change the day in Settings, Your AI, "Daily limit" |
-| `This takes longer than usual` | 30 calls of the AI in one task, 120 with the questions switched off | Look at what was done. If it goes the right way, say "go on" |
+| `This would cost more than you allowed` | The limit for a day that you have set. At first there is none | Say "go on". Then this task goes on to its end and does not stop for it again. Change the limit in Settings, Your AI, "Daily limit" |
 | `Your AI service lets me ask nothing more` | The limit of the service or of your plan | See the service, or choose another AI |
 
 openctrl knows a price only for some services. If it knows none, there is no limit for a day, and the settings say so. With your
@@ -200,10 +200,10 @@ the sign-in.
    folders that were added to the `PATH` while it was running. An agent that is only in the Linux inside Windows (WSL) does not
    count, because openctrl cannot start it there: install it in Windows, too.
 4. **`{name} does not switch its own tools off here`:** update the agent. openctrl uses it only without tools of its own.
-5. **`This Codex does not know a setting that openctrl needs`:** it is older than 0.163.0. Type `codex update` in a terminal, and then
-   `codex --version` to see whether it worked. Up to version 0.3.0, openctrl shows `Codex says: failed to load configuration` instead.
-   If it stays, there are probably two of them on your computer, and openctrl takes the first one that it finds:
-   [where it looks](choosing-your-ai.md#where-openctrl-looks-for-the-program).
+5. **`This Codex does not know a setting that openctrl needs`:** it is older than 0.163.0. Type `codex update` in a terminal,
+   and then `codex --version` to see whether it worked. Up to version 0.3.0, openctrl shows `Codex says: failed to load
+   configuration` instead. If it stays, there are probably two of them on your computer, and openctrl takes the first one that
+   it finds: [where it looks](choosing-your-ai.md#where-openctrl-looks-for-the-program).
 6. **`{name} does not use a plan here`:** the agent is signed in with a key that costs money for every use. Sign in there with your
    plan, or enter your key in openctrl, which then holds your daily limit.
 7. **`Your Claude plan has reached its limit for now.`** or the same for ChatGPT: wait, or choose another AI in the meantime.
@@ -251,28 +251,21 @@ checked by Apple. If a Mac says that it cannot check openctrl, do not open it, a
 
 ## It asks too often
 
-Then the questions are switched on. Version 0.1.0 begins like that, and an update leaves it as it is. openctrl then asks before it
-pays, deletes, or sends something that you did not say word for word, also before a prompt goes to another AI. It also asks about
-what it does not understand, such as a button without a name.
+Then openctrl is in safe mode. It asks before it sends, pays, deletes or changes access, and about nothing else. Somebody
+has chosen it, by voice or in the settings, or had switched on "Ask before paying, deleting and sending" in an older version.
 
-**To end all of it:** Settings, Safety, switch off "Ask before paying, deleting and sending". openctrl then does what you said at
-once, also if it heard you wrong. What you did not ask for is left out and named. You are not asked about coding agents that use
-openctrl over [MCP](mcp.md#does-openctrl-ask-you) either. What they send is done.
+**To end all of it:** say "YOLO mode" or "stop asking me", or choose it in the settings, on the page "Safety". openctrl then
+does what you said at once, also if it heard you wrong. What you did not ask for is left out and named. You are not asked about
+coding agents that use openctrl over [MCP](mcp.md#does-openctrl-ask-you) either. What they send is done.
 
-If you want to keep the questions, but fewer of them:
+openctrl asks once for each step. If it deletes ten files one after the other, it asks ten times. Say "delete all of them at
+once", and it is one question.
 
-| Try | Then |
-|---|---|
-| 1. Say the exact words and the name: "write to Sam: I am ten minutes late" | A message that you said word for word, to a person you named, goes out without a question |
-| 2. Name what is to be deleted or replaced | A step that you asked for by name needs fewer questions |
-
-openctrl understands buttons only in English for certain. In apps in other languages it asks more.
-
-**Does it still ask with the questions switched off?** Then it is one of these:
+**Does it still ask in YOLO mode?** Then it is one of these:
 
 | What you see | Why | What to do |
 |---|---|---|
-| "Paste it into the document?", "How would you like to proceed?" | Up to version 0.3.0, such questions of the AI came through, also with the questions off. Now the AI has to decide them itself. In another language than English and those of India, one can still come through | Look whether the switch above really is off. An install that began with 0.1.0 keeps it on. If it is off, please [report it](#send-a-useful-report) with the words of the question |
+| "Paste it into the document?", "How would you like to proceed?" | Up to version 0.3.0, such questions of the AI came through. Now the AI has to decide them itself. In another language than English and those of India, one can still come through | Look whether YOLO mode really is on. An install that began with 0.1.0 has safe mode. If it is on, please [report it](#send-a-useful-report) with the words of the question |
 | "Which Sam?", "What is the order number?", "Please approve it on your phone" | Only you know or can do that, and nothing can go on without it | Say the answer, or that it is done |
 | The story that you ordered stands in the bar and not in the document | The AI could not type it, or never did, although it was told to | Say "put it into the document". "Copy that" copies it |
 
@@ -280,11 +273,11 @@ openctrl understands buttons only in English for certain. In apps in other langu
 
 | What you see | Why | What to do |
 |---|---|---|
-| `Left out, because …` | The questions are off, and you did not ask for this step. Or you named another room, person or file than the one that was there | Say the words that stand there, or name the right one |
+| `Left out, because …` | You did not ask for this step, or said no to it. Or you named another room, person or file than the one that was there | Say the words that stand there, or name the right one |
 | `openctrl never …` | It stays out of banks, password managers and more, whatever you say. In version 0.1.0 also out of terminals | Do that step yourself, then say "go on" |
 | `I see nothing called “…” here.` | The word is not on the screen, or the app does not describe its buttons | "show numbers". If nothing has a number: "show grid" |
 | `This needs an AI` | It is no short command | Choose an AI, or see [Everything you can say](everything-you-can-say.md) |
-| `I got stuck` | Its text says where | Do this step yourself, then say "go on" |
+| `I got stuck` | It tried more than one way and came to nothing new. Its text says where it is and what it tried | Do this step yourself, then say "go on". Or say another way |
 | It says that it is done, and it is not | The AI judged wrongly. It happens more with small models | Say what is missing: "the second one is not done yet" |
 | A repeated task still takes the AI | Tasks with "this", "it" or "the two invoices" are never remembered, and others only after they worked twice | See [Saved tasks](saved-tasks.md) |
 | A name set in the "Get Info" window of the Finder does not stay | The field shows the new name, but the file keeps the old one until Return is pressed | Say "press return", or rename it in the folder |

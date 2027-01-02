@@ -37,12 +37,13 @@ no API key.
 | `thinks` | null, `"little"`, `"more"`, `"much"`, `"very_much"`, `"most"` | `null` | How long the AI thinks. `null` means that openctrl decides | Your AI, Effort |
 | `decides` | `"ai_only"`, `"ai_only_as_before"`, `"decisions_first"`, `"together"`, `"sort_first"` | `"ai_only"` | [How openctrl decides](#how-openctrl-decides) what comes next | Your AI, How it decides |
 | `decisions_from` | null, `"gemini"`, `"openai"`, `"gemini_over_openrouter"`, `"openai_over_openrouter"`, `"jev_over_openrouter"` | `null` | Where the decision model is asked. `null` means the first one that there is a key for | Your AI, Decisions from |
-| `daily_limit` | null, or a whole number of cents from 0 to 4294967295 | `500` | openctrl asks before a day costs more. `500` is $5.00. `null` means no limit | Your AI, Daily limit |
-| `asks` | true or false | `false` (`true` in 0.1.0) | Whether openctrl asks before it pays, deletes or sends, for the person and for coding agents | Safety, Ask before paying, deleting and sending |
+| `daily_limit` | null, or a whole number of cents from 0 to 4294967295 | `null` | Before a day costs more, openctrl stops and says so, once for each task. `1000` is $10.00. `null` means no limit | Your AI, Daily limit |
+| `daily_limit_is_own` | true or false | `false` | Versions until 0.3.0 wrote `500` for everybody. So `500` counts only if this is `true`, and openctrl always writes `true`. Any other limit counts in both cases | none |
+| `asks` | true or false | `false` (`true` in 0.1.0) | The mode: `false` is YOLO mode, in which openctrl asks nothing. `true` is safe mode, in which it asks before it sends, pays, deletes or changes access. For the person and for coding agents. If only 0.1.0 has written the file, `true` was no choice and counts as `false` until the file is written again. Such a file has `terminal` before `hidden`. If a later version has written it, too, `true` stays | Safety |
 | `hides_from_others` | true or false | `true` | Hides openctrl on a shared screen. It has an effect on Windows only | Privacy, Hide openctrl while you share your screen |
 | `agents` | true or false | `false` | Coding agents, and every other program under the same account, may work through openctrl. If `asks` is off, without a question | MCP, MCP server for coding agents |
 | `hidden` | A list of [apps and sites](#apps-and-sites) | `[]` | What openctrl stays out of, besides those that it always stays out of | Safety, Apps and Sites openctrl stays out of |
-| `messengers` | A list of [apps and sites](#apps-and-sites) | `[]` | Encrypted mail and messaging apps that a coding agent may use. In 0.1.0 also the ones that openctrl itself may use | Safety, Encrypted mail and messaging apps |
+| `messengers` | A list of [apps and sites](#apps-and-sites) | `[]` | Encrypted mail and messaging apps that a coding agent may use. In 0.1.0 also the ones that openctrl itself may use | MCP, Encrypted mail and messaging apps |
 | `learn` | true or false | `true` | Saves tasks that worked, and does them again without the AI | Saved tasks, Do them again without the AI |
 | `check_for_updates` | true or false | `true` | Looks for a new version once a day | Updates, Check once a day |
 | `speech` | An object, see below | see below | How you speak to openctrl | Speech |
@@ -217,6 +218,7 @@ Every key is here. The file of a new installation has the first values from the 
   "decides": "ai_only",
   "decisions_from": null,
   "daily_limit": 1000,
+  "daily_limit_is_own": true,
   "asks": true,
   "hides_from_others": true,
   "agents": true,

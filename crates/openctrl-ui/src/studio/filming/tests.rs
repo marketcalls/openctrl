@@ -189,12 +189,12 @@ fn while_it_hears_them_the_bar_says_how_to_speak_to_openctrl(cx: &mut TestAppCon
     let mut record = usual();
     record.with.my_voice = true;
     let film = records(&desk, record, cx);
-    assert_eq!(says(&desk, cx), "I’m listening. Begin with “openctrl”");
+    assert_eq!(says(&desk, cx), "I’m listening. Begin with “hey control”");
     desk.works(cx);
     desk.engine_shows(asks(), cx);
     assert_eq!(
         says(&desk, cx),
-        "Say which one. Begin everything else with “openctrl”"
+        "Say which one. Begin everything else with “hey control”"
     );
     is_over(&film, kept(), cx);
     assert_eq!(says(&desk, cx), "Say which one, or something else");

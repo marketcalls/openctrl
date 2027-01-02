@@ -1,7 +1,12 @@
 //! What a button, a link, a menu item or a drop would set off.
 
-use super::decision::{Decision, ask, is_no_message, led, never, of_kind, orders_nothing};
+use super::Sensitive;
+use super::bins;
+use super::decision::{
+    Decision, ask, counts_as, is_no_message, led, never, of_kind, orders_nothing,
+};
 use super::draw::is_a_shape;
+use super::foreign;
 use super::judge::{Judge, says};
 use super::known::{self, Sign};
 use super::meaning::{self, Kind, Meaning, Risk};
@@ -9,7 +14,9 @@ use super::names::{self, Name, shown};
 use super::opening::types;
 use super::ordered::{About, Verbs, is_in};
 use super::places;
+use super::question::has_ending;
 use super::unasked::{is_same_person, recipients, words_of};
+use crate::action::Action;
 use crate::screen::{Control, FILE_MANAGERS, Role};
 
 /// Whether whatever is dropped there is sent somewhere.
@@ -29,14 +36,10 @@ impl Judge<'_> {
         match self.is_a_file(control) {
             // It can be called anything, and a click selects it.
             true => opened,
-            false => opened.and(|| self.pressed(control)),
+            false => opened.and(|| self.pressed(control).and_beside(|| self.beside(control))),
         }
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/plans/code-quality.md"
-    )]
     fn pressed(&self, control: &Control) -> Decision {
         let name = names::read(&control.name);
         let meaning = meaning::of(&name);
@@ -48,38 +51,17 @@ impl Judge<'_> {
         if self.in_launcher() && !types(control.role) {
             return self.unknown(control);
         }
-        let calculates = places::is_calculator(&self.target.app.id);
         if is_a_shape(control) && self.labels_a_box(&control.name) {
             return Decision::Go;
         }
         if self.only_sets_up_a_script(control, &name) {
             return Decision::Go;
         }
-        // To a network or a pair of headphones. Everywhere else it can be a person who hears of it.
-        if self.in_settings() && control.role == Role::Button && name.words == ["connect"] {
-            const CONNECTS: Verbs = Verbs {
-                all: "connect, join, use, pair, link, hook up, switch, get on",
-                on_buttons: "connect join pair",
-                weak: "",
-                about: About::Anything,
-                can_wait: false,
-            };
-            return match self.told.request().orders(&CONNECTS) {
-                true => Decision::Go,
-                false => self.setting(control),
-            };
+        if let Some(decision) = self.connects(control, &name) {
+            return decision;
         }
-        let risk = meaning::risk(&name).filter(|risk| self.counts(risk, control, &name));
-        if let Some(risk) = risk.filter(|risk| !(calculates && risk.kind == Kind::Delete)) {
-            if risk.kind == Kind::Allow && self.sends_in_spite_of_that(control, &name) {
-                return is_no_message(self.does(Kind::Send, Some(control)));
-            }
-            let does = self.does(risk.kind, Some(control));
-            let takes_out = risk.kind == Kind::Delete && self.takes_somebody_out(control, &name);
-            return match takes_out || self.only_opens(control, &name, &risk) {
-                true => orders_nothing(does),
-                false => does,
-            };
+        if let Some(decision) = self.does_what_it_says(control, &name) {
+            return decision;
         }
         let chooses = matches!(
             control.role,
@@ -145,6 +127,44 @@ impl Judge<'_> {
             };
         }
         self.press_named(control, &name, meaning)
+    }
+
+    /// To a network or a pair of headphones. Everywhere else it can be a person who hears of it.
+    fn connects(&self, control: &Control, name: &Name) -> Option<Decision> {
+        const CONNECTS: Verbs = Verbs {
+            all: "connect, join, use, pair, link, hook up, switch, get on",
+            on_buttons: "connect join pair",
+            weak: "",
+            about: About::Anything,
+            can_wait: false,
+        };
+        if !self.in_settings() || control.role != Role::Button || name.words != ["connect"] {
+            return None;
+        }
+        Some(match self.told.request().orders(&CONNECTS) {
+            true => Decision::Go,
+            false => self.setting(control),
+        })
+    }
+
+    /// "Delete", "Send" and every other name that says what happens.
+    fn does_what_it_says(&self, control: &Control, name: &Name) -> Option<Decision> {
+        let calculates = places::is_calculator(&self.target.app.id);
+        let risk = meaning::risk(name).filter(|risk| self.counts(risk, control, name));
+        let risk = risk.filter(|risk| !(calculates && risk.kind == Kind::Delete))?;
+        if risk.kind == Kind::Allow && self.sends_in_spite_of_that(control, name) {
+            return Some(is_no_message(self.does(Kind::Send, Some(control))));
+        }
+        let does = self.does(risk.kind, Some(control));
+        let takes_out = risk.kind == Kind::Delete && self.takes_somebody_out(control, name);
+        Some(match takes_out || self.only_opens(control, name, &risk) {
+            // From To, Cc or Bcc, where nobody has got anything yet.
+            true if takes_out && recipients(self.target).is_empty() => {
+                counts_as(Sensitive::ChangesAccess, orders_nothing(does))
+            }
+            true => orders_nothing(does),
+            false => does,
+        })
     }
 
     /// "Send Anyway", because a mail has no subject or no attachment. That it is not secure is another matter. The mail itself
@@ -276,10 +296,6 @@ impl Judge<'_> {
     }
 
     /// A button, a link or a menu item in English that has none of the risky names.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/plans/code-quality.md"
-    )]
     fn press_named(&self, control: &Control, name: &Name, meaning: Meaning) -> Decision {
         let around = self.texts_around(control);
         let texts = || around.iter().copied();
@@ -325,6 +341,8 @@ impl Judge<'_> {
             // They end what was chosen in this window. A button beside them says only what it does itself.
             Meaning::Goes if name.words == ["apply"] || (name.words == ["done"] && !pays) => {
                 let heading = || meaning::hint(self.heading(control).into_iter());
+                let heading =
+                    || heading().filter(|it| !self.only_closes_the_list(control, name, it));
                 match hint().filter(|hint| hint.warns).or_else(heading) {
                     Some(hint) => by_hint(hint),
                     None if decides => self.unknown(control),
@@ -350,20 +368,7 @@ impl Judge<'_> {
                 self.close().and(|| self.unknown(control))
             }
             Meaning::Closes => self.close(),
-            Meaning::Refuses if first == "no" && meaning::asks_to_keep_paying(texts()) => {
-                self.does(Kind::Cancel, None)
-            }
-            Meaning::Refuses if first == "no" && meaning::asks_to_save(texts()) => {
-                self.does(Kind::Discard, None)
-            }
-            Meaning::Refuses if first == "cancel" && meaning::asks_to_cancel(texts()) => {
-                self.does(Kind::Cancel, None)
-            }
-            Meaning::Refuses
-                if self.asks_something() && meaning::repeats_the_question(first, texts()) =>
-            {
-                self.unknown(control)
-            }
+            Meaning::Refuses => self.refuses(control, first, &around),
             Meaning::Unknown if self.only_refuses_cookies(control, name) => Decision::Go,
             Meaning::Unknown => match hint().filter(|hint| hint.warns) {
                 Some(hint) if self.asks_something() || !opens => by_hint(hint),
@@ -388,6 +393,29 @@ impl Judge<'_> {
             }
             _ => Decision::Go,
         }
+    }
+
+    /// "No" and "Cancel" leave everything as it is, except where the dialog asks the other way around.
+    fn refuses(&self, control: &Control, first: &str, around: &[&str]) -> Decision {
+        let texts = || around.iter().copied();
+        match first {
+            "no" if meaning::asks_to_keep_paying(texts()) => self.does(Kind::Cancel, None),
+            "no" if meaning::asks_to_save(texts()) => self.does(Kind::Discard, None),
+            "cancel" if meaning::asks_to_cancel(texts()) => self.does(Kind::Cancel, None),
+            _ if self.asks_something() && meaning::repeats_the_question(first, texts()) => {
+                self.unknown(control)
+            }
+            _ => Decision::Go,
+        }
+    }
+
+    /// "Done" in "Share “Budget”", while nobody new is written into a field. Every choice there counted at once.
+    fn only_closes_the_list(&self, control: &Control, name: &Name, hint: &meaning::Hint) -> bool {
+        hint.kind == Kind::Share
+            && name.words == ["done"]
+            && self.target.complete
+            && !self.is_written()
+            && !self.speaks_of(control, &["notify", "notified", "pending", "unsaved"])
     }
 
     /// A day, a time or a size, or whatever the person called by its name. It orders nothing yet.
@@ -444,12 +472,14 @@ impl Judge<'_> {
         let risky = on_the_way
             .filter(|(name, _)| !leads_on(name))
             .find_map(|(name, text)| Some((meaning::risk(name)?, text)));
-        if let Some((risk, text)) = risky {
+        let risky = risky.map(|(risk, text)| (risk.kind, text.clone()));
+        let bin = || moves_into_the_bin(path).then(|| (Kind::Delete, "Move to trash".into()));
+        if let Some((kind, name)) = risky.or_else(bin) {
             let item = Control {
-                name: text.clone(),
+                name,
                 ..Control::default()
             };
-            return self.does(risk.kind, Some(&item));
+            return self.does(kind, Some(&item));
         }
         if !self.in_english() || names.iter().any(|name| name.foreign || name.disguised) {
             return self.not_english(name);
@@ -489,12 +519,25 @@ impl Judge<'_> {
         if self.is_moved_in_a_drawing(onto) {
             return Decision::Go;
         }
-        if let Some(risk) = meaning::risk(&name) {
+        let bin = bins::is_bin(&onto.name).then_some(Kind::Delete);
+        if let Some(kind) = bin.or_else(|| Some(meaning::risk(&name)?.kind)) {
+            let there = match bin {
+                Some(_) => bins::in_english(&onto.name),
+                None => shown(&onto.name, 20),
+            };
             let named = Control {
-                name: format!("Move \u{201c}{from}\u{201d} to {}", shown(&onto.name, 20)),
+                name: format!("Move \u{201c}{from}\u{201d} to {there}"),
                 ..onto.clone()
             };
-            return self.does(risk.kind, Some(&named));
+            return self.does(kind, Some(&named));
+        }
+        let installed = self.installs(onto);
+        if !matches!(installed, Decision::Go) {
+            return installed;
+        }
+        if self.lands_in_a_chat(onto) {
+            let title = format!("Send \u{201c}{from}\u{201d} in this chat?");
+            return counts_as(Sensitive::Sends, ask(title, self.place(""), "Send", true));
         }
         let started = self.dropped_on(onto);
         if !matches!(started, Decision::Go) {
@@ -535,6 +578,18 @@ impl Judge<'_> {
             role if in_a_list(role) => Decision::Go,
             _ => self.unknown(onto),
         }
+    }
+
+    /// In a chat app it is sent at once or stands there ready to go. In a mail it is only attached.
+    fn lands_in_a_chat(&self, onto: &Control) -> bool {
+        let hosts = self.hosts();
+        let from = self.target.control.as_ref();
+        let is_file = from.is_some_and(|it| has_ending(it.name.trim()));
+        let mut names = [&self.target.app.name].into_iter().chain(&hosts);
+        let in_mail = self.is_mail()
+            || names.any(|it| says(&names::read(it).words, &["mail", "email", "webmail"]));
+        let is_chat = self.among_messages() && !in_mail;
+        is_file && is_chat && onto.role != Role::Slider
     }
 
     /// Ending an app that is not asked whether it wants to save something
@@ -669,7 +724,8 @@ impl Judge<'_> {
                     risk.kind,
                     Kind::Delete | Kind::Uninstall | Kind::SignOut | Kind::Power | Kind::Discard
                 );
-                !noun && (risk.whole || (orders && risk.leads && words < 5))
+                let says_it = risk.whole || orders && risk.leads && words < 5;
+                !noun && says_it && (!orders || self.is_a_choice(control, name, risk))
             }
             Role::Link => {
                 !telling
@@ -696,6 +752,31 @@ impl Judge<'_> {
         }
     }
 
+    /// The menus and dialogs of some apps are made of rows. Everywhere else a row has the name that somebody gave it, such as the
+    /// chat "Clear Water Club" and the song "Delete Forever", and a click opens or plays it.
+    fn is_a_choice(&self, control: &Control, name: &Name, risk: &Risk) -> bool {
+        const COMMANDS: &str = "restore rename copy move mute unmute pin unpin archive unarchive edit reply forward duplicate select cancel \
+                                export download report block info details mark hide paste cut undo";
+        // "Delete your account" is a mail, and "Delete Forever" can be a song.
+        const IN_A_TITLE: &str = "you your forever";
+        const CHATS: &str =
+            "conversation conversations chat chats thread threads contact history this the";
+        let opens = matches!(self.action, Action::DoubleClick(_));
+        let can_be_a_title = name.words.iter().any(|it| is_in(IN_A_TITLE, it));
+        let is_command = |text: &&str| {
+            let words = names::read(text).words;
+            words.len() < 4 && words.first().is_some_and(|it| is_in(COMMANDS, it))
+        };
+        let around = self.texts_around(control);
+        let among_commands = || !self.target.complete || around.iter().any(is_command);
+        let is_command = || {
+            let about_a_chat = || name.words.iter().skip(1).all(|it| is_in(CHATS, it));
+            let on_a_button = meaning::is_on_a_button(name, risk) || about_a_chat();
+            name.words.len() == 1 || on_a_button && (!can_be_a_title || among_commands())
+        };
+        self.asks_something() || !opens && is_command()
+    }
+
     /// Elsewhere, "Decline" tells somebody that they were turned down.
     fn only_refuses_cookies(&self, control: &Control, name: &Name) -> bool {
         let refuses = ["reject", "decline", "refuse", "deny"];
@@ -715,6 +796,17 @@ impl Judge<'_> {
     fn only_opens_again(&self, control: &Control, name: &Name) -> bool {
         name.words == ["restore"] && meaning::opens_again(self.texts_around(control).into_iter())
     }
+}
+
+/// "Move to" and below it the bin. "Go to" only shows what lies there.
+fn moves_into_the_bin(path: &[String]) -> bool {
+    const SHOWS: &str = "go open view show see mailbox mailboxes favorites favourites window";
+    let [.., menu, last] = path else {
+        return false;
+    };
+    let words = names::read(menu).words;
+    let shows = words.iter().any(|word| is_in(SHOWS, word)) || foreign::only_shows(menu);
+    bins::is_bin(last) && !shows
 }
 
 fn in_a_list(role: Role) -> bool {

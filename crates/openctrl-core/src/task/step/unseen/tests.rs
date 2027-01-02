@@ -43,13 +43,14 @@ fn extras(address: &str, title: &str) -> Pane {
     page_at(address, title, things)
 }
 
-/// One press that puts `now` in place of `before`, and "done" in the same reply.
+/// One press that puts `now` in place of `before`, and "done" in the same reply. In YOLO mode, so the page changes right after it.
 fn press_and_done(request: &str, name: &'static str, before: Pane, now: Pane) -> Stage {
     let replies = [says([press(name), done("Done.")]), says([done("Done.")])];
     let mut stage = stage(vec![before], replies);
+    stage.person.wants_no_questions = true;
     stage.at(Moment::Settle, move |w| *w.front_mut() = now);
     let report = stage.play(request);
-    assert_eq!(report.outcome, Outcome::Done("Done.".into()));
+    assert_eq!(report.outcome, Outcome::Done("Done.".into()), "{request}");
     stage
 }
 

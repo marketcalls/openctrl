@@ -14,7 +14,7 @@ use super::meaning::{self, Kind};
 use super::money::{self, Amount};
 use super::names::{self, shown};
 use super::ordered::{About, Limit, Request, Verbs, WEEKDAYS, is_in};
-use super::{Gave, Question, Told};
+use super::{Gave, Question, Sensitive, Told};
 use crate::action::{Action, Dial};
 use crate::indian::orders;
 use crate::screen::{Field, Role, Target};
@@ -51,8 +51,8 @@ impl fmt::Display for Leaves {
 }
 
 const THE_FIRST_ONE: &str = "The conversation is only with the one whom the person named. Open the first one again if you are to go on.";
-const NOT_THE_WHOLE_SCREEN: &str = "openctrl does not save a picture of the whole screen for a coding agent while the questions are \
-    off, because it could show what is closed to the agent.";
+const NOT_THE_WHOLE_SCREEN: &str = "openctrl does not save a picture of the whole screen for a coding agent, because it could show \
+    what is closed to the agent.";
 const ONE_APP: &str = "Do not take one in another way. If a picture of one app is enough, `screenshot_app` saves it. If it has to be \
     the whole screen, tell the person. They can say \u{201c}take a screenshot\u{201d} to openctrl themselves.";
 const NO_SUM: &str = "Write it without the sum, and say that you have to ask first.";
@@ -134,6 +134,14 @@ pub(super) struct Needs {
     pub prompts: Option<String>,
     /// A line for a terminal, after a text from somebody else was read, and the person spoke of nothing like it.
     pub is_command: bool,
+    /// It has the name of something that counts, and only opens it or chooses it.
+    pub only_opens: bool,
+    /// What the rule itself knows, also where the person has to order nothing.
+    pub counts_as: Option<Sensitive>,
+    /// It is about a line in a terminal, which is typed first and sent off after that.
+    pub is_line: bool,
+    /// Without safe mode there would be no question.
+    pub is_only_for_safe_mode: bool,
 }
 
 impl Needs {
@@ -149,6 +157,10 @@ impl Needs {
             is_draft: self.is_draft || others.is_draft,
             prompts: self.prompts.or(others.prompts),
             is_command: self.is_command || others.is_command,
+            only_opens: self.only_opens && others.only_opens,
+            counts_as: self.counts_as.or(others.counts_as),
+            is_line: self.is_line || others.is_line,
+            is_only_for_safe_mode: self.is_only_for_safe_mode && others.is_only_for_safe_mode,
         }
     }
 }
@@ -378,7 +390,7 @@ impl Question {
     }
 
     /// What it costs, as the button or else the total around it says.
-    fn prices(&self) -> Vec<Amount> {
+    pub(super) fn prices(&self) -> Vec<Amount> {
         let target = &self.pending.target;
         let name = target
             .control
@@ -597,7 +609,7 @@ impl Question {
     }
 
     /// What becomes of the step if nobody is asked. For a coding agent nobody knows what the person asked for, so nobody can say
-    /// that this was not it. To switch the questions off is their yes to all that it does.
+    /// that this was not it. YOLO mode is their yes to all that it does.
     pub(crate) fn unasked(&self, told: &Told) -> Unasked {
         if told.chose_it {
             return Unasked::Goes;
@@ -630,7 +642,7 @@ impl Question {
     }
 
     fn left_out(&self, why: &str, advice: &str) -> Unasked {
-        let title = self.title.trim_end_matches('?');
+        let title = self.title.trim_end_matches(['?', '.']);
         Unasked::LeftOut(format!("Left out, because {why}: {title}. {advice}"))
     }
 
@@ -871,6 +883,11 @@ impl Question {
             boxes: [&target.unticked, &target.ticked, &target.chosen].map(Clone::clone),
             pays: self.buys(),
         }
+    }
+
+    /// In YOLO mode such a step is one like any other.
+    pub(crate) fn is_only_for_safe_mode(&self) -> bool {
+        self.needs.is_only_for_safe_mode
     }
 
     /// Whether a second time would do it twice.

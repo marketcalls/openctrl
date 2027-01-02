@@ -17,6 +17,12 @@ pub trait Engine {
     /// The person pressed a button of the scene that is shown.
     fn press(&self, action: Action);
 
+    /// Whether the window in which the last order ended can be brought to the front with [`Action::Show`]. Asked for with every
+    /// picture of the bar, so it has to be quick.
+    fn can_show(&self) -> bool {
+        false
+    }
+
     /// The person said aloud which answer of the question they take. Any program can press a button, so a question can count this
     /// where a press would need a hand.
     fn choose_aloud(&self, choice: usize);
@@ -67,7 +73,7 @@ pub trait Engine {
     fn wait(&self) -> bool;
 
     /// Whether openctrl answers these words itself, because they are about how it works and not about the task that runs. That one does
-    /// not hear them, and if it waits, it waits on until Resume.
+    /// not hear them, and if it waits, it waits on until Resume. A question for a yes or a no stays as well, and still needs one.
     fn answers_between(&self, _: &Wish) -> bool {
         false
     }

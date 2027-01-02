@@ -43,6 +43,15 @@ pub struct Stage {
     engine: Rc<Bridge>,
 }
 
+/// What the bar asks.
+#[derive(Debug)]
+pub struct Question {
+    pub title: String,
+    pub about: String,
+    /// The buttons below it.
+    pub answers: Vec<String>,
+}
+
 impl Stage {
     pub fn new(
         pictures: Arc<dyn Pictures>,
@@ -54,6 +63,7 @@ impl Stage {
             engine: Box::new(engine),
             on_their_way: RefCell::default(),
             visits: RefCell::default(),
+            waits: RefCell::default(),
         });
         let (for_bar, for_studio) = (engine.clone(), engine.clone());
         let (overlay, studio) = cx.update(|cx| {
@@ -86,13 +96,13 @@ impl Stage {
     }
 
     /// Said aloud. If one of its windows is in front, that one hears it first.
-    pub fn hears(&mut self, words: &str) {
-        self.hears_words(words);
+    pub fn hears(&mut self, words: impl Into<Wish>) {
+        self.hears_words(words.into());
         self.goes_on();
     }
 
     /// Nothing that the engine shows has arrived yet.
-    fn hears_words(&mut self, words: &str) {
+    fn hears_words(&mut self, wish: Wish) {
         let front = self.cx.update(|cx| cx.active_window());
         self.hear(Moment::Starting);
         // The bar only floats above the others, but here every new window is the active one.
@@ -100,7 +110,7 @@ impl Stage {
             let _ = front.update(&mut self.cx, |_, window, _| window.activate_window());
             self.cx.run_until_parked();
         }
-        self.hear(Moment::Over(words.into()));
+        self.hear(Moment::Over(wish));
     }
 
     fn hear(&mut self, moment: Moment) {
@@ -112,7 +122,7 @@ impl Stage {
 
     /// Said with the keys held. The speech service does not take its key any more, and this computer has understood the words.
     pub fn hears_without_the_service(&mut self, words: &str) {
-        self.hears_words(words);
+        self.hears_words(words.into());
         self.hear(Moment::Instead(NoService::KeyRefused));
         self.goes_on();
     }
@@ -255,6 +265,37 @@ impl Stage {
         works
     }
 
+    /// What it asks right now.
+    pub fn question(&mut self) -> Option<Question> {
+        match self.scene()? {
+            Scene::Question {
+                title,
+                about,
+                choices,
+                ..
+            } => Some(Question {
+                title,
+                about,
+                answers: choices.into_iter().map(|it| it.label).collect(),
+            }),
+            _ => None,
+        }
+    }
+
+    /// The titles of everything so far that did not go on without the person: each question, each pause and each problem. One that came
+    /// back counts again.
+    pub fn waited_for(&self) -> Vec<String> {
+        self.engine.waits.borrow().clone()
+    }
+
+    /// How many steps the end of an order shows, and how many of them are done.
+    pub fn steps(&mut self) -> Option<(usize, usize)> {
+        match self.scene()? {
+            Scene::Done { progress, .. } => Some((progress.finished(), progress.steps.len())),
+            _ => None,
+        }
+    }
+
     pub fn has_editor(&mut self) -> bool {
         self.window::<PhotoWindow>().is_some()
     }
@@ -325,6 +366,18 @@ struct Bridge {
     on_their_way: RefCell<Vec<(Show, Scenes)>>,
     /// Where the work of others comes from, and where the bar waits for it.
     visits: RefCell<Option<(UnboundedReceiver<Scenes>, UnboundedSender<Scenes>)>>,
+    /// See [`Stage::waited_for`].
+    waits: RefCell<Vec<String>>,
+}
+
+/// What it says while it does not go on without the person.
+fn waits_for(scene: &Scene) -> Option<String> {
+    match scene {
+        Scene::Question { title, .. } | Scene::Problem { title, .. } => Some(title.clone()),
+        Scene::Paused(_) => Some("Paused".into()),
+        Scene::Numbers(_) => Some("Which one?".into()),
+        _ => None,
+    }
 }
 
 type Scenes = UnboundedReceiver<Scene>;
@@ -343,6 +396,7 @@ impl Bridge {
         self.on_their_way.borrow_mut().retain_mut(|(show, scenes)| {
             while let Ok(scene) = scenes.try_recv() {
                 came = true;
+                self.waits.borrow_mut().extend(waits_for(&scene));
                 if !show.scene(scene) {
                     return false;
                 }
@@ -377,6 +431,10 @@ impl Engine for Bridge {
 
     fn press(&self, action: Action) {
         self.engine.press(action);
+    }
+
+    fn can_show(&self) -> bool {
+        self.engine.can_show()
     }
 
     fn choose_aloud(&self, choice: usize) {

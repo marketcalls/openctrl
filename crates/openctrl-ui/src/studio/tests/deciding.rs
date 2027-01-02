@@ -1,5 +1,5 @@
-//! "Decisions first", "use the key I copied" and "what are you using?", said while one of these windows is in front. They are about
-//! openctrl, so they go to the engine, and never to a picture, to a video or to an AI that would have to think about them.
+//! "Decisions first", "use the key I copied", "what are you using?" and "safe mode", said while one of these windows is in front. They are
+//! about openctrl, so they go to the engine, and never to a picture, to a video or to an AI that would have to think about them.
 
 use super::*;
 use openctrl_core::ForStudio;
@@ -47,12 +47,28 @@ const SAID: [&str; 37] = [
     "जो key मैंने copy की है उसे use करो",
 ];
 
+/// YOLO mode and safe mode. Somebody who wants to be asked may say so with a picture in front, just before it is sent.
+const MODES: [&str; 12] = [
+    "safe mode",
+    "YOLO mode",
+    "turn on safe mode",
+    "safe mode off",
+    "stop asking me",
+    "don't ask me",
+    "ask me before you send anything",
+    "never send anything without asking me",
+    "which mode is on?",
+    "safe mode चालू करो",
+    "भेजने से पहले मुझसे पूछो",
+    "இனிமே என்கிட்ட கேக்காத",
+];
+
 /// Only those that openctrl understands at all: how each of them is said is tested where that is.
 fn all() -> Vec<&'static str> {
     let is_known = |words: &&str| openctrl_core::about_deciding(&(*words).into()).is_some();
     let all: Vec<_> = SAID.into_iter().filter(is_known).collect();
     assert!(all.len() > 12, "{all:?}");
-    all
+    all.into_iter().chain(MODES).collect()
 }
 
 /// The engine hears each of them as it was said, and nothing else happens.
@@ -161,13 +177,15 @@ fn undo_that_is_about_the_choice_and_then_about_the_picture(cx: &mut TestAppCont
     desk.hears("draw an arrow in the middle", cx);
     let marked = sheet(cx);
     assert!(!marked.looks_like(&empty));
-    desk.hears("decisions first", cx);
-    answers(&desk, cx);
-    desk.engine.submitted.take();
-    desk.hears("undo that", cx);
-    assert_eq!(desk.engine.submitted.take(), ["undo that"]);
-    assert!(sheet(cx).looks_like(&marked), "the arrow stays");
-    answers(&desk, cx);
+    for choice in ["decisions first", "safe mode"] {
+        desk.hears(choice, cx);
+        answers(&desk, cx);
+        desk.engine.submitted.take();
+        desk.hears("undo that", cx);
+        assert_eq!(desk.engine.submitted.take(), ["undo that"], "{choice}");
+        assert!(sheet(cx).looks_like(&marked), "the arrow stays");
+        answers(&desk, cx);
+    }
     desk.hears("undo that", cx);
     assert_eq!(desk.engine.submitted.take(), [""; 0]);
     assert!(sheet(cx).looks_like(&empty), "and now it goes");
@@ -179,14 +197,16 @@ fn undo_that_is_about_the_choice_and_then_about_the_library(cx: &mut TestAppCont
     desk.says("show my pictures", cx);
     let find = openctrl_core::album::read("show my pictures").unwrap();
     desk.engine_shows(Scene::Studio(ForStudio::Find(find)), cx);
-    for words in [
-        "undo that",
-        "take that back",
-        "take it back",
-        "इसे वापस लो",
-        "அதை திரும்ப எடு",
+    for (choice, words) in [
+        ("decisions first", "undo that"),
+        ("decisions first", "take that back"),
+        ("decisions first", "take it back"),
+        ("decisions first", "इसे वापस लो"),
+        ("decisions first", "அதை திரும்ப எடு"),
+        ("safe mode", "undo that"),
+        ("stop asking me", "इसे वापस लो"),
     ] {
-        desk.hears("decisions first", cx);
+        desk.hears(choice, cx);
         answers(&desk, cx);
         desk.engine.submitted.take();
         desk.hears(words, cx);
@@ -214,11 +234,13 @@ fn undo_that_is_about_a_choice_beside_a_task_first(cx: &mut TestAppContext) {
     let marked = sheet(cx);
     desk.works(cx);
     desk.engine.is_about_itself.set(true);
-    desk.hears("use decisions first", cx);
-    assert_eq!(desk.engine.between.take(), ["use decisions first"]);
-    desk.hears("undo that", cx);
-    assert_eq!(desk.engine.between.take(), ["undo that"]);
-    assert!(sheet(cx).looks_like(&marked), "the arrow stays");
+    for choice in ["use decisions first", "safe mode"] {
+        desk.hears(choice, cx);
+        assert_eq!(desk.engine.between.take(), [choice]);
+        desk.hears("undo that", cx);
+        assert_eq!(desk.engine.between.take(), ["undo that"], "{choice}");
+        assert!(sheet(cx).looks_like(&marked), "the arrow stays");
+    }
     desk.engine.is_about_itself.set(false);
     desk.hears("undo that", cx);
     assert!(sheet(cx).looks_like(&empty), "and now it goes");

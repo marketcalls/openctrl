@@ -130,6 +130,8 @@ pub enum Action {
     Stop,
     Resume,
     Undo,
+    /// The window in which the order ended comes to the front. Nothing is done in it.
+    Show,
     Fix,
     /// The choice with this number, or the button of an [`Offer`](Scene::Offer).
     Choose(usize),
@@ -148,7 +150,7 @@ pub enum Weight {
     Quiet,
     /// Says no, or leaves everything as it is. Escape presses it.
     No,
-    /// It cannot be taken back. Never pressed by a key.
+    /// It cannot be taken back. In red.
     Danger,
 }
 

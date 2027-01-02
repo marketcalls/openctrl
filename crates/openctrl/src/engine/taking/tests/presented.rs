@@ -239,6 +239,31 @@ fn a_way_that_was_chosen_after_the_slides_goes_back_first() {
     }
 }
 
+/// The same right after they have chosen a mode. That is never changed by such a word alone, so they hear how to have the other one.
+#[test]
+fn a_mode_that_was_chosen_after_the_slides_is_meant_first() {
+    for words in [
+        "undo that",
+        "take that back",
+        "change it back",
+        "undo karo",
+        "इसे वापस लो",
+        "அதை திரும்ப எடு",
+    ] {
+        let (mut desk, computer) = (Desk::new(), Computer::default());
+        makes(&mut desk, &computer, "Water");
+        answer(desk.says("safe mode"));
+        desk.engine.hears(words, true);
+        let told = answer(desk.says(words));
+        assert!(told.contains("Say “YOLO mode”"), "{words}: {told}");
+        assert!(!*desk.tools.0.no_questions.lock().unwrap(), "{words}");
+        assert_eq!(computer.files("documents"), ["Water.pptx"], "{words}");
+        let (text, _) = done(desk.says(words));
+        assert!(text.starts_with("“Water” is in the"), "{words}: {text}");
+        assert_eq!(desk.asked_the_ai(), 0, "{words}");
+    }
+}
+
 /// A coding agent works on while the person chooses, and then its slides are the last thing that was done.
 #[test]
 fn slides_that_an_agent_makes_after_the_choice_go_back_first() {

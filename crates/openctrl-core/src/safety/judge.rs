@@ -1,11 +1,12 @@
 //! Goes through the rules for one action. Each rule looks for a reason to ask or to refuse, and the strictest one counts.
 
 use super::called::is_front_page;
-use super::decision::{Decision, ask, gives_away, harmless, needs, never};
+use super::decision::{Decision, ask, counts_as, gives_away, needs, never, only_in_safe_mode};
+use super::leads_to::done_by;
 use super::looking_up::is_looking_up;
 use super::meaning::{self, Meaning};
 use super::names::{self, shown};
-use super::{Rules, Told};
+use super::{Rules, Sensitive, Told};
 use crate::action::{Action, Click, Dial};
 use crate::address::Address;
 use crate::answer::has_number;
@@ -23,6 +24,7 @@ impl Judge<'_> {
         self.app()
             .and(|| self.page())
             .and(|| self.charts())
+            .and(|| self.own_settings())
             .and(|| self.commands())
             .and(|| self.aim())
             .and(|| match self.their_ai() {
@@ -171,7 +173,20 @@ impl Judge<'_> {
         )
     }
 
+    /// Some addresses do something by being opened, as a button would. Nobody has to order that, but safe mode asks.
     pub fn open(&self, address: &Address) -> Decision {
+        let opened = self.goes_to(address);
+        let Some(done) = done_by(address) else {
+            return opened;
+        };
+        opened.and(|| {
+            let title = format!("Open {}?", shown(address.host(), 60));
+            let about = format!("{}\n{}", address.as_str(), done.about);
+            only_in_safe_mode(done.kind, ask(title, about, "Open", false))
+        })
+    }
+
+    fn goes_to(&self, address: &Address) -> Decision {
         let host = address.host();
         let site = self.site(host);
         let named = self.told.names_site(host);
@@ -198,7 +213,8 @@ impl Judge<'_> {
             return site;
         }
         if self.told.fills_in_secret && (!named || self.told.doubts()) {
-            return site.and(|| self.fill_in_at(shown(host, 60), url));
+            // To open it is to give it away.
+            return site.and(|| counts_as(Sensitive::Sends, self.fill_in_at(shown(host, 60), url)));
         }
         if !agent && is_looking_up(address) {
             return site;
@@ -216,10 +232,9 @@ impl Judge<'_> {
                     false,
                 );
                 // If they say the name of a site, it opens at once. What comes after the name can tell somebody something.
-                match () {
-                    _ if hides_letters || tells() => gives_away(asked),
-                    _ if extra => asked,
-                    _ => harmless(asked),
+                match hides_letters || tells() {
+                    true => gives_away(asked),
+                    false => asked,
                 }
             } else {
                 Decision::Go

@@ -28,6 +28,7 @@ mod itself;
 pub mod learned;
 pub mod leftover;
 pub mod local;
+mod mode;
 pub mod moment;
 pub mod name;
 mod own_window;
@@ -60,8 +61,11 @@ pub use command::{
     App, Meaning, asks_for_the_browser, bare, is_the_browser, meant, suggest, understand,
 };
 pub use itself::{
-    AboutDeciding, Itself, Source, about_deciding, about_itself, can_only_be_about_deciding,
+    AboutDeciding, AboutMode, Chosen, Itself, Source, about_deciding, about_itself, about_mode,
+    can_only_be_about_deciding, can_only_be_about_mode, chosen, is_about_how_it_works,
+    speaks_of_a_mode,
 };
+pub use mode::Mode;
 pub use scene::{
     Action, Choice, Fix, ForStudio, It, Part, Progress, Scene, State, Step, Way, Weight,
 };

@@ -29,7 +29,7 @@ An API key is a long password that an AI service gives you for programs. Which A
 
 | | "Connect your own agent" | "Connect with your API key" |
 |---|---|---|
-| Below the title | "It only thinks. What it wants to do goes through the same safety rules as everything else." | "openctrl asks before a day costs more than $5.00." |
+| Below the title | "It only thinks. What it wants to do goes through the same safety rules as everything else." | "openctrl tells you once a day has cost $5.00, and goes on. You can set a limit in the settings." |
 | "Service" | The agent that was found on your computer is chosen already | Choose the company, such as OpenRouter, or "Another service" |
 | Then | "Sign-in" says whether you are signed in there. If not, sign in in that program. openctrl looks again every 4 seconds | Paste the key into the field "API key", and click "Connect". It is kept only if the service accepts it |
 | "Model" | One is chosen already, and you can change it | The same |
@@ -125,9 +125,10 @@ On a Mac, this needs the permission "Control other apps".
 
 ### 5. `take a screenshot`
 
-Saves a picture of the whole screen, without openctrl, password managers and what you hid. With several displays, a Mac saves one picture for each, and Windows
-one picture with all of them. The bar says where it is, such as "The screenshot is in Desktop". On a Mac that is the folder where
-macOS saves its own, at first the Desktop. On Windows it is the folder Screenshots. `open the screenshot` shows it.
+Saves a picture of the whole screen, without openctrl, password managers and what you hid. With several displays, a Mac saves
+one picture for each, and Windows one picture with all of them. The bar says where it is, such as "The screenshot is in
+Desktop". On a Mac that is the folder where macOS saves its own, at first the Desktop. On Windows it is the folder Screenshots.
+`open the screenshot` shows it.
 
 On a Mac, this needs the permission "See the screen".
 
@@ -152,6 +153,9 @@ make a folder called Test on the desktop
 
 While it works, the bar shows the step and how many there are, such as "2 of 4". A click on that opens the list. You can go on
 speaking or typing: "Say “stop”, or what to change".
+
+At the end, the bar says what was done. If that took more than one step, the list is still there, as "4 of 4". Say "show steps", or
+click on it. If you went to another window meanwhile, say "show it", or click on "Show it": the window in which it ended comes back.
 
 **Without an AI,** the bar says "This needs an AI" and has the button "Choose an AI". If you have one of the four agents, you can
 also type `use Claude Code`, or the name of yours.
@@ -181,14 +185,14 @@ recognizes are covered first. See [Privacy](privacy.md).
 
 ## When it asks
 
-openctrl does what you say without asking again. It asks only if you switch that on: Settings, Safety, "Ask before paying, deleting
-and sending". In version 0.1.0 it is on at first, and you can switch it off there.
+openctrl does what you say without asking again. That is YOLO mode, and it is on at first. If you want one question before something
+counts, say "safe mode". "YOLO mode" brings you back. Both also stand in the settings, on the page "Safety".
 
-With the questions on, openctrl asks before it pays, deletes, or sends something that you did not say word for word. The question has
-buttons and says what will happen, such as "Send this to Sam?". Return takes the main button, and Esc means no.
+In safe mode, openctrl asks before it sends, pays, deletes or changes who has access, and about nothing else. The question has
+buttons and says what will happen, such as "Send this message to Sam?". Return takes the main button, and Esc means no.
 
-By voice, say "yes" or "no". If the bar says "Say “yes 47”", say the number as well, so that a yes in a film does not count for you.
-More about it: [Safety](safety.md).
+By voice, say "yes" or "no". If your computer plays sound, the bar says "yes 47" or another number. Say it as well, so that a
+yes in a film does not count for you. More about it: [Safety](safety.md).
 
 ## Where to go next
 

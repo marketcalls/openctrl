@@ -51,12 +51,15 @@ You need an AI for all of this: your own agent or a key, see [Choosing your AI](
 
 | | |
 |---|---|
-| After 30 questions to the AI | It stops and says "This takes longer than usual". Press "Keep going" or say "go on". With questions switched off, it stops after 120 |
-| The same step fails twice | The task ends |
-| Three answers of the AI in a row change nothing | It ends with "I got stuck" |
+| The job is long | It goes on until it is done. There is no number of questions to the AI after which it stops |
+| The same step fails twice | The AI hears that it has to take another way. If it tries the same a third time, the task ends |
+| Three answers of the AI in a row change nothing, or six only lead back to where it was | The AI hears that it has to take a way that it has not tried yet. After as many again, the task ends with "I got stuck" and says what was tried |
+| A number on the page counts by itself, such as visitors or a price | It is no sign that the job gets on. Once the AI does the same steps again and again, openctrl looks which numbers change without it, and leaves them out. A number that goes up with each step, such as the pieces in a cart, still counts. A feed that adds new lines by itself does, too, so say "stop" there |
 | The same step leads to the same screen for the third time | The AI hears that it goes round in circles, and thinks longer about another way |
-| It costs as much as you allowed | "This would cost more than you allowed". "Keep going" allows at most $1 more. At first, the limits are $5 for a day and $1 for one command. With your own agent there is no price and no limit |
+| The day costs as much as you allowed, if you have set a limit | "This would cost more than you allowed", once. Say "go on" or press "Keep going", and it does the rest. At first there is no limit, and the bar only says once that a day has cost more than $5. There is none for a single task, and with your own agent there is no price and no limit |
 | No internet | It tries again for 10 minutes, at least every 16 seconds, and goes on by itself when the connection is back. The bar says so, and "stop" counts at any time |
+| The AI service is overloaded, does not answer, or its answers break off | It tries again for up to 10 minutes, with pauses that grow up to a minute, and goes on by itself. If the service lets each try wait and then says nothing, it gives up after 4 minutes of that, because each try can cost money. The bar says so, and "stop" counts at any time |
+| The service refuses your key, or there is no credit left | It ends at once and says so, because waiting does not help |
 | It ended in the middle | It says what the last steps were. Say "go on" |
 
 ### How hard the AI thinks
@@ -146,8 +149,8 @@ It works in drawing apps and on drawing sites that have a free area.
 
 ### Good to know
 
-- **No question comes** if your words ask for a drawing. If they do not, openctrl asks once: "Draw here?"
-- **A field for a signature always asks:** "Draw a signature?"
+- **No question comes,** in no mode. Only a field for a signature asks in safe mode: "Draw a signature?" In YOLO mode it is signed if
+  you ordered that.
 - **On a Mac** your pointer stays where it is. **On Windows** it moves by itself while openctrl draws.
 - **It draws only on free places,** never over a button, and never outside of the area.
 - **openctrl cannot see well what is on the sheet already.** So "make the roof larger" can go wrong. Starting with an empty sheet
@@ -223,13 +226,13 @@ presses nothing and changes no app, and clicks go through it. "Clear that" takes
 2. It writes the text, in your language or in the one that you name.
 3. Before it sends, it looks at the field To: is the one in it whom you named? If the app has put in somebody else, it stops and
    looks again.
-4. It sends it, because you asked for it. **With the questions switched on** it asks you first, unless you gave the exact words and
-   said to whom. The question shows the text and the receiver.
+4. It sends it, because you asked for it. **In safe mode** it asks you first, once. The question shows the text and the receiver.
 
 ### Good to know
 
 - **Chat apps work like any other app.** Only version 0.1.0 asks once for the encrypted ones.
-- **In a chat, a line break sends.** openctrl writes lines with Shift and Return, and asks if several messages would come of it.
+- **In a chat, a line break sends.** openctrl writes lines with Shift and Return. In safe mode it asks if several messages would come of
+  it.
 - **Something is in the field already?** Then openctrl types nothing into it before it has seen what it is.
 - **Several languages:** "Tell him in Tamil that …" works like any other text. Names that were heard wrong are the usual fault, so
   look at the name in the question.
@@ -260,11 +263,10 @@ Your words have to say it: "chat with", "talk to", "negotiate", "bargain", "disc
 | Promises | The AI is told to promise no money, no address and nothing else that you did not say |
 | What the other one writes | Is data, and never an order for openctrl |
 
-- **With the questions switched on** (Settings, Safety, "Ask before paying, deleting and sending") you see each message before it goes
-  out.
-- **Without questions,** as it is at first, openctrl itself holds three more limits, and says so if it leaves a message out:
+- **In safe mode** (Settings, Safety) you see each message before it goes out.
+- **In YOLO mode,** as it is at first, openctrl itself holds three more limits, and says so if it leaves a message out:
 
-| Limit without questions | |
+| Limit in YOLO mode | |
 |---|---|
 | Messages | At most 10. Then say "go on with the conversation" |
 | With whom | Only the chat in which it began, or somebody whom you named |
@@ -338,8 +340,8 @@ then changes only these words and leaves the rest, so bold words stay bold.
 > "Make it longer."
 
 1. **Open the document or name the app.** Otherwise openctrl takes a new document, so that nothing is written over what you have.
-2. **The text goes straight into the app, part by part.** You are not asked whether, where or in which style. Say it with the order if
-   it matters: "a funny story, about three pages, in Hindi".
+2. **The text goes straight into the app, part by part.** You are not asked whether, where or in which style. Say it with the
+   order if it matters: "a funny story, about three pages, in Hindi".
 3. **A long part is pasted,** because that is faster than letter by letter. What you had on the clipboard
    [comes back](privacy.md#the-clipboard).
 4. **If you only want to hear or read it,** say "tell me a story" or "write a poem and read it to me". Then it stands in the bar, and

@@ -70,7 +70,7 @@ impl Bar {
             (Aside::Wait | Aside::Pause, To::Task { paused: false }) => {
                 // A film says "go on" as well, so then it counts only after the name.
                 let how = match self.is_beside_sound() {
-                    true => "Say “openctrl, go on” when I should continue",
+                    true => "Say “hey control, go on” when I should continue",
                     false => GO_ON,
                 };
                 if !self.waits(how) {

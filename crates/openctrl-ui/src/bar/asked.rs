@@ -3,9 +3,8 @@
 use super::{Bar, SAY_AGAIN};
 use crate::voice::{Listening, Moment, PLAYS_BUT_STOP, THE_KEYS};
 use gpui::{App, Context, Window};
-use openctrl_core::answer::{ByVoice, Said, answer, answer_about_going_on};
+use openctrl_core::answer::{ByVoice, Said, answer, answer_about_going_on, without_the_question};
 use openctrl_core::short::Short;
-use openctrl_core::touch::says_thanks;
 use openctrl_core::{Choice, Scene, Weight, Wish};
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
@@ -41,34 +40,45 @@ impl Asked {
         self.hint = Some(Hint::Words(SAY_AGAIN.into()));
     }
 
-    /// `beside` a film a plain yes could come from there.
+    /// `beside` a film a plain yes could come from there. Once it is quiet again, a number that was wrong says nothing more: it came
+    /// from the film, and the person may have no hand for a click.
     fn takes(&self, by_voice: ByVoice, beside: bool) -> ByVoice {
-        match (self.wrong, by_voice) {
-            (TRIES.., _) => ByVoice::Never,
-            (_, ByVoice::Plainly | ByVoice::WhileDictating) if beside => ByVoice::WithNumber,
+        match by_voice {
+            ByVoice::Plainly | ByVoice::Clearly if !beside => by_voice,
+            _ if self.wrong >= TRIES => ByVoice::Never,
+            ByVoice::Plainly | ByVoice::Clearly => ByVoice::WithNumber,
             _ => by_voice,
         }
     }
 
-    /// What these words say to the question.
-    fn hears(&self, wish: &Wish, choices: &[Choice], by_voice: ByVoice, beside: bool) -> Said {
+    /// What these words say to the question with this title.
+    fn hears(
+        &self,
+        wish: &Wish,
+        title: &str,
+        choices: &[Choice],
+        by_voice: ByVoice,
+        beside: bool,
+    ) -> Said {
         // Where the rules ask whether to go on, a plain yes never counts.
         let reads = match by_voice {
             ByVoice::Plainly => answer_about_going_on,
             _ => answer,
         };
         let takes = self.takes(by_voice, beside);
-        let said = |words: &str| reads(words, choices, takes, self.number);
+        let reads = |words: &str| reads(words, choices, takes, self.number);
+        let said = |words: &str| {
+            let said = reads(words);
+            let is_open = matches!(said, Said::Other | Said::Unclear);
+            // "Yes, send it to Mara" repeats the question, and is no less than "yes, send it".
+            let shorter = is_open.then(|| without_the_question(words, title, choices));
+            shorter.flatten().map_or(said, |words| reads(&words))
+        };
         match (said(&wish.words), &wish.english) {
             (Said::Other, Some(english)) => said(english),
             (said, _) => said,
         }
     }
-}
-
-/// Whether this can be the next sentence of a text.
-fn goes_on(wish: &Wish) -> bool {
-    wish.short().is_none() || says_thanks(wish)
 }
 
 /// Two different digits from 2 to 9. A one and a zero sound like too many other words.
@@ -101,6 +111,19 @@ fn which(choices: &[Choice]) -> Option<String> {
 }
 
 impl Bar {
+    /// To the question that is shown.
+    pub(super) fn answer(&mut self, wish: &Wish, window: &mut Window, cx: &mut Context<Self>) {
+        let asked = matches!(self.scene, Some(Scene::Question { write: true, .. }));
+        if asked && !wish.is_empty() {
+            self.input.update(cx, |input, cx| input.clear(cx));
+            // "Turn on safe mode" counts at any time. The question stays, and so does the line for its answer.
+            if !self.engine.answers_between(wish) {
+                self.engine.answer(wish);
+                window.focus(&self.focus, cx);
+            }
+        }
+    }
+
     /// A question with answers to choose from is on the screen, and the person speaks.
     pub(super) fn question_hears(
         &mut self,
@@ -143,18 +166,23 @@ impl Bar {
 
     fn answered_aloud(&mut self, wish: Wish, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Scene::Question {
-            choices, by_voice, ..
+            title,
+            choices,
+            by_voice,
+            ..
         }) = &self.scene
         else {
             return;
         };
-        if wish.is_empty() {
+        // "Stop recording and safe mode": what comes behind it is heard like everything else.
+        let wish = self.after_recording(wish, cx);
+        // "No more questions" is no "no" to this one.
+        if wish.is_empty() || self.engine.answers_between(&wish) {
             return;
         }
-        let (choices, by_voice, which) = (choices.clone(), *by_voice, which(choices));
-        let wish = self.after_recording(wish, cx);
-        let said = self.asked.hears(&wish, &choices, by_voice, false);
-        match said {
+        let (title, by_voice, which) = (title.clone(), *by_voice, which(choices));
+        let choices = choices.clone();
+        match self.asked.hears(&wish, &title, &choices, by_voice, false) {
             Said::Choice(place) => self.engine.choose_aloud(place),
             Said::NumberMissing => {
                 let hint = format!("Say the number too: {}", self.yes());
@@ -162,11 +190,11 @@ impl Bar {
             }
             Said::NumberWrong => self.number_was_wrong(),
             Said::HandMissing => self.asked.hint = Some(Hint::Hand),
+            Said::Unclear => {
+                self.asked.hint = Some(Hint::Words("Please say “yes” or “no”".into()));
+            }
             // "Stop recording" and "pause" while a recording runs beside the task that asks.
             Said::Other if self.is_for_recording(&wish, cx) => {}
-            Said::Other if by_voice == ByVoice::WhileDictating && goes_on(&wish) => {
-                self.start(wish, window, cx);
-            }
             Said::Other if matches!(wish.short(), Some(Short::Wait | Short::Kind)) => {} // it waits anyway
             Said::Other => {
                 // They want something else than what they were asked about.
@@ -182,24 +210,6 @@ impl Bar {
         }
     }
 
-    /// The words began before the question was there, so they are no answer to it. Gives back whether they went on with a text.
-    pub(super) fn goes_on_dictating(
-        &mut self,
-        wish: &Wish,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let by_voice = match &self.scene {
-            Some(Scene::Question { by_voice, .. }) => *by_voice,
-            _ => return false,
-        };
-        let is_next = by_voice == ByVoice::WhileDictating && !wish.is_empty() && goes_on(wish);
-        if is_next {
-            self.start(wish.clone(), window, cx);
-        }
-        is_next
-    }
-
     fn number_was_wrong(&mut self) {
         self.asked.wrong += 1;
         self.asked.number = number(Some(self.asked.number));
@@ -212,6 +222,7 @@ impl Bar {
     /// A yes with a number, while the computer plays sound. Everything else that it could mean counts for nothing.
     pub(super) fn answered_beside(&mut self, wish: &Wish) {
         let Some(Scene::Question {
+            title,
             choices,
             by_voice,
             write: false,
@@ -220,11 +231,11 @@ impl Bar {
         else {
             return;
         };
-        match self.asked.hears(wish, choices, *by_voice, true) {
+        match self.asked.hears(wish, title, choices, *by_voice, true) {
             Said::Choice(place) => self.engine.choose_aloud(place),
             Said::NumberWrong => self.number_was_wrong(),
             Said::HandMissing => self.asked.hint = Some(Hint::Hand),
-            Said::NumberMissing | Said::Other => {}
+            Said::NumberMissing | Said::Unclear | Said::Other => {}
         }
     }
 
@@ -245,9 +256,8 @@ impl Bar {
         {
             return Some(now.words.clone());
         }
-        // What cannot be undone has no key.
-        let is_danger = choices.iter().any(|choice| choice.weight == Weight::Danger);
-        let (needs, please) = if has_keys && !is_danger {
+        let in_silence = matches!(by_voice, ByVoice::Plainly | ByVoice::Clearly);
+        let (needs, please) = if has_keys {
             ("a click or a key", "click or press a key")
         } else {
             ("a click", "click")
@@ -255,6 +265,11 @@ impl Bar {
         match &self.asked.hint {
             Some(Hint::Words(hint)) => return Some(hint.clone()),
             Some(Hint::Hand) => return Some(format!("For a yes, please {please}")),
+            Some(Hint::WrongAgain) if in_silence => {
+                return Some(
+                    "The number was wrong twice. Say “yes” once nothing plays any more".into(),
+                );
+            }
             Some(Hint::WrongAgain) => {
                 return Some(format!("The number was wrong twice, so please {please}"));
             }
@@ -278,21 +293,19 @@ impl Bar {
         }
         if self.hears_for_video(cx) && takes != ByVoice::Never {
             let choices = match takes {
-                _ if *write => return Some("Begin with “openctrl”, or type it".into()),
+                _ if *write => return Some("Begin with “hey control”, or type it".into()),
                 _ if !is_yes_or_no => "Say which one".into(),
                 ByVoice::WithNumber => format!("Say {} or “no”", self.yes()),
                 _ => "Say “yes” or “no”".to_owned(),
             };
-            return Some(format!("{choices}. Begin everything else with “openctrl”"));
+            return Some(format!(
+                "{choices}. Begin everything else with “hey control”"
+            ));
         }
         Some(match takes {
             _ if *write => "Say it or type it".into(),
-            ByVoice::Plainly | ByVoice::WhileDictating if !is_yes_or_no => {
-                "Say which one, or something else".into()
-            }
-            ByVoice::Plainly | ByVoice::WhileDictating => {
-                "Say “yes”, “no”, or what to do instead".into()
-            }
+            ByVoice::Plainly if !is_yes_or_no => "Say which one, or something else".into(),
+            ByVoice::Plainly | ByVoice::Clearly => "Say “yes”, “no”, or what to do instead".into(),
             ByVoice::WithNumber => format!("Say {}, “no”, or what to do instead", self.yes()),
             ByVoice::Never => format!("You can say “no”. A yes needs {needs}"),
         })
@@ -369,6 +382,39 @@ mod tests {
         }
     }
 
+    /// Whoever repeats the question has answered it, and "leave it" leaves out only this. Neither is a new wish, and neither ends the
+    /// task. An agent gets the same answers.
+    #[gpui::test]
+    fn an_answer_in_a_whole_sentence_is_an_answer(cx: &mut TestAppContext) {
+        for (words, place) in [
+            ("yes, send it to Sam", 0),
+            ("Yes, send this to Sam.", 0),
+            ("అవును, పంపు", 0),
+            ("no, don’t send it to Sam", 1),
+            ("leave it", 1),
+            ("no, leave it", 1),
+            ("வேண்டாம்", 1),
+            ("வேணாம்", 1),
+            ("रहने दो", 1),
+        ] {
+            let desk = asks(ByVoice::Clearly, cx);
+            say(&desk, words, cx);
+            assert_eq!(
+                *desk.engine.pressed.borrow(),
+                [Action::Choose(place)],
+                "{words}"
+            );
+            assert!(desk.engine.added.borrow().is_empty(), "{words}");
+        }
+        for words in ["yes, send it to Mara", "stop", "வேண்டாம், நிறுத்து"]
+        {
+            let desk = asks(ByVoice::Clearly, cx);
+            say(&desk, words, cx);
+            assert!(desk.engine.pressed.borrow().is_empty(), "{words}");
+            assert_eq!(*desk.engine.added.borrow(), [words]);
+        }
+    }
+
     /// The engine cannot see who it was, so the bar has to say it. A key could be pressed by a program as well.
     #[gpui::test]
     fn the_engine_knows_what_was_said_aloud(cx: &mut TestAppContext) {
@@ -440,20 +486,49 @@ mod tests {
     /// Without the keyboard, the key would go to the app in front and could press something there.
     #[gpui::test]
     fn a_key_is_only_promised_where_it_counts(cx: &mut TestAppContext) {
-        let danger = [("Delete", Weight::Danger), ("Keep", Weight::No)];
-        for (choices, has_keys) in [(SEND, false), (danger, true)] {
-            let desk = at_work(cx);
-            desk.show(asked(ByVoice::Never, &choices), cx);
-            let line = |cx: &mut TestAppContext| {
-                let read = |bar: &mut Bar, _: &mut Window, cx: &mut Context<Bar>| {
-                    bar.can_be_said(has_keys, cx)
-                };
-                desk.window.update(cx, read).unwrap().unwrap()
-            };
-            assert_eq!(line(cx), "You can say “no”. A yes needs a click");
-            say(&desk, "yes", cx);
-            assert_eq!(line(cx), "For a yes, please click");
+        let desk = asks(ByVoice::Never, cx);
+        let line = |cx: &mut TestAppContext| {
+            let read =
+                |bar: &mut Bar, _: &mut Window, cx: &mut Context<Bar>| bar.can_be_said(false, cx);
+            desk.window.update(cx, read).unwrap().unwrap()
+        };
+        assert_eq!(line(cx), "You can say “no”. A yes needs a click");
+        say(&desk, "yes", cx);
+        assert_eq!(line(cx), "For a yes, please click");
+    }
+
+    /// What is sent, paid or deleted takes a plain yes, and nothing that can mean something else.
+    #[gpui::test]
+    fn a_word_that_may_be_for_somebody_else_sends_nothing(cx: &mut TestAppContext) {
+        let desk = asks(ByVoice::Clearly, cx);
+        assert_eq!(line(&desk, cx), "Say “yes”, “no”, or what to do instead");
+        for words in ["Okay.", "Right.", "ठीक है", "yes 11"] {
+            say(&desk, words, cx);
+            assert_eq!(line(&desk, cx), "Please say “yes” or “no”", "{words}");
         }
+        assert!(desk.engine.pressed.borrow().is_empty());
+        assert!(desk.engine.added.borrow().is_empty(), "it still waits");
+        say(&desk, "Yes.", cx);
+        assert_eq!(*desk.engine.aloud.borrow(), [0]);
+        let desk = asks(ByVoice::Clearly, cx);
+        say(&desk, "No.", cx);
+        assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(1)]);
+    }
+
+    /// The numbers came out of the film. Whoever has no hand for a click would be stuck for good.
+    #[gpui::test]
+    fn after_two_wrong_numbers_a_yes_counts_once_it_is_quiet(cx: &mut TestAppContext) {
+        let desk = asks(ByVoice::Clearly, cx);
+        for _ in 0..2 {
+            let shown = number(&desk, cx);
+            beside(&desk, yes(if shown == 23 { 24 } else { 23 }), cx);
+        }
+        assert!(line(&desk, cx).starts_with("The number was wrong twice. Say “yes”"));
+        beside(&desk, yes(number(&desk, cx)), cx);
+        assert!(desk.engine.pressed.borrow().is_empty(), "it still plays");
+        hear(&desk, [Moment::Open(Open::default())], cx);
+        say(&desk, "yes", cx);
+        assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(0)]);
     }
 
     fn beside(desk: &Desk, aside: Aside, cx: &mut TestAppContext) {
@@ -468,14 +543,29 @@ mod tests {
         Aside::Yes(format!("yes {number}").as_str().into())
     }
 
+    /// "YOLO mode" and "stop asking me" are about all that comes later. Whether this message goes out is another question.
+    #[gpui::test]
+    fn words_about_the_mode_are_no_answer(cx: &mut TestAppContext) {
+        for by_voice in [ByVoice::WithNumber, ByVoice::Plainly, ByVoice::Clearly] {
+            for words in ["YOLO mode", "don't ask me", "stop asking me"] {
+                let desk = asks(by_voice, cx);
+                desk.engine.is_about_itself.set(true);
+                say(&desk, words, cx);
+                assert_eq!(*desk.engine.between.borrow(), [words]);
+                assert!(desk.engine.pressed.borrow().is_empty(), "{words}");
+                assert!(desk.engine.added.borrow().is_empty(), "{words}");
+                desk.engine.is_about_itself.set(false);
+                let shown = number(&desk, cx);
+                say(&desk, &format!("yes {shown}"), cx);
+                assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(0)]);
+            }
+        }
+    }
+
     /// Only somebody who sees the bar knows the number, also for a question that takes a plain yes in silence.
     #[gpui::test]
     fn beside_a_film_every_yes_needs_the_number(cx: &mut TestAppContext) {
-        for by_voice in [
-            ByVoice::WithNumber,
-            ByVoice::Plainly,
-            ByVoice::WhileDictating,
-        ] {
+        for by_voice in [ByVoice::WithNumber, ByVoice::Plainly, ByVoice::Clearly] {
             let desk = asks(by_voice, cx);
             let shown = number(&desk, cx);
             beside(&desk, yes(if shown == 23 { 24 } else { 23 }), cx);
@@ -543,15 +633,6 @@ mod tests {
         assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(0)]);
     }
 
-    /// Words after a dictated text can be its next sentence, but a "stop" is none.
-    #[gpui::test]
-    fn a_stop_to_a_question_about_a_text_stops_it(cx: &mut TestAppContext) {
-        let desk = asks(ByVoice::WhileDictating, cx);
-        say(&desk, "Stop.", cx);
-        assert_eq!(*desk.engine.added.borrow(), ["Stop."]);
-        assert_eq!(submitted(&desk).len(), 1);
-    }
-
     #[gpui::test]
     fn the_line_below_says_how_to_answer(cx: &mut TestAppContext) {
         let which = [("Photo Studio", Weight::Quiet), ("Cancel", Weight::No)];
@@ -572,23 +653,23 @@ mod tests {
         assert_eq!(line(&desk, cx), "Say it or type it");
     }
 
-    /// To "Write this, or do it?" a yes says nothing. As a new command it would end the question.
+    /// There a yes says nothing. As a new command it would end the question.
     #[gpui::test]
     fn a_yes_to_one_of_two_is_asked_for_again(cx: &mut TestAppContext) {
         let desk = at_work(cx);
         let either = [
-            ("Write it", Weight::Quiet),
-            ("Do it", Weight::Quiet),
-            ("Neither", Weight::No),
+            ("Budget", Weight::Quiet),
+            ("Recipes", Weight::Quiet),
+            ("Skip", Weight::No),
         ];
         desk.show(asked(ByVoice::Plainly, &either), cx);
         desk.engine.works.set(false); // it takes in no words
         let before = submitted(&desk).len();
         say(&desk, "Yes.", cx);
-        assert_eq!(line(&desk, cx), "Say which one: “Write it” or “Do it”");
+        assert_eq!(line(&desk, cx), "Say which one: “Budget” or “Recipes”");
         assert_eq!(submitted(&desk).len(), before);
         assert!(desk.engine.pressed.borrow().is_empty());
-        say(&desk, "Write it.", cx);
+        say(&desk, "Budget.", cx);
         assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(0)]);
     }
 

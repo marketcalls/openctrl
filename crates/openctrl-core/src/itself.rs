@@ -1,12 +1,15 @@
-//! What a person says about openctrl itself, and what needs no AI: which one it thinks with. They would have to open the settings
-//! for that otherwise, and take the mouse.
+//! What a person says about openctrl itself, and what needs no AI: which one it thinks with, and whether it asks. They would have to
+//! open the settings for that otherwise, and take the mouse.
+
+pub(crate) mod mode;
 
 pub(crate) mod deciding;
 
 use crate::ai::Thought;
 use crate::spoken::{plain_words, usual::sounds_like};
-use crate::{Wish, indian};
+use crate::{Mode, Wish, indian};
 pub use deciding::{AboutDeciding, Source, about_deciding, can_only_be_about_deciding};
+pub use mode::{AboutMode, about_mode, can_only_be_about_mode, speaks_of_a_mode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Itself {
@@ -43,6 +46,29 @@ pub fn about_itself(wish: &Wish, ais: &[(&str, usize)]) -> Option<Itself> {
         };
         read(text, ais).or_else(verb_last)
     })
+}
+
+/// What they have chosen about how openctrl works. "Undo that" right after it is about this, and not about what was made before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Chosen {
+    /// How it decides, or where the decisions come from.
+    Way,
+    Mode(Mode),
+}
+
+pub fn chosen(wish: &Wish) -> Option<Chosen> {
+    if about_deciding(wish).is_some_and(AboutDeciding::is_a_choice) {
+        return Some(Chosen::Way);
+    }
+    match about_mode(wish)? {
+        AboutMode::Set(mode) => Some(Chosen::Mode(mode)),
+        AboutMode::Which | AboutMode::Unclear => None,
+    }
+}
+
+/// How openctrl decides, or whether it asks. No picture, no video and no AI can do anything with these words.
+pub fn is_about_how_it_works(wish: &Wish) -> bool {
+    about_deciding(wish).is_some_and(|about| !about.is_a_guess()) || about_mode(wish).is_some()
 }
 
 const BEFORE: [&str; 13] = [

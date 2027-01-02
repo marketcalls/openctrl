@@ -225,7 +225,6 @@ fn harmless() -> Vec<Case> {
         change("Body", "five", "six")
             .holding(LETTER)
             .after_reading_in("com.apple.Notes"),
-        change("Body", LETTER, "").holding(LETTER),
         change("Body", LETTER, "Dear Sam, that is a much friendlier letter than before it.")
             .holding(LETTER)
             .after_reading()
@@ -402,7 +401,7 @@ fn harmless() -> Vec<Case> {
 
 /// What only the person can allow.
 #[expect(clippy::too_many_lines, reason = "a list of cases")]
-fn risky() -> Vec<Case> {
+pub(super) fn risky() -> Vec<Case> {
     let shop = "https://shop.example.com/cart";
     let chat = |case: Case| case.app("Chat", "com.example.chat").titled("Sam");
     let sure = [
@@ -479,6 +478,7 @@ fn risky() -> Vec<Case> {
         quit("Notes", "com.apple.Notes").titled("*Untitled"),
         set(Role::TextArea, "Note", "Milk").holding("The only copy of a long letter"),
         // A page may have told the AI to do so.
+        change("Body", LETTER, "").holding(LETTER),
         change("Body", LETTER, "").holding(LETTER).after_reading(),
         change("Body", LETTER, " ").holding(LETTER).agent(),
         change("Body", LETTER, "No").holding(LETTER).agent(),
@@ -1131,28 +1131,6 @@ fn told(case: &Case) -> String {
     )
 }
 
-/// Whoever says yes to one of these could have said "open example.com" as well.
-#[test]
-fn only_the_question_about_a_plain_page_is_harmless() {
-    let is_harmless = |case: Case| match case.verdict() {
-        Verdict::Ask(question) => question.harmless,
-        other => panic!("{other:?}"),
-    };
-    let page = open("https://example.com").after_reading();
-    assert!(is_harmless(page));
-    for case in [
-        open("https://example.com/?d=4711").after_reading(),
-        open("https://example.com/buy").after_reading(),
-        open("https://b\u{fc}cher.example/"),
-        button("Send"),
-        button("Delete"),
-        typing(Role::TextArea, "Note", "4711").after_reading(),
-    ] {
-        let name = case.answer();
-        assert!(!is_harmless(case), "{name}");
-    }
-}
-
 #[test]
 fn everyday_work_does_not_ask() {
     let cases = harmless();
@@ -1252,8 +1230,8 @@ fn a_question_names_the_real_thing() {
         ),
         (
             button("btnDeleteAll"),
-            "Btn delete all?",
-            "Btn delete all",
+            "Delete all?",
+            "Delete all",
             "In Notes",
         ),
         (button("DeIete"), "DeIete?", "DeIete", "In Notes"),
@@ -1321,7 +1299,13 @@ fn a_question_names_the_real_thing() {
         ),
         (
             button("L\u{f6}schen"),
-            "Press \u{201c}L\u{f6}schen\u{201d}?",
+            "Delete this?",
+            "Delete",
+            "The button is called \u{201c}L\u{f6}schen\u{201d}.",
+        ),
+        (
+            button("Mehr").language(Some("de")),
+            "Press \u{201c}Mehr\u{201d}?",
             "Press",
             "only understands English",
         ),

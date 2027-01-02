@@ -4,6 +4,7 @@ mod call;
 mod early;
 mod ended;
 mod meter;
+mod mode;
 mod needs;
 mod or_text;
 
@@ -12,7 +13,7 @@ use crate::ending::{self, Problem, problem};
 use crate::engine::numbers::Numbers;
 use crate::engine::taking::Command;
 use crate::engine::taking::sending::{Handed, OnClipboard};
-use crate::face::{Face, Meant};
+use crate::face::Face;
 use crate::services::AboutAi;
 use crate::slides::{Deed, OneCommand, presenter};
 use openctrl_core::action::{Action, Dial};
@@ -23,12 +24,10 @@ use openctrl_core::privacy::Mark;
 use openctrl_core::safety::{Told, Verdict};
 use openctrl_core::screen::{Desktop, InFront, Look, Signal, Target, Trouble};
 use openctrl_core::task::{
-    Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Worker,
+    Budget, Computer, Earlier, End, EndedIn, Hands, Outcome, Report, Rest, System, Worker,
 };
-use openctrl_core::touch::{
-    self, INTO_A_FIELD, Touch, Touched, Typed, Waiting, may_go_on, says_thanks,
-};
-use openctrl_core::{It, Part, Progress, Scene, Way, Wish};
+use openctrl_core::touch::{self, INTO_A_FIELD, Touch, Touched, Typed, may_go_on, says_thanks};
+use openctrl_core::{AboutMode, It, Mode, Part, Progress, Scene, Way, Wish};
 use std::time::Duration;
 
 pub use ended::{Ended, can_be_undone};
@@ -80,8 +79,8 @@ pub struct Job {
     in_part: bool,
     /// Dollars of this task that were already added to the day.
     counted: f64,
-    /// Dollars that the person allowed in addition.
-    more: f64,
+    /// The person has heard that the limit of the day is reached, and let it go on. Nobody hears that twice for the same task.
+    over_the_day: bool,
     /// What came of it until now.
     end: End,
     /// It lies on the clipboard while the AI works.
@@ -96,6 +95,12 @@ enum AtOnce {
     Touch(Touch),
     /// Not about the screen, but about openctrl.
     Ai(AboutAi),
+    /// Whether openctrl asks before something that nobody can take back.
+    Mode(AboutMode),
+    /// How they get the other one back, after they have chosen this one.
+    WayBack(Mode),
+    /// The window in which an order ended comes to the front.
+    Show(EndedIn),
     /// A picture of the screen, or what becomes of it.
     Picture(Command),
     /// What comes out of a sum.
@@ -105,8 +110,8 @@ enum AtOnce {
 /// What came of it by the AI.
 struct Worked {
     report: Report,
-    /// What could be spent when it began.
-    first: Budget,
+    /// The limit of the day when it began.
+    per_day: f64,
     /// Dollars of this task that are added to the day by now.
     counted: f64,
     /// Which decision model took part.
@@ -128,7 +133,7 @@ impl Job {
             is_no_text: false,
             in_part: false,
             counted: 0.0,
-            more: 0.0,
+            over_the_day: false,
             end: End::nothing(),
             handed: None,
             slides: None,
@@ -161,6 +166,10 @@ impl Job {
 
     pub fn picture(wish: Wish, command: Command) -> Job {
         Job::at_once_or(wish, AtOnce::Picture(command))
+    }
+
+    pub fn shows(window: EndedIn) -> Job {
+        Job::at_once_or("show it".into(), AtOnce::Show(window))
     }
 
     /// They want to have back what came of the command before.
@@ -268,7 +277,6 @@ impl Job {
         begins: &dyn Fn(bool),
         typed: &mut Option<Typed>,
     ) -> Ended {
-        face.asks(tools.asks());
         match self.try_to_run(tools, face, signal, begins, typed) {
             Ok(ended) => ended,
             // Something was missing. As soon as it is there, the task goes on from where it was. If it began anew, everything
@@ -293,12 +301,7 @@ impl Job {
         if let Some((AtOnce::Picture(command), told)) = &self.local {
             return command.run(told, tools, face, signal, begins).map(Some);
         }
-        if let Some(ended) = self.what_waits(tools, face, signal, begins, typed)? {
-            return Ok(Some(ended));
-        }
-        if let Some(ended) = self.text_or_more(tools, face, signal, begins, typed)? {
-            return Ok(Some(ended));
-        }
+        self.may_be_more_than_text(tools)?;
         // "Unmute me" is about nothing else, but only a call makes it something that openctrl can do at once.
         if self.local.is_none()
             && let Some(touch) = self.own_microphone(tools)
@@ -428,11 +431,7 @@ impl Job {
             person: face,
             judge,
             signal,
-            budget: Budget {
-                per_day: first.per_day + self.more,
-                per_command: first.per_command + self.more,
-                spent_today: first.spent_today - self.counted,
-            },
+            budget: self.may_spend(first),
             computer,
             workshop: workshop.as_deref(),
             hears: hears.as_deref(),
@@ -448,9 +447,20 @@ impl Job {
         self.slides = did.or(self.slides.take());
         Worked {
             report,
-            first,
+            per_day: first.per_day,
             counted: meter.counted.get(),
             decides,
+        }
+    }
+
+    /// What this task has cost until now is no part of the day for it, because it counts that itself.
+    fn may_spend(&self, day: Budget) -> Budget {
+        Budget {
+            per_day: match self.over_the_day {
+                true => f64::INFINITY,
+                false => day.per_day,
+            },
+            spent_today: day.spent_today - self.counted,
         }
     }
 
@@ -474,6 +484,7 @@ impl Job {
                 tools.ended(&report.outcome, true);
                 Some(Ended {
                     must_be_read: report.must_be_read,
+                    ended_in: report.ended_in.clone(),
                     ..Ended::with(ending::card(&report, progress, None), End::from(&*report))
                 })
             }
@@ -489,22 +500,17 @@ impl Job {
     fn came_to(&mut self, worked: Worked, progress: Progress, tools: &dyn Tools) -> Ended {
         let Worked {
             report,
-            first,
+            per_day,
             counted,
             decides,
         } = worked;
-        // The day may be far over its limit, and then a little more than the limit would still be nothing.
-        let over_the_limits = || {
-            let day = tools.budget().spent_today - first.per_day;
-            day.max(counted - first.per_command).max(0.0)
-        };
         let end = End::from(&report);
         tools.learn(&report);
         tools.decided(decides, &report.decided);
         tools.ended(&report.outcome, false);
-        let more = format!("${:.2}", first.per_command);
-        let more = report.rest.is_some().then_some(&*more);
-        let scene = ending::card(&report, progress, more);
+        let limit = ending::dollars(per_day);
+        let limit = report.rest.is_some().then_some(&*limit);
+        let scene = ending::card(&report, progress, limit);
         let job = report.rest.map(|rest| Job {
             rest,
             next: Vec::new(),
@@ -517,10 +523,7 @@ impl Job {
             is_no_text: false,
             in_part: false,
             counted,
-            more: match report.outcome {
-                Outcome::TooExpensive => first.per_command + over_the_limits(),
-                _ => self.more,
-            },
+            over_the_day: self.over_the_day || report.outcome == Outcome::TooExpensive,
             end: end.clone(),
             handed: self.handed.take(),
             slides: self.slides.clone(),
@@ -530,6 +533,7 @@ impl Job {
         Ended {
             job,
             must_be_read: report.must_be_read,
+            ended_in: report.ended_in,
             ..Ended::with(scene, end).with_slides(self.slides.clone())
         }
     }
@@ -560,6 +564,13 @@ impl Job {
             };
             return Ok(Some(self.over(outcome, tools)));
         }
+        if let AtOnce::Mode(about) = local {
+            return self.mode(*about, tools, face, signal, begins, typed);
+        }
+        if let AtOnce::WayBack(chosen) = local {
+            begins(false);
+            return Ok(Some(self.over(Outcome::Said(chosen.way_back()), tools)));
+        }
         if let AtOnce::Sum(answer) = local {
             let answer = answer.clone();
             let says = || Ok(Outcome::Said(answer.clone()));
@@ -588,7 +599,13 @@ impl Job {
                 None => Touched::Over(local.carry_out(told, &mut hands)),
             },
             AtOnce::Touch(touch) => touch.carry_out(told, system(), &mut hands, typed),
-            AtOnce::Ai(_) | AtOnce::Picture(_) | AtOnce::Sum(_) => return Ok(None), // done above
+            AtOnce::Show(window) => Touched::Over(match window.comes_to_the_front(&mut hands) {
+                Ok(()) => Outcome::Done("Here it is".into()),
+                Err(why) => why,
+            }),
+            // Done above.
+            AtOnce::Ai(_) | AtOnce::Mode(_) | AtOnce::WayBack(_) => return Ok(None),
+            AtOnce::Picture(_) | AtOnce::Sum(_) => return Ok(None),
         };
         let outcome = match touched {
             Touched::Over(outcome) => outcome,
@@ -598,7 +615,6 @@ impl Job {
                 return Ok(None);
             }
             Touched::Which(numbered) => {
-                forget_the_question(typed);
                 let places = numbered.places();
                 tools.ended(&Outcome::Done(String::new()), false);
                 return Ok(Some(Ended {
@@ -616,7 +632,6 @@ impl Job {
         {
             return Ok(None);
         }
-        forget_the_question(typed);
         Ok(Some(Ended {
             in_part,
             entered,
@@ -624,124 +639,23 @@ impl Job {
         }))
     }
 
-    /// The person said this instead of an answer to "Write this, or do it?". Whoever goes on writing means the sentences that
-    /// wait, too, so these come first. Nothing if the command itself is still to be done.
-    fn what_waits(
-        &mut self,
-        tools: &dyn Tools,
-        face: &mut Face,
-        signal: &Signal,
-        begins: &dyn Fn(bool),
-        typed: &mut Option<Typed>,
-    ) -> Result<Option<Ended>, Problem> {
-        let Some(wish) = self.fresh.clone() else {
-            return Ok(None);
-        };
-        let touch = match &self.local {
-            Some((AtOnce::Touch(touch), _)) => Some(touch),
-            _ => None,
-        };
-        if typed.as_ref().is_none_or(|it| it.unanswered.is_none()) {
-            return Ok(None);
-        }
-        let mut desktop = tools.desktop()?;
-        let Ok(look) = desktop.look_at_front(false) else {
-            return Ok(None);
-        };
-        let Some(mut last) = typed.take() else {
-            return Ok(None);
-        };
-        let (waiting, is_clear) = match last.what_waits(touch, &wish, &look) {
-            Waiting::Kept => {
-                *typed = Some(last);
-                return Ok(None);
-            }
-            Waiting::LeftOut => {
-                begins(false);
-                last.answered();
-                *typed = Some(last);
-                return Ok(Some(self.over(Outcome::Done("Left out".into()), tools)));
-            }
-            Waiting::Asked(waiting) => (waiting, false),
-            Waiting::Written(waiting) => (waiting, true),
-        };
-        begins(false);
-        last.answered();
-        if !is_clear {
-            match face.text_or_order(&waiting, signal) {
-                Some(Meant::Text) => {}
-                Some(Meant::Order) => {
-                    let mut all = waiting;
-                    all.add(&wish);
-                    self.is_for_the_ai(all);
-                    return Ok(None);
-                }
-                Some(Meant::Neither) => {
-                    *typed = Some(last);
-                    return Ok(None);
-                }
-                None => {
-                    last.is_unanswered(waiting);
-                    *typed = Some(last);
-                    return Ok(Some(self.over(Outcome::Stopped, tools)));
-                }
-            }
-        }
-        let (ended, now) = self.write(last, &waiting, &mut *desktop, tools, face, signal);
-        *typed = now;
-        Ok(ended.err())
-    }
-
-    /// "Type I will sign it and send it back": only the person knows where this text ends. Nothing if the command is still to be
-    /// done, here or by the AI.
-    fn text_or_more(
-        &mut self,
-        tools: &dyn Tools,
-        face: &mut Face,
-        signal: &Signal,
-        begins: &dyn Fn(bool),
-        typed: &mut Option<Typed>,
-    ) -> Result<Option<Ended>, Problem> {
-        let (Some((AtOnce::Touch(touch @ Touch::Type(..)), _)), Some(wish)) =
+    /// "Type I will sign it and send it back" is a text. "Type it and then open the calendar" is more than that, and the AI can do all
+    /// of it.
+    fn may_be_more_than_text(&mut self, tools: &dyn Tools) -> Result<(), Problem> {
+        let (Some((AtOnce::Touch(touch @ Touch::Type(..)), _)), Some(_)) =
             (&self.local, &self.fresh)
         else {
-            return Ok(None);
+            return Ok(());
         };
         let Ok(look) = tools.desktop()?.look_at_front(false) else {
-            return Ok(None);
+            return Ok(());
         };
-        let Some(text) = touch.text_with_an_order(&look) else {
-            return Ok(None);
-        };
-        let text = Wish {
-            words: text.into(),
-            ..wish.clone()
-        };
-        begins(false);
-        // Without one, nobody could do the rest of it.
         let has_ai = || matches!(tools.ai(), Ok(Some(_)));
-        let meant = match tools.asks() {
-            true => face.text_or_order(&text, signal),
-            false if touch::is_for_the_ai(&text.words) && has_ai() => Some(Meant::Order),
-            false => Some(Meant::Text),
-        };
-        let outcome = match meant {
-            Some(Meant::Text) => return Ok(None),
-            Some(Meant::Order) => {
-                self.local = None;
-                return Ok(None);
-            }
-            Some(Meant::Neither) => Outcome::Refused,
-            None => {
-                let last = typed.take().filter(|it| it.field(&look).is_some());
-                *typed = last.or_else(|| Typed::not_begun(&look));
-                if let Some(last) = typed {
-                    last.is_unanswered(text);
-                }
-                Outcome::Stopped
-            }
-        };
-        Ok(Some(self.over(outcome, tools)))
+        let text = touch.text_with_an_order(&look);
+        if text.is_some_and(touch::is_for_the_ai) && has_ai() {
+            self.local = None;
+        }
+        Ok(())
     }
 
     fn is_for_the_ai(&mut self, wish: Wish) {
@@ -817,11 +731,12 @@ impl Job {
         spoken_of.is_some_and(speaks_of_a_photo)
     }
 
-    /// Whoever has just let openctrl type something may only have taken a breath. Then "delete the old version" is a sentence for
-    /// Sam and no order, and nobody but the person can tell. Nothing if it is an order.
+    /// Whoever has just let openctrl type something may only have taken a breath. Then "I will delete the old version" is the next
+    /// sentence for Sam and no order. Nobody is asked about it: what is wrong there is taken back with "undo". Nothing if it is an
+    /// order.
     fn perhaps_text(
         &mut self,
-        mut last: Typed,
+        last: Typed,
         tools: &dyn Tools,
         face: &mut Face,
         signal: &Signal,
@@ -847,51 +762,24 @@ impl Job {
                 "I only caught a translation of that.\nPlease say it once more in your own words.";
             return Ok(Some(self.over(Outcome::Said(again.into()), tools)));
         }
-        let all = match last.unanswered.take() {
-            Some(mut before) => {
-                before.add(&wish);
-                before
-            }
-            None => wish,
-        };
         begins(false);
-        let mut wrote = false;
-        let meant = match !tools.asks() && last.is_corrected_by(&all) {
-            true => Some(Meant::Order),
-            false => face.text_or_order(&all, signal),
-        };
-        let outcome = match meant {
-            Some(Meant::Order) => {
-                // Without an AI, openctrl can still say that it does not find the words.
-                let is_edit = |it: &(AtOnce, _)| matches!(it.0, AtOnce::Touch(Touch::Edit(_)));
-                let edit = self.local.take().filter(is_edit);
-                self.is_for_the_ai(all);
-                self.local = edit;
-                return Ok(None);
-            }
-            Some(Meant::Text) => {
-                let (done, now) = self.write(last, &all, &mut *desktop, tools, face, signal);
-                *typed = now;
-                match done {
-                    Ok(outcome) => {
-                        wrote = true;
-                        outcome
-                    }
-                    Err(ended) => return Ok(Some(ended)),
-                }
-            }
-            Some(Meant::Neither) => {
-                *typed = Some(last);
-                Outcome::Refused
-            }
-            None => {
-                last.is_unanswered(all);
-                *typed = Some(last);
-                Outcome::Stopped
-            }
-        };
-        let ended = self.over(outcome, tools);
-        Ok(Some(Ended { wrote, ..ended }))
+        if last.is_corrected_by(&wish) || touch::sounds_like_an_order(&wish) {
+            // Without an AI, openctrl can still say that it does not find the words.
+            let is_edit = |it: &(AtOnce, _)| matches!(it.0, AtOnce::Touch(Touch::Edit(_)));
+            let edit = self.local.take().filter(is_edit);
+            self.is_for_the_ai(wish);
+            self.local = edit;
+            return Ok(None);
+        }
+        let (done, now) = self.write(last, &wish, &mut *desktop, tools, face, signal);
+        *typed = now;
+        Ok(Some(match done {
+            Ok(outcome) => Ended {
+                wrote: true,
+                ..self.over(outcome, tools)
+            },
+            Err(ended) => ended,
+        }))
     }
 
     /// Without the AI.
@@ -904,13 +792,6 @@ impl Job {
         };
         let scene = ending::scene(outcome, None, self.progress(), "");
         Ended::with(ending::hint(scene, &end), end)
-    }
-}
-
-/// After a clear command, nobody means the sentence before it any more.
-fn forget_the_question(typed: &mut Option<Typed>) {
-    if let Some(typed) = typed {
-        typed.unanswered = None;
     }
 }
 
@@ -1023,6 +904,7 @@ pub mod tests {
     use crate::home;
     use crate::services::tests::FakeStore;
     use crate::slides::Slides;
+    use crate::stories::computer::Pretended;
     use openctrl_core::AboutDeciding;
     use openctrl_core::ai::{
         Ai, AiTrouble, DecisionModel, DecisionRequest, Goal, Picked, Reply, Request, Sorted, Step,
@@ -1204,6 +1086,8 @@ pub mod tests {
         pub board: Arc<Board>,
         /// The words in every picture.
         pub words: Mutex<Vec<Vec<Word>>>,
+        /// The apps and windows of a whole story, instead of the notes.
+        pub computer: Mutex<Option<Pretended>>,
     }
 
     /// Stands in [`Inside::heard`] for a picture.
@@ -1305,6 +1189,12 @@ pub mod tests {
             *self.0.decisions.lock().unwrap() = Some(decisions.clone());
             decisions::tests::has_key_of(&self.0.keys, KeyOf::Google);
         }
+
+        /// Nothing is spent yet, and nothing costs anything.
+        pub fn begins_a_new_day(&self) {
+            self.0.spent.lock().unwrap().clear();
+            *self.0.price.lock().unwrap() = 0.0;
+        }
     }
 
     pub fn press() -> Step {
@@ -1395,6 +1285,14 @@ pub mod tests {
             Ok("The effort is another one now".into())
         }
 
+        fn mode(&self, about: AboutMode) -> Result<Mode, Problem> {
+            let mut is_yolo = self.0.no_questions.lock().unwrap();
+            if let AboutMode::Set(mode) = about {
+                *is_yolo = mode == Mode::Yolo;
+            }
+            Ok(if *is_yolo { Mode::Yolo } else { Mode::Safe })
+        }
+
         fn think_with(&self, name: &str) -> Result<String, Problem> {
             if name == "OpenAI" {
                 return Err(problem("There is no key for OpenAI yet", "", None));
@@ -1409,6 +1307,9 @@ pub mod tests {
         }
 
         fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {
+            if let Some(computer) = self.0.computer.lock().unwrap().clone() {
+                return Ok(Box::new(computer));
+            }
             Ok(Box::new(self.clone()))
         }
 
@@ -1454,7 +1355,6 @@ pub mod tests {
         fn budget(&self) -> Budget {
             Budget {
                 per_day: 5.0,
-                per_command: 1.0,
                 spent_today: self.day(),
             }
         }
@@ -1704,7 +1604,7 @@ pub mod tests {
                 Action::Press(id) | Action::Type(id, _) | Action::Key(id, _) => *id,
                 Action::Replace { control, .. } | Action::Select(control, _) => *control,
                 Action::ClickAt { .. } => ControlId(0),
-                Action::Adjust(_) => return Ok(Target::default()),
+                Action::Adjust(_) | Action::OpenUrl(_) => return Ok(Target::default()),
                 Action::FocusWindow(_) => {
                     return Ok(Target {
                         app: app(),
@@ -1764,6 +1664,10 @@ pub mod tests {
             }
             if let Action::OpenApp(name) = it.action() {
                 self.0.opened.lock().unwrap().push(name.clone());
+                return Ok(None);
+            }
+            if let Action::OpenUrl(address) = it.action() {
+                self.0.opened.lock().unwrap().push(address.as_str().into());
                 return Ok(None);
             }
             if let Action::Key(_, keys) = it.action() {
@@ -1839,6 +1743,8 @@ pub mod tests {
         let (show, _scenes) = Show::new();
         let signal = Signal::default();
         let (mut face, _buttons) = face(show, &signal, PATIENCE);
+        let asked = tools.clone();
+        face.asks(move || asked.asks());
         job.run(tools, &mut face, &signal, &|_| {}, &mut None)
     }
 
@@ -1904,10 +1810,10 @@ pub mod tests {
     /// openctrl can quit in the middle of a task, and the money is gone all the same.
     #[test]
     fn what_a_reply_has_cost_counts_before_the_next_one() {
-        let done = vec![Step::Done("Two new notes are open.".into())];
+        let done = vec![Step::Done("Both are open.".into())];
         let tools = FakeTools::saying([vec![press()], vec![press()], done]);
         *tools.0.price.lock().unwrap() = 0.125;
-        let (scene, _) = run(Job::new("make two new notes"), &tools);
+        let (scene, _) = run(Job::new("open it twice"), &tools);
         assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
         assert_eq!(*tools.0.day.lock().unwrap(), [0.0, 0.125, 0.25]);
         assert_eq!(tools.day(), 0.375);
@@ -1963,49 +1869,47 @@ pub mod tests {
         assert_eq!(meter.used().dollars, Some(1.5));
     }
 
-    /// The person can let it go on. That allows one more helping, not everything.
-    #[test]
-    fn going_on_never_counts_money_twice_and_allows_only_a_little_more() {
-        let steps = std::iter::repeat_with(|| vec![press()]);
-        let tools = FakeTools::saying(steps.take(9));
-        *tools.0.price.lock().unwrap() = 0.6;
-        let (scene, job) = run(Job::new("make many notes"), &tools);
-        let Scene::Problem { fix, .. } = &scene else {
-            panic!("{scene:?}")
-        };
-        assert_eq!(fix.as_ref().unwrap().way, Way::GoOn);
-        assert_eq!(*tools.0.asked.lock().unwrap(), 2);
-        let (_, job) = run(job.unwrap(), &tools);
-        assert_eq!(*tools.0.asked.lock().unwrap(), 4);
-        let spent: f64 = tools.0.spent.lock().unwrap().iter().sum();
-        assert!((spent - 2.4).abs() < 0.001, "{spent}");
-        assert!(job.is_some());
+    /// Seven replies. Nothing was written into the notes, so it has to say twice that they are there.
+    fn many_notes() -> [Vec<Step>; 7] {
+        std::array::from_fn(|at| match at {
+            5 => vec![press(), Step::Done("They are there".into())],
+            6 => vec![Step::Done("They are there".into())],
+            _ => vec![press()],
+        })
     }
 
     #[test]
-    fn also_the_limit_of_the_day_can_be_passed_once() {
-        let tools = FakeTools::saying([vec![press()], vec![Step::Done("Done".into())]]);
-        tools.0.spent.lock().unwrap().push(5.0);
-        let (scene, job) = run(Job::new("make a new note"), &tools);
-        assert!(matches!(scene, Scene::Problem { .. }), "{scene:?}");
-        assert_eq!(*tools.0.asked.lock().unwrap(), 0);
-        let (scene, _) = run(job.unwrap(), &tools);
+    fn a_task_goes_on_whatever_it_costs_while_the_day_has_room() {
+        let tools = FakeTools::saying(many_notes());
+        *tools.0.price.lock().unwrap() = 0.6;
+        let (scene, _) = run(Job::new("make many notes"), &tools);
         assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
+        let spent: f64 = tools.0.spent.lock().unwrap().iter().sum();
+        assert!((spent - 4.2).abs() < 0.001, "{spent}");
     }
 
-    /// The card says "$1.00 more at most", and one press has to be enough for that.
+    /// The person set it, so it holds. But whoever has let the task go on does not want to hear it every minute.
     #[test]
-    fn one_press_is_enough_however_far_the_day_is_over_its_limit() {
-        let tools = FakeTools::saying(std::iter::repeat_with(|| vec![press()]).take(9));
-        tools.0.spent.lock().unwrap().push(7.5); // of 5.0
-        *tools.0.price.lock().unwrap() = 0.6;
-        let (_, job) = run(Job::new("make many notes"), &tools);
-        assert_eq!(*tools.0.asked.lock().unwrap(), 0);
-        let (scene, job) = run(job.unwrap(), &tools);
-        assert!(matches!(scene, Scene::Problem { .. }), "{scene:?}");
-        assert_eq!(*tools.0.asked.lock().unwrap(), 2, "then it asks again");
-        run(job.unwrap(), &tools);
-        assert_eq!(*tools.0.asked.lock().unwrap(), 4);
+    fn the_limit_of_the_day_is_said_once_for_a_task() {
+        for before in [4.5, 5.0, 7.5] {
+            let tools = FakeTools::saying(many_notes());
+            *tools.0.price.lock().unwrap() = 0.6;
+            tools.0.spent.lock().unwrap().push(before);
+            let (scene, job) = run(Job::new("make many notes"), &tools);
+            let Scene::Problem { text, fix, .. } = &scene else {
+                panic!("{scene:?}")
+            };
+            assert!(text.contains("$5.00"), "{text}");
+            assert_eq!(fix.as_ref().unwrap().way, Way::GoOn);
+            let asked = *tools.0.asked.lock().unwrap();
+            assert_eq!(asked, usize::from(before < 5.0), "{before}");
+            let (scene, _) = run(job.unwrap(), &tools);
+            assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
+            assert_eq!(*tools.0.asked.lock().unwrap(), 7);
+            // Nothing is counted twice.
+            let spent: f64 = tools.0.spent.lock().unwrap().iter().sum();
+            assert!((spent - before - 4.2).abs() < 0.001, "{spent}");
+        }
     }
 
     /// "Remind me in half an hour."
@@ -2023,17 +1927,18 @@ pub mod tests {
     #[test]
     fn what_was_found_out_is_shown_even_if_the_rest_fails() {
         let tools = FakeTools::default();
-        let lost = || Err(AiTrouble::BrokenReply);
+        let useless = || Err(AiTrouble::UselessReply("Your reply was empty.".into()));
         *tools.0.replies.lock().unwrap() = VecDeque::from([
             Ok(vec![Step::Say("The meeting is at five.".into()), press()]),
-            lost(),
-            lost(),
+            useless(),
+            useless(),
+            useless(),
         ]);
         let (scene, _) = run(Job::new("when is the meeting? and make a note"), &tools);
         let Scene::Problem { title, text, .. } = scene else {
             panic!("{scene:?}")
         };
-        assert_eq!(title, "The reply of the AI broke off");
+        assert_eq!(title, "The AI gave no answer that I can use");
         assert!(text.starts_with("The meeting is at five."), "{text}");
         assert!(text.ends_with("I can go on from here."), "{text}");
     }
@@ -2041,9 +1946,8 @@ pub mod tests {
     #[test]
     fn a_task_that_can_go_on_says_where_it_is() {
         let tools = FakeTools::default();
-        let lost = || Err(AiTrouble::BrokenReply);
-        let replies = VecDeque::from([Ok(vec![press()]), lost(), lost()]);
-        *tools.0.replies.lock().unwrap() = replies;
+        let refused = Err(AiTrouble::KeyRefused);
+        *tools.0.replies.lock().unwrap() = VecDeque::from([Ok(vec![press()]), refused]);
         let (scene, job) = run(Job::new("make a new note"), &tools);
         assert!(job.is_some());
         let Scene::Problem { text, .. } = scene else {
@@ -2067,6 +1971,7 @@ pub mod tests {
             outcome,
             for_later: None,
             about: None,
+            ended_in: None,
             read_in: Vec::new(),
             painted: Vec::new(),
             so_far: SoFar {
@@ -2077,8 +1982,7 @@ pub mod tests {
                     is_message: true,
                     is_certain: true,
                 }],
-                found_out: None,
-                was: Vec::new(),
+                ..SoFar::default()
             },
             must_be_read: false,
             turns: 0,
@@ -2107,11 +2011,9 @@ pub mod tests {
             Ok(vec![press()]),
             Err(AiTrouble::BrokenReply),
             Err(AiTrouble::BrokenReply),
-            Err(AiTrouble::BrokenReply),
             Ok(vec![Step::Done("Done".into())]),
         ]);
-        let (_, job) = run(Job::new("make a new note"), &tools);
-        let (scene, _) = run(job.unwrap(), &tools);
+        let (scene, _) = run(Job::new("make a new note"), &tools);
         assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
         assert_eq!(*tools.0.pressed.lock().unwrap(), 1);
     }

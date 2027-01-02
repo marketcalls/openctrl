@@ -560,6 +560,7 @@ mod tests {
             outcome,
             for_later: None,
             about: None,
+            ended_in: None,
             read_in: vec![],
             painted: vec![],
             so_far: SoFar::default(),
@@ -627,6 +628,7 @@ mod tests {
             outcome,
             for_later: None,
             about: None,
+            ended_in: None,
             read_in: vec!["example.com".into()],
             painted: vec![],
             so_far: SoFar {
@@ -727,13 +729,13 @@ mod tests {
             outcome,
             for_later: None,
             about: None,
+            ended_in: None,
             read_in: vec![],
             painted: vec![],
             so_far: SoFar {
                 did: did.clone().map(String::from).collect(),
                 for_good: for_good.clone(),
-                found_out: None,
-                was: Vec::new(),
+                ..SoFar::default()
             },
             must_be_read: false,
             turns: 1,

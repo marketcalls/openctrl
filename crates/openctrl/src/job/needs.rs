@@ -14,6 +14,7 @@ use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Desktop, Running, Signal};
 use openctrl_core::taking::{NotTaken, Take, Taken};
 use openctrl_core::task::{Budget, Decided, Hands, Outcome, Report};
+use openctrl_core::{AboutMode, Mode};
 use openctrl_desktop::Press;
 use openctrl_ui::{Films, Pictures};
 use std::any::Any;
@@ -76,6 +77,9 @@ pub trait Tools: Send + Sync + 'static {
     fn decide(&self, about: AboutDeciding, signal: &Signal) -> Result<Outcome, Problem>;
     /// So long from now on. Says how that went.
     fn think(&self, effort: Option<Thought>) -> Result<String, Problem>;
+    /// YOLO mode or safe mode from now on, or which of them is on. Only for the words of the person: no AI, no agent and no text that was
+    /// read has a way to it. Returns the one that is on now.
+    fn mode(&self, about: AboutMode) -> Result<Mode, Problem>;
     /// Uses this AI from now on, by its name. Says how that went. Blocks for a moment, because the AI has to answer first.
     fn think_with(&self, name: &str) -> Result<String, Problem>;
     /// Adds it to what was spent today. Less than nothing takes something back.

@@ -8,11 +8,11 @@ use crate::services::AboutAi;
 use openctrl_core::screen::Signal;
 use openctrl_core::task::Outcome;
 use openctrl_core::touch::Typed;
-use openctrl_core::{AboutDeciding, Wish, about_deciding, can_only_be_about_deciding};
+use openctrl_core::{AboutDeciding, Chosen, Wish, about_deciding, can_only_be_about_deciding};
 use std::time::Duration;
 
 /// Later, nobody answers a question that the AI asked.
-const STILL_ASKED: Duration = Duration::from_secs(5 * 60);
+pub(super) const STILL_ASKED: Duration = Duration::from_secs(5 * 60);
 
 impl Job {
     /// `answer` is what comes out.
@@ -91,8 +91,11 @@ impl Job {
         }
     }
 
-    /// They want the way back that was on before the last choice.
-    pub fn chooses_as_before(wish: Wish) -> Job {
-        Job::about_ai(wish, AboutAi::Decide(AboutDeciding::AsBefore))
+    /// They want back what was on before they chose this. Nobody knows here which mode was on before, so for that they only hear how.
+    pub fn takes_choice_back(wish: Wish, chosen: Chosen) -> Job {
+        match chosen {
+            Chosen::Way => Job::about_ai(wish, AboutAi::Decide(AboutDeciding::AsBefore)),
+            Chosen::Mode(mode) => Job::at_once_or(wish, AtOnce::WayBack(mode)),
+        }
     }
 }

@@ -23,6 +23,14 @@ impl Deeds {
         self.0.iter().any(|then| is_the_same(then, deed, now))
     }
 
+    /// The same, if it is not longer ago than that.
+    pub(super) fn has_within(&self, deed: &Deed, limit: Duration) -> bool {
+        let now = SystemTime::now();
+        let is_new = |at: &SystemTime| now.duration_since(*at).is_ok_and(|ago| ago < limit);
+        let mut all = self.0.iter();
+        all.any(|then| is_new(&then.1) && is_the_same(then, deed, now))
+    }
+
     /// `at` is when what stood around it was read.
     pub(super) fn add(&mut self, deed: Deed, at: SystemTime) {
         // The newest one counts, or a day would be over too early.

@@ -164,7 +164,7 @@ fn in_the_app_of_an_ai_it_is_the_same() {
     }
 }
 
-/// Whoever switched the questions on sees it first.
+/// Whoever is in safe mode sees it first.
 #[test]
 fn with_the_questions_on_it_is_still_shown() {
     for case in ways(PAGE, "ChatGPT", "draw a logo using ChatGPT") {

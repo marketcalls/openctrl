@@ -1,5 +1,7 @@
 //! Works on what the person asked for, until it is done.
 
+mod alive;
+mod answers;
 mod back;
 mod beside;
 mod computer;
@@ -8,6 +10,7 @@ mod deciding;
 mod done;
 mod drafts;
 mod earlier;
+mod ended_in;
 mod files;
 mod listen;
 mod memory;
@@ -54,6 +57,8 @@ pub(crate) mod real;
 #[cfg(test)]
 mod recipients;
 #[cfg(test)]
+mod safe_mode;
+#[cfg(test)]
 mod seeing;
 #[cfg(test)]
 mod slips;
@@ -87,6 +92,7 @@ pub use computer::{Computer, System};
 pub use deciding::Decided;
 pub use done::Done;
 pub use earlier::{Earlier, End, Words};
+pub use ended_in::EndedIn;
 pub use memory::Rest;
 pub(crate) use picture::{read_after_question, written_for};
 pub(crate) use replay::Replay;
@@ -169,28 +175,29 @@ pub enum Outcome {
     /// The person said no.
     Refused,
     Stuck(Trouble),
-    /// After the highest number of turns. The person can let it go on.
-    TooLong,
-    /// The day's spending limit, or the one for a single command. The person can let it go on.
+    /// The day's spending limit, which the person sets. They can let it go on.
     TooExpensive,
     AiFailed(AiTrouble),
 }
 
-/// In dollars. Checked before every request, so the last one can still go a little over. If the provider publishes no price,
-/// only the number of turns limits a task.
+/// In dollars. Checked before every request, so the last one can still go a little over. If the provider publishes no price, a task
+/// has no limit, and ends by itself only if it gets nowhere.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Budget {
     pub per_day: f64,
-    pub per_command: f64,
     /// By everything else today. What this task costs is added by itself.
     pub spent_today: f64,
+}
+
+impl Budget {
+    /// Without a limit, the person hears once that a day has cost this much.
+    pub const WORTH_TELLING: f64 = 5.0;
 }
 
 impl Default for Budget {
     fn default() -> Budget {
         Budget {
             per_day: 5.0,
-            per_command: 1.0,
             spent_today: 0.0,
         }
     }
@@ -225,6 +232,8 @@ pub struct Report {
     pub for_later: Option<String>,
     /// Where on the screen it is what the answer is about. Only with `Outcome::Said`.
     pub about: Option<Place>,
+    /// Where the last step was done, for somebody who wants to see what came of it. Nothing if there is nothing to look at.
+    pub ended_in: Option<EndedIn>,
     /// Where text from somebody else was read, as `Told` has it. What the AI says at the end may come from there.
     pub read_in: Vec<String>,
     /// Where this task drew, played or clicked on what an app paints itself, as `Told` has it.
@@ -237,7 +246,7 @@ pub struct Report {
     /// What the decision model did, if there was one.
     pub decided: Decided,
     pub usage: Usage,
-    /// For `Worker::go_on`, after `TooLong`, `TooExpensive` and `AiFailed`.
+    /// For `Worker::go_on`, after `TooExpensive` and `AiFailed`.
     pub rest: Option<Rest>,
     /// For `learned::Memory::learn`.
     pub record: Record,
@@ -254,6 +263,8 @@ pub struct SoFar {
     pub was: Vec<String>,
     /// Answers that the AI had already given when the task ended without being done.
     pub found_out: Option<String>,
+    /// The last steps that came to nothing new, in the words of the bar. Empty if the task got on until its end.
+    pub tried: Vec<String>,
 }
 
 /// A step that sent, deleted or paid something.
@@ -293,7 +304,7 @@ impl Worker<'_> {
         self.go_on(Rest::new(told))
     }
 
-    /// Works on where it ended, because the person allows more turns or more money, or because the AI works again. Starting the
+    /// Works on where it ended, because the person allows more money, or because the AI works again. Starting the
     /// same request anew instead would do everything twice.
     pub fn go_on(&mut self, rest: Rest) -> Report {
         run::Run::new(self, rest).work()

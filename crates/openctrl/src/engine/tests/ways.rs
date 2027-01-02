@@ -160,8 +160,8 @@ impl Desk {
         while said.is_none() {
             assert!(Instant::now() < end, "it never came");
             match self.scenes.try_recv() {
-                Ok(Scene::Working(progress)) => said = progress.said,
-                Ok(Scene::Paused(_)) => {} // on a slow computer
+                // It can come before the task goes on again.
+                Ok(Scene::Working(progress) | Scene::Paused(progress)) => said = progress.said,
                 Ok(other) => panic!("{other:?}"),
                 Err(_) => std::thread::sleep(Duration::from_millis(2)),
             }

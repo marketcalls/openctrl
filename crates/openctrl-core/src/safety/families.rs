@@ -31,8 +31,10 @@ const FAMILIES: &[(Kind, &str, &str)] = &[
     (
         Kind::Pay,
         "launch start activate boost promote",
-        "campaign ad ads promotion auction post listing",
+        "campaign ad ads promotion auction listing",
     ),
+    // "Start a post" only opens an empty field.
+    (Kind::Pay, "launch activate boost promote", "post"),
     (
         Kind::Buy,
         "start activate extend switch resume",

@@ -148,21 +148,55 @@ pub fn choice_in_list(
     theme: &Theme,
     click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
+    quiet_choice(name, text, icon, chosen, None, theme).on_click(click)
+}
+
+/// The one of them that counts as long as nobody has chosen. It says so.
+pub fn choice_at_first(
+    name: &'static str,
+    text: &'static str,
+    icon: Icon,
+    chosen: bool,
+    theme: &Theme,
+    click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    quiet_choice(name, text, icon, chosen, Some("Default"), theme).on_click(click)
+}
+
+/// `word` stands quietly before the circle.
+fn quiet_choice(
+    name: &'static str,
+    text: &'static str,
+    icon: Icon,
+    chosen: bool,
+    word: Option<&'static str>,
+    theme: &Theme,
+) -> Stateful<Div> {
     let radio = match chosen {
-        true => radio().bg(theme.action).child(dot(theme.surface)),
+        true => radio()
+            .bg(theme.action)
+            .child(dot(theme.surface).debug_selector(move || format!("{name} is chosen"))),
         false => radio().border_1().border_color(theme.edge),
     };
     let (line, width) = match chosen {
         true => (theme.action, 2.0),
         false => (theme.line, 1.0),
     };
-    choice(name, text, icon, chosen, radio, theme)
+    let end = div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(14.0))
+        .children(word.map(|word| small(word, theme)))
+        .child(radio);
+    let about = word.map_or(text.to_string(), |word| format!("{word}. {text}"));
+    choice(name, text, icon, chosen, end, theme)
+        .aria_description(about)
         .gap(px(14.0))
         .px(px(17.0 - width))
         .py(px(14.0 - width))
         .border(px(width))
         .border_color(line)
-        .on_click(click)
 }
 
 fn choice(
@@ -170,7 +204,7 @@ fn choice(
     text: &'static str,
     icon: Icon,
     chosen: bool,
-    radio: Div,
+    end: Div,
     theme: &Theme,
 ) -> Stateful<Div> {
     let toggled = if chosen {
@@ -202,7 +236,7 @@ fn choice(
         .rounded(px(10.0))
         .child(icon.draw(px(20.0), theme.text))
         .child(words)
-        .child(radio)
+        .child(end)
 }
 
 fn radio() -> Div {

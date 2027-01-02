@@ -81,8 +81,8 @@ pub(super) enum Wanted {
     Record(Record),
     /// The same as with a picture, see [`handing`].
     InsertVideo(Id),
-    /// What the editor or the window for cutting does not understand, and how many dollars more than the limit that may cost.
-    Orders(Asks, f64),
+    /// What the editor or the window for cutting does not understand, and whether that may cost more than the limit of the day.
+    Orders(Asks, bool),
 }
 
 /// A picture that somebody wants.
@@ -121,8 +121,8 @@ pub(super) fn comes_first(
 }
 
 fn wanted(wish: &Wish, meaning: &Meaning, worker: &Worker, task: &Task) -> Option<Wanted> {
-    if task.takes_choice_back(wish) {
-        return None; // about how openctrl decides, and not about what was made before
+    if task.takes_choice_back(wish).is_some() {
+        return None; // about how openctrl works, and not about what was made before
     }
     match touch::takes_back(wish.in_english()) {
         true => task.to_take_back(&worker.last).map(Wanted::from),
@@ -135,7 +135,8 @@ fn wanted(wish: &Wish, meaning: &Meaning, worker: &Worker, task: &Task) -> Optio
 /// Whether these words come here although they say nothing that openctrl knows without what was done before. Then no AI has to think about
 /// them while the person still speaks.
 pub(super) fn needs_no_ai(wish: &Wish, worker: &Worker, task: &Task) -> bool {
-    task.takes_choice_back(wish) || wanted(wish, &Meaning::Unknown, worker, task).is_some()
+    task.takes_choice_back(wish).is_some()
+        || wanted(wish, &Meaning::Unknown, worker, task).is_some()
 }
 
 /// The same in words that are only certain right after slides were made or changed, or a picture was saved. Some can say both, such as
@@ -328,11 +329,12 @@ impl Command {
                 .inserts(|| handing::insert(id, told, tools, face, signal, begins)),
             Wanted::Record(record) => filming::begins(record, tools, &self.last),
             Wanted::InsertAgain => Ok(goes_on(ForStudio::InsertAgain)),
-            Wanted::Orders(asked, more) => {
-                let last = &self.last;
-                let more = *more;
-                Orders { asked, more, last }.ask(told, tools, face, signal, begins)
+            Wanted::Orders(asked, over_the_day) => Orders {
+                asked,
+                over_the_day: *over_the_day,
+                last: &self.last,
             }
+            .ask(told, tools, face, signal, begins),
         }
     }
 
@@ -573,7 +575,7 @@ impl<S: System> LocalEngine<S> {
 
 impl Task {
     /// As `begin` does it, for something that was not said and so has only one meaning.
-    fn makes_room(&mut self, wish: &Wish, show: Show) -> u64 {
+    pub(super) fn makes_room(&mut self, wish: &Wish, show: Show) -> u64 {
         self.over(End::nothing()); // what was done of it follows when it has really ended
         match std::mem::take(&mut self.now) {
             Now::Working(buttons) => buttons.press(Action::Stop),

@@ -219,13 +219,13 @@ One round is `Run::turn`:
 turn
  |- look_for_ai          reads the front window, with a picture only if one is needed
  |- hear_added           words that the person said in the meantime join the request
- |- check_progress       3 rounds in which nothing changed end the task
+ |- check_progress       rounds without anything new end the task, after the AI has heard that it needs another way
  |- tell_what_is_open    what openctrl opened while they were still speaking
  |- look_who_came_up     another window came to the front since they began to speak
  |- picks                a decision model may press something instead, and then the round is over
  |- tell                 the masked screen becomes a Turn::Screen
  `- ask                  one request; its steps run while the reply arrives
-     |- may_ask          limits of money and of requests
+     |- may_ask          the limit of the day
      |- ai.ask(&request, signal, &mut |step| self.hear(step))
      |     `- hear -> take -> carry_out   (once for each step)
      `- weigh            what the whole reply means: done, answered, watch, listen, or the next turn
@@ -238,10 +238,9 @@ turn
 | `Done(text)` | The AI sent `done` and nothing speaks against it | no |
 | `Said(text)` | The AI only answered | no |
 | `Stopped` | Esc twice, "stop", or the Stop button | no |
-| `Refused` | A question got no yes for the second time | no |
-| `Stuck(Trouble)` | The same step failed twice, or nothing changed for 3 rounds | no |
-| `TooLong` | 30 requests, or 120 if questions are switched off | yes |
-| `TooExpensive` | The limit for the task (1 dollar) or the day (5 dollars, a setting) is reached | yes |
+| `Refused` | The AI came back twice with what the person had said no to, and did nothing else meanwhile | no |
+| `Stuck(Trouble)` | The same step failed three times, nothing changed for 6 rounds, or 12 rounds only led to screens that were there before | no |
+| `TooExpensive` | The limit of the day is reached. Only the person sets one. There is none for a single task, and after "go on" this one is not stopped for it again | yes |
 | `AiFailed(AiTrouble)` | The AI could not be reached or sent nothing useful | yes |
 
 A task that can go on keeps everything it knows in `Report::rest`. "Go on" or the button on the card continues it with
@@ -300,8 +299,8 @@ is asked.
 11. **The signal** is checked once more.
 12. **Go, ask or never.** After a yes, everything from point 5 on happens again. The same question has to come out, or the yes
     does not count: `It changed while the person was asked, so their yes does not count for it any more.`
-13. **With questions switched off**, a message is not sent as long as the app shows another receiver than the one that the AI wrote.
-    It has to look first. With questions on, the person sees the receiver in the question.
+13. **A message is not sent** as long as the app shows another receiver than the one that the AI wrote. It has to look first. Where safe
+    mode asks, the person sees the receiver in the question.
 14. **`Desktop::act`** gets the `Approved`. That type can only come out of the rules. See [safety-rules.md](safety-rules.md).
 15. **After it:** `settle` for at most 4 seconds, a new look, and a comparison. The AI hears `done.`,
     `done, but nothing changed on the screen.` or what is different.
@@ -348,14 +347,18 @@ look first. They may have pressed the same button themselves, or have opened ano
 caret may stand somewhere else, because a text goes to the caret if its field has the keyboard already.
 
 If a step fails, the reply ends there, and the AI hears `Nothing after that step was carried out.` The steps after it were planned
-for a world in which it worked. If the very same step fails twice, the task ends as `Stuck`.
+for a world in which it worked. If the very same step fails twice, the AI hears that it needs another way. The
+third time, the task ends as `Stuck`.
+
+A step that worked and comes in a third reply gets one look more before it. Numbers that change while only the AI is thinking, and not
+once for each step, count by themselves and are no news (`task/alive.rs`).
 
 ### What is never repeated
 
 A step that sends, pays, deletes or submits is never repeated by openctrl itself. If it is not certain what came of it
-(`Trouble::Unclear`, or `Trouble::NoAnswer` for something risky), openctrl asks the person, or with questions switched off it
-tells the AI `nobody can tell whether it worked.` and `It will not be done again in this task.` Nobody is asked either if they
-clicked away in the middle of a text themselves, because then they know least of all how much of it is there.
+(`Trouble::Unclear`, or `Trouble::NoAnswer` for something risky), openctrl tells the AI `nobody can tell whether it worked.` and
+`It will not be done again in this task.` Nobody is asked, in no mode: the AI looks at the screen, and says at the end what it does not
+know.
 
 The same holds for the network. If a reply breaks off after a step has run, the request is not sent again. A new round begins,
 with a new look at the screen.
@@ -371,7 +374,7 @@ waiting for a gap between the keys of the person before something opens, and wai
   is in front otherwise, the AI hears, and it has to look.
 - **One file.** Portions with `more` go into the same file, and `Shelf` (`task/slides/shelf.rs`) knows which one. Each portion is
   written at once, with everything before it, so nothing is lost if the next one fails.
-- **Opened once.** After the last portion, or when the task ends early for any reason but Stop and a second no. If no app shows
+- **Opened once.** After the last portion, or when the task ends early for any reason but Stop. If no app shows
   presentations, the folder opens with the file selected, and the person hears where it is. That is Documents, or Downloads or the home
   folder if the system keeps openctrl out of it (`Presenter::folder_of`).
 - **Before a change, the window is closed** (`slides/closing.rs`), because an app does not notice by itself that its file is new, and
@@ -598,23 +601,27 @@ coding agent -> openctrl-agent (MCP: see, do_steps, ask_user)
 ```
 
 `Told::default()` has no words of a person. So the rules never take a request of the agent for a yes, and every step that sends,
-buys or deletes something is an `Ask`. What comes of that is one switch for everybody (`asks` in the settings):
+buys or deletes something is an `Ask`. What comes of that is one switch for everybody, the [mode](safety-rules.md#the-two-modes)
+(`asks` in the settings):
 
-- **Off, as at first:** it goes at once, and no agent is asked about before its first step (`May::Unasked`). Only what the rules
-  never allow is held back, and what would be done twice. More in
+- **YOLO mode, as at first:** it goes at once. Only what the rules never allow is held back, and what would be done twice. More in
   [The safety rules](safety-rules.md#without-questions).
-- **On:** it needs a question that a person answers with the mouse or the keyboard, and so does the first step of each agent.
+- **Safe mode:** the person is asked before a step that sends, pays, deletes or changes access. They answer aloud, with the mouse or
+  with the keyboard. Everything else goes at once.
 
-After the person has stopped an agent, `Let “{name}” go on?` comes in both cases. The app that the agent runs in is out of reach, so
-that it cannot approve itself. One call takes at most 52 seconds, a question in it at most 45.
+In both, no agent is asked about before its first step (`May::Unasked`). After the person has stopped one, `Let “{name}” go on?`
+comes. The app that the agent runs in is out of reach, so that it cannot approve itself. One call takes at most 52 seconds, a
+question in it at most 45.
 
 - **Who is who** goes by the process that calls (`Agents::guests`). `Task::agents` holds the last call of each one, so that "stop"
   between two calls finds all of them. Names count only for one that nobody knows yet: `Agents::stopped` holds the names of stopped
   ones, or a new start would be a way around a stop.
 - **What the bar shows** comes through `Engine::visits`. The bar takes it once its window is there (`overlay/visits.rs`). Until then
   every call hears that openctrl is still starting. Otherwise it would end because nobody looks, and that is the same as a stop.
-- **The microphone** goes on for that one question if the person wants no others, because nobody has opened the bar for it
-  (`Overlay::listens_for_going_on`).
+- **The microphone** goes on for that question, and for the one that safe mode asks before the last step, because nobody has opened
+  the bar for it. It goes off again with the question (`Overlay::listens_for_a_yes`). A question that an agent asks by itself does
+  not switch it on.
+- **Words about the mode** never reach an agent. `Engine::answers_between` takes them out, and the call goes on (`engine/modes.rs`).
 - **What the person does between two calls** counts in the next one: the watch of a call (`Tools::watch`) stays for 2 minutes
   (`Agents::between`, `AGENT_THINKS`), or until the next call has its own. Without that, the next text would go to where they have
   just clicked.

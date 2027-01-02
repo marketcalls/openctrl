@@ -27,8 +27,8 @@ pub struct Computer {
 }
 
 impl Computer {
-    /// The same for all tasks on this computer, so that the provider can reuse it. `asks` is for a person who has not switched
-    /// the questions off, and `presents` where openctrl can write presentations.
+    /// The same for all tasks on this computer, so that the provider can reuse it. `asks` is for
+    /// safe mode, and `presents` where openctrl can write presentations.
     pub(super) fn rules(&self, asks: bool, presents: bool) -> &'static str {
         static WITH: LazyLock<[[String; 4]; 8]> = LazyLock::new(|| {
             std::array::from_fn(|which| {

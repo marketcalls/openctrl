@@ -130,7 +130,7 @@ fn a_yes_to_the_question_about_them_is_the_same() {
     assert!(happens(&asks("No").said("open the report")));
 }
 
-/// With the questions on, a yes in the window of openctrl decides, and its words are those of the button.
+/// In safe mode, a yes in the window of openctrl decides, and its words are those of the button.
 #[test]
 fn with_questions_openctrl_asks_by_the_name_of_the_button() {
     let asked = question(&in_a_document("Enable Content").said("open the report"));

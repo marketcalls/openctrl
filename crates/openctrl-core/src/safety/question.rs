@@ -3,8 +3,9 @@
 use super::Canvas;
 use super::decision::{self, Decision, ask, ask_by_name, deletes};
 use super::judge::{Judge, says};
-use super::meaning::{self, Kind, Shape, is_only_price};
+use super::meaning::{self, Kind, is_only_price};
 use super::names::{self, capital, read, shown};
+use super::ordered::is_in;
 use super::said::{doubtful, is_furniture};
 use super::unasked::Act;
 use crate::action::Action;
@@ -76,7 +77,10 @@ impl Judge<'_> {
         let asked = needs_yes(act, name, thing, self.about());
         let asked = self.unless_it_is_a_move(kind, name, asked);
         let is_for_layers = control.is_some_and(|control| self.is_for_layers(control));
-        let asked = decision::needs(asked, |needs| needs.acts.retain(|_| !is_for_layers));
+        let asked = match is_for_layers {
+            true => decision::orders_nothing(asked),
+            false => asked,
+        };
         deletes(asked, row.filter(|_| kind == Kind::Delete))
     }
 
@@ -86,15 +90,26 @@ impl Judge<'_> {
         texts.any(|text| says(&read(text).words, &["changes", "unsaved", "saved", "lose"]))
     }
 
-    /// "Share" alone opens a list, and on some systems the way to a file leads through it.
+    /// "Share" alone opens a list, and on some systems the way to a file leads through it. "Share “Budget”" opens the same one.
     fn is_way_out(&self, name: Option<&str>) -> bool {
-        name.is_some_and(|name| read(name).words == ["share"]) && !self.is_written()
+        let is_thing = |rest: &str| {
+            let rest = rest.trim();
+            rest.starts_with(['\u{201c}', '"', '\'', '\u{2018}'])
+                && rest.ends_with(['\u{201d}', '"', '\'', '\u{2019}'])
+        };
+        let opens = |name: &str| {
+            let rest = name.trim().strip_prefix("Share ");
+            read(name).words == ["share"] || rest.is_some_and(is_thing)
+        };
+        name.is_some_and(opens) && !self.is_written()
     }
 
     /// Whoever asked for the game asked for its moves.
     fn unless_it_is_a_move(&self, kind: Kind, name: Option<&str>, asked: Decision) -> Decision {
-        let is_move = self.is_a_move(kind, name);
-        decision::needs(asked, |needs| needs.acts.retain(|_| !is_move))
+        match self.is_a_move(kind, name) {
+            true => decision::orders_nothing(asked),
+            false => asked,
+        }
     }
 
     /// "Discard" in a game of cards, and "Submit" below the word of a puzzle. With money in it, it is more than a move.
@@ -220,7 +235,7 @@ impl Judge<'_> {
     }
 
     /// What a menu command, a key or a button outside of any row would do it to, for a title.
-    fn selected(&self) -> Option<String> {
+    pub fn selected(&self) -> Option<String> {
         let row = self.target.control.as_ref().and_then(|it| it.row.as_ref());
         let applies = match self.action {
             Action::Menu(_) | Action::Key(..) => true,
@@ -274,9 +289,7 @@ impl Judge<'_> {
             "post",
             "submit",
         ];
-        let words = name
-            .map(|name| names::read(name).words.join(" "))
-            .unwrap_or_default();
+        let words = name.map(said_plainly).unwrap_or_default();
         let ordinary = words.is_empty() || plain.contains(&words.as_str());
         let mut strings = self.target.around.clone();
         let field = self
@@ -367,7 +380,7 @@ impl Judge<'_> {
     }
 
     /// The fields and the files. Everything else in a chat was there before, or comes from others while the question is open.
-    fn goes_out(&self, draft: Option<String>) -> Vec<String> {
+    pub fn goes_out(&self, draft: Option<String>) -> Vec<String> {
         let control = self.target.control.as_ref();
         let old = control.and_then(|control| control.value.as_deref());
         let fields = self.target.fields.iter();
@@ -400,35 +413,6 @@ impl Judge<'_> {
         ask(title.into(), about, "Go on", false)
     }
 
-    pub fn not_english(&self, name: &str) -> Decision {
-        let asked = ask(
-            format!("Press \u{201c}{}\u{201d}?", shown(name, 40)),
-            self.place("openctrl only understands English for certain."),
-            "Press",
-            false,
-        );
-        let button = self.target.control.as_ref();
-        let around = button.map(|button| self.texts_around(button));
-        let warned = self.if_warned(around.unwrap_or_default(), asked);
-        let shape = match button.filter(|it| it.name == name).map(|it| it.role) {
-            Some(Role::Link) => Shape::Link,
-            Some(
-                Role::Row
-                | Role::Cell
-                | Role::Text
-                | Role::Heading
-                | Role::List
-                | Role::Table
-                | Role::Tab,
-            ) => Shape::Title,
-            _ => Shape::Button,
-        };
-        match meaning::kind_in_other_words(name, shape) {
-            Some(kind) => decision::does(Act::of(kind), warned),
-            None => warned,
-        }
-    }
-
     /// The same question. If the texts around say what the button does, it needs an order for that.
     pub fn if_warned(&self, around: Vec<&str>, decision: Decision) -> Decision {
         match meaning::hint(around.into_iter()).filter(|hint| hint.warns) {
@@ -441,7 +425,7 @@ impl Judge<'_> {
     }
 
     /// The texts of the dialog or the thing itself, and where it is.
-    fn about(&self) -> String {
+    pub fn about(&self) -> String {
         let row = self
             .target
             .control
@@ -494,7 +478,7 @@ impl Judge<'_> {
 
 impl Kind {
     /// The question if there is no better name for it, the button for yes, and whether it is final.
-    fn plainly(self) -> (&'static str, &'static str, bool) {
+    pub fn plainly(self) -> (&'static str, &'static str, bool) {
         match self {
             Kind::Pay => ("Pay?", "Pay", true),
             Kind::Buy => ("Buy this?", "Buy", true),
@@ -541,7 +525,7 @@ pub(super) fn needs_yes(
             _ if is_only_price(&name) => format!("Buy for {name}"),
             // So that a person sees what it is, not what it is made of.
             _ if looks.disguised || (from_code && looks.pieces.len() > 1) => {
-                capital(&looks.pieces.join(" "))
+                capital(&without_code(&looks.pieces).join(" "))
             }
             _ => name,
         }
@@ -562,20 +546,121 @@ pub(super) fn needs_yes(
     decision::does(act, asked)
 }
 
-/// What the person would not do. "Don't send" is no answer to "Exit group?".
+/// What the person would not do. "Don't send" is no answer to "Exit group?", and the no has to have the verb of the yes.
 fn refused(kind: Kind, name: Option<&str>) -> Option<&'static str> {
-    const VERBS: [&str; 24] = [
-        "accept", "answer", "apply", "block", "call", "close", "connect", "decline", "end", "exit",
-        "follow", "join", "leave", "post", "quit", "reject", "report", "request", "resign", "send",
-        "sign", "submit", "transfer", "vote",
+    const VERBS: &[&str] = &[
+        "sign up",
+        "sign in",
+        "sign out",
+        "log in",
+        "log out",
+        "opt in",
+        "opt out",
+        "go live",
+        "accept",
+        "add",
+        "admit",
+        "allow",
+        "answer",
+        "apply",
+        "approve",
+        "archive",
+        "ban",
+        "block",
+        "book",
+        "broadcast",
+        "call",
+        "change",
+        "clear",
+        "close",
+        "connect",
+        "create",
+        "decline",
+        "delete",
+        "deploy",
+        "discard",
+        "disconnect",
+        "empty",
+        "end",
+        "erase",
+        "exit",
+        "extend",
+        "follow",
+        "generate",
+        "grant",
+        "install",
+        "invite",
+        "join",
+        "kick",
+        "leave",
+        "merge",
+        "move",
+        "open",
+        "order",
+        "pair",
+        "post",
+        "present",
+        "publish",
+        "push",
+        "quit",
+        "reject",
+        "release",
+        "remove",
+        "rent",
+        "reorder",
+        "replace",
+        "report",
+        "request",
+        "reserve",
+        "reset",
+        "resign",
+        "restart",
+        "revoke",
+        "run",
+        "send",
+        "share",
+        "shut down",
+        "sign",
+        "start",
+        "submit",
+        "subscribe",
+        "transfer",
+        "trust",
+        "uninstall",
+        "unlink",
+        "unlock",
+        "unsubscribe",
+        "update",
+        "upgrade",
+        "upload",
+        "vote",
     ];
-    let words = read(name.filter(|name| !name.is_empty())?).words;
-    let first = words.first()?;
-    let verb = VERBS.into_iter().find(|verb| verb == first);
+    let words = read(name.filter(|name| !name.is_empty())?).words.join(" ");
+    let begins = |verb: &&&str| {
+        let rest = words.strip_prefix(**verb);
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+    };
+    let verb = VERBS.iter().find(begins).copied();
     match kind {
         Kind::Send => Some(verb.unwrap_or("do it")),
-        Kind::Pay | Kind::Cancel | Kind::Allow | Kind::Final => verb,
-        _ => None,
+        // "Don't cancel it", because "don't cancel" can also be meant for the order.
+        _ => verb,
+    }
+}
+
+/// "ic_send" and "btnDelete" without what only programmers say.
+fn without_code(words: &[String]) -> Vec<String> {
+    const CODE: &str = "ic ico icon img image btn button cmd fab action";
+    let is_word = |word: &&String| !is_in(CODE, word);
+    let rest: Vec<_> = words.iter().filter(is_word).cloned().collect();
+    if rest.is_empty() { words.into() } else { rest }
+}
+
+fn said_plainly(name: &str) -> String {
+    let read = names::read(name);
+    match name.trim().contains(' ') {
+        true => read.words.join(" "),
+        false => without_code(&read.pieces).join(" "),
     }
 }
 

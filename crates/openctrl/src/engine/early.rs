@@ -6,6 +6,7 @@ use crate::job::Job;
 use crate::services::about_ai;
 use openctrl_core::action::Action as Deed;
 use openctrl_core::early::{is_worth_a_try, opens_first};
+use openctrl_core::safety::does_something;
 use openctrl_core::touch::Typed;
 use openctrl_core::{App, Meaning, Wish, asks_for_the_browser, meant};
 use std::sync::MutexGuard;
@@ -47,6 +48,8 @@ impl Early {
 fn opening(meaning: &Meaning) -> Option<(String, Deed)> {
     Some(match meaning {
         Meaning::Open(App { name, .. }) => (name.clone(), Deed::OpenApp(name.clone())),
+        // That waits for the end of the sentence, and in safe mode for a yes.
+        Meaning::Visit(address) if does_something(address) => return None,
         Meaning::Visit(address) => (address.host().into(), Deed::OpenUrl(address.clone())),
         _ => return None,
     })

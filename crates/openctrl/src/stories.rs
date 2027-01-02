@@ -1,6 +1,10 @@
 //! Whole ways of a picture, as a person goes them: with the real library, the real editor and the real engine. Only the system is
 //! made up, which is the screen, the clipboard, the trash, the printer and the AI.
 
+mod answers;
+pub mod computer;
+mod modes;
+mod orders;
 mod videos;
 
 use crate::draft::fake::{Decisions, Says};
@@ -9,6 +13,7 @@ use crate::engine::tests::FakeSystem;
 use crate::job::tests::{A_PICTURE, FakeTools, press};
 use crate::pictures::Store;
 use crate::pictures::tests::desk::{Room, is_near, names};
+use openctrl_core::Wish;
 use openctrl_core::action::{Action, Keys};
 use openctrl_core::ai::Step;
 use openctrl_core::decisions::Deciding;
@@ -204,7 +209,7 @@ impl Story {
         let all = self.stage.library().len();
         assert_eq!(all, 1, "the only one is there");
         self.stage
-            .hears(&format!("find the picture with the word {word}"));
+            .hears(format!("find the picture with the word {word}"));
         !self.stage.library().is_empty()
     }
 
@@ -735,5 +740,47 @@ fn how_openctrl_decides_changes_nothing_for_the_editor() {
         story.stage.until("it is sent", is_sent);
         assert_eq!(service.questions(), 0, "{way:?}");
         assert_eq!(*story.tools.0.pressed.lock().unwrap(), 0, "{way:?}");
+    }
+}
+
+/// Safe mode asks nothing about the picture itself. What the AI then does with it in an app is asked about once, and the answer is for that
+/// question, also with the editor in front. Nothing of it changes the picture.
+#[test]
+fn safe_mode_asks_about_the_step_and_not_about_the_picture() {
+    let deletes = Step::Do(Action::Press(ControlId(4)));
+    for (answer, pressed) in [("yes", 1), ("no", 0), ("stop", 0), ("no, leave it", 0)] {
+        let replies = [
+            vec![pastes(), deletes.clone()],
+            vec![Step::Done("Mara has the picture.".into())],
+        ];
+        let name = format!("safe-{}", answer.replace([' ', ','], "-"));
+        let mut story = Story::new(&name, replies);
+        assert!(!*story.tools.0.no_questions.lock().unwrap(), "safe mode");
+        story.takes_a_picture();
+        story.covers();
+        story.stage.hears("save it as png");
+        story.stage.hears("insert it");
+        story.is_pasted(1);
+        assert_eq!(story.stage.waited_for(), [""; 0], "{answer}");
+
+        story.stage.hears("send it to Mara");
+        let asks = |stage: &mut Stage| stage.question().is_some();
+        story.stage.until("it asks", asks);
+        assert!(story.stage.has_editor());
+        // Neither is an answer. The first one is about the mode, and nobody is asked twice because of it.
+        story.stage.hears("safe mode");
+        story.stage.hears("okay");
+        assert!(story.stage.question().is_some(), "{answer}");
+        assert_eq!(*story.tools.0.pressed.lock().unwrap(), 0, "{answer}");
+
+        story.stage.hears(Wish::spoken(answer, None));
+        story.stage.until("it ends", |stage| !stage.works());
+        let pressed_now = *story.tools.0.pressed.lock().unwrap();
+        assert_eq!(pressed_now, pressed, "{answer}");
+        // With "Safe mode is on" above it, it is still the same one.
+        let mut asked = story.stage.waited_for();
+        asked.dedup();
+        assert_eq!(asked.len(), 1, "{answer}: {asked:?}");
+        assert_eq!(story.stage.marks(), [ARROW, COVER], "{answer}");
     }
 }

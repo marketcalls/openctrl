@@ -76,21 +76,21 @@ In Hindi and Tamil it is the same: "रिकॉर्डिंग बंद क
 and only if you are silent for a moment before and after them: "Wait, this one is wrong" pauses nothing.
 
 After "stop recording and", only an order that nobody gives to those who watch counts. "Stop recording and then you look at the list"
-stays in the video. With "openctrl" before it, or if your voice is not in the video, any order can follow.
+stays in the video. With "hey control" before it, or if your voice is not in the video, any order can follow.
 
 **If your voice is not in the video, nothing is different while the bar is open.** With the bar closed, only what names the
 recording or openctrl counts: "stop recording", "pause the recording", "stop recording and save it", or "openctrl" and what you
 want. When openctrl does not listen then: [Speaking](speaking.md#hands-free).
 
-**If you want something from openctrl while your voice is in the video, begin with its name:** "openctrl, open the calculator". You
+**If you want something from openctrl while your voice is in the video, begin with its name:** "hey control, open the calculator". You
 can also say only "openctrl", and then what you want within six seconds. What you said to openctrl is cut out of the video. If you
 want it in there, say "bring my commands back" when you cut it.
 
 | While | This counts |
 |---|---|
-| Music or a film plays | "pause", "remember this place" and "stop". "Pause" holds the music as well. For "go on", "throw it away" and what comes after "stop recording and" say "openctrl" first. Nothing else is done, and the bar says why |
+| Music or a film plays | "pause", "remember this place" and "stop". "Pause" holds the music as well. For "go on", "throw it away" and what comes after "stop recording and" say "hey control" first. Nothing else is done, and the bar says why |
 | A task asks you something | One of its answers also counts without the name: "Mara Berg", "the second one", "yes". It is cut out of the video. "Ok" and "right" are no answer then, because you say them all the time |
-| You are in a call | Only "stop", also with "openctrl" before it. If the bar is closed and your voice is not in the video, say "stop recording" or "openctrl, stop" |
+| You are in a call | Only "stop", also with "hey control" before it. If the bar is closed and your voice is not in the video, say "stop recording" or "hey control, stop" |
 | You hold the key for speaking | Everything is a command, and the time in which you hold it is cut out |
 | You hold the key for dictation | The text is typed, and your voice stays in the video |
 

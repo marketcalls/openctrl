@@ -32,14 +32,36 @@ impl Judge<'_> {
                 && self.told.names(&rest)
                 && self.told.request().orders(&CHOOSES)
         };
-        let is_choice = !words.is_empty()
-            && (goes_into_the_cart(&words)
-                || is_seat(&rest)
-                || known::is_date(&rest, texts())
-                || known::is_time(&rest)
-                || known::is_choice_of_a_thing(&rest)
-                || is_named());
+        let is_choice = control.role == Role::RadioButton
+            || !words.is_empty()
+                && (goes_into_the_cart(&words)
+                    || is_seat(&rest)
+                    || known::is_date(&rest, texts())
+                    || known::is_time(&rest)
+                    || known::is_choice_of_a_thing(&rest)
+                    || is_named());
         is_choice && !meaning::hint(texts()).is_some_and(|hint| hint.warns)
+    }
+
+    /// One of several trains, rooms or plans, or a tip. What has to be paid in all stands on another page, with the card. Only for
+    /// safe mode: in YOLO mode a price still needs an order.
+    pub(super) fn is_a_fare(&self, control: &Control) -> bool {
+        const FARES: &str = "fare fares ticket tickets train trains flight flights bus buses ferry departure departures seat seats plan \
+                             plans tip tips room rooms hotel hotels night economy";
+        let window = self.target.window.as_ref();
+        let address = window.and_then(|it| it.address.as_ref()?.as_ref().ok());
+        let window = window.map(|it| it.title.as_str());
+        let window = window.into_iter().chain(address.map(String::as_str));
+        let around = self.texts_around(control);
+        let texts = || around.iter().copied();
+        let mut all = texts().chain(window).chain([control.name.as_str()]);
+        let speaks_of_it = all.any(|it| names::read(it).words.iter().any(|it| is_in(FARES, it)));
+        let orders = meaning::risk(&names::read(&control.name)).is_some();
+        meaning::names_a_price(&control.name)
+            && speaks_of_it
+            && !orders
+            && !self.names_a_card()
+            && !meaning::names_a_total(texts())
     }
 
     /// The report that they want to read, and no way to report somebody.

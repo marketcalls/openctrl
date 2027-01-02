@@ -121,12 +121,12 @@ All of this is a [Call].
   the bubble, not yet in the field, because letters typed while Command or Ctrl is held could act as shortcuts. It is
   `Action::Type` for the field that had the caret at the start, through the same rules as every action, and only if that field
   still has the focus. Otherwise they stay in the bubble, with "Copy".
-- **A spoken command starts when the keys go up.** [Decided] What was misheard can be corrected in the same way, and sending or
-  deleting still asks. Whoever wants to read the words first can switch it off: then they wait for Return.
-- **During a task the same keys correct it.** The task waits while the person speaks. Then it drops its plan and asks the AI again
-  with their words. "Stop" alone ends it, in English and eleven Indian languages. Half a sentence is never passed on: openctrl
-  waits and asks to hear it again. What sends, pays or deletes takes a spoken yes only with the number on the card, such as "yes
-  47".
+- **A spoken command starts when the keys go up.** [Decided] What was misheard can be corrected in the same way, and in safe
+  mode sending or deleting still asks. Whoever wants to read the words first can switch it off: then they wait for Return.
+- **During a task the same keys correct it.** The task waits while the person speaks. Then it drops its plan and asks the AI
+  again with their words. "Stop" alone ends it, in English and eleven Indian languages. Half a sentence is never passed on:
+  openctrl waits and asks to hear it again. What sends, pays or deletes takes a spoken yes in safe mode, and while the computer
+  plays sound only with the number on the card, such as "yes 47".
 - **Hands-free from the start.** [Decided] Once openctrl may use the microphone, the bar listens as soon as it opens, and a
   pause starts each command. The bar asks for the microphone only after a click on it, or if the person has loaded something for
   speech. A click on the microphone turns it off or on, and a switch in the settings does that for good. In silence only the
@@ -191,7 +191,7 @@ person can choose Sarvam instead, under Settings, Speech. It needs their own key
 9. **Silence or a fan:** nothing is typed. Other people's voices can be written down, but the bubble shows it, and Esc drops it.
 10. **The wrong language is set:** the text is nonsense. Settings shows which one it is, before the download too. The bubble could
     name it, too.
-11. **A misheard command,** such as "delete": the rules judge the real button, and deleting always asks.
+11. **A misheard command,** such as "delete": the rules judge the real button, and deleting needs an order. In safe mode it asks as well.
 
 ## Tasks
 

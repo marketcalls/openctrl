@@ -130,13 +130,13 @@ fn after_an_answer_there_may_be_another_question() {
         page(),
         [
             says([ask("Which light?")]),
-            says([ask("How bright?")]),
+            says([ask("In which room?")]),
             says([press("Light"), done("On.")]),
         ],
     );
-    stage.person.answers = ["The first".into(), "Half".into()].into();
+    stage.person.answers = ["The first".into(), "The hall".into()].into();
     stage.play("switch on the light");
-    assert_eq!(stage.person.questions, ["Which light?", "How bright?"]);
+    assert_eq!(stage.person.questions, ["Which light?", "In which room?"]);
 }
 
 /// They are there again, and only did not want to answer that one.
@@ -146,14 +146,14 @@ fn whoever_speaks_again_can_be_asked_again() {
         page(),
         [
             says([ask("Which light?")]),
-            says([press("Light"), ask("How bright?")]),
-            says([ask("How bright?")]),
+            says([press("Light"), ask("In which room?")]),
+            says([ask("In which room?")]),
             says([done("On.")]),
         ],
     );
-    stage.person.adds = [vec![], vec![], vec!["and not too bright".into()]].into();
+    stage.person.adds = [vec![], vec![], vec!["and be quick".into()]].into();
     stage.play("switch on the light");
-    assert_eq!(stage.person.questions, ["Which light?", "How bright?"]);
+    assert_eq!(stage.person.questions, ["Which light?", "In which room?"]);
 }
 
 #[test]

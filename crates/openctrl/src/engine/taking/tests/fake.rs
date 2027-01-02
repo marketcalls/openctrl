@@ -77,7 +77,7 @@ impl Pictures for Library {
     }
 
     fn save_drafts(&self) -> Option<Told> {
-        unreachable!()
+        None
     }
 
     fn shown(&self) -> Result<Shown, String> {

@@ -50,6 +50,7 @@ fit. An Indian word for "do" may stand behind them, such as "scroll down कर�
 | Short words while something runs: stop, wait, again | `short.rs` | `Short` |
 | Questions about openctrl: which AI, think longer | `itself.rs` | `Itself` |
 | How it decides, from where, and with which key. `can_only_be_about_deciding` is for where something else can be meant | `itself/deciding/`, `indian/deciding.rs` | `AboutDeciding` |
+| YOLO mode and safe mode. Only whole sentences, because it decides whether anything is asked | `itself/mode.rs`, `indian/mode.rs` | `AboutMode` |
 
 ### Other words for a command that exists
 
@@ -526,11 +527,13 @@ people who speak them can correct them:
 | `indian/sums.rs` | Asking for a sum. Hindi and Tamil so far |
 | `indian/itself.rs` | "From now on", and the question which AI it is |
 | `indian/deciding/words.rs` | How openctrl decides, from where, and "use the key I copied". One row for each meaning |
-| `indian/orders.rs` | What a request orders, for the safety rules when questions are off |
+| `indian/orders.rs` | What a request orders, for the safety rules where nobody is asked |
 | `indian/asks.rs`, `indian/hearing.rs` | Not to ask, and listening to what plays |
 | `indian/slides.rs` | Ordering a presentation or a change of its slides |
 | `indian/own.rs`, `indian/spots.rs` | What is said about openctrl itself, such as "बार को ऊपर ले जाओ", and places on a picture |
 | `indian/film/steering.rs` | Steering a recording: what is named, and what is done with it |
+| `indian/mode.rs` | YOLO mode and safe mode: one table of words, and patterns of its rows |
+| `indian/replies.rs` | Answers to a question: "leave it", and the verbs that can stand behind a yes or a no |
 | `indian/unfinished.rs` | The speaker goes on after this word: "and", "to", "after that" |
 | `indian/sounds.rs` | No words, but how the letters sound: so the name of an installed app is known in every script |
 
@@ -547,8 +550,20 @@ them.
 
 ### Words on buttons
 
-`safety/foreign.rs` has a list for each `Kind`, such as `Kind::Delete`. A `=` in front counts only as the whole name. Two more
-places know other languages: `ONLY_ABOUT_IT_ELSEWHERE` in `safety/opening.rs`, and `TOTALS` in `safety/money.rs`.
+`safety/foreign.rs` has a list for each `Kind`, such as `Kind::Delete`. A `=` in front counts only as the whole name. The files
+below it hold the rest:
+
+| Where | What |
+|---|---|
+| `WORDS` and `NAMED` in `foreign.rs` | Whole names. `NAMED` is for those whose kind says too little, such as "block" |
+| `foreign/pairs.rs` | A thing and a verb with anything between, such as "बुकिंग की पुष्टि करें", and English words in Indian letters |
+| `foreign/everyday.rs` | The no to a question, and what only opens, looks for or arranges something. Without them safe mode asks too much |
+| `foreign/told.rs` | How a sentence says what will happen, and how it says that it has happened |
+| `bins.rs` | What the bin is called, for dragging, menus and lists |
+
+Three more places know other languages: `ONLY_ABOUT_IT_ELSEWHERE` in `safety/opening.rs`, and `TOTALS` and `TO_PAY` in
+`safety/money.rs`. A mark below an Indian letter makes no difference. The tests in `safety/sensitive/clicks/languages.rs` hold both
+sides: what is asked about, and what is not. A new word becomes a line there.
 
 ## The look of slides
 
@@ -769,7 +784,7 @@ not always the safe one:
 | `selected_text` | **are milder:** a long text that is selected can be replaced without a question |
 | `names_there` | **are milder:** a name that the app gives to a point, such as the line of an order on a chart, is not judged |
 | `fields`, with `complete` set to `true` | **are milder:** nobody sees that a text is written which a button would send |
-| `ticked`, `chosen` | **are milder** when questions are off: something that a shop has chosen in advance is not noticed |
+| `ticked`, `chosen` | **are milder** where nobody is asked: something that a shop has chosen in advance is not noticed |
 | `selected` | cannot say in the question which files it is about |
 
 So if the system cannot tell one of the milder ones, `find` has to fail, say `Some(Err(Unreadable))` for an address, or leave

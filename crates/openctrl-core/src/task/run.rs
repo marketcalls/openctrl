@@ -5,6 +5,7 @@ mod looking;
 mod picking;
 
 use self::picking::{FirstOf, Picking};
+use super::alive::When;
 use super::back::Away;
 use super::earlier;
 use super::memory::{Key, Last, Rest};
@@ -13,11 +14,12 @@ use super::page::{self, CONTROLS, Hidden, Seen};
 use super::picture;
 use super::plain::plain;
 use super::questions;
+use super::rounds::ANOTHER_WAY;
 use super::sketching::Stands;
 use super::step::Page;
 use super::visit::Limit;
 use super::words;
-use super::{Outcome, Report, SoFar, Worker};
+use super::{Budget, Outcome, Report, SoFar, Worker};
 use crate::Wish;
 use crate::action::{Action, Dial};
 use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Until, Usage};
@@ -39,13 +41,10 @@ use crate::spoken::joined;
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 
-/// Then the person decides whether it goes on.
-const TURNS: u32 = 30;
-/// For a person who wants no questions. Somewhere it has to end, because not every provider says what it costs.
-const TURNS_WITHOUT_QUESTIONS: u32 = 120;
-
-/// So many turns in a row may change nothing.
-const IDLE: u32 = 3;
+/// There is no highest number of turns, because a long job is not wrong. What ends a task by itself is that it gets nowhere: so many
+/// turns in a row led only to where it was before. One in which nothing changed at all counts twice. After half of them, the AI hears
+/// that it needs another way.
+const LOST: u32 = 12;
 /// So many replies in a row may be of no use.
 const USELESS: u32 = 3;
 const ENDLESS: &str = "You thought for so long without sending a step that your reply was ended. Think less, and send the next step \
@@ -61,8 +60,6 @@ pub(super) struct Run<'w, 'a> {
     /// For this task until now, and by this connection until now, also for other tasks.
     paid_before: Usage,
     used_before: Usage,
-    /// The number of turns at which the person is asked.
-    until: u32,
     /// What the AI was shown. Its numbers count until the next turn.
     pub(super) shown: Seen,
     /// The picture that came with it.
@@ -128,10 +125,15 @@ pub(super) struct Heard {
 pub(super) const CONTINUE: ControlFlow<()> = ControlFlow::Continue(());
 pub(super) const BREAK: ControlFlow<()> = ControlFlow::Break(());
 
-/// So long openctrl waits in all for the answer to one request. Then only the person knows whether it is worth it.
-const PATIENCE: Duration = Duration::from_secs(60);
-/// The same without internet. Such a request costs nothing, and the line can be back at any moment.
-const PATIENCE_OFFLINE: Duration = Duration::from_mins(10);
+/// So long openctrl waits in all for the answer to one request, because often nobody is there who could say "go on". Then only the
+/// person knows whether it is worth it.
+const PATIENCE: Duration = Duration::from_mins(10);
+/// Of that, so long for tries that reached the service. Each of them can cost money, also if nothing comes back.
+const PATIENCE_PAID: Duration = Duration::from_mins(4);
+/// The longest pause without internet. Such a try costs nothing, and the line can be back at any moment.
+const PAUSE_OFFLINE: u64 = 16;
+/// The same while the service itself is in trouble. Whoever asks too often only makes that worse.
+const PAUSE: u64 = 60;
 /// How often to ask again whether the computer is locked.
 const STILL_LOCKED: Duration = Duration::from_secs(1);
 
@@ -147,6 +149,8 @@ pub(super) struct Waits {
 struct Tries {
     count: u32,
     so_far: Duration,
+    /// Of that, what the tries themselves needed.
+    asking: Duration,
 }
 
 impl Waits {
@@ -154,26 +158,24 @@ impl Waits {
     /// `took` is what the last try needed. The first one does not count, so that a service that says nothing gets another.
     pub(super) fn next(&mut self, trouble: &AiTrouble, took: Duration) -> Option<Duration> {
         let (tries, longest) = match trouble {
-            AiTrouble::NoInternet => (&mut self.offline, PATIENCE_OFFLINE),
-            _ => (&mut self.online, PATIENCE),
+            AiTrouble::NoInternet => (&mut self.offline, PAUSE_OFFLINE),
+            _ => (&mut self.online, PAUSE),
         };
-        let longer = Duration::from_secs(1 << tries.count.min(4));
+        let longer = Duration::from_secs((1 << tries.count.min(6)).min(longest));
         let pause = trouble.waits()?.max(longer);
         if tries.count > 0 {
             tries.so_far += took;
+            tries.asking += took;
         }
         tries.count += 1;
         tries.so_far += pause;
-        (tries.so_far <= longest).then_some(pause)
+        (tries.so_far <= PATIENCE && tries.asking < PATIENCE_PAID).then_some(pause)
     }
 }
 
 /// Whether the person can let it go on after that.
 fn goes_on(outcome: &Outcome) -> bool {
-    matches!(
-        outcome,
-        Outcome::TooLong | Outcome::TooExpensive | Outcome::AiFailed(_)
-    )
+    matches!(outcome, Outcome::TooExpensive | Outcome::AiFailed(_))
 }
 
 pub(super) fn is_about_windows(action: &Action) -> bool {
@@ -259,10 +261,7 @@ impl<'w, 'a> Run<'w, 'a> {
         // The person wants it to go on.
         memory.idle = 0;
         memory.useless = 0;
-        let turns = match worker.person.wants_no_questions() {
-            true => TURNS_WITHOUT_QUESTIONS,
-            false => TURNS,
-        };
+        memory.rounds.brings_news(memory.turns);
         let (paid_before, used_before) = (memory.usage, used(worker));
         let picking = Picking::new(worker, has_begun);
         let has_words = matches!(memory.talk.last(), Some(Turn::Person(_)));
@@ -270,7 +269,6 @@ impl<'w, 'a> Run<'w, 'a> {
             paid_before,
             used_before,
             worker,
-            until: memory.turns + turns,
             memory,
             shown: Seen::default(),
             picture: None,
@@ -332,6 +330,10 @@ impl<'w, 'a> Run<'w, 'a> {
         let found_out: Vec<_> = said.into_iter().chain(where_it_is).collect();
         let found_out = Some(found_out.join("\n")).filter(|text| !text.is_empty());
         let was = self.memory.what_was_there();
+        let tried = match outcome {
+            Outcome::Stuck(_) => std::mem::take(&mut self.memory.tried),
+            _ => Vec::new(),
+        };
         let masker = &self.memory.masker;
         let for_later = match outcome {
             Outcome::Done(_) | Outcome::Said(_) => self.memory.for_later.clone(),
@@ -341,12 +343,14 @@ impl<'w, 'a> Run<'w, 'a> {
         Report {
             read_in: self.memory.told.read_in.clone(),
             painted: self.memory.painted.clone(),
+            ended_in: self.memory.ended_in.clone(),
             about: self.about.filter(|_| matches!(outcome, Outcome::Said(_))),
             so_far: SoFar {
                 did: self.memory.did(),
                 for_good: self.memory.for_good.clone(),
                 was,
                 found_out,
+                tried,
             },
             outcome,
             for_later,
@@ -462,13 +466,14 @@ impl<'w, 'a> Run<'w, 'a> {
         });
     }
 
-    /// Stops the task when it stands still.
+    /// Stops the task when it stands still or goes round in circles, and only after the AI has heard that it needs another way.
     fn check_progress(&mut self, seen: &Seen) -> Result<(), Outcome> {
         let is_theirs = self.is_theirs(seen);
         let memory = &mut self.memory;
         let before = memory.before.replace(seen.clone());
         let painted = std::mem::take(&mut memory.touched);
-        let is_same = |before: &Seen| before.same(seen, &painted);
+        memory.rounds.sees(seen, When::BeforeTheAiThinks);
+        let is_same = |before: &Seen| memory.rounds.same(before, seen, &painted);
         let changed = before.as_ref().is_none_or(|before| !is_same(before));
         let late = match memory.last {
             Last::Unchanged | Last::Repainted => !is_same(&memory.newest),
@@ -481,24 +486,38 @@ impl<'w, 'a> Run<'w, 'a> {
         }
         let learned = std::mem::take(&mut memory.learned);
         // A photo that was turned, or a move of the other side.
-        let repainted = || before.is_some_and(|before| seen.is_repainted(&before));
-        memory.idle = if changed || learned || repainted() {
-            0
-        } else {
-            memory.idle + 1
+        let repainted = before.is_some_and(|before| seen.is_repainted(&before));
+        memory.idle = match changed || learned || repainted {
+            true => 0,
+            false => memory.idle + 1,
         };
-        let in_a_circle = std::mem::take(&mut memory.rounds.in_a_circle);
+        if learned || repainted || late || (changed && !memory.rounds.knows(seen)) {
+            memory.rounds.brings_news(memory.turns);
+        }
+        let round = memory.rounds.without_news(memory.turns);
+        if memory.idle == 0 && round == 0 {
+            memory.tried.clear();
+        }
+        let lost = round.max(2 * memory.idle);
+        let in_a_circle = std::mem::take(&mut memory.rounds.in_a_circle) || lost >= LOST / 2;
         let stumbled = memory.last == Last::Failed
             || memory.idle > 0
             || memory.useless > 0
             || memory.doubted
             || in_a_circle;
         memory.troubles += u32::from(stumbled);
-        if memory.idle < IDLE {
-            return Ok(());
+        let why = match memory.idle > 0 {
+            true => "Nothing changed on the screen any more.",
+            false => "I kept coming back to the same place.",
+        };
+        if lost >= LOST {
+            let why = || Trouble::Failed(why.into());
+            return Err(Outcome::Stuck(seen.in_the_way().unwrap_or_else(why)));
         }
-        let still = || Trouble::Failed("Nothing changed on the screen any more.".into());
-        Err(Outcome::Stuck(seen.in_the_way().unwrap_or_else(still)))
+        if lost == LOST / 2 {
+            self.note(ANOTHER_WAY.into());
+        }
+        Ok(())
     }
 
     /// Words that the person added are words of the request from now on, also for the safety rules.
@@ -521,6 +540,7 @@ impl<'w, 'a> Run<'w, 'a> {
             memory.known.append(&mut memory.shown);
             memory.unanswered.clear(); // they are there again
             memory.asks_again = false;
+            memory.answers.may_be_different();
             self.away.has_spoken = true;
         }
         let mut turns = Vec::new();
@@ -628,7 +648,7 @@ impl<'w, 'a> Run<'w, 'a> {
             hears: self.worker.hears.is_some(),
             presents,
         };
-        let mut tried = false;
+        let mut broke_off = false;
         let mut waits = Waits::default();
         let mut is_first = true;
         loop {
@@ -690,22 +710,22 @@ impl<'w, 'a> Run<'w, 'a> {
                     return Ok(());
                 }
                 _ if trouble.is_final() => return Err(Outcome::AiFailed(trouble)),
-                _ if trouble.waits().is_some() => {
+                // The same request would do things twice. With what it did, the next one is another.
+                AiTrouble::BrokenReply | AiTrouble::Stopped if ran => return Ok(()),
+                // It ended because the person spoke.
+                AiTrouble::Stopped => {}
+                // Mostly that was an accident, and the next one is whole.
+                AiTrouble::BrokenReply if !std::mem::replace(&mut broke_off, true) => {}
+                _ => {
                     let Some(pause) = waits.next(&trouble, took) else {
                         return Err(Outcome::AiFailed(trouble));
                     };
-                    self.until += 1; // nobody has worked on it
+                    self.memory.rounds.does_not_count(); // nobody has worked on it
                     self.wait(words::waiting(&trouble, pause), pause);
                     if ran {
                         return Ok(());
                     }
                 }
-                // From here on, the same request would do things twice.
-                _ if ran => return Ok(()),
-                // It ended because the person spoke.
-                AiTrouble::Stopped => {}
-                _ if tried => return Err(Outcome::AiFailed(trouble)),
-                _ => tried = true,
             }
         }
     }
@@ -739,20 +759,27 @@ impl<'w, 'a> Run<'w, 'a> {
 
     fn may_ask(&mut self) -> Result<(), Outcome> {
         self.count();
+        let budget = self.worker.budget;
+        let today = self.spent_today();
         if !self.has_money_left() {
             return Err(Outcome::TooExpensive);
         }
-        if self.memory.turns >= self.until {
-            return Err(Outcome::TooLong);
+        let is_new = budget.spent_today < Budget::WORTH_TELLING && !self.memory.told_the_cost;
+        if budget.per_day.is_infinite() && is_new && today >= Budget::WORTH_TELLING {
+            self.memory.told_the_cost = true;
+            self.memory.progress.said = Some(words::expensive_day());
+            self.show();
         }
         Ok(())
     }
 
     /// As of the last count.
+    fn spent_today(&self) -> f64 {
+        self.worker.budget.spent_today + self.memory.usage.dollars.unwrap_or_default()
+    }
+
     fn has_money_left(&self) -> bool {
-        let budget = self.worker.budget;
-        let spent = self.memory.usage.dollars.unwrap_or_default();
-        spent < budget.per_command && budget.spent_today + spent < budget.per_day
+        self.spent_today() < self.worker.budget.per_day
     }
 
     /// Runs one step as soon as it has arrived.

@@ -191,6 +191,45 @@ fn a_choice_beside_a_task_is_taken_back_first() {
     }
 }
 
+/// They chose how it decides, and then the mode. Only the mode is meant, and no task and no AI takes back what it has done.
+#[test]
+fn a_mode_that_was_chosen_beside_a_task_is_meant_first() {
+    for (has_ended, words) in [
+        (false, "undo that"),
+        (false, "इसे वापस लो"),
+        (true, "undo that"),
+        (true, "take that back"),
+    ] {
+        let name = format!("undo-mode-{has_ended}-{}", words.len());
+        let mut person = Person::new(&name, "Codex", &[KeyOf::Google]);
+        person.is_ready();
+        let tools = person.tools.clone();
+        let thinking = tools.0.thinking.lock().unwrap();
+        person.desk.hears(NEW_NOTE);
+        eventually(|| asked(&tools) == 1);
+        person.desk.says_meanwhile("use decisions first");
+        person.desk.hears_between("“Decisions first” is on");
+        person.desk.says_meanwhile("YOLO mode");
+        person.desk.hears_between("YOLO mode is on");
+        if !has_ended {
+            person.desk.says_meanwhile(words);
+            person
+                .desk
+                .hears_between("Say “Safe mode” to have that back");
+        }
+        drop(thinking);
+        assert_eq!(person.did(), by_the_ai(), "{has_ended}");
+        if has_ended {
+            let answer = person.says(words);
+            assert!(answer.contains("Say “Safe mode”"), "{words}: {answer}");
+        }
+        assert_eq!(person.way(), Deciding::DecisionsFirst, "{words}");
+        assert_eq!(asked(&tools), 2, "{has_ended}: no AI hears that");
+        let heard = tools.0.heard.lock().unwrap().join("\n").to_lowercase();
+        assert!(!heard.contains(words), "{words}, {has_ended}");
+    }
+}
+
 /// "And call it plan", said after the choice, is newer. So is the next order.
 #[test]
 fn what_was_ordered_after_a_choice_is_taken_back_before_it() {

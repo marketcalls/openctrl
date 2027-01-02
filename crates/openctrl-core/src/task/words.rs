@@ -1,5 +1,6 @@
 //! What a step does, in plain words for the person, and why it did not work, for the AI.
 
+use super::Budget;
 use crate::action::{Action, Click, Dial, Direction};
 use crate::ai::AiTrouble;
 use crate::folder::Folder;
@@ -351,6 +352,9 @@ pub(super) fn waiting(trouble: &AiTrouble, time: Duration) -> String {
         AiTrouble::Unreachable(_) => {
             format!("Your AI service does not answer. I try again in {time}")
         }
+        AiTrouble::BrokenReply => {
+            format!("The reply of your AI broke off. I try again in {time}")
+        }
         _ => format!("Your AI service needs {time}"),
     }
 }
@@ -372,6 +376,14 @@ pub(super) fn why(trouble: &Trouble) -> String {
         Trouble::Stopped | Trouble::Paused => "The person interrupted it.".into(),
         Trouble::Failed(why) => why.clone(),
     }
+}
+
+/// What the bar says once, below the steps, if the person has set no limit.
+pub(super) fn expensive_day() -> String {
+    let dollars = Budget::WORTH_TELLING;
+    format!(
+        "Today has cost more than ${dollars:.2} so far. I go on. You can set a limit for a day in the settings."
+    )
 }
 
 pub(super) const LOCKED: &str = "The computer is locked.";

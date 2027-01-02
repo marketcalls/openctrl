@@ -2,12 +2,12 @@
 
 mod said;
 
-use crate::Wish;
 use crate::preset::Way;
 use crate::safety::{Slides, slides_ordered};
 use crate::settings::Settings;
 use crate::slides;
 use crate::steps;
+use crate::{AboutMode, Mode, Wish, about_mode};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;
@@ -129,6 +129,45 @@ fn every_sentence_of_the_page_about_presentations_orders_slides() {
             assert_eq!(slides_ordered(&said), ordered, "{said}");
         }
     }
+}
+
+#[test]
+fn every_sentence_of_the_page_about_both_modes_does_what_it_says() {
+    let text = page("reference/commands.md");
+    let start = text.find("\n## YOLO mode and safe mode\n").unwrap();
+    let part = text[start + 1..].split("\n## ").next().unwrap();
+    let all_mean = |cell: &str, expected: Option<AboutMode>| {
+        let sentences: Vec<_> = cell.split('"').skip(1).step_by(2).collect();
+        for said in &sentences {
+            let said = said.replace('\n', " ");
+            assert_eq!(about_mode(&Wish::spoken(&said, None)), expected, "{said}");
+        }
+        sentences.len()
+    };
+    let (yolo, safe) = (AboutMode::Set(Mode::Yolo), AboutMode::Set(Mode::Safe));
+    let mut count = 0;
+    for row in part.lines().filter(|it| it.starts_with("| ")) {
+        let cells: Vec<_> = row.trim_matches('|').split(" | ").map(str::trim).collect();
+        count += match cells[..] {
+            [said, what] if what.starts_with("YOLO mode") => all_mean(said, Some(yolo)),
+            [said, what] if what.starts_with("Safe mode") => all_mean(said, Some(safe)),
+            [said, what] if what.starts_with("Nothing changes") => {
+                all_mean(said, Some(AboutMode::Which))
+            }
+            [said, what] if what.starts_with("Not clear enough") => {
+                all_mean(said, Some(AboutMode::Unclear))
+            }
+            [_, starts, asks, which] => {
+                all_mean(starts, Some(yolo))
+                    + all_mean(asks, Some(safe))
+                    + all_mean(which, Some(AboutMode::Which))
+            }
+            _ => 0, // what openctrl answers
+        };
+    }
+    assert!(count > 60, "{count}");
+    let others = part.split("These go to your AI").nth(1).unwrap();
+    assert!(all_mean(others.split("\n- ").next().unwrap(), None) > 4);
 }
 
 #[test]

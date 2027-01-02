@@ -65,7 +65,7 @@ fn save_presses_the_button_of_the_window_that_asks() {
 fn the_button_for_save_is_pressed_by_the_same_rules_as_a_click() {
     let ask = |action: &Action, target: &Target, _: &Told| {
         assert!(matches!(action, Action::Press(_)));
-        fake::ask(action, target, "Sure?")
+        fake::ask(action, target, "Delete what was there?")
     };
     let mut desk = asking(&["Cancel", "Save"]);
     let said = carry_out(&read("save").unwrap(), &mut desk, Some(System::Mac), &ask);

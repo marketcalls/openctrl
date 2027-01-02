@@ -345,7 +345,7 @@ fn two_different_ways_are_not_the_same_task() {
 }
 
 #[test]
-fn stop_a_second_no_and_a_correction_forget_the_task() {
+fn stop_a_no_and_a_correction_forget_the_task() {
     let taught = || after(2, LIGHT, page, light_and_name);
     let mut memory = taught();
     let mut stopped = stage(page(), light_and_name());
@@ -355,10 +355,10 @@ fn stop_a_second_no_and_a_correction_forget_the_task() {
 
     let mut memory = taught();
     let delete = || press_in("Trip", "Delete");
-    let mut refused = stage(page(), [says([delete()]), says([delete()])]);
-    let report = refused.play(LIGHT);
-    assert_eq!(report.outcome, Outcome::Refused);
-    memory.learn(&report, at(3));
+    let ends = says([done("It stays.")]);
+    let mut refused = stage(page(), [says([delete()]), says([delete()]), ends]);
+    memory.learn(&refused.play(LIGHT), at(3));
+    assert_eq!(refused.person.questions.len(), 1);
     assert!(memory.find(LIGHT).is_none());
 
     let mut memory = taught();
@@ -1623,8 +1623,10 @@ fn after_a_no_the_ai_hears_that_and_the_task_is_forgotten() {
     stage.person.yes = [false].into();
     let played = stage.again(&delete_task());
     assert_eq!(stage.inputs(), [""; 0]);
-    let report = goes_on(&mut stage, played, [says([press_in("Trip", "Delete")])]);
-    assert_eq!(report.outcome, Outcome::Refused, "that was the second no");
+    let insists = says([press_in("Trip", "Delete")]);
+    let report = goes_on(&mut stage, played, [insists, says([done("It stays.")])]);
+    assert_eq!(stage.inputs(), [""; 0]);
+    assert_eq!(stage.person.questions.len(), 1, "the second no");
     assert!(stage.told_ai(0).contains("The person said no"));
     let mut memory = Memory::default();
     let delete = || [says([press_in("Trip", "Delete"), done("Gone.")])];
@@ -1694,7 +1696,7 @@ fn a_message_that_may_have_been_sent_is_not_sent_again() {
     let (stage_, played) = play(&task, world());
     ended(played);
     assert_eq!(stage_.sent(), ["hi"]);
-    assert!(stage_.person.questions.is_empty(), "the request names it");
+    assert_eq!(stage_.person.questions, ["Send Message: hi?"]);
 
     for trouble in [Trouble::Unclear, Trouble::NoAnswer] {
         let mut stage = stage(world(), []);
@@ -1762,9 +1764,8 @@ fn after_a_pause_or_a_question_the_message_still_goes_to_the_same_person() {
         let mut stage = stage(world(), []);
         stage.person.yes = [true; 9].into();
         stage.at(Moment::Question, somebody_else);
-        let asks = matches!(stage.again(&task), Played::NeedsAi(_));
-        assert_eq!(asks, words != "send hi to Sam");
-        assert_eq!(stage.sent().is_empty(), asks);
+        assert!(matches!(stage.again(&task), Played::NeedsAi(_)));
+        assert_eq!(stage.sent(), [""; 0]);
     }
 }
 
@@ -1920,7 +1921,7 @@ fn a_permission_that_was_withdrawn_ends_a_saved_task() {
 // With the real safety rules
 
 #[test]
-fn the_real_rules_let_a_saved_message_through_and_still_ask_before_they_delete() {
+fn the_real_rules_ask_before_a_saved_task_sends_or_deletes() {
     let real = |mut stage: Stage| {
         stage.world.borrow_mut().rules = Some(Rules::default());
         stage.person.yes = [true; 9].into();
@@ -1937,7 +1938,7 @@ fn the_real_rules_let_a_saved_message_through_and_still_ask_before_they_delete()
     let mut sends = real(stage(vec![chat()], []));
     ended(sends.again(&saved(&memory, words)));
     assert_eq!(sends.sent(), ["hi"]);
-    assert_eq!(sends.person.questions, [""; 0]);
+    assert_eq!(sends.person.questions, ["Send this message?"]);
     let mut deletes = real(stage(page(), []));
     ended(deletes.again(&saved(&memory, DELETE)));
     assert_eq!(deletes.person.questions.len(), 1);

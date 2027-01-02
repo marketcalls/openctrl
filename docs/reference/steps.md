@@ -90,8 +90,8 @@ The complete schema, as the program sends it, is in [Tools](tools.md#the-complet
 
 1. It looks whether the person pressed Stop or said something.
 2. It finds the control again and asks the [safety rules](../developers/safety-rules.md). They say go, ask the person, or never.
-   **If the person wants no questions, "ask" means go for a coding agent.** That is so at first. So where this page says that the
-   person is asked, the step then runs at once, see [Does openctrl ask you?](../guide/mcp.md#does-openctrl-ask-you)
+   **In YOLO mode, which is the standard, "ask" means go for a coding agent.** In safe mode only four kinds of step ask: what sends,
+   pays, deletes or changes who may see or do something, see [Does openctrl ask you?](../guide/mcp.md#does-openctrl-ask-you)
 3. It checks once more what is in front, then presses or types.
 4. It waits until the window is quiet: up to 8 times half a second, so at most 4 seconds.
 5. It reads the window again and compares it with before.
@@ -138,25 +138,23 @@ The list ends after these lines, because the next steps were planned for somethi
 | `not done. "…"` | The reason stands in quotes. The [common reasons](#reasons-that-every-step-can-have) are below |
 | `not done yet, because this call has taken too long. Go on with this step in a new call.` | The [time of a call](tools.md#limits) is over. The steps before it ran |
 | `not done, because the person has just added something. Read it first.` | Their words stand below, as `The person said: …` |
-| `not done. The person said no. Do not try it again, also not in another way. After a second no the task ends.` | They answered a question with no |
-| `not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. Do not try to reach it in another way. If a second question gets no yes, the task ends.` | No answer within 45 seconds |
+| `not done. The person said no. Do not try it again, also not in another way. Go on with the rest, if there is any that does not need it.` | They answered a question with no |
+| `not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. Do not try to reach it in another way. Go on with the rest, if there is any that does not need it.` | No answer within 45 seconds |
+| `not done. The person has already said no to this, or did not answer, so they were not asked again. Leave it out, and go on with the rest or end the task.` | The same step again within a minute after a no |
 | `openctrl was told to wait, or the computer was locked, while it ran, so it may have run in part. Look at what is there now.` | It was broken off in the middle |
-| `not done. "openctrl has done exactly this already, and has seen nothing change since." Do not send this step again. …` | With the questions off. The step sends, pays, shares or deletes something, and it is the same once more, for you or for another agent. Only a clock may have gone on |
+| `not done. "openctrl has done exactly this already, and has seen nothing change since." Do not send this step again. …` | The step sends, pays, shares or deletes something, and it is the same once more, for you or for another agent. Only a clock may have gone on |
 | `not done. "openctrl has done exactly this before, and it may have been paid already." Do not try it again, also not in another way. …` | The same with a payment, for a day. Tell the person to look at their payments |
 
-After a second no, openctrl does nothing more for this agent until the person allows it again, see
-[MCP](../guide/mcp.md#what-goes-wrong-and-how-to-see-it).
+A no ends nothing else. The next step that needs no yes is carried out.
 
 ### Nobody can tell whether it ran
 
-Sometimes an app gives no answer. openctrl then asks the person: `Pressing Send: openctrl cannot tell whether that worked. Did it?`
+Sometimes an app gives no answer. Nobody is asked about it, in no mode: you look at the screen.
 
 | Line | |
 |---|---|
-| `nobody can tell whether it worked. The person says: Yes, it worked` | Or `No, it did not` |
-| `it ended after the first part, because nobody can see whether it arrives. Look at what is there, and if you cannot see it either, do not write the beginning again. The person says: Yes, all of it` | For typing and drawing. Or `No, only a part` |
-| `… The person did not answer. openctrl does not do it a second time. Look at what is there now, and if that does not show whether it worked, tell the person.` | Trying it once more gives `not done. "It may have been done already, and openctrl cannot tell the two apart, so it is left out. Go on with the rest, and tell the person what may be missing."` |
-| `nobody can tell whether it worked. Look at the screen, and do it again only if it shows that it did not work.` | With the questions off nobody is asked. If the step counts, or if it was typing or drawing, the sentence of the line above stands there instead |
+| `nobody can tell whether it worked. Look at the screen, and do it again only if it shows that it did not work.` | A step that does no harm if it happens twice |
+| `… openctrl does not do it a second time. Look at what is there now, and if that does not show whether it worked, tell the person.` | The step counts, or it was typing or drawing. Trying it once more gives `not done. "It may have been done already, and openctrl cannot tell the two apart, so it is left out. Go on with the rest, and tell the person what may be missing."` |
 
 ### Before a message is typed or sent
 
@@ -241,7 +239,7 @@ Opens an app or brings it to the front.
 - **Use it** to begin in an app, and to come back to one that runs. It is quicker and surer than an icon.
 - **Needs** no number, so it can stand anywhere in a list.
 - **A question comes** if openctrl cannot tell for certain which app it is: `Use “X”?`
-- **Encrypted mail and messaging apps** stay closed to a coding agent until the person allows them in the settings, page "Safety":
+- **Encrypted mail and messaging apps** stay closed to a coding agent until the person allows them in the settings, page "MCP":
   `not done. "Private messages are closed to coding agents until you allow this app in Settings."`
 
 | Fails with | |
@@ -265,7 +263,8 @@ Closes an app, as a person would. It never ends an app by force.
 - If the app asks something first, such as whether to save, the answer is
   `not closed yet, because it asks something first. The question is on the screen now.` The list ends there.
 - In the Finder and in File Explorer it closes the windows, because these apps show the desktop as well.
-- For a terminal or an app that shows another computer, the person is asked: `Quit X?`
+- Nobody is asked, also not for a terminal or an app that shows another computer. Whatever still runs in it ends with it. If the
+  title says that something is not saved, safe mode asks: `Close without saving?`
 
 | Fails with | |
 |---|---|
@@ -295,12 +294,8 @@ Opens a web page in the browser that the person chose for web pages in their sys
 
 - **Not taken:** `file:`, `javascript:` and every other kind of address, and addresses with a user name in front, such as
   `https://`, a name, an `@` and then the site. The step is then not understood, and nothing of the list runs.
-- **If the person wants questions, every site is asked about,** with the whole address: `Open example.com?` This is so also if the
-  page is open already. After a yes, the same site opens without a question, unless the address could carry something along:
-  - a `?`, a `#`, or more than 200 letters
-  - more than two words or more than three digits that no link and no address of that site has shown before. Over several addresses,
-    eight words and eight digits are possible without a new yes. Usual parts such as `help`, `news` or `cart` do not count
-  - one new word that is longer than 15 letters
+- **A site opens without a question,** in both modes. Only if something private of the person stands in the address, safe mode asks
+  `Open example.com?`, with the whole address.
 - **Search in one step:** open the address of the results instead of typing into the search field.
 - **Then end the list,** or wait with [`wait_for`](#wait_for) for a word that only the new page has.
 
@@ -393,7 +388,7 @@ Clicks a control twice.
 ```
 
 - **Use it** to open a file, a folder or a message in a list. On a button, `press` is right.
-- A file that can start a program is asked about: `Open “X”?`, with `This can start a program.`
+- In safe mode, a file that can start a program is asked about: `Open “X”?`, with `This can start a program.`
 
 ### right_click
 
@@ -449,9 +444,8 @@ Replaces everything in a field. Also sets switches, choices and sliders.
 
 - If a switch is set that way already, nothing is pressed, and the step is done.
 - **A code with one box for each digit:** write the whole code into the first box. openctrl spreads 4 to 16 digits over the boxes.
-- **A longer text that is there already** is asked about: `Replace this text?` To change a part of it, use
+- **A longer text that is there already is gone then,** and nobody is asked before. To change a part of it, use
   [`replace_text`](#replace_text).
-- **A password field** is asked about: `Type into a password field?`
 
 | Fails with | |
 |---|---|
@@ -483,7 +477,8 @@ Changes some words in a longer text. The rest stays as it is, also how it looks.
 
 - **To write behind something,** replace these words by themselves and the new ones.
 - If the look says `several lines, shown here as one`, get the lines with [`read_text`](#read_text) first.
-- If more than 60 letters lose more than half of themselves, the person is asked: `Replace this text?` or `Delete this text?`
+- In safe mode, the person is asked if a text of more than 60 letters would be emptied: `Delete this text?` The same goes for one that
+  is replaced by less than half as many letters: `Replace this text?` openctrl does not tell here whether it wrote the text itself.
 
 | Fails with | |
 |---|---|
@@ -557,7 +552,6 @@ Drags one control onto another.
 ```
 
 - **Use it** on boards and lists, and to connect things. Files are better copied and pasted with [keys](keys-and-controls.md).
-- In a browser and with private chats, the person is asked: `Move “X” to “Y”?`
 - It is built and tested with made-up apps. With a real AI on a real screen it was not tried yet.
 
 | Fails with | |
@@ -605,7 +599,7 @@ Two boxes with an arrow, and a name in each:
 
 - **First choose the tool and the color** by pressing the buttons of the app. One `draw` step has one color.
 - **A coding agent cannot see what it drew,** because it gets no picture. Plan the whole drawing in numbers.
-- **The person is asked** once for each app or site: `Draw here?` A field for a signature always asks: `Draw a signature?`
+- **Nobody is asked** whether you may draw. A field for a signature asks in safe mode: `Draw a signature?`
 - **On a Mac** the pointer of the person stays where it is. **On Windows** it moves by itself while openctrl draws.
 
 | Limit | |
@@ -665,15 +659,13 @@ Adds text where the caret is in a field. What is there stays.
   keyboard, each goes where the caret is, so behind the one before. If something else had the keyboard, it goes to the end.
 - **Some apps on Windows do not say where the keyboard is,** such as chat apps that paint their page themselves. There the field has to
   show what is typed, and `\n` or `\t` can only be the last sign of a step.
-- **In a chat, Return sends.** Type the first line, press `shift+return`, type the next one. A text with line breaks is asked about:
-  `Send this in several messages?`
+- **In a chat, Return sends.** Type the first line, press `shift+return`, type the next one. In safe mode, a text with line breaks is
+  asked about: `Send this in several messages?`
 - **Cells of a sheet:** one value for each step, with `\t` or `\n` at its end: `A cell takes one value. Type one, press tab or
   return, and go on in the next cell.` On Windows this works where the app calls its cells "B2" and "C2" and says what is in them.
 - **Code of several lines** goes into a text area in one piece, over the clipboard, because editors add brackets and spaces to
   what is typed. What the person had on the clipboard comes back. So send all of the code in one step.
 - **The calculator of the system** takes a whole sum in one step, such as `1312/6=`, with any of its buttons as `control`.
-- **After reading text of others,** typing in another place than the one where it was read is asked about: `Type this into
-  example.com?` A yes counts there for further texts under 200 letters without a line break.
 
 | Fails with | |
 |---|---|
@@ -699,9 +691,7 @@ Presses keys while a control has the focus.
 
 - All names and the difference between the systems are in [Keys and controls](keys-and-controls.md).
 - **Return, Tab and Escape** also work if nothing has the focus.
-- **Return in the field for a message sends it.** So it is asked about like the button.
-- A shortcut that openctrl does not know is asked about: `Press Command + D?`, with `openctrl does not know what these keys do
-  here.`
+- **Return in the field for a message sends it.** So in safe mode it is asked about like the button.
 
 | Fails with | |
 |---|---|
@@ -734,7 +724,7 @@ Gives the whole text of a control: a document, a page, a table, or a field.
 - **A long text comes in parts** of at most 20,000 letters. The last line then says
   `This is part 1 of 3. read_on gives you the next one, and with about only the places with certain words. Give no total, and do not
   say that something is missing in it, before you have all.`
-- Nothing on the screen moves, and nothing is asked. Afterwards the text counts as read from others, so some steps get a question.
+- Nothing on the screen moves, and nothing is asked. Afterwards the text counts as read from others.
 
 | Other results | |
 |---|---|
@@ -822,7 +812,7 @@ Turns the sound, the brightness, what is playing, or dark mode, or saves a pictu
 | `The volume of this speaker cannot be set from here. If it is in a display, use the buttons of the display.` | Mac |
 | `The sound of this speaker cannot be switched off from here. Try “quieter”.` | Mac |
 | `This macOS does not let openctrl change how it looks.` | Mac |
-| `openctrl does not save a picture of the whole screen for a coding agent while the questions are off, because it could show what is closed to the agent.` | The questions are off |
+| `openctrl does not save a picture of the whole screen for a coding agent, because it could show what is closed to the agent.` | Only for a coding agent, in both modes |
 | `This computer plays no sound that could be changed.` | Windows |
 | `This display does not let apps change its brightness.` | Windows |
 | `Windows did not take the change of its colors.` | Windows |
@@ -846,8 +836,7 @@ Saves a picture of the front window of one app as a file for the person, without
 - "Taking a screenshot of Notes": done. The file is in the folder Desktop.
 ```
 
-- **If the person wants questions, it always asks:** `Save a picture of “Notes”?`, with `The program that asks for it could look at
-  the file.` If they want none, it is saved at once.
+- **It is saved at once,** in both modes.
 - **Nothing in the picture is covered.** An app that is out of reach for you gets none.
 - It is not among the person's own pictures in openctrl, and not the one that they open with "open the screenshot".
 - Fails with `This app has no open window that I could take a picture of. Open it first.`

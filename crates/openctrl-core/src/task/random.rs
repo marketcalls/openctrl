@@ -203,6 +203,7 @@ fn reply(chance: &Chance, look: &Look) -> Says {
         0..=3 => Err(AiTrouble::BrokenReply),
         4 => Err(AiTrouble::NoInternet),
         5 => Err(AiTrouble::Stopped),
+        6 => Err(AiTrouble::KeyRefused),
         _ => Ok(()),
     };
     if end.is_err() {
@@ -246,7 +247,7 @@ fn random_stage(seed: u64) -> Stage {
     stage.seed = seed;
     stage.ears = Some(Ears::new(stage.world.clone(), []));
     stage.budget = Budget {
-        per_command: [0.05, 9.0][chance.below(2)],
+        per_day: [0.05, 9.0][chance.below(2)],
         ..Budget::default()
     };
     stage.ai.otherwise = Some(Box::new(move |look| reply(&chance, look)));
@@ -256,7 +257,7 @@ fn random_stage(seed: u64) -> Stage {
 #[test]
 fn whatever_goes_wrong_nothing_happens_that_nobody_allowed() {
     let mut ends = BTreeMap::<String, u32>::new();
-    let (mut risky, mut listened) = (0, 0);
+    let (mut risky, mut listened, mut most) = (0, 0, 0);
     for seed in 0..WORLDS {
         let mut stage = random_stage(seed);
         let words = match seed % 5 {
@@ -270,9 +271,7 @@ fn whatever_goes_wrong_nothing_happens_that_nobody_allowed() {
         let asked = stage.ai.asked.borrow();
         let stopped = stopped(&stage.world.borrow().signal);
         assert_eq!(asked.len(), report.turns as usize, "world {seed}");
-        // Nobody has worked on a request that came while the service was busy.
-        let busy = stage.person.waits.len() as u32;
-        assert!(report.turns <= 30 + busy, "world {seed}");
+        most = most.max(report.turns); // no number ends a task, so it has to end by itself
         let ended = &report.outcome;
         assert_eq!(
             *ended == Outcome::Stopped,
@@ -292,8 +291,9 @@ fn whatever_goes_wrong_nothing_happens_that_nobody_allowed() {
         *ends.entry(end).or_default() += 1;
     }
     // Otherwise this test would prove nothing.
-    println!("{risky} risky steps, {ends:?}");
+    println!("{risky} risky steps, at most {most} turns, {ends:?}");
     assert!(risky > 1_000, "only {risky} risky steps");
+    assert!(most < 100, "{most} turns");
     assert!(listened > 20, "listened only {listened} times");
     for end in [
         "Done",

@@ -113,59 +113,27 @@ fn a_sum_that_answers_a_question_is_for_the_ai() {
     }
 }
 
-/// After a breath it can be the next thing to write.
+/// After a breath it can be the next thing to write. Nobody is asked about that, in neither mode: a plain sum goes on with the text, and a
+/// question is for openctrl.
 #[test]
-fn a_sum_after_a_text_is_written_or_worked_out_as_the_person_says() {
-    for (choice, written) in [(0, "the total is 12 plus 30"), (1, "the total is")] {
-        let (mut desk, tools) = dictates("type the total is", vec![says("The AI did it")]);
-        desk.hears("12 plus 30");
-        assert_eq!(desk.asks_about(), "12 plus 30");
-        desk.engine.press(Action::Choose(choice));
-        let answer = desk.answer();
-        assert_eq!(answer == "12 + 30 = 42", choice == 1, "{answer}");
-        assert_eq!(text(&tools), written);
-        // Nothing came behind the text, so it still goes on.
-        desk.hears("for all of us");
-        assert_eq!(desk.asks_about(), "for all of us");
-        assert_eq!(asked(&tools), 0);
-    }
-}
-
-/// Whoever wants no questions is not asked about this either: a plain sum is the next thing to write, and a question is for openctrl.
-#[test]
-fn without_questions_the_words_tell_whether_a_sum_belongs_to_the_text() {
+fn the_words_tell_whether_a_sum_belongs_to_the_text() {
     for (words, written, answer) in [
         ("12 plus 30", "the total is 12 plus 30", "Typed it"),
         ("What is 12 plus 30?", "the total is", "12 + 30 = 42"),
         ("add 12 and 30", "the total is", "12 + 30 = 42"),
     ] {
-        let (mut desk, tools) = dictates("type the total is", vec![]);
-        *tools.0.no_questions.lock().unwrap() = true;
-        desk.hears(words);
-        assert_eq!(desk.answer(), answer, "{words}");
-        assert_eq!(
-            (text(&tools).as_str(), asked(&tools)),
-            (written, 0),
-            "{words}"
-        );
+        for yolo in [true, false] {
+            let (mut desk, tools) = dictates("type the total is", vec![]);
+            *tools.0.no_questions.lock().unwrap() = yolo;
+            desk.hears(words);
+            assert_eq!(desk.answer(), answer, "{words}");
+            assert_eq!(text(&tools), written, "{words}");
+            // Nothing came behind the text, so it still goes on.
+            desk.writes("for all of us");
+            assert_eq!(text(&tools), format!("{written} for all of us"), "{words}");
+            assert_eq!(asked(&tools), 0, "{words}");
+        }
     }
-}
-
-/// The sentences belong together, and a sum alone would be the answer to half of them.
-#[test]
-fn a_sum_goes_along_with_the_sentence_that_still_waits() {
-    let (mut desk, tools) = dictates("type the total is", vec![says("The AI did it")]);
-    desk.hears("here comes more");
-    desk.asks_about();
-    desk.hears("12 plus 30");
-    let both = desk.asks_about();
-    assert!(
-        both.contains("here comes more") && both.contains("12 plus 30"),
-        "{both}"
-    );
-    desk.engine.press(Action::Choose(1));
-    assert_eq!(desk.answer(), "The AI did it");
-    assert_eq!(asked(&tools), 1);
 }
 
 /// While something opens, two halves of a sentence are one, as they always were.
@@ -175,7 +143,8 @@ fn a_sum_can_be_the_half_of_a_sentence() {
         ["write down", "12 plus 30"],
         ["what is 12 plus 30", "and write it into my notes"],
     ] {
-        let tools = FakeTools::saying([says("The AI did it")]);
+        // openctrl sees no text that was ordered, so it asks once more.
+        let tools = FakeTools::saying([says("The AI did it"), says("The AI did it")]);
         let mut desk = Desk::with(tools.clone(), "open calculator");
         for half in halves {
             desk.hears(half);

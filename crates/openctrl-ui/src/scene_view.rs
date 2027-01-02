@@ -25,6 +25,17 @@ pub enum Pressed {
 const LONGEST_LINE: usize = 44;
 /// With two buttons such as "Copy" and "Open it". What is longer gets lines of its own, because nothing may be cut off.
 const LONGEST_BESIDE_BUTTONS: usize = 26;
+/// The same with everything else that stands in the line. A button takes the room of its letters and of these more.
+const WHOLE_LINE: usize = 48;
+const AROUND_A_BUTTON: usize = 4;
+const AROUND_ITS_ICON: usize = 3;
+const STEPS: usize = 9;
+
+/// A long order has more steps than a screen has room for. Half of one is cut off, so that everybody sees that there are more.
+const MANY_STEPS: Pixels = px(338.0);
+
+/// The button at the end of an order. Saying it does the same.
+pub const SHOW_IT: &str = "Show it";
 
 type Press = Rc<dyn Fn(Pressed, &mut Window, &mut App)>;
 
@@ -32,6 +43,8 @@ type Press = Rc<dyn Fn(Pressed, &mut Window, &mut App)>;
 pub struct SceneView {
     scene: Scene,
     steps_open: bool,
+    /// Whether the window in which the order ended can come to the front.
+    can_show: bool,
     /// Keys are shown on the buttons only while they work.
     has_keyboard: bool,
     /// Where the person types their answer.
@@ -54,6 +67,7 @@ impl SceneView {
         SceneView {
             scene: scene.clone(),
             steps_open: false,
+            can_show: false,
             has_keyboard: false,
             field: None,
             foot: None,
@@ -66,6 +80,11 @@ impl SceneView {
 
     pub fn steps_open(mut self, open: bool) -> SceneView {
         self.steps_open = open;
+        self
+    }
+
+    pub fn can_show(mut self, can_show: bool) -> SceneView {
+        self.can_show = can_show;
         self
     }
 
@@ -124,17 +143,19 @@ impl SceneView {
         if !self.steps_open {
             return ground;
         }
+        ground.child(self.all_steps(progress))
+    }
+
+    fn all_steps(&self, progress: &Progress) -> Div {
         let steps = progress.steps.iter().map(|step| self.step(step));
-        ground.child(
-            div()
-                .flex()
-                .flex_col()
-                .px(px(15.0))
-                .py(px(8.0))
-                .border_t_1()
-                .border_color(self.theme.line)
-                .children(steps),
-        )
+        div()
+            .flex()
+            .flex_col()
+            .px(px(15.0))
+            .py(px(8.0))
+            .border_t_1()
+            .border_color(self.theme.line)
+            .children(steps)
     }
 
     /// The one line that is always 50 px high, so that nothing jumps.
@@ -172,6 +193,7 @@ impl SceneView {
             Icon::Down
         };
         pressable("steps", format!("Step {position}. Show all steps"))
+            .debug_selector(|| "steps".into())
             .aria_expanded(self.steps_open)
             .on_click(move |_, window, cx| press(Pressed::Steps, window, cx))
             .h(px(34.0))
@@ -237,7 +259,7 @@ impl SceneView {
         let heading = div()
             .flex()
             .items_start()
-            .gap(px(12.0))
+            .gap(px(10.0))
             .children(mark.map(|mark| div().h(px(22.0)).flex().items_center().child(mark)));
         let title = div()
             .flex_1()
@@ -278,15 +300,15 @@ impl SceneView {
             };
             let button = self.button(&choice.label, kind, Pressed::Action(Action::Choose(number)));
             match choice.weight {
-                Weight::Main if self.has_keyboard => button.shortcut("↩"),
+                Weight::Main | Weight::Danger if self.has_keyboard => button.shortcut("↩"),
                 Weight::No if self.has_keyboard => button.shortcut("esc"),
                 _ => button,
             }
         });
         let about = (!about.is_empty()).then(|| {
             long_text(about, ELEVEN_LINES)
-                .px(px(12.0))
-                .py(px(10.0))
+                .px(px(13.0))
+                .py(px(12.0))
                 .rounded(px(6.0))
                 .bg(self.theme.quiet)
                 .into_any_element()
@@ -359,16 +381,50 @@ impl SceneView {
             .child(icon.draw(icon::SIZE, self.theme.muted))
     }
 
-    fn done(&self, what: &str, undo: Option<&str>, room: Pixels) -> Div {
-        let undo = undo.map(|undo| {
+    fn done(&self, what: &str, progress: &Progress, undo: Option<&str>, room: Pixels) -> Div {
+        let show = self
+            .can_show
+            .then(|| self.button(SHOW_IT, Kind::Quiet, Pressed::Action(Action::Show)));
+        let back = undo.map(|undo| {
             self.button(undo, Kind::Quiet, Pressed::Action(Action::Undo))
                 .icon(Icon::Undo)
         });
-        if what.contains('\n') || what.chars().count() > LONGEST_LINE {
-            // Cut off, it could hide what is missing.
-            return self.answer("", what, room).children(undo);
-        }
-        surface(&self.theme).child(self.bar(Icon::Check, what).children(undo))
+        let buttons = show.into_iter().chain(back);
+        let steps = (progress.steps.len() > 1).then(|| {
+            let (finished, all) = (progress.finished(), progress.steps.len());
+            self.steps_switch(format!("{finished} of {all}"))
+        });
+        let ending = ending(what, self.can_show, undo, steps.is_some(), self.steps_open);
+        let all = (self.steps_open && steps.is_some()).then(|| {
+            let all = self.all_steps(progress).id("all steps");
+            let all = all.max_h(MANY_STEPS).overflow_y_scroll();
+            match ending {
+                Ending::Line { .. } => all.track_scroll(&self.read),
+                Ending::Card => all, // "more" moves the words above
+            }
+        });
+        let ground = match ending {
+            Ending::Line { with_steps } => {
+                let line = self.bar(Icon::Check, what);
+                let line = line.children(steps.filter(|_| with_steps));
+                surface(&self.theme).child(line.children(buttons))
+            }
+            Ending::Card => {
+                let below = self.can_show || undo.is_some() || steps.is_some();
+                let below = below.then(|| {
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(8.0))
+                        .px(px(15.0))
+                        .pb(px(15.0))
+                        .children(buttons)
+                        .children(steps)
+                });
+                self.answer("", what, room).children(below)
+            }
+        };
+        ground.children(all)
     }
 
     /// Something is there now, and nobody has to do anything with it. So no button stands out.
@@ -443,11 +499,53 @@ impl RenderOnce for SceneView {
                 progress,
                 text,
                 undo,
-            } => (progress.finished(), self.done(text, undo.as_deref(), room)),
+            } => {
+                let done = self.done(text, progress, undo.as_deref(), room);
+                (progress.finished(), done)
+            }
             Scene::Offer { text, buttons } => (0, self.offer(text, buttons)),
             Scene::Problem { title, text, fix } => (0, self.problem(title, text, fix.as_ref())),
         };
         with_finished_steps(finished, ground.children(foot), &self.theme)
+    }
+}
+
+/// Whether an order had more than one step, so that somebody may want to see them after its end.
+pub fn has_steps(scene: &Scene) -> bool {
+    matches!(scene, Scene::Done { progress, .. } if progress.steps.len() > 1)
+}
+
+/// How the end of an order looks.
+#[derive(Debug, PartialEq, Eq)]
+enum Ending {
+    Line {
+        with_steps: bool,
+    },
+    /// Cut off, the line could hide what is missing.
+    Card,
+}
+
+/// The steps are what matters least, so they give way to the words.
+fn ending(
+    what: &str,
+    can_show: bool,
+    undo: Option<&str>,
+    has_steps: bool,
+    steps_open: bool,
+) -> Ending {
+    let length = |text: &str| text.chars().count();
+    let show = can_show.then(|| length(SHOW_IT) + AROUND_A_BUTTON);
+    let back = undo.map(|undo| length(undo) + AROUND_A_BUTTON + AROUND_ITS_ICON);
+    let buttons = show.unwrap_or(0) + back.unwrap_or(0);
+    let fits = |beside: usize| {
+        !what.contains('\n') && length(what) <= LONGEST_LINE && length(what) + beside <= WHOLE_LINE
+    };
+    match has_steps {
+        true if fits(buttons + STEPS) => Ending::Line { with_steps: true },
+        // Whoever has opened them needs the way back.
+        true if steps_open => Ending::Card,
+        _ if fits(buttons) => Ending::Line { with_steps: false },
+        _ => Ending::Card,
     }
 }
 
@@ -519,5 +617,26 @@ mod tests {
         assert_eq!(why_paused(None, &progress), "Password field in Browser");
         let speaks = "I hear you".to_string();
         assert_eq!(why_paused(Some(&speaks), &progress), speaks);
+    }
+
+    /// The steps give way first, and then the words get a card of their own. Nothing is cut off.
+    #[test]
+    fn what_was_done_always_has_enough_room() {
+        let line = |with_steps| Ending::Line { with_steps };
+        let end = |words: usize, can_show, undo, steps, open| {
+            ending(&"a".repeat(words), can_show, undo, steps, open)
+        };
+        assert_eq!(end(18, true, None, true, false), line(true));
+        assert_eq!(end(28, true, None, true, false), line(true));
+        assert_eq!(end(29, true, None, true, false), line(false));
+        assert_eq!(end(29, true, None, true, true), Ending::Card);
+        assert_eq!(end(38, true, None, true, false), Ending::Card);
+        assert_eq!(end(44, false, None, false, false), line(false));
+        assert_eq!(end(45, false, None, false, false), Ending::Card);
+        assert_eq!(
+            end(26, false, Some("Undo calendar"), false, false),
+            line(false)
+        );
+        assert_eq!(ending("One\nTwo", false, None, false, false), Ending::Card);
     }
 }

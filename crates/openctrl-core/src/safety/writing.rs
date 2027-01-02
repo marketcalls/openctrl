@@ -1,17 +1,21 @@
 //! Whether the person wants a text that they will use, such as a story in a document, and not only an answer.
 
 use super::Told;
-use super::ordered::{About, Verbs, is_in};
+use super::ordered::{About, Request, Verbs, is_in};
 use crate::Wish;
 use crate::indian::{self, asks};
 use crate::spoken::plain_words;
 
 const WRITES: Verbs = Verbs {
-    all: "write, rewrite, type, compose, draft, jot down",
+    all: "write, rewrite, type, compose, jot down",
     on_buttons: "",
     weak: "",
     about: About::Anything,
     can_wait: true,
+};
+const DRAFTS: Verbs = Verbs {
+    all: "draft",
+    ..WRITES
 };
 /// Only with something behind it that is a text. "Make the window smaller" writes nothing.
 const MAKES: Verbs = Verbs {
@@ -25,7 +29,7 @@ const CHANGES: Verbs = Verbs {
     ..WRITES
 };
 const TEXTS: &str = "story stories tale poem essay novel article report letter speech chapter chapters paragraph paragraphs \
-                     summary blog text notes minutes agenda invitation";
+                     summary blog text notes minutes agenda invitation draft";
 /// "Make it longer", about the story from before
 const HOW: &str = "longer shorter funnier sadder happier scarier simpler friendlier politer";
 const STORIES: &str = "story stories tale poem novel essay fable joke lyrics chapter chapters";
@@ -56,7 +60,7 @@ impl Told {
         let request = self.request();
         let makes = request.orders(&MAKES) && (request.has_any(TEXTS) || request.has_any(HOW));
         let puts = request.orders(&MAKES) && puts_it_there(&words);
-        let is_ordered = (request.orders(&WRITES) || makes || puts) && !is_only_to_hear(&words);
+        let is_ordered = (writes(&request, &words) || makes || puts) && !is_only_to_hear(&words);
         let own = || {
             self.untranslated()
                 .is_some_and(indian::writing::orders_a_text)
@@ -81,7 +85,7 @@ impl Told {
             self.untranslated()
                 .is_some_and(indian::writing::changes_a_text)
         };
-        (changes || own()) && !request.orders(&WRITES) && !has_a_place(&words)
+        (changes || own()) && !writes(&request, &words) && !has_a_place(&words)
     }
 
     fn in_plain_words(&self) -> Vec<String> {
@@ -93,6 +97,19 @@ impl Told {
     fn untranslated(&self) -> Option<&str> {
         self.words.as_deref().filter(|_| self.english.is_none())
     }
+}
+
+/// "Draft a mail", but not "delete the draft"
+fn writes(request: &Request, words: &[&str]) -> bool {
+    const BEFORE_A_THING: &str =
+        "the a an my your our his her their this that these those no all every";
+    const BETWEEN: &str = "old new first second last latest newest oldest other unsent empty";
+    let is_a_verb = |at: usize| {
+        let mut before = words[..at].iter().rev();
+        let before = before.find(|word| !is_in(BETWEEN, word));
+        words[at] == "draft" && !before.is_some_and(|word| is_in(BEFORE_A_THING, word))
+    };
+    request.orders(&WRITES) || request.orders(&DRAFTS) && (0..words.len()).any(is_a_verb)
 }
 
 /// "Tell me a joke": whether somebody wanted to hear a text, in a request that is over.
@@ -179,6 +196,9 @@ mod tests {
             "I want you to write a story of 5,000 words",
             "type a poem into my note",
             "draft a mail to Sam about the meeting",
+            "open the mail and draft an answer",
+            "please draft the letter",
+            "create a draft about the trip",
             "make it longer",
             "make the story longer",
             "add a chapter about the sea",
@@ -212,6 +232,9 @@ mod tests {
             "put it into the trash",
             "put it into the document folder",
             "send it",
+            "delete the draft called Trip",
+            "open my last draft",
+            "send the old draft to Sam",
             "don't write anything, just tell me a story",
             "is the report ready?",
             "open my notes",

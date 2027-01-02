@@ -396,7 +396,7 @@ impl SettingsWindow {
             const NAME: &str = "Listen for its name";
             row(
                 NAME,
-                "Say “Hey openctrl”, and the bar opens. The microphone stays on for that. What is said without the name is \
+                "Say “Hey control”, and the bar opens. The microphone stays on for that. What is said without the name is \
                  forgotten at once, and never leaves this computer.",
                 theme,
                 switch(NAME, wakes, theme, change_wakes),

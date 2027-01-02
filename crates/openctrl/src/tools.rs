@@ -24,7 +24,7 @@ use openctrl_core::screen::{Desktop, Running, Signal};
 use openctrl_core::settings::{AiChoice, Settings, SpeechBy};
 use openctrl_core::taking::{NotTaken, Take, Taken};
 use openctrl_core::task::{Budget, Hands, Outcome, Report};
-use openctrl_core::{AboutDeciding, Part, Way};
+use openctrl_core::{AboutDeciding, AboutMode, Mode, Part, Way};
 use openctrl_desktop::projects::Here;
 use openctrl_desktop::stop::{StopProof, StopWatch};
 use openctrl_desktop::{Press, apps, keep, keys, last_press, microphone, on_screenshot, taking};
@@ -288,6 +288,18 @@ impl Tools for RealTools {
         Ok(thinks_so_long(effort, settings.ai.as_ref()))
     }
 
+    fn mode(&self, about: AboutMode) -> Result<Mode, Problem> {
+        let settings = self.settings().ok_or_else(unreadable)?;
+        let AboutMode::Set(mode) = about else {
+            return Ok(settings.mode());
+        };
+        home::set_mode(&self.folder, mode).map_err(|error| {
+            let why = format!("Your settings could not be saved: {error}.");
+            problem("I can’t change the mode", &why, None)
+        })?;
+        Ok(mode)
+    }
+
     fn think_with(&self, name: &str) -> Result<String, Problem> {
         let settings = self.settings().ok_or_else(unreadable)?;
         let folder = services::agents_folder(&self.folder);
@@ -463,7 +475,6 @@ fn budget(settings: &Settings, spent_today: f64) -> Budget {
     Budget {
         per_day: limit.map_or(f64::INFINITY, |cents| f64::from(cents) / 100.0),
         spent_today,
-        ..Budget::default()
     }
 }
 
@@ -482,12 +493,24 @@ fn about_itself(settings: &Settings, spent_today: f64) -> String {
             }
             _ if !tells => "Nobody knows what it costs, except the service itself.".into(),
             Some(cents) => format!(
-                "Until now openctrl used about ${spent_today:.2} of ${:.2} today. It asks before it goes over that.",
+                "Until now openctrl used about ${spent_today:.2} of ${:.2} today. Before it goes over that, it tells the person.",
                 f64::from(cents) / 100.0
             ),
             None => format!("Until now openctrl used about ${spent_today:.2} today, and there is no limit."),
         });
     }
+    about.push(match settings.mode() {
+        Mode::Yolo => {
+            "openctrl is in YOLO mode, so it asks the person nothing before it acts. Only they can change that: they say “safe mode”, \
+             or choose it in the settings."
+                .into()
+        }
+        Mode::Safe => {
+            "openctrl is in safe mode, so it asks the person once before it sends, pays, deletes or changes access. Only they can \
+             change that: they say “YOLO mode”, or choose it in the settings."
+                .into()
+        }
+    });
     about.push(match settings.speech.by {
         SpeechBy::ThisComputer => {
             "What the person says aloud is turned into text on this computer.".into()
@@ -747,8 +770,10 @@ mod tests {
         assert_eq!(
             about_itself(&settings, 0.416),
             format!(
-                "You are the model claude-haiku-5-5 of Anthropic. Until now openctrl used about $0.42 of $10.00 today. It asks \
-                 before it goes over that. What the person says aloud is turned into text on this computer. {HOW_IT_DECIDES}"
+                "You are the model claude-haiku-5-5 of Anthropic. Until now openctrl used about $0.42 of $10.00 today. Before it goes \
+                 over that, it tells the person. openctrl is in YOLO mode, so it asks the person nothing before it acts. Only they can \
+                 change that: they say “safe mode”, or choose it in the settings. What the person says aloud is turned into text on this \
+                 computer. {HOW_IT_DECIDES}"
             )
         );
         for words in HOW_IT_DECIDES
@@ -764,7 +789,12 @@ mod tests {
         assert!(text.ends_with("into text on this computer."), "{text}");
         settings.decides = Deciding::AiOnly;
         settings.daily_limit = None;
+        settings.set_mode(Mode::Safe);
         let text = about_itself(&settings, 0.416);
+        assert!(
+            text.contains("asks the person once before it sends, pays, deletes or changes access"),
+            "{text}"
+        );
         assert!(
             text.contains("about $0.42 today, and there is no limit."),
             "{text}"
@@ -991,6 +1021,5 @@ mod tests {
         };
         assert_eq!(budget(&by_key, 0.75).per_day, 2.5);
         assert!(about_itself(&by_key, 0.0).contains("Nobody knows what it costs"));
-        assert_eq!(unlimited.per_command, Budget::default().per_command);
     }
 }

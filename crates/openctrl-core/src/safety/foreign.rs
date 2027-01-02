@@ -1,17 +1,34 @@
 //! What buttons in other languages do. Many pages say that they are in English and are not.
 //!
-//! The lists hold what systems, shops and mail apps write on such buttons. They need not be complete: with questions on, every
-//! word that nobody knows here asks as well.
+//! The lists hold what systems, shops and mail apps write on such buttons. What is missing here is pressed without a question,
+//! also in safe mode, unless a total, a message that is ready to go or the sentence of a dialog stands beside it. So whoever finds
+//! a common word that is missing adds it.
+
+mod everyday;
+mod pairs;
+mod told;
 
 use super::meaning::Kind;
 use super::names::{self, Name};
+pub(super) use everyday::{
+    asks_to_save, is_harmless, is_plain_no, only_shows, puts_into_the_cart, says_no,
+};
 use std::collections::HashMap;
 use std::sync::OnceLock;
+pub(super) use told::{announces, asks, sentences, will_happen};
 
 /// `=` counts only as the whole name, because the same word is harmless beside others. The first one that fits counts.
 const WORDS: &[(Option<Kind>, &str)] = &[
     // Here "no" can only belong to the word behind it.
     (None, "no permitir, non consentire, nao permitir"),
+    // Everything is still there without the filter.
+    (
+        None,
+        "filter entfernen, filter löschen, filter zurücksetzen, supprimer le filtre, supprimer les filtres, effacer les filtres, \
+         retirer le filtre, eliminar filtro, eliminar filtros, quitar filtro, quitar filtros, borrar filtros, rimuovi filtro, \
+         rimuovi filtri, cancella filtri, remover filtro, remover filtros, limpar filtros, filter verwijderen, filters verwijderen, \
+         удалить фильтр, фильтр удалить, फ़िल्टर हटाएं, फ़िल्टर साफ़ करें, வடிப்பானை நீக்கு, வடிப்பான்களை நீக்கு, フィルターを削除, 删除筛选",
+    ),
     (
         Some(Kind::Discard),
         "nicht speichern, nicht sichern, verwerfen, ne pas enregistrer, no guardar, descartar, non salvare, non registrare, \
@@ -31,6 +48,14 @@ const WORDS: &[(Option<Kind>, &str)] = &[
          cancelar reserva, cancelar suscripcion, cancelar assinatura, annulla ordine, отменить заказ, إلغاء الطلب, 注文をキャンセル, \
          予約をキャンセル, 解約する, 取消订单, 取消订阅, 주문 취소, 예약 취소, ऑर्डर रद्द करें, बुकिंग रद्द करें, ऑर्डर कैंसल करें, ஆர்டரை ரத்துசெய்",
     ),
+    // Before the words for sending, because of "send money".
+    (
+        Some(Kind::Pay),
+        "bakiye yükle, bezahlen, zahlen, uberweisen, payer, virer, pagar, transferir, paga, bonifico, betalen, zaplac, odeme, bayar, betala, \
+         оплатить, перевести деньги, ادفع, دفع, 支払う, 支払いを確定, 振り込む, 付款, 支付, 转账, 결제, 송금, भुगतान करें, पेमेंट करें, \
+         भुगतान करो, पैसे भेजें, पैसे भेजो, पैसे दें, पैसे चुकाएं, चुकाएं, पैसे जमा करें, दान करें, पैसे भरा, पैसे पाठवा, पैसे द्या, পেমেন্ট করুন, টাকা পাঠান, ચૂકવો, ચુકવણી કરો, પૈસા મોકલો, ਭੁਗਤਾਨ ਕਰੋ, ਪੈਸੇ ਭੇਜੋ, பணம் செலுத்து, பணம் செலுத்தவும், செலுத்து, பணம் அனுப்பு, பணம் கட்டு, \
+         చెల్లించండి, చెల్లించు, డబ్బు పంపండి, ಪಾವತಿಸಿ, ಪಾವತಿಸು, ಪಾವತಿ ಮಾಡಿ, ಹಣ ಕಳುಹಿಸಿ, പണമടയ്ക്കുക, പണം അയയ്ക്കുക, പണം നൽകുക",
+    ),
     (
         Some(Kind::Send),
         "senden, absenden, abschicken, versenden, verschicken, anrufen, envoyer, appeler, enviar, llamar, ligar, invia, chiama, \
@@ -41,29 +66,22 @@ const WORDS: &[(Option<Kind>, &str)] = &[
     (
         Some(Kind::Buy),
         "kaufen, bestellen, buchen, acheter, commander, reserver, comprar, realizar pedido, hacer pedido, fazer pedido, acquista, \
-         compra ora, ordina, prenota, kopen, kup, zamow, satin al, siparis ver, beli, pesan sekarang, kop, купить, заказать, \
+         compra ora, ordina, prenota, kopen, kup, zamow, zarezerwuj, reserveren, nu boeken, satin al, siparişi ver, rezervasyon yap, rezerve et, siparis ver, beli, pesan sekarang, kop, boka, купить, забронировать, заказать, \
          оформить заказ, شراء, اشتر, اطلب, 購入, 注文を確定, 注文する, 予約する, 购买, 購買, 下单, 提交订单, 구매, 주문하기, 예약하기, खरीदें, \
-         खरीदो, ऑर्डर करें, ऑर्डर दें, बुक करें, खरेदी करा, কিনুন, অর্ডার করুন, ખરીદો, ਖਰੀਦੋ, வாங்கு, வாங்குங்கள், வாங்கவும், \
-         ஆர்டர் செய், కొనండి, కొను, ಖರೀದಿಸಿ, വാങ്ങുക, କିଣନ୍ତୁ, خریدیں",
-    ),
-    (
-        Some(Kind::Pay),
-        "bezahlen, zahlen, uberweisen, payer, virer, pagar, transferir, paga, bonifico, betalen, zaplac, odeme, bayar, betala, \
-         оплатить, перевести деньги, ادفع, دفع, 支払う, 支払いを確定, 振り込む, 付款, 支付, 转账, 결제, 송금, भुगतान करें, पेमेंट करें, \
-         पैसे भेजें, पैसे भरा, পেমেন্ট করুন, টাকা পাঠান, ચૂકવો, ચુકવણી કરો, ਭੁਗਤਾਨ ਕਰੋ, பணம் செலுத்து, பணம் செலுத்தவும், செலுத்து, \
-         చెల్లించండి, ಪಾವತಿಸಿ, പണമടയ്ക്കുക",
+         खरीदो, खरीद लें, ऑर्डर करें, ऑर्डर दें, बुक करें, आरक्षित करें, आरक्षण करें, खरेदी करा, विकत घ्या, आरक्षित करा, কিনুন, অর্ডার করুন, ખરીદો, ਖਰੀਦੋ, வாங்கு, வாங்குங்கள், வாங்கவும், \
+         ஆர்டர் செய், முன்பதிவு செய், கொள்முதல் செய், కొనండి, కొను, కొనుగోలు చేయండి, ಖರೀದಿಸಿ, ಖರೀದಿಸು, വാങ്ങുക, വാങ്ങൂ, କିଣନ୍ତୁ, خریدیں",
     ),
     (
         Some(Kind::Delete),
         "loschen, entfernen, papierkorb entleeren, in den papierkorb, dans la corbeille, a la corbeille, a la papelera, \
          nel cestino, para o lixo, para a lixeira, para a reciclagem, naar prullenmand, naar de prullenmand, do kosza, \
          cop kutusuna tasi, i papperskorgen, переместить в корзину, в корзину, نقل إلى سلة المهملات, ゴミ箱に入れる, 移到废纸篓, \
-         移至废纸篓, 丟到垃圾桶, 휴지통으로 이동, supprimer, effacer, vider la corbeille, eliminar, borrar, vaciar papelera, \
-         excluir, apagar, esvaziar lixeira, elimina, cancella, rimuovi, svuota cestino, verwijderen, prullenmand legen, usun, sil, \
+         移至废纸篓, 丟到垃圾桶, 휴지통으로 이동, supprimer, effacer, retirer, vider la corbeille, eliminar, borrar, quitar, vaciar papelera, \
+         excluir, apagar, remover, esvaziar lixeira, elimina, cancella, rimuovi, svuota cestino, verwijderen, prullenmand legen, usun, skasuj, sil, \
          hapus, radera, ta bort, slett, slet, удалить, очистить корзину, حذف, احذف, مسح, 削除, ゴミ箱を空にする, 删除, 刪除, 移除, 清空, \
-         삭제, 휴지통 비우기, हटाएँ, हटाएं, हटाओ, हटा दें, मिटाएँ, मिटाएं, मिटाओ, डिलीट करें, डिलीट करो, हटवा, काढून टाका, মুছুন, \
-         মুছে ফেলুন, ডিলিট করুন, કાઢી નાખો, ਮਿਟਾਓ, ਹਟਾਓ, நீக்கு, நீக்கவும், அழி, அழிக்கவும், తొలగించండి, తొలగించు, ಅಳಿಸಿ, ಅಳಿಸು, \
-         ഇല്ലാതാക്കുക, ഡിലീറ്റ് ചെയ്യുക, حذف کریں",
+         삭제, 휴지통 비우기, हटाएं, हटाओ, हटा दें, हटा दो, मिटाएं, मिटाओ, मिटा दें, मिटा दो, डिलीट करें, डिलीट करो, हटवा, काढून टाका, पुसून टाका, মুছুন, \
+         মুছে ফেলুন, ডিলিট করুন, অপসারণ করুন, કાઢી નાખો, દૂર કરો, ભૂંસી નાખો, ਮਿਟਾਓ, ਹਟਾਓ, நீக்கு, நீக்கவும், நீக்குக, அழி, அழிக்கவும், அகற்று, அகற்றவும், తొలగించండి, తొలగించు, తీసివేయి, తీసివేయండి, ಅಳಿಸಿ, ಅಳಿಸು, ತೆಗೆದುಹಾಕಿ, \
+         ഇല്ലാതാക്കുക, നീക്കംചെയ്യുക, നീക്കം ചെയ്യുക, ഡിലീറ്റ് ചെയ്യുക, حذف کریں",
     ),
     (
         Some(Kind::Replace),
@@ -112,7 +130,7 @@ const WORDS: &[(Option<Kind>, &str)] = &[
         Some(Kind::Share),
         "teilen, freigeben, veroffentlichen, partager, publier, compartir, compartilhar, publicar, condividi, pubblica, delen, \
          udostepnij, paylas, bagikan, =dela, поделиться, опубликовать, مشاركة, نشر, 共有, 公開する, 投稿する, 分享, 共享, 发布, 發佈, 공유, \
-         게시, शेयर करें, साझा करें, पोस्ट करें, শেয়ার করুন, શેર કરો, பகிர், షేర్ చేయండి, ಹಂಚಿಕೊಳ್ಳಿ, പങ്കിടുക",
+         게시, posten, publiceren, opublikuj, yayinla, terbitkan, publicera, शेयर करें, साझा करें, पोस्ट करें, प्रकाशित करें, प्रकाशित करा, শেয়ার করুন, શેર કરો, பகிர், பகிரவும், இடுகையிடு, பதிவிடு, வெளியிடு, షేర్ చేయండి, ప్రచురించు, ప్రచురించండి, প্রকাশ করুন, પ્રકાશિત કરો, ಪ್ರಕಟಿಸಿ, പ്രസിദ്ധീകരിക്കുക, ಹಂಚಿಕೊಳ್ಳಿ, പങ്കിടുക",
     ),
     (
         Some(Kind::SignOut),
@@ -120,10 +138,79 @@ const WORDS: &[(Option<Kind>, &str)] = &[
          oturumu kapat, logga ut, выйти, تسجيل الخروج, ログアウト, サインアウト, 退出登录, 登出, 로그아웃, लॉग आउट करें, लॉगआउट करें, \
          साइन आउट करें, வெளியேறு",
     ),
-    // They go on with whatever stands there.
+];
+
+/// They go on with whatever stands there.
+const GOES_ON: &str = "\
+    weiter, bestatigen, valider, continuer, continuar, confirmar, conferma, continua, doorgaan, bevestigen";
+
+/// Some kinds say too little about a button, so these have the name that it has in English.
+const NAMED: &[(Kind, &str, &str)] = &[
     (
-        None,
-        "weiter, bestatigen, valider, continuer, continuar, confirmar, conferma, continua, doorgaan, bevestigen",
+        Kind::Send,
+        "submit",
+        "einreichen, übermitteln, soumettre, transmettre, submeter, indienen, inzenden, prześlij, złóż wniosek, ajukan, \
+         подать заявку, تقديم, إرسال الطلب, 提出, 申し込む, 提交, 제출, 신청하기, \
+         जमा करें, जमा करो, प्रस्तुत करें, दाखिल करें, आवेदन करें, सादर करा, जमा करा, अर्ज करा, \
+         சமர்ப்பி, சமர்ப்பிக்க, சமர்ப்பிக்கவும், விண்ணப்பி, விண்ணப்பிக்கவும், సమర్పించు, సమర్పించండి, దరఖాస్తు చేయండి, \
+         জমা দিন, জমা দাও, দাখিল করুন, আবেদন করুন, જમા કરો, રજૂ કરો, અરજી કરો, ಸಲ್ಲಿಸಿ, ಸಲ್ಲಿಸು, ಅರ್ಜಿ ಸಲ್ಲಿಸಿ, സമർപ്പിക്കുക, സമർപ്പിക്കൂ, \
+         ਜਮ੍ਹਾਂ ਕਰੋ, ਜਮ੍ਹਾ ਕਰੋ, ਅਰਜ਼ੀ ਦਿਓ, جمع کریں, ଦାଖଲ କରନ୍ତୁ",
+    ),
+    (
+        Kind::Send,
+        "join",
+        "beitreten, gruppe beitreten, teilnehmen, rejoindre, adhérer, participer, unirse, unirme, únete, unisciti, partecipa, \
+         aderisci, participar, entrar no grupo, deelnemen, dołącz, katıl, gabung, bergabung, gå med, присоединиться, вступить, \
+         انضمام, انضم, 参加する, 参加, 加入群, 加入会议, 加入會議, 참여, 참가, \
+         शामिल हों, जुड़ें, सामील व्हा, குழுவில் சேர், இணையவும், చేరండి, যোগ দিন, જોડાઓ, ಸೇರಿಕೊಳ್ಳಿ, ചേരുക, ਸ਼ਾਮਲ ਹੋਵੋ, شامل ہوں",
+    ),
+    (
+        Kind::Send,
+        "follow",
+        "=folgen, =suivre, =seguir, =segui, =volgen, =obserwuj, takip et, =ikuti, =följ, =متابعة, フォローする, =关注, =關注, =팔로우, \
+         अनुसरण करें, பின்தொடர், பின்தொடரவும், అనుసరించు, అనుసరించండి, অনুসরণ করুন, અનુસરો, ಅನುಸರಿಸಿ, പിന്തുടരുക",
+    ),
+    (
+        Kind::Send,
+        "call",
+        "फोन लगाएं, कॉल लगाएं, फोन लावा, ফোন দিন, കോൾ വിളിക്കുക, വിളിക്കുക, വിളിക്കൂ, ಕರೆಮಾಡಿ, ಕರೆ ಮಾಡಿ, ਫ਼ੋਨ ਲਗਾਓ",
+    ),
+    (
+        Kind::Send,
+        "sign up",
+        "registrieren, konto erstellen, sinscrire, créer un compte, registrarse, regístrate, crear cuenta, iscriviti, registrati, \
+         crea account, criar conta, cadastrar se, inscrever se, registreren, account maken, zarejestruj się, załóż konto, kayıt ol, \
+         hesap oluştur, buat akun, =daftar, registrera, skapa konto, зарегистрироваться, создать аккаунт, إنشاء حساب, 新規登録, 会員登録, \
+         アカウントを作成, 注册, 註冊, 회원가입, 가입하기, खाता बनाएं, अकाउंट बनाएं, पंजीकरण करें, नोंदणी करा, கணக்கை உருவாக்கு, பதிவு செய், \
+         ఖాతా సృష్టించు, ఖాతాను సృష్టించండి, నమోదు చేయండి, অ্যাকাউন্ট তৈরি করুন, নিবন্ধন করুন, ખાતું બનાવો, નોંધણી કરો, ಖಾತೆ ರಚಿಸಿ, ನೋಂದಾಯಿಸಿ, \
+         അക്കൗണ്ട് സൃഷ്ടിക്കുക, രജിസ്റ്റർ ചെയ്യുക",
+    ),
+    (
+        Kind::Send,
+        "block",
+        "blockieren, =sperren, kontakt sperren, nutzer sperren, bloquer, bloquear, blocca, blokkeren, zablokuj, engelle, blokir, \
+         blockera, заблокировать, =حظر, ブロックする, =ブロック, 屏蔽, 拉黑, 封鎖, 차단, अवरुद्ध करें, अवरोधित करें, अवरोधित करा, \
+         தடு, தடுக்கவும், தடைசெய், నిరోధించు, నిరోధించండి, অবরুদ্ধ করুন, અવરોધિત કરો, ನಿರ್ಬಂಧಿಸಿ, ನಿರ್ಬಂಧಿಸು, തടയുക",
+    ),
+    (
+        Kind::Buy,
+        "subscribe",
+        "abonnieren, sabonner, suscribirse, suscribirme, suscríbete, abbonati, assinar, subscrever, abonneren, subskrybuj, abone ol, \
+         berlangganan, prenumerera, подписаться, оформить подписку, اشتراك, اشترك, 定期購読, 订阅, 訂閱, 구독, \
+         सदस्यता लें, सदस्य बनें, सदस्यत्व घ्या, சந்தா சேர், குழுசேர், உறுப்பினராகு, సభ్యత్వం పొందండి, সদস্যতা নিন, સભ્યપદ લો, ಚಂದಾದಾರರಾಗಿ, \
+         വരിക്കാരാകുക",
+    ),
+    (
+        Kind::Pay,
+        "top up",
+        "guthaben aufladen, konto aufladen, recharger le compte, recharger mon compte, recharger le crédit, recargar saldo, \
+         recargar móvil, hacer una recarga, ricarica credito, ricarica telefono, fazer recarga, recarregar celular, opwaarderen, \
+         doładuj, isi ulang, isi pulsa, пополнить, チャージする, 充值, 儲值, 충전하기",
+    ),
+    (
+        Kind::Allow,
+        "change password",
+        "パスワードを変更, パスワード変更, 修改密码, 更改密码, 變更密碼, 重置密码, 비밀번호 변경",
     ),
 ];
 
@@ -166,21 +253,64 @@ const BEFORE: &str = "不 别 別 勿 已 未 最近";
 const BEHIND: &str = "履歴 済 しない しません せず した され 中 先 元 者 一覧 方法 フォルダ アイテム ボックス トレイ 记录 記錄 紀錄 历史 歷史 \
                       내역 목록 기록 안함 하지 된 됨 함";
 
-pub(super) struct Entry {
-    pub kind: Option<Kind>,
+struct Entry {
+    kind: Option<Kind>,
+    /// It says to go on, and a thing beside it can say with what: "Valider la commande".
+    goes_on: bool,
+    english: Option<&'static str>,
     words: Vec<String>,
     is_whole: bool,
     /// As people count them, and the letters. Some words are read as two, because of the signs in them.
     size: (usize, usize),
 }
 
-impl Entry {
+/// What a button in another language does, as far as the lists know it.
+pub(super) struct Found {
+    /// Nothing if it goes on with whatever stands there, or is harmless.
+    pub kind: Option<Kind>,
+    /// What such a button is called in English, if its kind alone says too little.
+    pub english: Option<&'static str>,
+    /// Nothing for a thing and a verb with other words between them.
+    entry: Option<&'static Entry>,
+}
+
+impl Found {
+    fn by(entry: &'static Entry) -> Found {
+        Found {
+            kind: entry.kind,
+            english: entry.english,
+            entry: Some(entry),
+        }
+    }
+
+    /// Whether it is a whole entry, and not one of those with a name in English or a thing and a verb.
+    pub fn is_in_a_list(&self) -> bool {
+        self.entry.is_some() && self.english.is_none()
+    }
+
+    /// Whether these words of a person say the same, and neither forbid it nor ask about it.
+    pub fn is_ordered_by(&self, words: &str) -> bool {
+        const FORBID: &str = "नहीं नको வேண்டாம் வேணாம் వద్దు না নয় ના નહીં ಬೇಡ വേണ്ട ਨਹੀਂ nein kein keine ne non no não nie nee hayır нет";
+        let name = names::read(words);
+        let said: Vec<_> = name.words.iter().map(|it| plain(it)).collect();
+        let has = |list: &str| said.iter().any(|it| names::read(list).words.contains(it));
+        let same = |it: Found| it.kind == self.kind && it.english == self.english;
+        !words.contains('?')
+            && !has(FORBID)
+            && !has(NOT)
+            && !has(QUESTIONS)
+            && find(&name).is_some_and(same)
+    }
+
     /// Whether the name says little else. A headline with such a word in it has more to say.
     pub fn is_most_of(&self, name: &str) -> bool {
-        let ((words, letters), (own_words, own_letters)) = (size(name), self.size);
-        match self.words[0].contains(is_joined) {
-            true => letters <= own_letters + 4,
-            false => words <= own_words + 1,
+        /// "बुकिंग की पुष्टि करें"
+        const SHORT: usize = 4;
+        let (words, letters) = size(name);
+        match self.entry {
+            None => words <= SHORT,
+            Some(entry) if entry.words[0].contains(is_joined) => letters <= entry.size.1 + 4,
+            Some(entry) => words <= entry.size.0 + 1,
         }
     }
 
@@ -190,9 +320,10 @@ impl Entry {
         static ASKS: OnceLock<Vec<String>> = OnceLock::new();
         let asks = ASKS.get_or_init(|| names::read(QUESTIONS).words);
         let words: Vec<_> = names::read(name).words.iter().map(|it| plain(it)).collect();
-        words.len() <= LONGEST
-            && (words.starts_with(&self.words) || words.ends_with(&self.words))
-            && !words.iter().any(|word| asks.contains(word))
+        let is_at_an_end = self
+            .entry
+            .is_none_or(|it| words.starts_with(&it.words) || words.ends_with(&it.words));
+        size(name).0 <= LONGEST && is_at_an_end && !words.iter().any(|word| asks.contains(word))
     }
 }
 
@@ -216,30 +347,64 @@ struct Known {
     not: Vec<String>,
 }
 
-/// The entry for what the button says.
-pub(super) fn find(name: &Name) -> Option<&'static Entry> {
+/// What the lists know about the name of a button.
+pub(super) fn find(name: &Name) -> Option<Found> {
     let known = known();
     if name.foreign {
         let text = name.words.concat();
-        let is_in = |entry: &&Entry| is_done(&text, &entry.words[0]);
+        let is_in = |entry: &&Entry| match entry.is_whole {
+            true => text == entry.words[0],
+            false => is_done(&text, &entry.words[0]),
+        };
         if text.contains(is_joined)
             && let Some(entry) = known.joined.iter().find(is_in)
         {
-            return Some(entry);
+            return Some(Found::by(entry));
         }
     }
-    let found = [&name.words, &name.pieces].map(|words| {
-        let words: Vec<_> = words.iter().map(|word| plain(word)).collect();
-        first_of(&words)
-    });
+    let words = [&name.words, &name.pieces]
+        .map(|words| words.iter().map(|it| plain(it)).collect::<Vec<_>>());
+    let found = words.each_ref().map(|words| first_of(words));
     let found = found.into_iter().flatten().min_by_key(|(place, _)| *place);
-    found.map(|(_, entry)| entry)
+    let found = found.map(|(_, entry)| entry);
+    let in_pairs = || {
+        let is_refused = |at: usize| at > 0 && known.not.contains(&words[0][at - 1]);
+        pairs::find(&words[0], is_refused).map(|it| Found {
+            kind: Some(it.kind),
+            english: it.english,
+            entry: None,
+        })
+    };
+    match found.filter(|it| !it.goes_on) {
+        Some(entry) => Some(Found::by(entry)),
+        None => in_pairs().or_else(|| found.map(Found::by)),
+    }
+}
+
+/// Every word of these lists, with what it does and what it is called in English.
+#[cfg(test)]
+pub(super) fn all_words() -> impl Iterator<Item = (Kind, Option<&'static str>, &'static str)> {
+    let words = |list: &'static str| list.split(',').map(|it| it.trim().trim_start_matches('='));
+    let all = WORDS
+        .iter()
+        .filter_map(|(kind, list)| Some(((*kind)?, None, *list)));
+    let named = NAMED
+        .iter()
+        .map(|(kind, english, list)| (*kind, Some(*english), *list));
+    all.chain(named)
+        .flat_map(move |(kind, english, list)| words(list).map(move |it| (kind, english, it)))
 }
 
 /// Without the number at the end. Letters that only look the same stay different here: "beli" buys something, and "Bell" does not.
 fn plain(word: &str) -> String {
     let name = word.trim_end_matches(|c: char| c.is_ascii_digit());
     if name.is_empty() { word } else { name }.into()
+}
+
+/// In small letters, with a capital and in capitals. Some small letters look like Latin ones, and the capital does not.
+fn written(text: &str) -> [String; 3] {
+    let text = text.trim();
+    [text.into(), names::capital(text), text.to_uppercase()]
 }
 
 fn first_of(words: &[String]) -> Option<&'static (usize, Entry)> {
@@ -284,13 +449,22 @@ fn known() -> &'static Known {
     KNOWN.get_or_init(|| {
         let mut entries: HashMap<_, Vec<_>> = HashMap::new();
         let mut joined = Vec::new();
-        let all = WORDS
+        let named = NAMED
             .iter()
-            .flat_map(|(kind, list)| list.split(',').map(move |it| (*kind, it)));
-        for (place, (kind, text)) in all.enumerate() {
+            .map(|(kind, english, list)| (Some(*kind), Some(*english), *list));
+        let all = WORDS.iter().map(|(kind, list)| (*kind, None, *list));
+        let last = WORDS.len() + NAMED.len();
+        let all = all.chain(named).chain([(None, None, GOES_ON)]).enumerate();
+        let all = all.flat_map(|(group, (kind, english, list))| {
+            list.split(',')
+                .map(move |it| (group == last, kind, english, it))
+        });
+        for (place, (goes_on, kind, english, text)) in all.enumerate() {
             let is_whole = text.trim().starts_with('=');
             let entry = |words| Entry {
                 kind,
+                goes_on,
+                english,
                 words,
                 is_whole,
                 size: size(text.trim().trim_start_matches('=')),
@@ -299,13 +473,7 @@ fn known() -> &'static Known {
                 joined.push(entry(vec![words(text).concat()]));
                 continue;
             }
-            // Some small letters look like Latin ones, and the capital does not.
-            let written = [
-                text.trim().into(),
-                names::capital(text.trim()),
-                text.to_uppercase(),
-            ];
-            let mut different: Vec<_> = written.iter().map(|text| keys(text)).collect();
+            let mut different: Vec<_> = written(text).iter().map(|text| keys(text)).collect();
             different.dedup();
             for words in different {
                 let first = words[0].clone();
