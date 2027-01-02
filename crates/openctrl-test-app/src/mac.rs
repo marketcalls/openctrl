@@ -144,15 +144,10 @@ fn write(event: &str, about: &str, chars: Option<usize>) {
     let _ = out.flush();
 }
 
-/// One second of a tone that begins and ends in the same place, as a file in memory.
-fn tone() -> Vec<u8> {
-    const RATE: u32 = 48_000;
-    const TONE: f32 = 440.0;
-    let sample = |at: u32| {
-        let angle = at as f32 / RATE as f32 * TONE * std::f32::consts::TAU;
-        (angle.sin() * f32::from(i16::MAX) * 0.2) as i16
-    };
-    let sound: Vec<u8> = (0..RATE).flat_map(|at| sample(at).to_le_bytes()).collect();
+/// A sound in one channel, from numbers between -1 and 1. Nothing if the system does not take it.
+pub fn sound_of(rate: u32, samples: impl Iterator<Item = f32>) -> Option<Retained<NSSound>> {
+    let sound = samples.flat_map(|it| ((it * f32::from(i16::MAX)) as i16).to_le_bytes());
+    let sound: Vec<u8> = sound.collect();
     let length = sound.len() as u32;
     let mut file = Vec::new();
     file.extend(b"RIFF");
@@ -161,16 +156,20 @@ fn tone() -> Vec<u8> {
     file.extend(16_u32.to_le_bytes());
     // Plain numbers in one channel.
     file.extend([1_u16, 1].map(u16::to_le_bytes).concat());
-    file.extend([RATE, RATE * 2].map(u32::to_le_bytes).concat());
+    file.extend([rate, rate * 2].map(u32::to_le_bytes).concat());
     file.extend([2_u16, 16].map(u16::to_le_bytes).concat());
     file.extend(b"data");
     file.extend(length.to_le_bytes());
     file.extend(sound);
-    file
+    NSSound::initWithData(NSSound::alloc(), &NSData::with_bytes(&file))
 }
 
+/// One second of a tone that begins and ends in the same place, again and again.
 fn play_tone() -> Option<Retained<NSSound>> {
-    let sound = NSSound::initWithData(NSSound::alloc(), &NSData::with_bytes(&tone()))?;
+    const RATE: u32 = 48_000;
+    const TONE: f32 = 440.0;
+    let angle = |at: u32| at as f32 / RATE as f32 * TONE * std::f32::consts::TAU;
+    let sound = sound_of(RATE, (0..RATE).map(|at| angle(at).sin() * 0.2))?;
     sound.setLoops(true);
     sound.play().then_some(sound)
 }
