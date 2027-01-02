@@ -6,7 +6,7 @@ use crate::services;
 use openctrl_cloud_speech::Before;
 use openctrl_core::safety::is_messenger;
 use openctrl_core::{Address, App};
-use openctrl_desktop::{apps, login, microphone};
+use openctrl_desktop::{apps, language, login, microphone};
 use openctrl_ui::{KnownApp, Permission};
 use std::path::{Path, PathBuf};
 
@@ -43,6 +43,10 @@ impl System for ThisComputer {
 
     fn used_ais(&self) -> Vec<String> {
         home::look(&settings_folder()).map_or(vec![], |settings| services::used(&settings))
+    }
+
+    fn language(&self) -> Option<String> {
+        language::of_system()
     }
 }
 

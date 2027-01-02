@@ -42,7 +42,8 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Chat with somebody until something is agreed: wait for each answer without AI cost, answer it, stop after ten messages (built, not tried in a real chat app) | 1 |
 | Code of several lines arrives in an editor as it was written, over the clipboard, which gets back what was there (built, not tried in a real editor) | 1 |
 | Undo, several steps back. Today "undo that" goes to the AI, which takes back what the command before has made; a button and more than one command are not built yet | 1 |
-| Everyday commands run at once on the computer, with no AI, key or cost | 1 |
+| Everyday commands run at once on the computer, with no AI, key or cost (built, also in the words that people use, in English and nine languages of India; not tried on Windows yet) | 1 |
+| Works out plain sums at once and exactly, without an AI, also in Hindi and Tamil with digits (built) | 1 |
 | Browser commands: back, forward, reload, reopen tab, page zoom, private window, copy link | 1 |
 | When several controls match, numbers them on screen and asks which one | 1 |
 | Its own pointer on screen shows where it is about to press | 1 |

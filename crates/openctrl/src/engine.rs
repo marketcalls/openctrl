@@ -4,6 +4,8 @@ mod agents;
 mod early;
 mod filming;
 pub mod numbers;
+mod playing;
+mod sums;
 pub mod taking;
 
 use crate::ending::{answer, hint, problem, with_what_waits};
@@ -14,11 +16,10 @@ use agents::Agents;
 use early::Early;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use numbers::Numbers;
-use openctrl_core::action::Dial;
 use openctrl_core::answer::ByVoice;
 use openctrl_core::local::{self, Local};
 use openctrl_core::screen::{InFront, Signal, Trouble};
-use openctrl_core::short::{Short, goes_on_playing};
+use openctrl_core::short::Short;
 use openctrl_core::taking::Take;
 use openctrl_core::task::{Earlier, End};
 use openctrl_core::touch::{self, Touch, Typed, says_no_thanks};
@@ -27,6 +28,7 @@ use openctrl_core::{
     asks_for_the_browser, meant, suggest, understand,
 };
 use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Finished, Show, Suggestion};
+use playing::{pauses_something, plays, says_pause};
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -52,6 +54,10 @@ pub trait System: Send + Sync + 'static {
     fn plays(&self) -> bool;
     /// The names of the AIs that the person has used.
     fn used_ais(&self) -> Vec<String>;
+    /// The language that the person chose for the computer, such as "en-IN", if anybody knows it.
+    fn language(&self) -> Option<String> {
+        None
+    }
 }
 
 pub struct LocalEngine<S> {
@@ -118,8 +124,6 @@ struct Task {
     began: u64,
     /// What the sentence that they are saying has begun already.
     early: Early,
-    /// The last thing that they said came with its meaning in English, which the AI gets too. Nobody knows it before the end.
-    brings_english: bool,
     /// When the last command was over.
     over_since: Option<Instant>,
     /// What was in front when they began to speak, until their next command. Nothing if openctrl was still at work then.
@@ -389,9 +393,8 @@ impl<S: System> LocalEngine<S> {
         let known = self.known_apps();
         Box::new(move |wish| {
             let mut now = lock(&task);
-            match wish.spoken {
-                true => now.brings_english = wish.english.is_some(),
-                false => now.early = Early::default(),
+            if !wish.spoken {
+                now.early = Early::default();
             }
             let number = now.number + 1;
             let numbered = now.has_the_number(wish);
@@ -499,6 +502,10 @@ impl<S: System> Engine for LocalEngine<S> {
             | Meaning::Touch(
                 Touch::Keys(..) | Touch::Type(..) | Touch::ShowNumbers | Touch::ShowGrid,
             ) => Some(meant(sentence(text), COMPUTER)),
+            Meaning::Sum(sum) => {
+                let answer = sum.answer(self.system.language().as_deref());
+                answer.map(|answer| meant(answer, COMPUTER))
+            }
             _ => None,
         };
         let found = suggest(text, apps).into_iter();
@@ -528,18 +535,8 @@ impl<S: System> Engine for LocalEngine<S> {
         let failed = wish.says_again().then(|| task.what_failed()).flatten();
         let wish = failed.as_ref().unwrap_or(wish);
         if task.is_about_what_plays(wish) {
-            let (system, begins) = (self.system.clone(), self.begins());
-            let plain = wish.clone();
-            // "Continue" itself would bring back the task.
-            let music = Wish {
-                words: "play or pause the music".into(),
-                english: None,
-                ..wish.clone()
-            };
-            // One key does both, so it is right only while nothing plays. The system can take a moment to say so, and this thread
-            // draws the window.
-            std::thread::spawn(move || begins(if system.plays() { &plain } else { &music }));
-            return;
+            drop(task);
+            return self.plays_on(wish);
         }
         let short = wish.short();
         let is_recent = task.before.last().is_some_and(Before::is_recent);
@@ -814,6 +811,21 @@ impl Worker {
             std::thread::sleep(patience);
             opened(&task, number, None);
         });
+    }
+
+    /// The AI gets it. `no` is what they said right before, if they say now what they want instead.
+    fn thinks_about(&self, task: &Arc<Mutex<Task>>, number: u64, wish: &Wish, no: Option<Wish>) {
+        let Some(mut all) = no else {
+            return self.work(task, number, Job::new(wish.clone()));
+        };
+        all.add(wish);
+        {
+            let mut task = lock(task);
+            if task.number == number {
+                task.wish = Some(all.clone());
+            }
+        }
+        self.work(task, number, Job::new(all).corrects());
     }
 
     fn work(&self, task: &Arc<Mutex<Task>>, number: u64, mut job: Job) {
@@ -1112,17 +1124,6 @@ impl Task {
         (is_newest && agent.is_within(JUST_DONE)).then_some(&agent.name)
     }
 
-    /// "Pause the music", and then "continue". A task that stopped long before stays as it is.
-    fn is_about_what_plays(&self, wish: &Wish) -> bool {
-        let pauses = |last: &Before| {
-            let meant = meant(&last.earlier.wish, &[]);
-            let is_it = matches!(meant, Meaning::Do(Local::Adjust(Dial::PlayOrPause)));
-            is_it && last.is_recent()
-        };
-        let is_free = matches!(self.now, Now::Finished);
-        is_free && goes_on_playing(wish.in_english()) && self.before.last().is_some_and(pauses)
-    }
-
     /// Nothing if there is none, or if nobody means it any more.
     fn go_on_with_what_was_left(&mut self) -> Option<Box<Job>> {
         let (number, job) = self.left.take()?;
@@ -1257,18 +1258,6 @@ impl Task {
     }
 }
 
-/// A film without sound seems to be nothing that plays.
-fn says_pause(wish: &Wish) -> bool {
-    wish.in_english().to_lowercase().contains("pause")
-}
-
-/// Whether they say what to pause. Without a task, that is something else, such as a film.
-fn pauses_something(wish: &Wish) -> bool {
-    let words = wish.in_english().to_lowercase();
-    let mut things = ["it", "this", "that"].iter();
-    things.any(|thing| words.contains(&format!("pause {thing}")))
-}
-
 /// With what they asked for in the meantime. If that is nothing, they see how this one ended.
 fn goes_on_or_shows(mut task: MutexGuard<Task>, scene: Scene) {
     match task.next.pop_front() {
@@ -1300,6 +1289,7 @@ fn start<S: System>(
     if lock(task).early.has_opened(&meaning) {
         return is_there(task, number, &meaning);
     }
+    lock(task).early.ends_for(&meaning);
     if let Some(job) = taking::comes_first(wish, &meaning, worker, task) {
         return worker.work(task, number, job);
     }
@@ -1326,12 +1316,18 @@ fn start<S: System>(
             None,
         )
         .into(),
+        Meaning::Do(Local::Playing(wanted)) => {
+            return plays(system, worker, task, number, wish, no, wanted);
+        }
         Meaning::Do(local) => return worker.work(task, number, Job::local(wish.clone(), local)),
         Meaning::Take(take) => return worker.work(task, number, worker.takes(wish.clone(), take)),
         Meaning::Record(film) => {
             return worker.work(task, number, worker.records(wish.clone(), film));
         }
         Meaning::Find(find) => return taking::finds(task, number, find),
+        Meaning::Sum(sum) => {
+            return sums::works_out(&**system, worker, task, number, wish, no, &sum);
+        }
         Meaning::Touch(touch) => {
             let is_about_the_last = touch::takes_back(wish.in_english());
             let (agent, last, before) = match lock(task) {
@@ -1361,17 +1357,7 @@ fn start<S: System>(
             if wish.spoken {
                 system.not_understood();
             }
-            let Some(mut all) = no else {
-                return worker.work(task, number, Job::new(wish.clone()));
-            };
-            all.add(wish);
-            {
-                let mut task = lock(task);
-                if task.number == number {
-                    task.wish = Some(all.clone());
-                }
-            }
-            return worker.work(task, number, Job::new(all).corrects());
+            return worker.thinks_about(task, number, wish, no);
         }
     };
     let mut task = lock(task);
@@ -1540,6 +1526,8 @@ pub mod tests {
     use std::path::PathBuf;
 
     mod early;
+    mod playing;
+    mod sums;
 
     /// Opens nothing, but writes down what it should have opened. The test decides when and how that ends.
     #[derive(Default)]
@@ -1552,6 +1540,7 @@ pub mod tests {
         asked_on: Mutex<Vec<std::thread::ThreadId>>,
         pub not_understood: Mutex<usize>,
         plays: Mutex<bool>,
+        language: Mutex<Option<String>>,
     }
 
     /// One from the long list of services.
@@ -1564,6 +1553,10 @@ pub mod tests {
 
         fn used_ais(&self) -> Vec<String> {
             vec![USED.into()]
+        }
+
+        fn language(&self) -> Option<String> {
+            self.language.lock().unwrap().clone()
         }
 
         fn installed(&self) -> Vec<App> {
@@ -1701,11 +1694,11 @@ pub mod tests {
     #[test]
     fn spoken_words_that_are_no_command_are_told() {
         for (wish, told) in [
-            (Wish::spoken("keezhe scroll pannu", None), 1),
+            (Wish::spoken("keezhe enna irukku", None), 1),
             (Wish::spoken("open calculator", None), 0),
             (Wish::spoken("scroll down", None), 0),
             (Wish::spoken("stop", None), 0),
-            ("keezhe scroll pannu".into(), 0),
+            ("keezhe enna irukku".into(), 0),
         ] {
             let engine = LocalEngine::new(FakeSystem::default(), FakeTools::default());
             engine.apps.wait();

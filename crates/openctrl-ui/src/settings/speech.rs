@@ -144,8 +144,8 @@ fn about_language(by: SpeechBy, set: &Speech, here: Option<&Understands>) -> &'s
                 "For Indian languages mixed with English choose Sarvam above."
             }
             Some(Commands::Few) => {
-                "Short commands without AI work in English only, except open, close and stop. For Indian languages mixed with \
-                 English choose Sarvam above."
+                "Open, close, stop and everyday commands such as louder or scroll down work without AI, the others in English \
+                 only. For Indian languages mixed with English choose Sarvam above."
             }
             Some(Commands::Nothing) => "Short commands without AI work in English only.",
         },

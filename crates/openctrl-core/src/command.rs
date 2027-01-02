@@ -3,10 +3,12 @@
 
 use crate::address::{Address, Refused};
 use crate::album::{self, Find};
+use crate::everyday;
 use crate::film::{self, Record};
 use crate::indian;
 use crate::local::{self, Local};
 use crate::spoken::plain_words;
+use crate::sum::{self, Sum};
 use crate::taking::{self, Take};
 use crate::touch::{self, Touch};
 use crate::wish::Wish;
@@ -37,6 +39,8 @@ pub enum Meaning {
     Find(Find),
     /// A video of the screen with its sound, or only sound.
     Record(Record),
+    /// "8+3+7+6" and "what is 18 percent of 2,450". Whoever carries it out tells what comes out.
+    Sum(Sum),
     Unknown,
 }
 
@@ -55,6 +59,11 @@ pub fn meant(wish: &Wish, apps: &[App]) -> Meaning {
                 _ => Meaning::Unknown,
             }
         }
+        // A translation can get a number wrong, so their own words count if they can be read.
+        Meaning::Sum(sum) if wish.english.is_some() => match understand(&wish.words, apps) {
+            own @ Meaning::Sum(_) => own,
+            _ => Meaning::Sum(sum),
+        },
         meaning => meaning,
     }
 }
@@ -79,9 +88,23 @@ pub fn asks_for_the_browser(wish: &Wish, apps: &[App]) -> bool {
 
 /// Only a command that matches completely counts. "Open my mail and reply to Sam" is for the AI.
 ///
-/// Recordings of the screen come last, because [`film::read`] knows nothing of the apps. So "start recording" still opens the app that
-/// is called "Recording", and everything else keeps the meaning that it had before them, too.
+/// Everyday words and sums come last, so that everything keeps the meaning that it had before them. See [`everyday`] and [`sum`].
 pub fn understand(text: &str, apps: &[App]) -> Meaning {
+    let known = |text: &str| {
+        let meaning = without_everyday(text, apps);
+        (meaning != Meaning::Unknown).then_some(meaning)
+    };
+    let sum = || sum::read(text).or_else(|| sum::read(&bare(text)));
+    known(text)
+        .or_else(|| everyday::read(text))
+        .or_else(|| known(&everyday::as_meant(text)?))
+        .or_else(|| sum().map(Meaning::Sum))
+        .unwrap_or(Meaning::Unknown)
+}
+
+/// Recordings of the screen come after everything else here, because [`film::read`] knows nothing of the apps. So "start recording"
+/// still opens the app that is called "Recording".
+pub(crate) fn without_everyday(text: &str, apps: &[App]) -> Meaning {
     match without_recordings(text, apps) {
         Meaning::Unknown => film::read(text).map_or(Meaning::Unknown, Meaning::Record),
         meaning => meaning,
@@ -158,7 +181,8 @@ fn exact(text: &str, apps: &[App]) -> Meaning {
     if wanted.is_empty() {
         return Meaning::Unknown;
     }
-    if let Some(app) = exactly(&plain(&wanted), apps) {
+    let name = plain(&wanted);
+    if let Some(app) = exactly(&name, apps).or_else(|| only_with_letters(&name, apps)) {
         return Meaning::Open(app.clone());
     }
     let is_said = |word: &&str| named && AROUND_PAGE.contains(&word.to_lowercase().as_str());
@@ -277,6 +301,31 @@ fn named_so(words: &[&str], apps: &[App]) -> Vec<App> {
     }
 }
 
+/// Speech to text writes "sketch barn" for Sketchbarn, "tuneshed" for Tune Shed and "what's new" for Whatsnew.
+fn letters(name: &str) -> String {
+    let is_between = |c: char| c.is_whitespace() || ['\'', '\u{2019}', '-'].contains(&c);
+    name.replace(is_between, "")
+}
+
+/// The app whose whole name has these letters, however they are parted, if it is the only one.
+fn only_with_letters<'a>(name: &str, apps: &'a [App]) -> Option<&'a App> {
+    let said = letters(name);
+    let mut found = apps
+        .iter()
+        .filter(|app| letters(&app.name.to_lowercase()) == said);
+    found.next().filter(|_| found.next().is_none())
+}
+
+/// Whether some words of this name, one after the other, have these letters. The letters begin and end where a word does.
+fn has_letters(name: &str, said: &str) -> bool {
+    let words: Vec<_> = name.split_whitespace().map(letters).collect();
+    let mut from = 0..words.len();
+    from.any(|from| (from + 1..=words.len()).any(|to| words[from..to].concat() == said))
+}
+
+/// Short forms that everybody uses for one thing only. Any other beginning of a name can be meant for something else.
+const SHORT_FORMS: [(&str, &str); 2] = [("calc", "calculator"), ("prefs", "preferences")];
+
 /// The app with this name, or else all that have these words in their name.
 fn called(name: &str, apps: &[App]) -> Vec<App> {
     if let Some(app) = exactly(name, apps) {
@@ -302,6 +351,19 @@ fn called(name: &str, apps: &[App]) -> Vec<App> {
                 });
             }
         }
+    }
+    if !found.is_empty() {
+        return found;
+    }
+    // From here on the name is not as it is written. So it counts only if nothing else can be meant.
+    let said = letters(name);
+    found = all(&|app| has_letters(app, &said));
+    let long = SHORT_FORMS.iter().find(|(short, _)| *short == name);
+    if let (true, Some((_, long))) = (found.is_empty(), long) {
+        found = called(long, apps);
+    }
+    if found.len() > 1 {
+        found.clear();
     }
     found
 }
@@ -539,6 +601,8 @@ fn plain(words: &[&str]) -> String {
 }
 
 #[cfg(test)]
+mod beside_everyday;
+#[cfg(test)]
 mod beside_films;
 #[cfg(test)]
 mod beside_pictures;
@@ -638,6 +702,7 @@ mod tests {
             Meaning::Take(take) => format!("take {take:?}"),
             Meaning::Find(find) => format!("find {find:?}"),
             Meaning::Record(record) => format!("record {record:?}"),
+            Meaning::Sum(sum) => format!("{sum:?}"),
             Meaning::Unknown => "unknown".into(),
         }
     }
@@ -676,6 +741,105 @@ mod tests {
         assert!(matches!(several, Meaning::Several(apps) if apps.len() == 2));
         let one = understand("open film cutter 2026 pro", &both);
         assert!(matches!(one, Meaning::Open(app) if app.name.contains("2026")));
+    }
+
+    /// Speech to text writes one word as two, two as one, and sets an apostrophe where the name has none.
+    #[test]
+    fn a_name_counts_however_its_letters_are_parted() {
+        let named = |name: &str| App {
+            name: name.into(),
+            path: PathBuf::from(format!("/Apps/{name}.app")),
+        };
+        let apps = [
+            "Northfield Sketchbarn 2027",
+            "Whatsnew",
+            "Tune Shed",
+            "Sheet-Maker",
+            "Night Sky",
+            "Skyline Viewer",
+            "Skyline Maker",
+            "Notewell",
+            "Notewell Viewer",
+            "Inboxer",
+        ]
+        .map(named);
+        let opened = |text: &str| match understand(text, &apps) {
+            Meaning::Open(app) | Meaning::Do(Local::Close(app)) => app.name,
+            Meaning::Do(Local::Photograph(Some(app))) => app.name,
+            Meaning::Several(_) => "several".into(),
+            Meaning::Unknown => String::new(),
+            meaning => format!("{meaning:?}"),
+        };
+        for (text, app) in [
+            ("open sketch barn", "Northfield Sketchbarn 2027"),
+            ("Open the Sketch Barn app.", "Northfield Sketchbarn 2027"),
+            (
+                "switch to north field sketch barn",
+                "Northfield Sketchbarn 2027",
+            ),
+            ("close sketch barn", "Northfield Sketchbarn 2027"),
+            ("sketch barn खोलो", "Northfield Sketchbarn 2027"),
+            (
+                "take a screenshot of sketch barn",
+                "Northfield Sketchbarn 2027",
+            ),
+            ("open what's new", "Whatsnew"),
+            ("open what’s new", "Whatsnew"),
+            ("open tuneshed", "Tune Shed"),
+            ("open sheet maker", "Sheet-Maker"),
+            ("open nightsky", "Night Sky"),
+            // Alone only the whole name counts, and it is the only one.
+            ("whats new", "Whatsnew"),
+            ("tuneshed", "Tune Shed"),
+            ("note well", "Notewell"),
+            ("open note well", "Notewell"),
+            // Only a part of the name, without a word that says what to do.
+            ("sketch barn", ""),
+            ("night skies", ""),
+            // The letters go on, or begin in the middle of a word.
+            ("open sketch barns of Sam", ""),
+            ("open sketch", ""),
+            ("open field sketch barn", ""),
+            ("open in box", ""),
+            ("open night sky photos", ""),
+            ("open what's new in this page", ""),
+            // Both fit equally well.
+            ("open sky line", ""),
+            // And with the names as they are written, it asks as before.
+            ("open skyline", "several"),
+        ] {
+            assert_eq!(opened(text), app, "{text}");
+        }
+    }
+
+    /// Only a short form that everybody uses for one thing. Any other beginning may be meant for something else.
+    #[test]
+    fn a_short_form_opens_what_it_is_short_for_if_there_is_one() {
+        for text in ["open calc", "start the calc app", "Calc kholo"] {
+            assert_eq!(understood(text), "open Calculator", "{text}");
+        }
+        assert_eq!(understood("close calc"), "close Calculator");
+        for text in [
+            "calc",
+            "open cal",
+            "open calcu",
+            "open photo stud",
+            "open edit",
+            "open calc sheet",
+            "calc 18 and 20",
+        ] {
+            assert_eq!(understood(text), "unknown", "{text}");
+        }
+        let named = |name: &str| App {
+            name: name.into(),
+            path: PathBuf::from(format!("/Apps/{name}.app")),
+        };
+        // Who has an app that is called so means that one. With two calculators nobody knows.
+        let own = ["Calculator", "Free Calc"].map(named);
+        let meaning = understand("open calc", &own);
+        assert!(matches!(meaning, Meaning::Open(app) if app.name == "Free Calc"));
+        let two = ["Loan Calculator", "Tax Calculator"].map(named);
+        assert_eq!(understand("open calc", &two), Meaning::Unknown);
     }
 
     #[test]

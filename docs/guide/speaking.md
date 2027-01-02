@@ -131,7 +131,7 @@ openctrl waits a different time, depending on what you have said so far:
 |---|---|
 | Something that cannot be the end, such as "open the calculator and", "send a message to", "type", "um" | 2 seconds |
 | A whole command for sound, light, colors, music, windows, scrolling, a screenshot of the screen, "show numbers" or "show grid", or an address | 0.45 seconds |
-| At least 4 words for the AI in which nothing is sent, paid, deleted or submitted | 0.6 seconds |
+| At least 4 words for the AI in which nothing is sent, paid, deleted or submitted, or a command that only zooms | 0.6 seconds |
 | Everything else, such as "open mail", "click Save" or "send it" | 0.9 seconds |
 
 **The sense for the end of a sentence.** A small model on your computer hears from the sound of your voice whether you are
@@ -161,6 +161,8 @@ What does no harm starts before you have finished:
 | Thinking | At a short rest in your sentence, the words so far go to your AI, and it prepares its first steps | Pressing, typing, sending |
 
 - Early answers are used only if you really said the same words in the end, and if the screen still shows the same.
+- It works in every language with spaces between the words. If your service for speech translates your sentence, the translation comes
+  only at the end: openctrl checks each step with it before anything is pressed.
 - **This can cost something.** For each sentence, up to two of these early requests can be thrown away, and you pay them like any
   other.
 - It happens from 3 words on, and not while a task runs or openctrl asks something.
@@ -290,7 +292,9 @@ notice by itself which language you speak if the speech is understood on your co
 - Your language only decides how your words are understood. **Commands without an AI are in English,** and a few in Indian
   languages. In other languages, everything goes to your AI. The settings say so: "Short commands without AI work in English
   only."
-- For Hindi, Marathi, Bengali, Gujarati and Punjabi, "open, close and stop" work without an AI as well.
+- For Hindi, Marathi, Bengali, Gujarati and Punjabi, "open, close and stop" and [everyday
+  orders](everything-you-can-say.md#in-an-indian-language) such as "louder" or "scroll down" work without an AI as well. They are
+  also known in Tamil, Telugu, Kannada and Malayalam, but nobody has tried them there with the speech of this computer yet.
 - Indian languages mixed with English are heard better by the speech service.
 
 How well each language is understood is not part of the [benchmark](../benchmarks/README.md) yet.

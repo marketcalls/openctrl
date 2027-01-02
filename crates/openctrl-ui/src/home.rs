@@ -139,7 +139,7 @@ pub struct Understands {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Commands {
     All,
-    /// Open and close something, and the few words for a task, such as "stop".
+    /// Open and close something, the few words for a task, such as "stop", and everyday ones, such as "louder".
     Few,
     Nothing,
 }

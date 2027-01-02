@@ -99,6 +99,29 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   apps or on Windows.
 - **Nobody reads a broken piece of a step as an answer.** A small AI sometimes sends only an empty tag, or the same word twice, instead
   of a step. openctrl now tells it so and goes on. What you asked for still reaches you, also if it looks odd, such as `<title></title>`.
+- **Many more orders need no AI, as people really say them.** "Make the page a bit bigger", "switch back to light mode", "mute the
+  sound, a call is coming", "volume 60, no, 45" or "reopen that tab, I closed it by mistake" happen at once, without costs
+  and without the internet. Before, each of them took a round with the AI. In doubt the AI still gets the sentence: "zoom in a bit on
+  the roof in the photo" is such a one. [What you can say](guide/everything-you-can-say.md)
+- **The same in Hindi, Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi, Gujarati and Punjabi,** in their own letters, in Latin
+  ones and mixed with English: louder and quieter, brightness, songs, scrolling, zooming, tabs, windows and the last screenshot.
+  Nobody who speaks these languages has checked the words yet.
+- **"Stop the music" and "continue playing" look first.** They press the key for play and pause only if something plays, or nothing
+  does, and nobody is in a call. Otherwise the AI gets them. So "stop the music" never starts a song.
+- **"Close this" closes the tab in a browser, and elsewhere the window.** "Make the video full screen" presses the button of the
+  player. Not tried on Windows yet.
+- **An app is found also if its name was heard in two words or in one:** "open sketch barn" for Sketchbarn, "tuneshed" for Tune
+  Shed, and "calc" for the calculator. Only if a single app fits.
+- **Plain sums need no AI.** "8+3+7+6", "what is 18 percent of 2,450", "add 12 and 30" or "half of 90" are worked out at once,
+  exactly, and an answer that had to be rounded says so. Also in Hindi and Tamil with digits, and with "1,00,000" as in India.
+  "Add 8+3 in the calculator" still opens the calculator, and what can also be a date, a range or a version goes to the AI.
+  [Sums](guide/everything-you-can-say.md#sums)
+- **The AI also begins early if you speak another language than English.** With a cloud service for speech, the translation comes
+  only at the end, and openctrl waited for it. Now the AI begins from your own words while you still speak. Nothing is pressed
+  before you have finished, and every step is checked with the translation. Tried with a made-up desktop only.
+- **openctrl no longer waits two seconds after many Tamil sentences.** Words such as இருக்கு, நீக்கு and உருவாக்கு end like "to Sam" in
+  Tamil, so it took the sentence for cut off.
+- **"Use Gemini" works,** and not only the whole name of the service.
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 
 ## 0.3.0 (2027-01-01)

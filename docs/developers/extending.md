@@ -417,15 +417,18 @@ Tests: `every_language_has_a_model_and_every_model_only_languages_that_we_know`,
 
 ### Commands without an AI
 
-For Indian languages, all words are in `indian.rs`, in their own letters and in Latin ones, so that people who speak them can
-correct them:
+For Indian languages, all words are in `indian.rs` and the files in `indian/`, in their own letters and in Latin ones, so that
+people who speak them can correct them:
 
 | List | Meaning |
 |---|---|
-| `STOP`, `ENOUGH`, `CLOSED`, `DO`, `AROUND_STOP` | Ending what runs |
-| `WAIT`, `ONE`, `MOMENT`, `AGAIN` | "One moment", "again" |
-| `SHORT` | Whole short answers |
-| `POLITE`, `LEADS`, `NO` | Words that change nothing, and a no |
+| `STOP`, `ENOUGH`, `AROUND_STOP` in `indian/answers.rs`, `CLOSED`, `DO` | Ending what runs |
+| `WAIT`, `ONE`, `MOMENT`, `AGAIN` in `indian/answers.rs` | "One moment", "again" |
+| `SHORT` in `indian/answers.rs` | Whole short answers |
+| `POLITE` in `indian/answers.rs`, `LEADS`, `NO` | Words that change nothing, and a no |
+| `indian/everyday/words.rs` | Sound, light, music, pages, tabs and windows. One row for each meaning, one line for each script |
+| `indian/sums.rs` | Asking for a sum. Hindi and Tamil so far |
+| `indian/itself.rs` | "From now on", and the question which AI it is |
 | `indian/orders.rs` | What a request orders, for the safety rules when questions are off |
 | `indian/asks.rs`, `indian/hearing.rs` | Not to ask, and listening to what plays |
 | `indian/slides.rs` | Ordering a presentation or a change of its slides |
@@ -433,6 +436,10 @@ correct them:
 **A stop word is a promise.** Add one only if you speak the language. It has to stop also when it is said twice, politely or with
 a word in front, and it must not stop anything when it is only a part of another sentence. In `indian/orders.rs` the opposite
 counts: if in doubt, a word is no order.
+
+In `indian/everyday/words.rs` a word may stand in one row only, and a sentence counts only if every word of it is in a row. So a
+new word makes more sentences known, and the tests show whether it changes one that was known before. Write a sentence that must not count into
+`indian/everyday/tests.rs`, too.
 
 For any other language there is no such file yet. Make one like `indian.rs`, and use it in the same places: `rg "indian::"` shows
 them.

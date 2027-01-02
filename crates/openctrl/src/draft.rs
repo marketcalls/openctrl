@@ -100,10 +100,10 @@ impl Draft {
     }
 
     /// The one that thinks already, if it was asked the same, and what has moved since then.
-    fn fits(&self, request: &Request, words: &str) -> Option<(Service, Moved)> {
+    fn fits(&self, request: &Request, wish: &Wish) -> Option<(Service, Moved)> {
         match self.news.recv_timeout(MOST) {
             Ok(News::Asked(sent, ai)) => {
-                is_as_good(&sent, &self.words, request, words).map(|moved| (ai, moved))
+                is_as_good(&sent, &self.words, request, wish).map(|moved| (ai, moved))
             }
             _ => None,
         }
@@ -177,16 +177,16 @@ pub struct Ahead {
     draft: RefCell<Option<Draft>>,
     /// The one that has. It knows what it thought, so it is asked from then on.
     thinks: OnceCell<Service>,
-    words: String,
+    wish: Wish,
 }
 
 impl Ahead {
-    pub fn new(ai: Service, draft: Option<Draft>, words: &str) -> Ahead {
+    pub fn new(ai: Service, draft: Option<Draft>, wish: Wish) -> Ahead {
         Ahead {
             ai,
             draft: RefCell::new(draft),
             thinks: OnceCell::new(),
-            words: words.into(),
+            wish,
         }
     }
 
@@ -204,7 +204,7 @@ impl Ai for Ahead {
     ) -> Result<Reply, AiTrouble> {
         let draft = self.draft.take();
         if let Some(draft) = draft
-            && let Some((ai, moved)) = draft.fits(request, &self.words)
+            && let Some((ai, moved)) = draft.fits(request, &self.wish)
         {
             let takes = || drop(self.thinks.set(ai.clone()));
             if let Some(end) = draft.follow(&moved, signal, takes, each) {
@@ -452,7 +452,7 @@ mod tests {
         let ai = Ahead::new(
             Arc::new(other.clone()),
             Some(begin(&early)),
-            "make a new note",
+            "make a new note".into(),
         );
         assert!(!ai.sees());
         let mut steps = Vec::new();
@@ -490,7 +490,7 @@ mod tests {
         let ai = Ahead::new(
             Arc::new(other.clone()),
             Some(begin(&early)),
-            "make a new note",
+            "make a new note".into(),
         );
         let mut steps = Vec::new();
         let mut ask = || {
@@ -512,7 +512,7 @@ mod tests {
         let ai = Ahead::new(
             Arc::new(other.clone()),
             Some(begin(&early)),
-            "make a new note",
+            "make a new note".into(),
         );
         let mut steps = Vec::new();
         let end = ai.ask(&request, &Signal::default(), &mut |step| {
@@ -600,7 +600,7 @@ mod tests {
             let (one, first) = ask();
             std::thread::sleep(Duration::from_millis(600));
             let (other, second) = ask();
-            let same = is_as_good(&one, words, &other, words).is_some();
+            let same = is_as_good(&one, words, &other, &words.into()).is_some();
             as_good += usize::from(same);
             println!(
                 "{same}, {} ms and {} ms",

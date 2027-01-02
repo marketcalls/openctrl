@@ -14,6 +14,7 @@ pub mod drawing;
 pub mod early;
 pub mod editor;
 pub mod escape;
+mod everyday;
 pub mod film;
 pub mod folder;
 pub mod hands;
@@ -46,6 +47,7 @@ pub mod sketch;
 pub mod slides;
 pub mod spoken;
 pub mod steps;
+mod sum;
 pub mod taking;
 pub mod task;
 pub mod touch;
@@ -57,4 +59,5 @@ pub use itself::{Itself, about_itself};
 pub use scene::{
     Action, Choice, Fix, ForStudio, It, Part, Progress, Scene, State, Step, Way, Weight,
 };
+pub use sum::Sum;
 pub use wish::Wish;

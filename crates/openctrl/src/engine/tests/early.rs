@@ -353,23 +353,103 @@ fn the_ai_is_not_asked_early_for_what_needs_none() {
     assert_eq!((asked(&tools), asked(&typed)), (0, 0));
 }
 
-/// It would be asked twice for every sentence.
+impl Desk {
+    /// The translation comes with the end of the sentence, and never before.
+    fn hears_with(&mut self, words: &str, english: &str) {
+        let (show, scenes) = Show::new();
+        let wish = Wish::spoken(words, Some(english));
+        self.engine.submit(&wish, show);
+        self.scenes = scenes;
+    }
+}
+
 #[test]
-fn whoever_gets_a_translation_at_the_end_is_not_answered_early() {
-    let tools = FakeTools::saying(vec![vec![AiStep::Say("Ready.".into())]; 3]);
+fn a_translation_at_the_end_does_not_spoil_what_the_ai_thought() {
+    let words = "ஒரு புது குறிப்பை உருவாக்கு";
+    let tools = FakeTools::saying([vec![press()], vec![AiStep::Done("Made it".into())]]);
     let mut desk = begins(tools.clone());
-    desk.engine.hears("naya note banao abhi", true);
+    // Also for whoever has got one before.
+    for asked_before in [0, 2] {
+        desk.engine.hears("", false);
+        desk.engine.hears(words, true);
+        eventually(|| asked(&tools) == asked_before + 1);
+        a_while();
+        assert_eq!(pressed(&tools), asked_before / 2, "not before the end");
+        desk.hears_with(&format!("{words}."), "Create a new note.");
+        assert_eq!(desk.answer(), "Made it");
+        assert_eq!(asked(&tools), asked_before + 2, "not asked twice");
+        assert_eq!(pressed(&tools), asked_before / 2 + 1);
+        let early = told(&tools, asked_before);
+        assert!(early.contains(words) && !early.contains("In English"));
+        let later = told(&tools, asked_before + 1);
+        assert!(
+            later.contains("(In English: Create a new note.)"),
+            "{later}"
+        );
+        let again = [vec![press()], vec![AiStep::Done("Made it".into())]];
+        tools.0.replies.lock().unwrap().extend(again.map(Ok));
+    }
+}
+
+/// Only the translation may be new. Here the last word came late, or the screen has changed.
+#[test]
+fn with_a_translation_the_words_and_the_screen_have_to_be_the_same_too() {
+    for (words, title) in [
+        ("नया नोट बनाओ अभी मत", ""),
+        ("नया नोट बनाओ अभी", " of today"),
+    ] {
+        let tools = FakeTools::saying([vec![press()], vec![AiStep::Say("I asked again.".into())]]);
+        let mut desk = begins(tools.clone());
+        desk.engine.hears("नया नोट बनाओ अभी", true);
+        eventually(|| asked(&tools) == 1);
+        *tools.0.title.lock().unwrap() = title.into();
+        desk.hears_with(words, "Make a new note now");
+        assert_eq!(desk.answer(), "I asked again", "{words}");
+        assert_eq!((asked(&tools), pressed(&tools)), (2, 0), "{words}");
+    }
+}
+
+/// The AI answered without it. But whether a step was ordered is judged when it is done, and then the translation is there.
+#[test]
+fn an_early_step_is_judged_with_the_translation() {
+    let words = "obriši ovu belešku odmah";
+    let delete = || AiStep::Do(Deed::Press(ControlId(4)));
+    for (english, times) in [
+        ("Delete this note right now", 1),
+        ("Do not delete this note", 0),
+    ] {
+        let ends = [true, false].map(|begins_early| {
+            let replies = vec![vec![delete()], vec![AiStep::Say("That was it.".into())]];
+            let tools = FakeTools::saying(replies);
+            let mut desk = begins(tools.clone());
+            if begins_early {
+                desk.engine.hears(words, true);
+                eventually(|| asked(&tools) == 1);
+                a_while();
+                assert_eq!(pressed(&tools), 0);
+            }
+            desk.hears_with(words, english);
+            let answer = desk.answer();
+            assert_eq!(pressed(&tools), times, "{english}: {answer}");
+            (answer, asked(&tools))
+        });
+        assert_eq!(ends[0], ends[1], "{english}");
+    }
+}
+
+/// Openctrl knows the command from the translation. So nobody needs what the AI thought, and it is paid all the same.
+#[test]
+fn a_command_that_needs_no_ai_comes_first_with_a_translation_too() {
+    let tools = FakeTools::saying([vec![press()]]);
+    *tools.0.price.lock().unwrap() = 0.01;
+    let mut desk = begins(tools.clone());
+    desk.engine.hears("otvori kalkulator sada molim", true);
     eventually(|| asked(&tools) == 1);
-    let wish = Wish::spoken("naya note banao abhi", Some("make a new note now"));
-    let (show, scenes) = Show::new();
-    desk.engine.submit(&wish, show);
-    desk.scenes = scenes;
-    desk.next();
-    assert_eq!(asked(&tools), 2, "the AI has to know the translation");
-    desk.engine.hears("", false);
-    desk.engine.hears("naya note banao abhi", true);
-    a_while();
-    assert_eq!(asked(&tools), 2);
+    desk.hears_with("otvori kalkulator sada molim", "Open the calculator");
+    desk.finish(Ok(()));
+    assert_eq!(desk.answer(), "Opened Calculator");
+    eventually(|| cents(&tools) == 1.0);
+    assert_eq!((asked(&tools), pressed(&tools)), (1, 0));
 }
 
 #[test]

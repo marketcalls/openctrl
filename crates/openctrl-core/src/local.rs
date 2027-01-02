@@ -16,6 +16,8 @@ use std::time::Duration;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Local {
     Adjust(Dial),
+    /// Whoever carries it out looks first whether something plays, see [`Playing`].
+    Playing(Playing),
     Open(Folder),
     /// The window in front.
     Arrange(Position),
@@ -28,6 +30,13 @@ pub enum Local {
     End(App),
     /// Of one window, and nothing else on the screen. Without an app, of the one in front.
     Photograph(Option<App>),
+}
+
+/// What shall become of a song or a film. One key does both, so it is only right if it is not so yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Playing {
+    Stops,
+    GoesOn,
 }
 
 /// Why there is nothing to do, in words for the person.
@@ -49,6 +58,7 @@ impl Local {
             .map(|window| window.id);
         Ok(match self {
             Local::Adjust(dial) => vec![Action::Adjust(*dial)],
+            Local::Playing(_) => vec![Action::Adjust(Dial::PlayOrPause)],
             Local::Open(folder) => vec![Action::OpenFolder(*folder)],
             Local::Close(app) => vec![Action::CloseApp(app.name.clone())],
             Local::End(app) => vec![Action::EndApp(app.name.clone())],
@@ -88,7 +98,11 @@ impl Local {
     pub fn needs_look(&self) -> bool {
         !matches!(
             self,
-            Local::Adjust(_) | Local::Close(_) | Local::End(_) | Local::Photograph(Some(_))
+            Local::Adjust(_)
+                | Local::Playing(_)
+                | Local::Close(_)
+                | Local::End(_)
+                | Local::Photograph(Some(_))
         )
     }
 
@@ -164,6 +178,9 @@ impl Local {
                 Dial::Screenshot => "The screenshot is saved",
                 Dial::OpenScreenshot => "The screenshot is open",
             },
+            // Nobody knows what came of it.
+            Local::Playing(Playing::Stops) => "Pressed pause",
+            Local::Playing(Playing::GoesOn) => "Pressed play",
             Local::Open(Folder::Trash) => "The trash is open",
             Local::Open(_) => "The folder is open",
             Local::Photograph(_) => "The screenshot is saved",
@@ -378,14 +395,20 @@ pub fn says_it_is_brighter(text: &str) -> bool {
 
 /// "Scroll down a bit" and "louder again" are one more step, because there is only one size of them.
 pub fn without_amount<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
-    const AMOUNTS: [&[&str]; 10] = [
+    const AMOUNTS: [&[&str]; 16] = [
         &["a", "little", "bit", "more"],
         &["a", "little", "bit"],
         &["a", "little", "more"],
         &["a", "bit", "more"],
         &["a", "little"],
         &["a", "bit"],
+        &["a", "tiny", "bit"],
+        &["a", "tad"],
+        &["little", "bit", "more"],
+        &["little", "bit"],
+        &["slightly"],
         &["some", "more"],
+        &["one", "more", "time"],
         &["once", "more"],
         &["more"],
         &["again"],

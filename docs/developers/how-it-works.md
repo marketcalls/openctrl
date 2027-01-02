@@ -147,6 +147,7 @@ to the AI.
 | `Visit(Address)` | "go to example.com" | `System::open_address`, without a task |
 | `Do(Local)` | "scroll down", "volume 40" | `Job::local` |
 | `Touch(Touch)` | "click Send", "type hello", "show numbers" | `Job::touch`. If nothing on the screen fits, the AI gets the words |
+| `Sum(Sum)` | "what is 18 percent of 2,450" | `Sum::answer`, without a task. If a number can be read in two ways, the AI gets the words |
 | `Several` | Several apps fit the name | The bar asks which one |
 | `Refused` | An address that openctrl does not open | The bar says so |
 | `Unknown` | Everything else | `Job::new`, a task for the AI |

@@ -2,113 +2,23 @@
 //! correct them. A service for speech writes them in their own letters or in Latin ones, so both are here.
 
 pub(crate) mod album;
+mod answers;
 pub mod asks;
 pub(crate) mod choosing;
+pub(crate) mod everyday;
 pub(crate) mod film;
 pub mod hearing;
+pub(crate) mod itself;
 pub mod language;
 pub mod library;
 pub mod orders;
 pub(crate) mod pictures;
 pub(crate) mod slides;
+pub(crate) mod sums;
 pub(crate) mod taking;
 pub(crate) mod writing;
 
-use crate::short::Short;
-
-/// Ends a task when nothing else is said, or only [`DO`] with it. The words for "closed" are among them, because "closed, do"
-/// is how many people say it.
-pub const STOP: &[&str] = &[
-    // Hindi, Marathi and Nepali
-    "रुको",
-    "रुकिए",
-    "रुक",
-    "रोको",
-    "रोकिए",
-    "रोक",
-    "स्टॉप",
-    "थांबा",
-    "थांब",
-    "थांबवा",
-    "रुकें",
-    "बस",
-    "कैंसिल",
-    "कैंसल",
-    "ruko",
-    "ruk",
-    "roko",
-    "bas",
-    "thamba",
-    // Tamil
-    "நிறுத்து",
-    "நிறுத்துங்க",
-    "நிறுத்துங்கள்",
-    "ஸ்டாப்",
-    "நிறுத்துடா",
-    "நிறுத்திடு",
-    "போதும்",
-    "வேண்டாம்",
-    "வேணாம்",
-    "கேன்சல்",
-    "niruthu",
-    "niruththu",
-    "podhum",
-    "pothum",
-    "vendam",
-    "venam",
-    // Telugu
-    "ఆపు",
-    "ఆపండి",
-    "ఆగు",
-    "ఆగండి",
-    "స్టాప్",
-    "aapu",
-    "aapandi",
-    // Kannada
-    "ನಿಲ್ಲಿಸು",
-    "ನಿಲ್ಲಿಸಿ",
-    "ನಿಲ್ಲು",
-    "ಸ್ಟಾಪ್",
-    "nillisu",
-    "nillisi",
-    // Malayalam, whose "r" can be written in two ways
-    "നിർത്തൂ",
-    "നിര്\u{200d}ത്തൂ",
-    "നിർത്തുക",
-    "നിര്\u{200d}ത്തുക",
-    "സ്റ്റോപ്പ്",
-    "nirthu",
-    // Bengali and Assamese
-    "থামো",
-    "থামুন",
-    "থামাও",
-    "থামান",
-    "স্টপ",
-    "thamo",
-    // Gujarati
-    "રોકો",
-    "થોભો",
-    "અટકો",
-    // Punjabi
-    "ਰੁਕੋ",
-    "ਰੋਕੋ",
-    // Urdu
-    "رکو",
-    "روکو",
-];
-
-/// Those of them that only say "not needed" or "enough".
-pub const ENOUGH: &[&str] = &[
-    "बस",
-    "bas",
-    "போதும்",
-    "வேண்டாம்",
-    "வேணாம்",
-    "podhum",
-    "pothum",
-    "vendam",
-    "venam",
-];
+pub use answers::{AGAIN, AROUND_STOP, ENOUGH, MOMENT, ONE, POLITE, SHORT, STOP, WAIT};
 
 /// "Closed", as in "Chrome बंद करो".
 pub const CLOSED: &[&str] = &["बंद", "বন্ধ", "બંધ", "ਬੰਦ", "ବନ୍ଦ", "بند", "bandh", "band"];
@@ -208,305 +118,6 @@ const THIS: &[&str] = &[
     "આ",
     "ਇਹ",
     "یہ",
-];
-
-/// "Hey", "no", "a little", "at once" and what else people call out around a stop.
-pub const AROUND_STOP: &[&str] = &[
-    "अरे",
-    "नहीं",
-    "नही",
-    "ज़रा",
-    "जरा",
-    "अब",
-    "तुरंत",
-    "यार",
-    "भाई",
-    "प्लीज़",
-    "are",
-    "arre",
-    "nahi",
-    "nahin",
-    "zara",
-    "ab",
-    "abhi",
-    "yaar",
-    "bhai",
-    "உடனே",
-    "இப்ப",
-    "ஐயோ",
-    "டேய்",
-    "ப்ளீஸ்",
-    "udane",
-    "ippo",
-    "ayyo",
-    "da",
-    "di",
-    "pa",
-];
-
-/// "Wait", also the English word in the letters of the language. Those of [`STOP`] that say it as well end the task.
-pub const WAIT: &[&str] = &[
-    "वेट",
-    "ठहरो",
-    "ठहरिए",
-    "இரு",
-    "இருங்க",
-    "பொறு",
-    "பொறுங்க",
-    "வெயிட்",
-    "iru",
-    "irunga",
-    "poru",
-    "porunga",
-];
-
-/// "One" and "a", as in "एक मिनट".
-pub const ONE: &[&str] = &[
-    "एक",
-    "ek",
-    "ஒரு",
-    "oru",
-    "ఒక్క",
-    "ఒక",
-    "okka",
-    "oka",
-    "ಒಂದು",
-    "ondu",
-    "ഒരു",
-    "এক",
-    "એક",
-    "ਇੱਕ",
-    "ਇਕ",
-    "ଏକ",
-    "ایک",
-];
-
-/// "Minute", "second" and "moment". With [`ONE`] they ask to wait.
-pub const MOMENT: &[&str] = &[
-    "मिनट",
-    "मिनिट",
-    "सेकंड",
-    "सेकेंड",
-    "सेकंद",
-    "पल",
-    "நிமிஷம்",
-    "நிமிடம்",
-    "செகண்ட்",
-    "நொடி",
-    "nimisham",
-    "nimidam",
-    "నిమిషం",
-    "సెకను",
-    "ನಿಮಿಷ",
-    "nimisha",
-    "മിനിറ്റ്",
-    "നിമിഷം",
-    "মিনিট",
-    "সেকেন্ড",
-    "મિનિટ",
-    "સેકન્ડ",
-    "ਮਿੰਟ",
-    "ਸਕਿੰਟ",
-    "ମିନିଟ",
-    "منٹ",
-    "سیکنڈ",
-];
-
-/// "Do it again". Each is also in the list below, because a task that ended in the middle goes on with them.
-pub const AGAIN: &[&str] = &[
-    "फिर से करो",
-    "फिर से कोशिश करो",
-    "phir se karo",
-    "phir se koshish karo",
-    "மறுபடியும் பண்ணு",
-    "திரும்ப பண்ணு",
-    "marupadiyum pannu",
-    "thirumba pannu",
-];
-
-/// Whole sentences that are certain without any AI.
-pub const SHORT: &[(Short, &[&str])] = &[
-    (
-        Short::GoOn,
-        &[
-            "जारी रखो",
-            "जारी रखें",
-            "चालू रखो",
-            "आगे बढ़ो",
-            "फिर से करो",
-            "फिर से कोशिश करो",
-            "jaari rakho",
-            "chalu rakho",
-            "aage badho",
-            "phir se karo",
-            "phir se koshish karo",
-            "தொடரு",
-            "தொடருங்க",
-            "தொடருங்கள்",
-            "மறுபடியும் பண்ணு",
-            "திரும்ப பண்ணு",
-            "thodaru",
-            "marupadiyum pannu",
-            "thirumba pannu",
-        ],
-    ),
-    (
-        Short::Yes,
-        &[
-            "हाँ",
-            "हां",
-            "जी हाँ",
-            "जी हां",
-            "जी",
-            "ठीक है",
-            "अच्छा",
-            "haan",
-            "ji haan",
-            "theek hai",
-            "thik hai",
-            "accha",
-            "achha",
-            "ஆமா",
-            "ஆமாம்",
-            "ஆம்",
-            "சரி",
-            "aama",
-            "aamaam",
-            "sari",
-            "seri",
-            "అవును",
-            "సరే",
-            "avunu",
-            "sare",
-            "ಹೌದು",
-            "ಸರಿ",
-            "haudu",
-            "അതെ",
-            "ശരി",
-            "হ্যাঁ",
-            "ঠিক আছে",
-            "હા",
-            "હો",
-            "हो",
-            "ਹਾਂ",
-            "ਠੀਕ ਹੈ",
-            "ہاں",
-            "ٹھیک ہے",
-        ],
-    ),
-    (
-        Short::No,
-        &[
-            "नहीं",
-            "नही",
-            "नाही",
-            "जी नहीं",
-            "nahi",
-            "nahin",
-            "ji nahi",
-            "ji nahin",
-            "இல்லை",
-            "இல்ல",
-            "illai",
-            "illa",
-            "లేదు",
-            "కాదు",
-            "ledu",
-            "kaadu",
-            "ಇಲ್ಲ",
-            "ಬೇಡ",
-            "ഇല്ല",
-            "അല്ല",
-            "না",
-            "ના",
-            "ਨਹੀਂ",
-            "نہیں",
-        ],
-    ),
-    (
-        Short::Kind,
-        &[
-            "धन्यवाद",
-            "शुक्रिया",
-            "dhanyavad",
-            "dhanyawad",
-            "shukriya",
-            "நன்றி",
-            "nandri",
-            "ధన్యవాదాలు",
-            "ಧನ್ಯವಾದ",
-            "ಧನ್ಯವಾದಗಳು",
-            "നന്ദി",
-            "ধন্যবাদ",
-            "આભાર",
-            "ਧੰਨਵਾਦ",
-            "شکریہ",
-        ],
-    ),
-    (
-        Short::Leave,
-        &[
-            "बस इतना ही",
-            "bas itna hi",
-            "அவ்வளவு தான்",
-            "அவ்வளவுதான்",
-            "avvalavu than",
-            "avlo dhan",
-        ],
-    ),
-];
-
-/// "Please" and "now".
-pub const POLITE: &[&str] = &["कृपया", "अभी", "இப்போ", "దయచేసి"];
-
-const PLAYS_IN_ENGLISH: &[&str] = &["music", "song", "video", "film", "movie"];
-/// What can play, also the English words in the letters of the language. The longer forms are what it is called as the object.
-const PLAYS: &[&str] = &[
-    // Hindi and Marathi
-    "गाना",
-    "गाने",
-    "गाणं",
-    "गाणे",
-    "गाणी",
-    "संगीत",
-    "म्यूजिक",
-    "म्यूज़िक",
-    "वीडियो",
-    "फिल्म",
-    "फ़िल्म",
-    "gaana",
-    "gana",
-    "gaane",
-    // Tamil
-    "பாட்டு",
-    "பாட்டை",
-    "மியூசிக்",
-    "மியூசிக்கை",
-    "வீடியோ",
-    "வீடியோவை",
-    "paattu",
-    "paatu",
-    "pattu",
-    // Telugu, Kannada and Malayalam
-    "పాట",
-    "మ్యూజిక్",
-    "వీడియో",
-    "ಹಾಡು",
-    "ಹಾಡನ್ನು",
-    "ವಿಡಿಯೋ",
-    "പാട്ട്",
-    "വീഡിയോ",
-    // Bengali, Gujarati, Punjabi, Odia and Urdu
-    "গান",
-    "গানটা",
-    "ভিডিও",
-    "ગીત",
-    "વીડિયો",
-    "ਗਾਣਾ",
-    "ਵੀਡੀਓ",
-    "ଗୀତ",
-    "گانا",
-    "ویڈیو",
 ];
 
 /// "Open" in one word. It comes last, as in "Chrome खोलो".
@@ -941,13 +552,47 @@ const GOES_ON: &[&str] = &[
     "ਅਤੇ",
 ];
 
+/// They end like "to Sam", but an order or a question ends with them: "is there", "delete", "make", "multiply", "explain", "shorten",
+/// "sort", "lower", "lift", "larger", "smaller" and "wider". And in Hindi "do it".
+const ENDS_IT: &[&str] = &[
+    "कर",
+    "இருக்கு",
+    "irukku",
+    "நீக்கு",
+    "neekku",
+    "உருவாக்கு",
+    "uruvaakku",
+    "uruvakku",
+    "பெருக்கு",
+    "perukku",
+    "விளக்கு",
+    "vilakku",
+    "சுருக்கு",
+    "surukku",
+    "அடுக்கு",
+    "adukku",
+    "இறக்கு",
+    "irakku",
+    "தூக்கு",
+    "thookku",
+    "பெருசாக்கு",
+    "பெரிசாக்கு",
+    "பெரிதாக்கு",
+    "perusaakku",
+    "perusakku",
+    "சின்னதாக்கு",
+    "சிறுசாக்கு",
+    "சிறிதாக்கு",
+    "அகலமாக்கு",
+];
+
 /// Whether the speaker will go on after this word.
 pub fn goes_on(word: &str) -> bool {
-    // "To Sam" is one word in Tamil, and so is "having done" there and in Hindi. "कर" alone says to do it.
+    // "To Sam" is one word in Tamil, and so is "having done" there and in Hindi.
     let ends = ["க்கு", "கிட்ட", "ிட்டு", "कर", "kku", "kitta"]
         .iter()
         .any(|end| word.ends_with(end));
-    is(GOES_ON, word) || ends && word != "कर"
+    is(GOES_ON, word) || ends && !is(ENDS_IT, word)
 }
 
 /// A text without the "do" before it: "type करो hello" and "type kar do ki hello". "Type कर विभाग" is about taxes.
@@ -1060,22 +705,7 @@ pub fn write_or_do(words: &[&str]) -> Option<&'static str> {
 
 /// Whether they only say to stop what plays, as in "गाना बंद करो" and "music stop பண்ணு".
 pub fn stops_what_plays(text: &str) -> bool {
-    let words = command(text);
-    let [what, verbs @ ..] = &words[..] else {
-        return false;
-    };
-    let verbs = match verbs {
-        [object, verbs @ ..] if is(OBJECT, object) => verbs,
-        verbs => verbs,
-    };
-    let stops = |word: &str| is(STOP, word) || is(&["stop", "pause", "off"], word);
-    // "Closed" alone only says how it is, and "music band" is something else.
-    let is_closed =
-        verbs.iter().any(|word| is(CLOSED, word)) && verbs.iter().any(|word| does(word));
-    let is_known = |word: &&str| stops(word) || is(CLOSED, word) || does(word);
-    (is(PLAYS, what) || is(PLAYS_IN_ENGLISH, what))
-        && (is_closed || verbs.iter().any(|word| stops(word)))
-        && verbs.iter().all(is_known)
+    everyday::stops_what_plays(text)
 }
 
 /// The same command as in English, if the words that say what to do are at the end: "Chrome खोलो" is "open Chrome".

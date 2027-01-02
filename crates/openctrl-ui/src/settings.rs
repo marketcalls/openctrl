@@ -1556,8 +1556,8 @@ pub mod tests {
         assert!(top("Language") < top("Download"));
         const TWO: &str = "464 MB to load once, for Hindi, Marathi and Urdu.";
         const MANY: &str = "464 MB to load once, for Hindi and 7 other languages, English too.";
-        const FEW: &str = "Short commands without AI work in English only, except open, close and stop. For Indian \
-                           languages mixed with English choose Sarvam above.";
+        const FEW: &str = "Open, close, stop and everyday commands such as louder or scroll down work without AI, the \
+                           others in English only. For Indian languages mixed with English choose Sarvam above.";
         const NOTHING: &str = "Short commands without AI work in English only.";
         let many = ["English", "B", "C", "D", "E", "F", "G"];
         for (others, commands, texts) in [
