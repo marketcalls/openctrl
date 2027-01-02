@@ -215,6 +215,60 @@ fn a_video_is_sent_when_the_task_is_done(cx: &mut TestAppContext) {
     assert!(did(&desk).is_empty());
 }
 
+fn fault() -> Scene {
+    Scene::Problem {
+        title: "I could not save the form".into(),
+        text: "The page did not answer.".into(),
+        fix: None,
+    }
+}
+
+/// openctrl has promised it, and whoever works hands-free does not come back to close the line about the fault.
+#[gpui::test]
+fn a_video_is_sent_also_after_a_task_that_ended_with_a_fault(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    desk.works(cx);
+    is_over(&film, kept(), cx);
+    desk.hears("send it to Mara", cx);
+    desk.engine_shows(fault(), cx);
+    desk.engine.works.set(false);
+    after(5, cx);
+    assert!(done(&desk).is_empty(), "nobody has read the fault yet");
+    after(5, cx);
+    assert_eq!(done(&desk), ["send it to Mara: 20270101-104200"]);
+    // The fault has still to be seen, after what came of the sending.
+    desk.engine.works.set(true);
+    after(3, cx);
+    let came = Scene::Done {
+        progress: Progress::default(),
+        text: "Mara has the video".into(),
+        undo: None,
+    };
+    desk.engine_shows(came.clone(), cx);
+    desk.engine.works.set(false);
+    after(2, cx);
+    assert_eq!(desk.shown(cx), Some(came));
+    after(8, cx);
+    assert_eq!(desk.shown(cx), Some(fault()));
+}
+
+/// Then the fault stays, and so does a question.
+#[gpui::test]
+fn what_was_stopped_covers_no_fault(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    desk.works(cx);
+    is_over(&film, kept(), cx);
+    desk.hears("send it to Mara", cx);
+    desk.hears("stop", cx);
+    desk.engine_shows(fault(), cx);
+    desk.engine.works.set(false);
+    after(60, cx);
+    assert!(done(&desk).is_empty());
+    assert_eq!(desk.shown(cx), Some(fault()));
+}
+
 /// "I send it" would sound as if it went out to somebody.
 #[gpui::test]
 fn what_goes_onto_a_slide_is_not_called_sent(cx: &mut TestAppContext) {

@@ -141,8 +141,9 @@ impl Studio {
             return does(self, cx);
         }
         self.says_beside_task(says, cx);
-        self.when_no_task_runs(cx, move |this, cx| {
+        self.orders_when_no_task_runs(cx, move |this, cx| {
             if !way.is_stopped() {
+                this.fault_comes_back();
                 does(this, cx);
             }
         });

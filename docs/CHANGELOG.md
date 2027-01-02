@@ -112,6 +112,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **"You are in the way" moves the bar,** and while it records, the sign as well. "Move the sign to the left" sends only that one. All
   of this, and "open your settings", works in Hindi and Tamil and with a picture or a video open, where the AI of the picture got it
   before.
+- **"I send it when this is done" is kept also if the task fails.** Before, the picture or the video waited for a click on the line about
+  the fault. And beside a task you hear what a window could not do, such as hiding a name that is not in the picture.
 - **openctrl does not take its own windows away while you work in them.** If you write on a picture or cut a video while it works in
   an app, it waits for half a second without a key or a click before it brings that app to the front. If you go on without such a
   pause, it waits longer and tries again, three times at most.

@@ -5,8 +5,8 @@ mod reading;
 mod studio;
 mod visits;
 
-pub use reading::stays;
-use reading::{DONE_STAYS, reads};
+use reading::DONE_STAYS;
+pub use reading::{reads, stays};
 
 use crate::bar::{Bar, BarEvent};
 use crate::engine::Engine;

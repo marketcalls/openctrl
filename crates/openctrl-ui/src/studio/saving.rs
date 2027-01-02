@@ -31,6 +31,13 @@ pub(super) struct Savings {
     line: Option<(Show, String)>,
 }
 
+impl Savings {
+    /// Whether the bar says how far one of them is.
+    pub(super) fn are_shown(&self) -> bool {
+        self.line.is_some()
+    }
+}
+
 /// What the person wanted with one word. It can be about several videos, and those are made one after the other.
 struct Going {
     /// "Saving" or "Copying".

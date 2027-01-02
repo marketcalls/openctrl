@@ -122,7 +122,8 @@ so.
 If openctrl still works on a task, this line comes after it, and not before you could read what the task found. A question or a fault
 stays until you have done something about it. You need not wait for the line: as soon as the recording is over, "copy it", "save it",
 "open it" and "throw it away" count beside the task, too, and "undo that" brings back what you threw away. Only the clipboard belongs
-to the task until it is done, so a copy gets there after it.
+to the task until it is done, so a copy gets there after it. "Send it to Mara" begins when the task is done, also if that ended with
+a fault.
 
 Later you find it like your pictures: "show my videos", "open my last video", "find the video called Summer Holiday", "cut my last
 video". All sentences of the [library](pictures.md#find-it-again) work with videos, too. Only the words that can be read in a video

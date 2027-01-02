@@ -3,7 +3,7 @@
 
 use super::meant::is_still_meant;
 use super::{Bar, BarEvent, To};
-use crate::overlay::stays;
+use crate::overlay::{reads, stays};
 use crate::own::SignGoes;
 use crate::scene_view::Pressed;
 use crate::studio::{Beside, SAY_AGAIN, Shows, Studio};
@@ -59,12 +59,22 @@ impl Bar {
 
     /// For how long nothing may take the place of what a task shows.
     pub fn shows_of_task(&self) -> Option<Shows> {
+        let is_read_after = |title: &str, text: &str| {
+            self.shown_since + reads(title.chars().count() + text.chars().count())
+        };
         if self.for_studio.is_some() {
-            return None;
+            return match self.scene.as_ref()? {
+                Scene::Problem { title, text, .. } => Some(Shows::Ours(is_read_after(title, text))),
+                scene => stays(scene).map(|time| Shows::Ours(self.shown_since + time)),
+            };
         }
         match self.scene.as_ref()? {
             Scene::Working(_) | Scene::Paused(_) => Some(Shows::Work),
-            Scene::Question { .. } | Scene::Problem { .. } => Some(Shows::UntilAnswered),
+            Scene::Question { .. } => Some(Shows::Question),
+            Scene::Problem { title, text, .. } => Some(Shows::Fault(
+                self.scene.clone()?,
+                is_read_after(title, text),
+            )),
             scene => stays(scene).map(|time| Shows::Until(self.shown_since + time)),
         }
     }
