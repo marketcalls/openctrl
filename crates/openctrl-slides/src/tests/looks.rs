@@ -259,8 +259,9 @@ fn drawn(role: Role, is_tamil: bool) -> Drawn {
             "b",
         ),
         Role::About => (body, of_text, 0.0, text, false, "b"),
-        Role::TableHead => (body, of_cell, 0.0, strong, true, "t"),
-        Role::Cell => (body, of_cell, 0.0, text, false, "t"),
+        // With as much room above as below, this is the same as at the top. But the app of a Mac leaves that room out.
+        Role::TableHead => (body, of_cell, 0.0, strong, true, "ctr"),
+        Role::Cell => (body, of_cell, 0.0, text, false, "ctr"),
         Role::Name => (
             body,
             pick([11.0, 14.0], [11.0, 16.0]),

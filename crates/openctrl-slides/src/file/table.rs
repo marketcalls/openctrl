@@ -47,8 +47,10 @@ impl Pen<'_> {
             } else {
                 ("marL", "marR")
             };
+            // The app of a Mac leaves out the room above and below the text, and keeps only the height of the row. At the top, the text
+            // would stick to the line above it there.
             let properties = format!(
-                r#"<a:tcPr {left}="0" {right}="{beside}" marT="{around}" marB="{around}" anchor="t">{lines}<a:noFill/></a:tcPr>"#,
+                r#"<a:tcPr {left}="0" {right}="{beside}" marT="{around}" marB="{around}" anchor="ctr">{lines}<a:noFill/></a:tcPr>"#,
                 beside = emu(look::BESIDE_CELL),
                 around = emu(table.around),
             );
