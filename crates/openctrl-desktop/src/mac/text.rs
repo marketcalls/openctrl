@@ -234,6 +234,41 @@ mod tests {
         }
     }
 
+    #[test]
+    #[ignore = "only for trying"]
+    #[expect(deprecated)]
+    fn why_it_cannot_be_read() {
+        let picture = window(&[("Hello Sam", 40.0, 30.0), ("Total 482913", 300.0, 200.0)], 14.0);
+        for (level, name) in [(VNRequestTextRecognitionLevel::Accurate, "accurate"), (VNRequestTextRecognitionLevel::Fast, "fast")] {
+            for cpu in [false, true] {
+                for automatic in [true, false] {
+                    for again in 0..2 {
+                        let begin = Instant::now();
+                        let request = VNRecognizeTextRequest::new();
+                        request.setRecognitionLevel(level);
+                        request.setUsesLanguageCorrection(false);
+                        request.setAutomaticallyDetectsLanguage(automatic);
+                        request.setMinimumTextHeight(0.0);
+                        // SAFETY: only sets a flag.
+                        unsafe { request.setUsesCPUOnly(cpu) };
+                        let handler = VNImageRequestHandler::initWithData_options(
+                            VNImageRequestHandler::alloc(),
+                            &NSData::with_bytes(&picture.png),
+                            &NSDictionary::new(),
+                        );
+                        let requests = NSArray::from_retained_slice(&[Retained::into_super(Retained::into_super(request.clone()))]);
+                        let done = handler.performRequests_error(&requests);
+                        let why = done.as_ref().err().map(|it| {
+                            (it.domain().to_string(), it.code(), it.localizedDescription().to_string(), format!("{:?}", it.userInfo()))
+                        });
+                        let found: Option<Vec<String>> = request.results().map(|all| all.iter().filter_map(|it| Some(it.topCandidates(1).firstObject()?.string().to_string())).collect());
+                        println!("TRY {name}, cpu {cpu}, automatic {automatic}, try {again}: {why:?}, found {found:?}, {:?}", begin.elapsed());
+                    }
+                }
+            }
+        }
+    }
+
     /// For the numbers in the plan. Not a test of anything.
     #[test]
     #[ignore = "measures"]
