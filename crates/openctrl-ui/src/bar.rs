@@ -1560,7 +1560,13 @@ pub mod tests {
     #[gpui::test]
     fn what_is_about_openctrl_itself_is_not_told_early(cx: &mut TestAppContext) {
         let desk = Desk::new(cx);
-        for words in ["move the bar down", "open your settings"] {
+        for words in [
+            "move the bar down",
+            "बार को नीचे ले जाओ",
+            "you are in the way",
+            "move the bar out of the way",
+            "open your settings",
+        ] {
             let rests = Moment::Listening(Listening {
                 words: words.into(),
                 rests: true,

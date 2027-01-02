@@ -247,6 +247,8 @@ fn words_for_a_recording_are_not_told_early(cx: &mut TestAppContext) {
         "stop recording and save it",
         "stop recording and open the calculator",
         "pause the recording",
+        "move the sign to the top",
+        "the sign is in the way",
     ] {
         assert!(!told(words, cx), "{words}");
     }
