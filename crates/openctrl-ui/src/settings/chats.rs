@@ -1,23 +1,24 @@
 //! The list of encrypted mail and chat apps. Whoever uses openctrl themselves needs it for nothing: it is only about coding agents.
 
 use super::*;
+use openctrl_core::Mode;
 use openctrl_core::safety::messenger_sites;
 
-/// About chat apps and sites.
-pub(super) fn what_allowing_means(asks: bool) -> &'static str {
-    match asks {
-        true => {
+/// For the person who lets an agent use some of them.
+pub(super) fn what_allowing_means(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Yolo => {
             "What you ask for works in all of them. A coding agent that uses openctrl over MCP can read and use only what you allow \
-             here, and openctrl still asks you before it sends."
+             here. In YOLO mode it sends there without a question to you."
         }
-        false => {
+        Mode::Safe => {
             "What you ask for works in all of them. A coding agent that uses openctrl over MCP can read and use only what you allow \
-             here, and it can send there without a question to you."
+             here. In safe mode openctrl asks you before it sends there."
         }
     }
 }
 
-pub(super) fn chat_apps(allowed: usize) -> String {
+fn chat_apps(allowed: usize) -> String {
     match allowed {
         0 => "openctrl uses them for you like any other app. Coding agents may use none.".into(),
         count => {
@@ -27,10 +28,21 @@ pub(super) fn chat_apps(allowed: usize) -> String {
 }
 
 impl SettingsWindow {
+    /// On the page about MCP.
+    pub(super) fn chats(&self, cx: &mut Context<Self>) -> Div {
+        let allowed = self.preferences.read(cx).settings().messengers.len();
+        row(
+            View::Messengers.title(),
+            chat_apps(allowed),
+            &self.theme,
+            self.leads_to("Allow one", "Allow one", View::Messengers, cx),
+        )
+    }
+
     pub(super) fn messengers(&self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
         let settings = self.preferences.read(cx).settings();
-        let (on, asks) = (settings.messengers.clone(), settings.asks);
+        let (on, mode) = (settings.messengers.clone(), settings.mode());
         let entry = |name: String, id: String| {
             let (label, on) = (name.clone(), on.contains(&id));
             let click = cx.listener(move |this, _, _, cx| {
@@ -67,7 +79,7 @@ impl SettingsWindow {
             .flex()
             .flex_col()
             .gap(px(4.0))
-            .child(small(what_allowing_means(asks), theme))
+            .child(small(what_allowing_means(mode), theme))
             .child(heading("Apps"))
             .children(found)
             .child(rows(apps, theme))
@@ -82,11 +94,30 @@ mod tests {
     use super::*;
     use gpui::TestAppContext;
 
+    fn opens(desk: &Desk, cx: &mut TestAppContext) {
+        desk.click("MCP", cx);
+        desk.click("MCP server for coding agents", cx);
+        desk.click("Allow one", cx);
+    }
+
+    /// It stands where the agents are let in, and means nothing before that.
+    #[gpui::test]
+    fn the_list_belongs_to_the_page_about_agents(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.click("MCP", cx);
+        assert!(!desk.shows("Allow one", cx));
+        opens(&desk, cx);
+        desk.click("back", cx);
+        let view = desk.window.read_with(cx, |window, _| window.view);
+        assert_eq!(view.unwrap(), View::Page(Page::Mcp));
+        desk.click("Safety", cx);
+        assert!(!desk.shows("Allow one", cx));
+    }
+
     #[gpui::test]
     fn a_messenger_is_allowed_one_by_one(cx: &mut TestAppContext) {
         let desk = Desk::new(cx);
-        desk.click("Safety", cx);
-        desk.click("Allow one", cx);
+        opens(&desk, cx);
         assert!(!desk.shows("Calendar", cx));
         desk.click("Letters", cx);
         assert_eq!(desk.settings(cx).messengers, ["com.example.letters"]);
@@ -102,8 +133,8 @@ mod tests {
             assert!(text.contains("for you like any other app"), "{text}");
             assert!(text.ends_with(allowed), "{text}");
         }
-        for asks in [true, false] {
-            assert!(what_allowing_means(asks).contains("What you ask for works in all of them"));
+        for mode in Mode::ALL {
+            assert!(what_allowing_means(mode).contains("What you ask for works in all of them"));
         }
     }
 
@@ -111,8 +142,7 @@ mod tests {
     #[gpui::test]
     fn a_website_for_messages_can_be_allowed_as_well(cx: &mut TestAppContext) {
         let desk = Desk::new(cx);
-        desk.click("Safety", cx);
-        desk.click("Allow one", cx);
+        opens(&desk, cx);
         let first = openctrl_core::safety::messenger_sites()[0];
         desk.click(first, cx);
         assert_eq!(desk.settings(cx).messengers, [first]);

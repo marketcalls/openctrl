@@ -326,7 +326,7 @@ impl SetupWindow {
         }
         match preferences.settings().daily_limit {
             Some(cents) => format!(
-                "openctrl asks before a day costs more than {}.",
+                "openctrl tells you before a day costs more than {}.",
                 dollars(cents)
             ),
             None => "There is no limit for a day. You can set one in the settings.".into(),
@@ -644,7 +644,7 @@ pub mod tests {
             let about = desk.window.read_with(cx, |setup, cx| setup.about_limit(cx));
             about.unwrap()
         };
-        let promise = "openctrl asks before a day costs more than $5.00.";
+        let promise = "openctrl tells you before a day costs more than $5.00.";
         desk.click("API key", cx);
         desk.click("Continue", cx);
         assert_eq!(about(cx), promise);

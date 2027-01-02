@@ -748,6 +748,7 @@ fn settings_pages() {
         ("speech-service-key", View::Page(Page::Speech)),
         ("saved", View::Page(Page::Saved)),
         ("safety", View::Page(Page::Safety)),
+        ("safety-safe", View::Page(Page::Safety)),
         ("privacy", View::Page(Page::Privacy)),
         ("updates", View::Page(Page::Updates)),
         ("permissions", View::Permissions),
@@ -759,10 +760,14 @@ fn settings_pages() {
     ];
     for (look, appearance) in [("light", Appearance::Light), ("dark", Appearance::Dark)] {
         for (name, page) in pages {
+            let second = match name.starts_with("safety") {
+                true => "com.example.album",
+                false => "example.org",
+            };
             let mut home = FakeHome {
                 first: Settings {
                     appearance,
-                    hidden: vec!["com.example.diary".into(), "example.org".into()],
+                    hidden: vec!["com.example.diary".into(), second.into()],
                     ai: name.starts_with("ai").then(|| AiChoice {
                         provider: if name == "ai-search" {
                             "Router"
@@ -773,6 +778,7 @@ fn settings_pages() {
                         address: None,
                         model: "large".into(),
                     }),
+                    asks: name == "safety-safe",
                     agents: name == "mcp",
                     speech: openctrl_core::settings::Speech {
                         sites: vec!["example.com".into()],

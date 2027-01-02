@@ -86,7 +86,7 @@ impl Home for FakeHome {
     }
 
     fn newest(&self) -> Option<Settings> {
-        self.changed.borrow_mut().take()
+        self.changed.borrow().clone()
     }
 
     fn keep(&self, settings: &Settings) -> Result<(), String> {
@@ -94,6 +94,7 @@ impl Home for FakeHome {
             return Err("The disk is full.".into());
         }
         self.kept.borrow_mut().push(settings.clone());
+        self.changed.take(); // what is kept last is the newest
         Ok(())
     }
 

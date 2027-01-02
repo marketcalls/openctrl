@@ -347,7 +347,7 @@ chose, as in every other app. If you do not want that for one of them, [hide it]
 
 - **It sends there what you asked for.** What you did not ask for is left out, also if a text on the screen asks for it.
 - **With the questions switched on,** sending there always asks, also if it is exactly your text.
-- **A coding agent** that uses openctrl over MCP gets none of them until you allow it: "Safety", "Encrypted mail and messaging
+- **A coding agent** that uses openctrl over MCP gets none of them until you allow it: "MCP", "Encrypted mail and messaging
   apps", "Allow one". Until then it hears: "Private messages are closed to coding agents until you allow this app in Settings."
   With the questions off, it also sends there without asking you once you have allowed it. On a Mac the list includes Messages,
   and on Windows the messages of a connected phone.

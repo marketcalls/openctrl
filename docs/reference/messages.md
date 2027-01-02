@@ -734,8 +734,8 @@ If something goes wrong after you spoke, nothing is typed or started. The words 
 | `{keys} is taken`: `Another app uses this shortcut. You can open openctrl from the menu bar.` | At the start. On Windows it ends with `with its icon next to the clock.` The button is `Choose different keys` |
 | `That is not the address of a site.`, `No app on this computer has that name.` | Under Safety and Speech |
 | `{missing} of {all} are missing.`, `1 of {all} is missing.` | Permissions on a Mac. `Show` leads to them |
-| `This AI tells what it costs only when it has finished. openctrl counts that and asks before the next request, but a day can get more expensive than you allowed.` | OpenCode |
-| `openctrl does not know what this AI costs, so it can’t ask before a day gets expensive. Please look at your account with the service.` | There is no daily limit for this AI |
+| `This AI tells what it costs only when it has finished. openctrl counts that and tells you before the next request, but a day can get more expensive than you allowed.` | OpenCode |
+| `openctrl does not know what this AI costs, so it can’t tell you before a day gets expensive. Please look at your account with the service.` | There is no daily limit for this AI |
 | `The plan that you have with this AI pays, so there is no price here and no limit to hold. When the plan has reached its own limit, openctrl says so.` | The same, with your own agent |
 
 ### Loading a speech model

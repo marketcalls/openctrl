@@ -29,7 +29,7 @@ An API key is a long password that an AI service gives you for programs. Which A
 
 | | "Connect your own agent" | "Connect with your API key" |
 |---|---|---|
-| Below the title | "It only thinks. What it wants to do goes through the same safety rules as everything else." | "openctrl asks before a day costs more than $5.00." |
+| Below the title | "It only thinks. What it wants to do goes through the same safety rules as everything else." | "openctrl tells you before a day costs more than $5.00." |
 | "Service" | The agent that was found on your computer is chosen already | Choose the company, such as OpenRouter, or "Another service" |
 | Then | "Sign-in" says whether you are signed in there. If not, sign in in that program. openctrl looks again every 4 seconds | Paste the key into the field "API key", and click "Connect". It is kept only if the service accepts it |
 | "Model" | One is chosen already, and you can change it | The same |

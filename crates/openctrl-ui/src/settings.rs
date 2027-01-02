@@ -111,7 +111,8 @@ impl View {
         match self {
             View::Page(page) => page,
             View::Permissions => Page::General,
-            View::HiddenApps | View::HiddenSites | View::Messengers => Page::Safety,
+            View::HiddenApps | View::HiddenSites => Page::Safety,
+            View::Messengers => Page::Mcp,
             View::UsualSites => Page::Speech,
         }
     }
@@ -341,6 +342,7 @@ impl SettingsWindow {
             loop {
                 cx.background_executor().timer(LOOK_AGAIN).await;
                 let looked = this.update(cx, |this, cx| {
+                    this.follow_the_mode(cx);
                     let home = this.preferences.read(cx).home().clone();
                     if this.view == View::Permissions && home.permissions() != this.permissions {
                         this.permissions = home.permissions();
@@ -357,6 +359,19 @@ impl SettingsWindow {
                 let _ = this.update(cx, |this, cx| this.know_speech(now, cx));
             }
         })
+    }
+
+    /// The person can change it by voice, also during a task that goes on for long after that.
+    fn follow_the_mode(&mut self, cx: &mut Context<Self>) {
+        let (View::Page(Page::Safety | Page::Mcp) | View::Messengers) = self.view else {
+            return;
+        };
+        let preferences = self.preferences.read(cx);
+        let now = preferences.settings().mode();
+        let newest = preferences.home().newest();
+        if newest.is_some_and(|newest| newest.mode() != now) {
+            self.preferences.update(cx, Preferences::catch_up);
+        }
     }
 
     /// Return was pressed in the field.
@@ -837,6 +852,19 @@ pub mod tests {
             cx.run_until_parked();
         }
 
+        /// Letting go of the key is what presses the control.
+        pub fn press_space(&self, cx: &mut TestAppContext) {
+            let keystroke = gpui::Keystroke::parse("space").unwrap();
+            let view = self.view(cx);
+            view.simulate_event(KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            view.simulate_event(gpui::KeyUpEvent { keystroke });
+            view.run_until_parked();
+        }
+
         fn did(&self) -> Vec<&'static str> {
             self.updater.did.lock().unwrap().clone()
         }
@@ -1111,24 +1139,11 @@ pub mod tests {
         let desk = Desk::new(cx);
         // All pages, and then the first control.
         desk.keys(&"tab ".repeat(Page::ALL.len() + 1), cx);
-        let window = AnyWindowHandle::from(desk.window);
-        let press = |cx: &mut TestAppContext| {
-            // Letting go of the key is what presses the control.
-            let keystroke = gpui::Keystroke::parse("space").unwrap();
-            let view = VisualTestContext::from_window(window, cx).into_mut();
-            view.simulate_event(KeyDownEvent {
-                keystroke: keystroke.clone(),
-                is_held: false,
-                prefer_character_input: false,
-            });
-            view.simulate_event(gpui::KeyUpEvent { keystroke });
-            view.run_until_parked();
-        };
-        press(cx);
+        desk.press_space(cx);
         assert!(desk.home.login.get());
         // Back to the second page.
         desk.keys(&"shift-tab ".repeat(Page::ALL.len() - 1), cx);
-        press(cx);
+        desk.press_space(cx);
         let view = desk.window.read_with(cx, |window, _| window.view).unwrap();
         assert_eq!(view, View::Page(Page::ALL[1]));
     }
@@ -1224,7 +1239,7 @@ pub mod tests {
                 .read_with(cx, |window, cx| window.about_limit(cx));
             about.unwrap()
         };
-        let promise = "$0.42 used today. openctrl asks before going over.";
+        let promise = "$0.42 used today. openctrl tells you before going over.";
         assert_eq!(about(cx), promise);
         desk.home.costs.set(Costs::Unknown);
         assert_eq!(about(cx), promise, "nobody chose a service yet");
@@ -1240,7 +1255,7 @@ pub mod tests {
         desk.home.costs.set(Costs::InPlan);
         assert_eq!(Some(&*about(cx)), instead_of_a_limit(Costs::InPlan));
         desk.home.costs.set(Costs::Known);
-        assert_eq!(about(cx), "$0.42 used today. openctrl does not ask.");
+        assert_eq!(about(cx), "$0.42 used today. There is no limit.");
     }
 
     #[gpui::test]

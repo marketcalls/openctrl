@@ -34,8 +34,8 @@ The switch is off until you turn it on. It is in the settings of openctrl, page 
 
 > **MCP server for coding agents**
 >
-> Your agent, or any other program of yours, can then work the apps on this computer. It can also start programs, send, pay and
-> delete there without a question to you. To stop it, say “stop”, or press Esc twice while it works. What you chose under “Your
+> Your agent, or any other program of yours, can then work your apps and start programs. In YOLO mode it also sends, pays and
+> deletes there without a question to you. To stop it, say “stop”, or press Esc twice while it works. What you chose under “Your
 > AI” works without it.
 
 **This switch is your yes.** From then on every agent may work, without a question before its first step. That is not only the one
@@ -340,7 +340,7 @@ Also not with your yes, and whether the questions are on or off:
 - **The app in which the agent itself runs,** and the windows of openctrl, so that it cannot allow itself anything
 - **Password managers, apps for sign-in codes, wallets, banks, brokers and payment services**
 - **Questions of the system** about permissions and passwords, and the settings for security, privacy, passwords and accounts
-- **Encrypted mail and messaging apps,** until you allow the app in the settings, page "Safety". To you they are open, only
+- **Encrypted mail and messaging apps,** until you allow the app in the settings, page "MCP". To you they are open, only
   a coding agent needs this yes
 - **Apps and sites that you hid** from openctrl
 - **Another computer** that is shown in a window
