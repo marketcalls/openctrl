@@ -178,6 +178,8 @@ pub struct Choice {
     /// Several windows fit what was said, so their numbers have to be seen.
     asks: bool,
     pull: Option<Pull>,
+    /// The last press found only sound, so nobody has seen a picture before it.
+    pressed_without_picture: bool,
     video: Video,
 }
 
@@ -200,6 +202,7 @@ impl Choice {
             last_change: None,
             asks: false,
             pull: None,
+            pressed_without_picture: false,
             video: Video::default(),
         }
     }
@@ -316,7 +319,7 @@ impl Choice {
             Order::Display(number) => Chosen::Display(ground.display(*number)?),
             Order::Part(part, of) => {
                 let whole = match of {
-                    Of::Here => ground.place_of(ground.here(self.area())),
+                    Of::Here => ground.place_of(ground.here(self.place(self.with_picture()))),
                     Of::Display(number) => ground.place_of(ground.display(Some(*number))?),
                     Of::Window(number) => ground.window(*number)?,
                     Of::It => match self.area() {
@@ -356,7 +359,7 @@ impl Choice {
             (Kind::Window, _) => self.window(1)?,
             (Kind::LongPage, _) => Chosen::Page(self.ground.in_front().ok_or(NO_WINDOW)?),
             (Kind::Screen, now) if self.is_video() => {
-                let area = self.area().filter(|_| now != Chosen::Screen);
+                let area = self.place(now).filter(|_| now != Chosen::Screen);
                 Chosen::Display(self.ground.here(area))
             }
             (Kind::Screen, _) => Chosen::Screen,
@@ -487,7 +490,11 @@ impl Choice {
 
     /// Everything that is in the picture lies in this. Nothing if nothing is chosen.
     pub fn area(&self) -> Option<Place> {
-        match self.chosen {
+        self.place(self.chosen)
+    }
+
+    fn place(&self, chosen: Chosen) -> Option<Place> {
+        match chosen {
             Chosen::Nothing | Chosen::OnlySound => None,
             Chosen::Area(at) | Chosen::Window(at, _) | Chosen::Page(at) => Some(at),
             Chosen::Screen => Some(self.ground.all()),

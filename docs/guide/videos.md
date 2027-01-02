@@ -42,7 +42,7 @@ camera, and nothing of it on Windows. Begin with a short video and look at it be
 - **Only sound, without a picture:** press Only sound there, or say "only sound". What was on for the video stays on. If neither sound
   was on, both go on. Say "only my voice" or "only the sound of the computer" for one of them. The screen is not dark then, because
   nothing on it is recorded, and there is no camera and no pointer. "Window one", "the whole screen" or a click on a window brings the
-  picture back.
+  picture back. A double click begins nothing there: look first at what it has chosen.
 - **"Record only sound" begins at once,** so you do not see the switches. It records both sounds. If you have turned one of them off
   in the bar before, that one stays off. "Undo" does not turn your voice on again either.
 - **If you change your mind in the middle of the sentence,** say "cancel" or "stop". "Record only my voice, cancel" closes the bar and

@@ -30,6 +30,18 @@ fn drawn(cx: &mut VisualTestContext) -> Vec<&'static str> {
     all.collect()
 }
 
+/// The button of the mouse is still down after it.
+fn double_click(cx: &mut VisualTestContext, position: Point<Pixels>) {
+    cx.simulate_click(position, Modifiers::none());
+    cx.simulate_event(MouseDownEvent {
+        button: MouseButton::Left,
+        position,
+        click_count: 2,
+        ..MouseDownEvent::default()
+    });
+    cx.run_until_parked();
+}
+
 #[gpui::test]
 fn the_mouse_alone_records_only_sound(cx: &mut TestAppContext) {
     let desk = chooses(cx);
@@ -169,6 +181,20 @@ fn the_microphone_stays_off_if_the_person_turns_it_off(cx: &mut TestAppContext) 
     assert_eq!(is_on(&desk, cx), [Source::Computer]);
     desk.hears("start", cx);
     assert!(!recorded(&desk)[0].with.my_voice);
+}
+
+/// Somebody opens a file below the window that nobody sees.
+#[gpui::test]
+fn a_double_click_starts_no_video_of_what_lies_there(cx: &mut TestAppContext) {
+    let desk = chooses_video(cx);
+    let window = &mut over(0, cx);
+    click(window, "Only sound");
+    double_click(window, at(1200.0, 700.0));
+    assert!(recorded(&desk).is_empty() && is_open(&desk, window));
+    window.simulate_mouse_up(at(1200.0, 700.0), MouseButton::Left, Modifiers::none());
+    assert_eq!(chosen(&desk, window, |it| it.kind()), Kind::Window);
+    double_click(window, at(1200.0, 700.0));
+    assert_eq!(recorded(&desk)[0].what, film::What::Window(12));
 }
 
 #[gpui::test]

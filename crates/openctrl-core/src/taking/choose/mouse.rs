@@ -50,14 +50,16 @@ enum Pulls {
 }
 
 impl Choice {
-    /// `clicks` is 2 for the second press of a double click.
+    /// `clicks` is 2 for the second press of a double click. That begins at once, but not if the first one has only just brought a
+    /// picture back: with only sound the screen is not dark, so they may have meant a file that lies there.
     pub fn press(&mut self, at: (f32, f32), clicks: usize) -> Done {
         self.asks = false;
         let has_it = self.area().is_some_and(|area| area.has(at.0, at.1));
-        if clicks == 2 && has_it {
+        if clicks == 2 && has_it && !self.pressed_without_picture {
             self.pull = None;
             return Done::Takes;
         }
+        self.pressed_without_picture = self.is_only_sound();
         let what = match (self.under(at), self.with_grips()) {
             (Under::Grip(grip), Some(area)) => Pulls::Grips(grip, area),
             (Under::Area, Some(area)) => Pulls::Moves(area),

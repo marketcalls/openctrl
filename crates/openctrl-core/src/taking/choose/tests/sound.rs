@@ -456,6 +456,23 @@ fn the_mouse_goes_back_to_a_picture() {
     assert_eq!(area(&choice), at(20.0, 700.0, 60.0, 180.0));
 }
 
+/// The screen is not dark with only sound, so nobody sees yet that the first click of the two has chosen a window.
+#[test]
+fn a_double_click_only_brings_the_picture_back() {
+    let on_notes = (900.0, 600.0);
+    let mut choice = for_video();
+    said(&mut choice, "only sound");
+    choice.press(on_notes, 1);
+    choice.release(on_notes);
+    assert_eq!(choice.press(on_notes, 2), Done::Yes);
+    choice.release(on_notes);
+    assert_eq!(recorded(&choice), film::What::Window(72));
+    // Now they see it, and it begins as always.
+    choice.press(on_notes, 1);
+    choice.release(on_notes);
+    assert_eq!(choice.press(on_notes, 2), Done::Takes);
+}
+
 /// The hand still holds the button when the voice says that there is no picture.
 #[test]
 fn it_counts_in_the_middle_of_drawing() {
@@ -626,4 +643,20 @@ fn it_needs_no_display() {
     let mut choice = Choice::of_video(Vec::new(), 0, &[], &record);
     said(&mut choice, "only sound");
     assert_eq!(recorded(&choice), film::What::OnlySound);
+}
+
+/// The display with the bar is not always the one that they have worked on.
+#[test]
+fn a_picture_comes_back_on_the_display_where_it_was() {
+    let record = film::Record::of(film::What::AreaByHand);
+    for before in ["screen two", "the left half of screen two"] {
+        let mut choice = Choice::of_video(two(), 0, &[], &record);
+        said(&mut choice, before);
+        said(&mut choice, "only sound");
+        let mut whole = choice.clone();
+        said(&mut whole, "the whole screen");
+        assert_eq!(recorded(&whole), film::What::Display(2), "{before}");
+        said(&mut choice, "the right half");
+        assert!(area(&choice).x < 0.0, "{before}: {:?}", area(&choice));
+    }
 }

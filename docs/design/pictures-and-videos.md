@@ -105,7 +105,8 @@ color, how soft it is and how far it falls.
 
 Only sound has no picture, so nothing on the screen is chosen, and the screen is not dark. My voice and the sound of the computer are
 the only two switches then. They stay as they were, and if neither is on, both go on. It never records nothing: with both off,
-"Start" says what to do. The camera and the pointer are as before as soon as there is a picture again.
+"Start" says what to do. The camera and the pointer are as before as soon as there is a picture again. A double click on what lies
+there only chooses it, because the person did not see yet what would be recorded.
 
 What the person turns off stays off, as long as they do not choose only sound again: neither "undo" nor the second half of the same
 sentence turns the microphone on. "Record only sound" begins before anybody sees the switches, so it means both, as without the bar,
