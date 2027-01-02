@@ -66,12 +66,6 @@ impl Card {
         })
     }
 
-    /// Only for trying.
-    pub fn removed(&self) -> Option<windows::core::Error> {
-        // SAFETY: only reads.
-        unsafe { self.device.GetDeviceRemovedReason() }.err()
-    }
-
     /// Something in memory that the card can write and openctrl can read.
     pub fn memory(&self, width: u32, height: u32) -> Result<Memory> {
         let about = D3D11_TEXTURE2D_DESC {
