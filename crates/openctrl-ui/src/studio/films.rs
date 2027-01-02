@@ -69,7 +69,7 @@ pub trait Films: Send + Sync {
     /// Makes a file where the system puts its own screenshots. It goes on by itself.
     fn save(&self, id: &Id, how: &SaveFilm) -> Result<Arc<dyn Saving>, String>;
 
-    /// Makes an MP4 and puts that onto the clipboard, for good.
+    /// Makes an MP4 and puts that onto the clipboard, for good. At once if [`for_an_app`](Films::for_an_app) has made it already.
     fn copy(&self, id: &Id) -> Result<Arc<dyn Saving>, String>;
 
     /// The same file for the engine, which puts it into another app: nothing of it gets onto the clipboard, and [`Saving::file`] says

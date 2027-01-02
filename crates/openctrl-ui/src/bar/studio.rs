@@ -50,6 +50,11 @@ impl Bar {
         cx.notify();
     }
 
+    #[cfg(test)]
+    pub fn was_told(&self) -> Option<String> {
+        self.told.clone()
+    }
+
     /// For how long nothing may take the place of what a task shows.
     pub fn shows_of_task(&self) -> Option<Shows> {
         if self.for_studio.is_some() {

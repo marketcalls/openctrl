@@ -20,6 +20,8 @@ use std::time::{Duration, SystemTime};
 
 const LOOK_AGAIN: Duration = Duration::from_millis(200);
 const STOP: &str = "Stop";
+const COPYING: &str = "Copying";
+const COPIES_LATER: &str = "I copy the video as soon as this is done";
 
 /// Those that go on.
 #[derive(Default)]
@@ -31,13 +33,15 @@ pub(super) struct Savings {
 
 /// What the person wanted with one word. It can be about several videos, and those are made one after the other.
 struct Going {
-    /// "Saving" and "Copying".
+    /// "Saving" or "Copying".
     verb: &'static str,
     count: usize,
     /// Which one it is now, from 1.
     number: Cell<usize>,
     now: RefCell<Option<Arc<dyn Saving>>>,
     is_stopped: Cell<bool>,
+    /// It gets onto the clipboard at the end, as soon as no task needs that.
+    is_copy: bool,
     /// What the person has to know besides, such as why the recording ended. It stands above everything that is told about the file.
     first: Option<String>,
 }
@@ -56,6 +60,7 @@ impl Going {
             number: Cell::new(1),
             now: RefCell::default(),
             is_stopped: Cell::default(),
+            is_copy: verb == COPYING,
             first,
         })
     }
@@ -135,8 +140,11 @@ impl Studio {
         first: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        let begins = Arc::new(|films: &dyn Films, id: &Id| films.copy(id));
-        let going = Going::new("Copying", 1, first);
+        if self.engine.is_working() {
+            self.says_beside_task(COPIES_LATER, cx);
+        }
+        let begins = Arc::new(|films: &dyn Films, id: &Id| films.for_an_app(id));
+        let going = Going::new(COPYING, 1, first);
         self.makes(one(id), going, "I could not copy the video", begins, cx);
     }
 
@@ -240,13 +248,30 @@ async fn makes_all(
     for (index, (id, name)) in videos.iter().enumerate() {
         going.number.set(index + 1);
         let begins = begins.clone();
-        match makes_one(this, id, begins, going, cx).await {
+        let mut made = makes_one(this, id, begins, going, cx).await;
+        if going.is_copy && matches!(made, Made::Done(Ok(_))) {
+            made = copies(this, id, going, cx).await;
+        }
+        match made {
             Made::Done(Ok(it)) => (done, told) = (done + 1, it),
             Made::Done(Err(why)) => failed = failed.or(Some((name.as_str(), why))),
             Made::Stopped => return None,
         }
     }
     Some(came_of(Kind::Video, videos.len(), done, told, failed))
+}
+
+/// The file is there. What a task has put onto the clipboard for an app stays there until it is done, or the app would get the video.
+async fn copies(this: &WeakEntity<Studio>, id: &Id, going: &Rc<Going>, cx: &mut AsyncApp) -> Made {
+    let works = |cx: &AsyncApp| this.read_with(cx, |this, _| this.engine.is_working());
+    while works(cx).unwrap_or_default() && !going.is_stopped.get() {
+        cx.background_executor().timer(LOOK_AGAIN).await;
+    }
+    if going.is_stopped.get() {
+        return Made::Stopped;
+    }
+    let begins = Arc::new(|films: &dyn Films, id: &Id| films.copy(id));
+    makes_one(this, id, begins, going, cx).await
 }
 
 async fn makes_one(

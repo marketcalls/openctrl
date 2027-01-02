@@ -153,11 +153,8 @@ impl Studio {
                 // a word.
                 let why = why.or((end != End::Stopped).then(|| end.in_words()));
                 let mut reason = why.map(|why| format!("{kept}. {why}"));
-                if then != Then::Keep
-                    && self.engine.is_working()
-                    && let Some(why) = reason.take()
-                {
-                    self.filming_says_why(&id, why, cx); // what they wanted can take minutes
+                if then != Then::Keep && self.engine.is_working() {
+                    self.filming_goes_on(&id, reason.take(), cx); // what they wanted can take minutes
                 }
                 match then {
                     Then::Keep => self.filming_offers(id, reason.unwrap_or(kept), cx),

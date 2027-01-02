@@ -31,6 +31,9 @@ pub struct FakeFilms {
     pub fails: Mutex<Option<String>>,
     /// What stands in each picture of every video, and of which moments somebody wanted to know it.
     pub things: Mutex<Vec<Thing>>,
+    /// The one that is made before it gets onto the clipboard.
+    file: Mutex<Option<Arc<FakeSaving>>>,
+    pub file_waits: AtomicBool,
     /// Everything can be read, but nothing more can be written down.
     pub is_full: AtomicBool,
     pub read: Mutex<Vec<Millis>>,
@@ -54,6 +57,11 @@ pub fn there() -> There {
 }
 
 impl FakeFilms {
+    pub fn file_is_there(&self) {
+        let file = self.file.lock().unwrap();
+        *file.as_ref().unwrap().0.lock().unwrap() = Some(Made::Done(Ok(String::new())));
+    }
+
     /// As if the engine had begun one for the person.
     pub fn records(&self, record: Record) -> Arc<FakeFilm> {
         let rules = Rules::default();
@@ -167,9 +175,17 @@ impl Films for FakeFilms {
         self.makes("copy")
     }
 
-    /// Only the engine wants that, and here it is another one.
+    /// It is there at once, unless a test wants to see what happens meanwhile.
     fn for_an_app(&self, _: &Id) -> Result<Arc<dyn Saving>, String> {
-        unreachable!()
+        if let Some(why) = &*self.fails.lock().unwrap() {
+            return Err(why.clone());
+        }
+        let saving = Arc::new(FakeSaving::default());
+        *self.file.lock().unwrap() = Some(saving.clone());
+        if !self.file_waits.load(Ordering::Relaxed) {
+            self.file_is_there();
+        }
+        Ok(saving)
     }
 
     fn how_large(&self, _: &Id, _: &SaveFilm) -> Result<String, String> {

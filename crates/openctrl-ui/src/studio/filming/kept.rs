@@ -48,11 +48,11 @@ impl Studio {
         self.last_one_ended(line);
     }
 
-    /// Why it is over, if something goes on with the video at once.
-    pub(super) fn filming_says_why(&mut self, id: &Id, why: String, cx: &mut Context<Self>) {
+    /// The same if something goes on with the video at once: they get a line only if they have to know why it is over.
+    pub(super) fn filming_goes_on(&mut self, id: &Id, why: Option<String>, cx: &mut Context<Self>) {
         self.filming.last.kept = Some(id.clone());
-        let line = self.says_surely(why, cx);
-        self.last_one_ended(line);
+        self.filming.last.line = why.and_then(|why| self.says_surely(why, cx));
+        self.filming.last.beside_task = Some(SystemTime::now());
     }
 
     fn last_one_ended(&mut self, line: Option<Turn>) {

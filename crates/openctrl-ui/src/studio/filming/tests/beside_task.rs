@@ -1,6 +1,7 @@
 //! A recording that ends while a task works, or right after it.
 
 use super::*;
+use std::sync::atomic::Ordering;
 
 fn after(seconds: u64, cx: &mut TestAppContext) {
     for _ in 0..seconds * 2 {
@@ -103,10 +104,8 @@ fn nothing_that_waited_covers_the_next_one(cx: &mut TestAppContext) {
 fn what_was_just_recorded_can_be_used_while_the_task_goes_on(cx: &mut TestAppContext) {
     for (words, does) in [
         ("save it", "save"),
-        ("copy it", "copy"),
         ("open it", "open 20270101-104200"),
         ("इसे खोलो", "open 20270101-104200"),
-        ("இதை காப்பி பண்ணு", "copy"),
     ] {
         let desk = Desk::new(cx);
         let film = records(&desk, usual(), cx);
@@ -201,4 +200,67 @@ fn whoever_knows_that_it_is_over_is_not_asked_again(cx: &mut TestAppContext) {
     film.set_unnoticed(None);
     after(5, cx);
     assert!(film.unnoticed().is_none());
+}
+
+fn did(desk: &Desk) -> Vec<String> {
+    desk.films.did.lock().unwrap().clone()
+}
+
+/// The task pastes what lies there, and that must not be the video.
+#[gpui::test]
+fn the_clipboard_belongs_to_the_task_until_it_is_done(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(
+        &desk,
+        Record {
+            then: Then::Copy,
+            ..usual()
+        },
+        cx,
+    );
+    desk.works(cx);
+    is_over(&film, kept(), cx);
+    after(5, cx);
+    assert_eq!(did(&desk), ["begin"]);
+    for words in ["copy it", "இதை காப்பி பண்ணு"] {
+        desk.hears(words, cx);
+        assert!(desk.engine.added.take().is_empty(), "{words}");
+        let told = desk.bar(cx).read_with(cx, |bar, _| bar.was_told()).unwrap();
+        assert!(told.unwrap().contains("as soon as"), "{words}");
+    }
+    after(5, cx);
+    assert_eq!(did(&desk), ["begin"]);
+    desk.engine.works.set(false);
+    after(1, cx);
+    assert_eq!(did(&desk)[1..], ["copy", "copy", "copy"]);
+}
+
+/// The file can take minutes, and they go on meanwhile.
+#[gpui::test]
+fn a_task_that_begins_while_the_file_is_made_keeps_the_clipboard(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    is_over(&film, kept(), cx);
+    desk.films.file_waits.store(true, Ordering::Relaxed);
+    desk.hears("copy it", cx);
+    desk.works(cx);
+    desk.films.file_is_there();
+    after(5, cx);
+    assert_eq!(did(&desk), ["begin"]);
+    desk.engine.works.set(false);
+    after(1, cx);
+    assert_eq!(did(&desk), ["begin", "copy"]);
+}
+
+#[gpui::test]
+fn stop_counts_also_while_the_copy_waits_for_the_clipboard(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    desk.works(cx);
+    is_over(&film, kept(), cx);
+    desk.hears("copy it", cx);
+    desk.studio.update(cx, |studio, _| studio.savings_stop());
+    desk.engine.works.set(false);
+    after(3, cx);
+    assert_eq!(did(&desk), ["begin"]);
 }
