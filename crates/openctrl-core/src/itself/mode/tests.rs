@@ -1,6 +1,6 @@
 use super::*;
 use crate::early::is_worth_a_try;
-use AboutMode::{Set, Which};
+use AboutMode::{Set, Unclear, Which};
 use Mode::{Safe, Yolo};
 
 fn meant(words: &str) -> Option<AboutMode> {
@@ -62,7 +62,7 @@ fn it_is_told_to_ask_or_to_stop_asking() {
         "stop asking me|Stop asking me.|please stop asking me|stop asking me questions|stop asking me all these questions|\
          stop asking me every time|stop asking|stop asking for permission|stop asking me for confirmation|don't ask me again|\
          Don’t ask me anymore|don't ask me any more|do not ask me anything|don't ask me every time|don't ask for my permission|\
-         never ask me again|no more confirmations|no confirmations|no more questions|you don't have to ask me|\
+         never ask me again|never ask me|from now on don't ask me|no more confirmations|no confirmations|you don't have to ask me|\
          you don't need to ask me every time|you can stop asking me|do everything without asking me|work without asking|\
          don't ask me before you send anything",
         Some(Set(Yolo)),
@@ -79,6 +79,21 @@ fn it_is_told_to_ask_or_to_stop_asking() {
          confirm with me before you send anything|from now on ask me before you send anything",
         Some(Set(Safe)),
     );
+}
+
+/// "Who knows? Don't ask me", and "no more questions" at the end of a lesson. The questions are not gone because of that.
+#[test]
+fn what_people_also_say_to_each_other_takes_no_questions_away() {
+    all_mean(
+        "don't ask me|Don't ask me.|please don't ask me|do not ask me|no more questions|No more questions, thank you.|\
+         okay, no more questions|मुझसे मत पूछो|मुझसे मत पूछना|मुझसे पूछना नहीं|mujhse mat pucho|என்கிட்ட கேக்காத|என்னிடம் கேட்காதீங்க|\
+         enkitta kekkatha|నన్ను అడగకు|nannu adagaku|ನನ್ನನ್ನು ಕೇಳಬೇಡ|nanna kelabeda|എന്നോട് ചോദിക്കരുത്|എന്നോട് ചോദിക്കണ്ട|\
+         আমাকে জিজ্ঞাসা করো না|मला विचारू नको|મને પૂછશો નહીં|ਮੈਨੂੰ ਨਾ ਪੁੱਛੋ|مجھ سے مت پوچھو",
+        Some(Unclear),
+    );
+    for words in ["Don't ask me.", "No more questions.", "मुझसे मत पूछो"] {
+        assert!(!can_only_be_about_mode(&words.into()), "{words}");
+    }
 }
 
 #[test]
@@ -150,8 +165,8 @@ fn in_hindi_too() {
     all_mean(
         "योलो मोड|YOLO mode चालू करो|योलो मोड ऑन करो|yolo mode on karo|YOLO mode पर जाओ|yolo mode pe switch karo|YOLO mode लगाओ|\
          yolo mode use karo|safe mode बंद करो|safe mode band karo|सेफ़ मोड बंद कर दो|safe mode off karo|safe mode hatao|\
-         मुझसे मत पूछो|मुझसे बार बार मत पूछो|मुझसे कुछ मत पूछो|मुझसे पूछना बंद करो|पूछना बंद करो|mujhse mat pucho|\
-         mujhse poochna band karo|ab mujhse mat puchna|baar baar mat pucho|अब से मुझसे मत पूछना|मुझसे पूछना नहीं",
+         मुझसे बार बार मत पूछो|मुझसे कुछ मत पूछो|मुझसे पूछना बंद करो|पूछना बंद करो|mujhse baar baar mat pucho|\
+         mujhse poochna band karo|ab mujhse mat puchna|baar baar mat pucho|अब से मुझसे मत पूछना|आगे से मुझसे पूछना नहीं",
         Some(Set(Yolo)),
     );
     all_mean(
@@ -180,9 +195,8 @@ fn in_hindi_too() {
 fn in_tamil_too() {
     all_mean(
         "யோலோ மோட்|YOLO mode ஆன் பண்ணு|யோலோ மோட் ஆன் பண்ணு|yolo mode on pannu|YOLO modeக்கு மாத்து|yolo mode ku maathu|\
-         YOLO mode போடு|safe mode ஆஃப் பண்ணு|safe mode off pannu|சேஃப் மோட் வேண்டாம்|safe mode vendam|என்கிட்ட கேக்காத|\
-         என்கிட்ட கேட்காதே|என்னிடம் கேட்காதீங்க|என்கிட்ட எதுவும் கேக்காத|இனிமே என்கிட்ட கேக்காத|enkitta kekkatha|\
-         enkitta kekkadha|inimel enkitta kekkathinga|என்கிட்ட கேக்கறத நிறுத்து",
+         YOLO mode போடு|safe mode ஆஃப் பண்ணு|safe mode off pannu|சேஃப் மோட் வேண்டாம்|safe mode vendam|\
+         என்கிட்ட எதுவும் கேக்காத|இனிமே என்கிட்ட கேக்காத|இனிமேல் என்னிடம் கேட்காதீங்க|inimel enkitta kekkathinga|என்கிட்ட கேக்கறத நிறுத்து",
         Some(Set(Yolo)),
     );
     all_mean(
@@ -209,14 +223,14 @@ fn in_tamil_too() {
 #[test]
 fn in_the_other_languages_too() {
     all_mean(
-        "YOLO mode ఆన్ చెయ్యి|యోలో మోడ్ ఆన్ చేయండి|yolo mode on cheyyi|safe mode ఆఫ్ చెయ్యి|నన్ను అడగకు|నన్ను అడగకండి|nannu adagaku|\
-         YOLO mode ಆನ್ ಮಾಡು|ಯೋಲೋ ಮೋಡ್ ಆನ್ ಮಾಡಿ|yolo mode on maadu|safe mode ಆಫ್ ಮಾಡಿ|ನನ್ನನ್ನು ಕೇಳಬೇಡ|ನನ್ನ ಕೇಳಬೇಡಿ|nanna kelabeda|\
-         YOLO mode ഓൺ ചെയ്യൂ|യോലോ മോഡ് ഓൺ ചെയ്യുക|yolo mode on cheyyu|safe mode ഓഫ് ചെയ്യൂ|എന്നോട് ചോദിക്കരുത്|എന്നോട് ചോദിക്കണ്ട|\
-         YOLO mode চালু করো|ইয়োলো মোড অন করুন|yolo mode chalu koro|safe mode বন্ধ করো|আমাকে জিজ্ঞাসা করো না|আমাকে আর জিজ্ঞেস করো না|\
-         YOLO mode चालू करा|योलो मोड सुरू करा|safe mode बंद करा|मला विचारू नको|मला विचारू नका|\
-         YOLO mode ચાલુ કરો|યોલો મોડ ઓન કરો|safe mode બંધ કરો|મને પૂછશો નહીં|મને ના પૂછો|\
-         YOLO mode ਚਾਲੂ ਕਰੋ|ਯੋਲੋ ਮੋਡ ਆਨ ਕਰੋ|safe mode ਬੰਦ ਕਰੋ|ਮੈਨੂੰ ਨਾ ਪੁੱਛੋ|\
-         YOLO mode آن کرو|یولو موڈ آن کرو|safe mode بند کرو|مجھ سے مت پوچھو|YOLO mode ଚାଲୁ କର|safe mode ବନ୍ଦ କର",
+        "YOLO mode ఆన్ చెయ్యి|యోలో మోడ్ ఆన్ చేయండి|yolo mode on cheyyi|safe mode ఆఫ్ చెయ్యి|నన్ను మళ్ళీ అడగకు|ఇకపై నన్ను అడగకండి|nannu malli adagaku|\
+         YOLO mode ಆನ್ ಮಾಡು|ಯೋಲೋ ಮೋಡ್ ಆನ್ ಮಾಡಿ|yolo mode on maadu|safe mode ಆಫ್ ಮಾಡಿ|ನನ್ನನ್ನು ಮತ್ತೆ ಕೇಳಬೇಡ|ಇನ್ಮುಂದೆ ನನ್ನ ಕೇಳಬೇಡಿ|\
+         YOLO mode ഓൺ ചെയ്യൂ|യോലോ മോഡ് ഓൺ ചെയ്യുക|yolo mode on cheyyu|safe mode ഓഫ് ചെയ്യൂ|എന്നോട് വീണ്ടും ചോദിക്കരുത്|ഇനി എന്നോട് ചോദിക്കണ്ട|\
+         YOLO mode চালু করো|ইয়োলো মোড অন করুন|yolo mode chalu koro|safe mode বন্ধ করো|এখন থেকে আমাকে জিজ্ঞাসা করো না|আমাকে আর জিজ্ঞেস করো না|\
+         YOLO mode चालू करा|योलो मोड सुरू करा|safe mode बंद करा|मला पुन्हा विचारू नको|मला परत विचारू नका|\
+         YOLO mode ચાલુ કરો|યોલો મોડ ઓન કરો|safe mode બંધ કરો|મને ફરી પૂછશો નહીં|હવેથી મને ના પૂછો|\
+         YOLO mode ਚਾਲੂ ਕਰੋ|ਯੋਲੋ ਮੋਡ ਆਨ ਕਰੋ|safe mode ਬੰਦ ਕਰੋ|ਮੈਨੂੰ ਫਿਰ ਨਾ ਪੁੱਛੋ|\
+         YOLO mode آن کرو|یولو موڈ آن کرو|safe mode بند کرو|مجھ سے بار بار مت پوچھو|اب سے مجھ سے مت پوچھو|YOLO mode ଚାଲୁ କର|safe mode ବନ୍ଦ କର",
         Some(Set(Yolo)),
     );
     all_mean(
@@ -243,7 +257,7 @@ fn in_the_other_languages_too() {
     );
 }
 
-/// A service for speech gives the meaning in English as well, and the person's own words can say more than that.
+/// A service for speech gives the meaning in English as well. It can be wrong, and that may cost nobody the questions.
 #[test]
 fn a_translation_counts_if_the_words_themselves_are_not_known() {
     let set = |words: &str, english: &str| about_mode(&Wish::spoken(words, Some(english)));
@@ -251,13 +265,32 @@ fn a_translation_counts_if_the_words_themselves_are_not_known() {
         set("सुरक्षा वाला तरीका", "Switch to safe mode."),
         Some(Set(Safe))
     );
-    assert_eq!(
-        set("प्रश्न विचारणं थांबव", "Stop asking me questions."),
-        Some(Set(Yolo))
-    );
+    let asks_which = set("अभी क्या चल रहा है", "Which mode is on?");
+    assert_eq!(asks_which, Some(Which));
+    for (words, english) in [
+        ("प्रश्न विचारणं थांबव", "Stop asking me questions."),
+        ("बहुत हो गया", "Turn off safe mode."),
+        ("चलो मस्ती करते हैं", "YOLO mode."),
+    ] {
+        assert_eq!(set(words, english), Some(Unclear), "{english}");
+    }
+    // Here they have said the name themselves.
+    for (words, english) in [
+        ("YOLO mode वाला चालू कर देना भाई साहब", "Turn on YOLO mode."),
+        ("यह safe mode अब हटा ही दो तुम", "Turn off safe mode."),
+    ] {
+        assert_eq!(set(words, english), Some(Set(Yolo)), "{words}");
+    }
     assert_eq!(set("फोटो पर YOLO लिखो", "Write YOLO on the photo."), None);
-    let lost = Wish::spoken("Switch to safe mode.", None).translated_from(Some("hi-IN".into()));
-    assert_eq!(about_mode(&lost), Some(Set(Safe)));
+    // Their own words got lost. Nobody translates something into the name of a mode, or they could say it for ever.
+    for (english, expected) in [
+        ("Switch to safe mode.", Set(Safe)),
+        ("YOLO mode.", Set(Yolo)),
+        ("Stop asking me questions.", Unclear),
+    ] {
+        let lost = Wish::spoken(english, None).translated_from(Some("hi-IN".into()));
+        assert_eq!(about_mode(&lost), Some(expected), "{english}");
+    }
 }
 
 /// In the middle of a text, a name alone can be its next words. A whole order cannot.
@@ -266,7 +299,7 @@ fn a_name_alone_can_mean_something_else() {
     for words in [
         "YOLO mode",
         "Safe mode.",
-        "no more questions",
+        "no more confirmations",
         "योलो मोड",
         "சேஃப் மோட்",
     ] {
@@ -282,8 +315,8 @@ fn a_name_alone_can_mean_something_else() {
         "ask me before you send anything",
         "which mode is on?",
         "safe mode on karo",
-        "मुझसे मत पूछो",
-        "என்கிட்ட கேக்காத",
+        "मुझसे बार बार मत पूछो",
+        "இனிமே என்கிட்ட கேக்காத",
     ] {
         assert!(
             can_only_be_about_mode(&Wish::spoken(words, None)),
@@ -291,6 +324,27 @@ fn a_name_alone_can_mean_something_else() {
         );
     }
     assert!(!can_only_be_about_mode(&"open the browser".into()));
+}
+
+/// "Which mode shall I set in the camera?" is answered with "safe mode". "Anything else?" is not.
+#[test]
+fn a_question_can_be_about_a_mode() {
+    for text in [
+        "Which mode shall I set in the camera?",
+        "Shall it be safe, or fast?",
+        "कैमरे में कौन सा मोड लगाऊँ?",
+        "எந்த மோட் வேணும்?",
+    ] {
+        assert!(speaks_of_a_mode(text), "{text}");
+    }
+    for text in [
+        "Shall I do anything else?",
+        "Which Sam do you mean?",
+        "और कुछ?",
+        "",
+    ] {
+        assert!(!speaks_of_a_mode(text), "{text}");
+    }
 }
 
 /// Somebody who says it to openctrl says it in one short sentence.

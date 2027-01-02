@@ -12,6 +12,9 @@ pub enum AboutMode {
     Set(Mode),
     /// They ask which one is on.
     Which,
+    /// It can mean that they want no questions, and something else as well: "don't ask me". Nothing changes, and openctrl says how
+    /// they get there.
+    Unclear,
 }
 
 pub fn about_mode(wish: &Wish) -> Option<AboutMode> {
@@ -23,13 +26,30 @@ pub fn can_only_be_about_mode(wish: &Wish) -> bool {
     said(wish).is_some_and(|(_, is_clear)| is_clear)
 }
 
+/// Whether the text names one, such as "which mode shall the camera have?". Then a name can be the answer to it.
+pub fn speaks_of_a_mode(text: &str) -> bool {
+    let words = plain_words(text);
+    let is_named = |word: &String| ["mode", "modes", "yolo", "safe"].contains(&word.as_str());
+    words.iter().any(is_named) || indian::mode::is_named(text)
+}
+
 /// What they said about it, and whether nothing else can be meant.
 fn said(wish: &Wish) -> Option<(AboutMode, bool)> {
     let in_any_language = |text: &str| {
         let read = read(text, wish.spoken);
         read.or_else(|| indian::mode::read(text))
     };
-    in_any_language(&wish.words).or_else(|| in_any_language(wish.english.as_deref()?))
+    let own = Some(&wish.words).filter(|_| wish.translated_from.is_none());
+    own.and_then(|words| in_any_language(words)).or_else(|| {
+        let english = wish.english.as_ref().unwrap_or(&wish.words);
+        let (about, is_clear) = in_any_language(english)?;
+        // A translation can be wrong, and that may take the questions from nobody.
+        let is_lost = about == AboutMode::Set(Mode::Yolo) && !speaks_of_a_mode(&wish.words);
+        Some(match is_lost {
+            true => (AboutMode::Unclear, false),
+            false => (about, is_clear),
+        })
+    })
 }
 
 /// In all patterns, `#` is the name of a mode, `a|b` is one of the two, and `[a|b]` can also be missing.
@@ -75,12 +95,13 @@ const STOPS_ASKING: &[&str] = &[
     "dont|never ask me any questions [often]",
     "dont|never ask [me] for [my|a] permission|confirmation|approval [often]",
     "no [more] confirmation|confirmations",
-    "no more questions",
     "you dont have|need to ask me [anything] [often]",
     "you dont have|need to ask me for [my|a] permission|confirmation [often]",
     "do everything without asking [me]",
     "work without asking [me]",
 ];
+/// What people also say to each other. With "again" or "from now on" it is clear.
+const PERHAPS_STOPS: &[&str] = &["dont ask me", "no more questions"];
 const ASKS_FIRST: &[&str] = &[
     "always ask me [first]",
     "always ask [me] for [my|a] permission|confirmation [first]",
@@ -158,6 +179,7 @@ fn read(text: &str, is_spoken: bool) -> Option<(AboutMode, bool)> {
     let text = text.trim();
     let words = plain_words(text);
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let lasts = words.contains(&"again") || words.windows(3).any(|it| it == ["from", "now", "on"]);
     let words = with_one_word_each(without(&words));
     let (words, named) = named(&words, is_spoken)?;
     let fits_any = |patterns: &[&str]| patterns.iter().any(|it| fits(it, &words));
@@ -174,8 +196,11 @@ fn read(text: &str, is_spoken: bool) -> Option<(AboutMode, bool)> {
     }
     match () {
         () if fits_any(ASKS_WHICH) => Some((AboutMode::Which, true)),
+        () if fits_any(PERHAPS_STOPS) && !lasts => Some((AboutMode::Unclear, false)),
         // Somebody who writes can begin a sentence like that.
-        () if fits_any(STOPS_ASKING) => Some((AboutMode::Set(Mode::Yolo), words[0] != "no")),
+        () if fits_any(STOPS_ASKING) || fits_any(PERHAPS_STOPS) => {
+            Some((AboutMode::Set(Mode::Yolo), words[0] != "no"))
+        }
         () if fits_any(ASKS_FIRST) => Some((AboutMode::Set(Mode::Safe), true)),
         () => before_what(&words).map(|about| (about, true)),
     }

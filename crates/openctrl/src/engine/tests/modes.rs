@@ -16,8 +16,8 @@ fn in_mode(mode: Mode, replies: Vec<Vec<AiStep>>) -> (Desk, FakeTools) {
 }
 
 /// What the card says first.
-fn title(mode: Mode) -> &'static str {
-    mode.is_on().split_once(". ").unwrap().0
+fn title(mode: Mode) -> String {
+    format!("{} is on", mode.name())
 }
 
 fn mode(tools: &FakeTools) -> Mode {
@@ -40,10 +40,10 @@ fn the_mode_is_changed_by_voice_and_without_the_ai() {
         (Mode::Safe, "safe mode off"),
         (Mode::Safe, "turn off safe mode"),
         (Mode::Safe, "leave safe mode"),
-        (Mode::Safe, "मुझसे मत पूछो"),
+        (Mode::Safe, "मुझसे बार बार मत पूछो"),
         (Mode::Safe, "YOLO mode चालू करो"),
         (Mode::Safe, "safe mode बंद करो"),
-        (Mode::Safe, "என்கிட்ட கேக்காத"),
+        (Mode::Safe, "இனிமே என்கிட்ட கேக்காத"),
         (Mode::Safe, "yolo mode on pannu"),
         (Mode::Safe, "safe mode ఆఫ్ చెయ్యి"),
         (Mode::Yolo, "safe mode"),
@@ -88,6 +88,30 @@ fn it_says_which_mode_is_on_and_changes_nothing() {
             assert_eq!(desk.answer(), title(before), "{words}");
             assert_eq!(mode(&tools), before, "{words}");
         }
+    }
+}
+
+/// "Don't ask me" is also "who knows?". They hear how they get there, and no app and no AI gets to work.
+#[test]
+fn words_that_can_mean_something_else_take_no_questions_away() {
+    for words in [
+        "No more questions, thank you.",
+        "Don't ask me.",
+        "मुझसे मत पूछो",
+    ] {
+        let (mut desk, tools) = in_mode(Mode::Safe, vec![]);
+        desk.hears(words);
+        let scene = desk.next();
+        let Scene::Answer {
+            title: said, text, ..
+        } = scene
+        else {
+            panic!("{scene:?}");
+        };
+        assert_eq!(said, title(Mode::Safe), "{words}");
+        assert!(text.contains("Say “YOLO mode”"), "{words}: {text}");
+        assert_eq!(mode(&tools), Mode::Safe, "{words}");
+        assert_eq!(asked(&tools), 0, "{words}");
     }
 }
 
@@ -155,6 +179,20 @@ fn an_answer_to_the_ai_is_no_choice() {
     desk.hears("turn on safe mode");
     desk.answer();
     assert_eq!(mode(&tools), Mode::Safe);
+}
+
+/// Many an AI ends like that. "Safe mode" is no answer to it, and must not be lost without a word.
+#[test]
+fn a_question_about_something_else_keeps_nobody_from_choosing() {
+    for words in ["safe mode", "turn on safe mode", "सेफ मोड"] {
+        let (mut desk, tools) = in_mode(Mode::Yolo, vec![says("Shall I do anything else?")]);
+        desk.hears("what is on this page");
+        desk.answer();
+        desk.hears(words);
+        assert_eq!(desk.answer(), title(Mode::Safe), "{words}");
+        assert_eq!(mode(&tools), Mode::Safe, "{words}");
+        assert_eq!(asked(&tools), 1, "{words}");
+    }
 }
 
 /// Nothing in an app was done for it, so the key for undo would take back something of the person.
@@ -241,7 +279,7 @@ fn yolo_mode_is_no_yes_to_the_question_on_the_screen() {
         "YOLO mode",
         "stop asking me",
         "don't ask me again",
-        "no more questions",
+        "no more confirmations",
         "मुझसे मत पूछो",
     ] {
         let replies = vec![
@@ -278,19 +316,65 @@ fn yolo_mode_is_no_yes_to_the_question_on_the_screen() {
     }
 }
 
-/// The AI wants to know something, and hears every word as the answer.
-#[test]
-fn a_question_of_the_ai_takes_the_words_itself() {
-    let ask = AiStep::Ask("Which mode shall I set in the camera?".into(), vec![]);
-    let (mut desk, tools) = in_mode(Mode::Yolo, vec![vec![ask], says("It is set")]);
+/// The AI waits for an answer, and so does its question.
+fn with_a_question(mode: Mode, question: &str) -> (Desk, FakeTools) {
+    let ask = AiStep::Ask(question.into(), vec![]);
+    let (mut desk, tools) = in_mode(mode, vec![vec![ask], says("It is done")]);
     desk.hears("set the camera for the children");
     assert!(matches!(desk.next(), Scene::Question { .. }));
-    assert!(
-        !desk
-            .engine
-            .answers_between(&Wish::spoken("safe mode", None))
-    );
+    (desk, tools)
+}
+
+/// The name of a mode can be the answer to a question about one.
+#[test]
+fn a_question_of_the_ai_about_a_mode_takes_a_name_itself() {
+    let question = "Which mode shall I set in the camera?";
+    let (mut desk, tools) = with_a_question(Mode::Yolo, question);
+    let name = Wish::spoken("safe mode", None);
+    assert!(!desk.engine.answers_between(&name));
+    desk.engine.answer(&name);
+    assert_eq!(desk.answer(), "It is done");
     assert_eq!(mode(&tools), Mode::Yolo);
+}
+
+/// Whoever wants to be asked says it at any time. The AI still waits for its answer, and does not hear these words as one.
+#[test]
+fn safe_mode_can_be_chosen_while_the_ai_waits_for_an_answer() {
+    for (question, words) in [
+        ("Which Sam?", "safe mode"),
+        ("Which Sam?", "turn on safe mode"),
+        ("Which Sam?", "Ask me before you delete anything."),
+        ("Which Sam?", "never delete anything without asking me"),
+        ("Which mode shall I set?", "switch to safe mode"),
+    ] {
+        let (mut desk, tools) = with_a_question(Mode::Yolo, question);
+        assert!(
+            desk.engine.answers_between(&Wish::spoken(words, None)),
+            "{words}"
+        );
+        let Scene::Question { title, about, .. } = desk.next() else {
+            panic!("{words}: the question has to stay");
+        };
+        assert_eq!(title, question);
+        assert!(about.starts_with("Safe mode is on"), "{about}");
+        assert!(!about.contains("a yes or a no"), "{about}");
+        assert_eq!(mode(&tools), Mode::Safe, "{words}");
+        desk.engine.answer(&Wish::spoken("the first one", None));
+        assert_eq!(desk.answer(), "It is done", "{words}");
+        let heard = tools.0.heard.lock().unwrap().join("\n");
+        assert!(!heard.to_lowercase().contains(words), "{heard}");
+    }
+}
+
+/// That is about this question as well, so it does not stay there and wait.
+#[test]
+fn stop_asking_me_is_also_the_answer_to_the_ai() {
+    let (mut desk, tools) = with_a_question(Mode::Safe, "Which Sam?");
+    let words = Wish::spoken("stop asking me", None);
+    assert!(!desk.engine.answers_between(&words));
+    desk.engine.answer(&words);
+    eventually(|| mode(&tools) == Mode::Yolo);
+    assert_eq!(desk.answer(), "It is done");
 }
 
 #[test]
@@ -320,7 +404,7 @@ fn words_for_the_task_still_reach_it() {
 fn it_says_nothing_about_the_command_before() {
     for words in [
         "don't ask me again",
-        "no more questions",
+        "no more confirmations",
         "stop asking me",
         "YOLO mode",
     ] {

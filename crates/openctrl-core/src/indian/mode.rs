@@ -35,6 +35,13 @@ const ASKS_FIRST: &[&str] = &[
     "always me ask [do]",
     "me always ask [do]",
 ];
+/// "मुझसे मत पूछो" alone, which is also "who knows?". With "from now on" it is clear.
+const PERHAPS_STOPS: &[&str] = &[
+    "me dont-ask",
+    "me not|na ask [do]",
+    "not|na ask me",
+    "me ask [do] not|not-want",
+];
 /// "Safe mode क्या है" is not among them: whoever asks that wants to know what it is.
 const ASKS_WHICH: &[&str] = &[
     "[you] which mode [you] [on] is [whether]",
@@ -128,7 +135,7 @@ const WORDS: &[(&str, &str)] = &[
     ("na", "न|ना|ન|ના|ਨਾ|نہ|na"),
     (
         "often",
-        "बार बार|फिर से|फिर|दोबारा|दुबारा|हर बार|परत|மறுபடியும்|திரும்ப|சும்மா சும்மா|ஒவ்வொரு தடவையும்|మళ్ళీ|మళ్లీ|ఇంక|\
+        "बार बार|फिर से|फिर|दोबारा|दुबारा|हर बार|परत|पुन्हा|மறுபடியும்|திரும்ப|சும்மா சும்மா|ஒவ்வொரு தடவையும்|మళ్ళీ|మళ్లీ|ఇంక|\
          ప్రతిసారీ|ಮತ್ತೆ|ಪ್ರತಿ ಸಲ|വീണ്ടും|আর|আবার|বারবার|বার বার|ફરી|ફરીથી|વારંવાર|ਫਿਰ|ਵਾਰ ਵਾਰ|پھر|بار بار|baar baar|bar bar|\
          phir se|phir|dobara|har baar|marupadiyum|thirumba|malli",
     ),
@@ -186,15 +193,19 @@ const WORDS: &[(&str, &str)] = &[
     ),
     ("is whether", "இருக்கா|irukka|iruka|irukkaa"),
     ("whether", "क्या|का|ਕੀ|کیا|kya"),
+    (
+        "from-now-on",
+        "अब|अब से|आगे से|आज से|இனி|இனிமே|இனிமேல்|இப்ப இருந்து|ఇక|ఇకనుండి|ఇకపై|ಇನ್ನು|ಇನ್ಮುಂದೆ|ഇനി|ഇനിമുതൽ|এখন থেকে|હવે|હવેથી|ਹੁਣ|\
+         ਹੁਣ ਤੋਂ|اب|اب سے|ab|ab se|aage se|aaj se|ini|inime|inimel|inimae",
+    ),
     ("do", "किया करो|pannidu|பண்ணிடு"),
     // Endings that stand alone, "please", "or", and "doing" before "before".
     (
         "",
-        "में|मे|पर|पे|को|के|से|अब से|आगे से|आज से|या|और|करने|करण्याच्या|ला|டா|கு|க்கு|ல|ல்|இல்|ஐ|இனி|இனிமே|இனிமேல்|\
-         இப்ப இருந்து|பண்றதுக்கு|பண்ணறதுக்கு|பண்ணும்|செய்யும்|செய்வதற்கு|அல்லது|லோ|లో|కి|కు|ను|ఇక|ఇకనుండి|ఇకపై|లేదా|చేసే|ಗೆ|\
-         ನಲ್ಲಿ|ಅಲ್ಲಿ|ಇನ್ನು|ಇನ್ಮುಂದೆ|ಅಥವಾ|ಮಾಡುವ|ൽ|ഇനി|ഇനിമുതൽ|അല്ലെങ്കിൽ|ചെയ്യുന്നതിന്|ചെയ്യുന്നതിനു|এখন থেকে|বা|করার|এ|તે|માં|\
-         પર|હવે|હવેથી|કે|કરતા|કરતાં|ਵਿੱਚ|ਨੂੰ|ਹੁਣ|ਤੋਂ|ਜਾਂ|ਕਰਨ|ରେ|میں|پر|کو|سے|اب|یا|کرنے|mein|me|main|par|pe|ko|ke|se|ab se|\
-         aage se|aaj se|ya|aur|karne|da|ku|la|le|il|ini|inime|inimel|inimae|pandrathuku|panrathuku|lo|ki|ge|nalli|ma|te|please|\
+        "में|मे|पर|पे|को|के|से|या|और|करने|करण्याच्या|ला|டா|கு|க்கு|ல|ல்|இல்|ஐ|பண்றதுக்கு|பண்ணறதுக்கு|பண்ணும்|செய்யும்|செய்வதற்கு|அல்லது|லோ|లో|కి|కు|ను|లేదా|చేసే|ಗೆ|\
+         ನಲ್ಲಿ|ಅಲ್ಲಿ|ಅಥವಾ|ಮಾಡುವ|ൽ|അല്ലെങ്കിൽ|ചെയ്യുന്നതിന്|ചെയ്യുന്നതിനു|বা|করার|এ|તે|માં|\
+         પર|કે|કરતા|કરતાં|ਵਿੱਚ|ਨੂੰ|ਤੋਂ|ਜਾਂ|ਕਰਨ|ରେ|میں|پر|کو|سے|یا|کرنے|mein|me|main|par|pe|ko|ke|se|\
+         ya|aur|karne|da|ku|la|le|il|pandrathuku|panrathuku|lo|ki|ge|nalli|ma|te|please|\
          plz|now|प्लीज|ப்ளீஸ்|ప్లీజ్|ಪ್ಲೀಸ್|പ്ലീസ്|প্লিজ|પ્લીઝ|ਪਲੀਜ਼|پلیز",
     ),
 ];
@@ -221,21 +232,34 @@ static FORMS: LazyLock<HashMap<String, &'static str>> = LazyLock::new(|| {
 
 /// What they said, and whether nothing else can be meant.
 pub(crate) fn read(text: &str) -> Option<(AboutMode, bool)> {
-    let (words, named) = plainly(text)?;
+    let (words, named, lasts) = plainly(text)?;
     let fits_any = |patterns: &[&str]| patterns.iter().any(|it| fits(it, &words));
     let set = |mode| Some((AboutMode::Set(mode), words != ["#"]));
     match named {
         Some(mode) if fits_any(TURNS_ON) => set(mode),
         Some(mode) if fits_any(TURNS_OFF) => set(mode.other()),
         _ if fits_any(ASKS_WHICH) => Some((AboutMode::Which, true)),
+        None if fits_any(PERHAPS_STOPS) && !lasts => Some((AboutMode::Unclear, false)),
         None if fits_any(STOPS_ASKING) => set(Mode::Yolo),
         None if fits_any(ASKS_FIRST) => set(Mode::Safe),
         _ => None,
     }
 }
 
-/// One plain word for each, with a `#` for the name of a mode, and which one that is. Nothing if a word is not known.
-fn plainly(text: &str) -> Option<(Vec<&'static str>, Option<Mode>)> {
+/// Whether the text has the word "mode" or the name of one.
+pub(crate) fn is_named(text: &str) -> bool {
+    let plain = text.split_whitespace().map(|word| {
+        let word = word.trim_matches(|c: char| c.is_ascii_punctuation() || c == '।');
+        FORMS.get(&normal(word)).copied().unwrap_or_default()
+    });
+    plain
+        .flat_map(str::split_whitespace)
+        .any(|it| matches!(it, "mode" | "yolo" | "safe"))
+}
+
+/// One plain word for each, with a `#` for the name of a mode, which one that is, and whether it is said to be so from now on.
+/// Nothing if a word is not known.
+fn plainly(text: &str) -> Option<(Vec<&'static str>, Option<Mode>, bool)> {
     let text = without_endings(&text.replace('-', " "));
     let all: Vec<String> = text.split_whitespace().map(normal).collect();
     let all: Vec<&str> = all
@@ -258,10 +282,14 @@ fn plainly(text: &str) -> Option<(Vec<&'static str>, Option<Mode>)> {
         }
         rest = &rest[length..];
     }
+    let all = said.len();
+    said.retain(|it| *it != "from-now-on");
+    let lasts = said.len() < all;
     if said.last() == Some(&"na") {
         said.pop();
     }
-    named(&said)
+    let (words, mode) = named(&said)?;
+    Some((words, mode, lasts))
 }
 
 /// "YOLO mode", "mode YOLO", and "YOLO" alone if there is a verb with it. "Safe" alone is no name.

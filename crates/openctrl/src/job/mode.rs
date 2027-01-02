@@ -6,7 +6,7 @@ use crate::face::Face;
 use openctrl_core::screen::Signal;
 use openctrl_core::task::Outcome;
 use openctrl_core::touch::Typed;
-use openctrl_core::{AboutMode, Mode, Wish, can_only_be_about_mode};
+use openctrl_core::{AboutMode, Mode, Wish, can_only_be_about_mode, speaks_of_a_mode};
 use std::time::Duration;
 
 /// Later, nobody answers a question that the AI asked.
@@ -35,7 +35,10 @@ impl Job {
     ) -> Result<Option<Ended>, Problem> {
         if !self.fresh.as_ref().is_some_and(can_only_be_about_mode) {
             let last = self.earlier.last();
-            if last.is_some_and(|last| last.ago < STILL_ASKED && last.end.asks()) {
+            let last = last.filter(|last| last.ago < STILL_ASKED && last.end.asks());
+            // "Safe mode" is no answer to "anything else?", and "no more questions" is one.
+            if last.is_some_and(|it| about == AboutMode::Unclear || speaks_of_a_mode(it.end.text()))
+            {
                 return Ok(None);
             }
             let (before, wish) = (typed.clone(), self.fresh.clone());
@@ -51,7 +54,7 @@ impl Job {
             *typed = before;
         }
         begins(false);
-        let outcome = Outcome::Said(tools.mode(about)?.is_on().into());
+        let outcome = Outcome::Said(tools.mode(about)?.is_on());
         Ok(Some(self.over(outcome, tools)))
     }
 }

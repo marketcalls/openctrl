@@ -97,6 +97,19 @@ fn which(choices: &[Choice]) -> Option<String> {
 }
 
 impl Bar {
+    /// To the question that is shown.
+    pub(super) fn answer(&mut self, wish: &Wish, window: &mut Window, cx: &mut Context<Self>) {
+        let asked = matches!(self.scene, Some(Scene::Question { write: true, .. }));
+        if asked && !wish.is_empty() {
+            self.input.update(cx, |input, cx| input.clear(cx));
+            // "Turn on safe mode" counts at any time. The question stays, and so does the line for its answer.
+            if !self.engine.answers_between(wish) {
+                self.engine.answer(wish);
+                window.focus(&self.focus, cx);
+            }
+        }
+    }
+
     /// A question with answers to choose from is on the screen, and the person speaks.
     pub(super) fn question_hears(
         &mut self,

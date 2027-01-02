@@ -965,7 +965,8 @@ task, no page and no file can do it through openctrl.
 | You say | It is |
 |---|---|
 | "YOLO mode", "turn on YOLO", "switch to YOLO mode", "safe mode off", "no more safe mode" | YOLO mode |
-| "stop asking me", "don't ask me again", "never ask me for permission", "no more questions", "work without asking me", "you don't have to ask me every time" | YOLO mode |
+| "stop asking me", "don't ask me again", "never ask me for permission", "work without asking me", "you don't have to ask me every time" | YOLO mode |
+| "don't ask me", "no more questions" | Not clear enough, because people say that to each other, too. openctrl says which mode is on and how you get the other one. Only while a question of safe mode is on the screen is it YOLO mode |
 | "safe mode", "switch to safe mode", "turn on safe mode", "set the mode to safe", "turn YOLO mode off" | Safe mode |
 | "ask me before you send anything", "always ask me before you pay or delete", "never send anything without asking me", "ask me for permission" | Safe mode, for all four kinds and not only for the one that you name |
 | "which mode is on?", "what mode are you in", "is safe mode on?", "do you ask me before you send anything?" | Nothing changes, it only tells you |
@@ -979,13 +980,17 @@ it can stand: please, now, ok, hey, can you, from now on, again, instead.
 | "Safe mode is on. I ask once before I send, pay, delete or change access, and do everything else at once. Say “YOLO mode” if I should ask nothing." | The same |
 | "YOLO mode is on", "Safe mode is on" | While a task runs or a coding agent works, below its steps. It goes on, and the mode counts from its next step |
 | "YOLO mode is on. This one still needs a yes or a no." | A question stands on the screen. To want no more of them is no yes to this one |
+| "Safe mode is on" above a question of your AI | You said it instead of an answer. Your AI still waits for one. "Stop asking me" is an answer as well: your AI hears it and goes on |
+| "Safe mode is on. Say “YOLO mode” if I should ask nothing." | You said "don't ask me" while a task runs, and it was not clear whom you meant |
 | "Say “YOLO mode” to have that back" | You say "undo that" right after you have chosen safe mode |
 
 - **Only the whole sentence counts,** and only with words that openctrl knows. These go to your AI and change nothing: "is it safe to
   open this", "write YOLO on the picture", "start Windows in safe mode", "turn on safe mode on my phone", "don't ask me why", "ask me
   before you send it to Mara".
-- **The name alone** ("safe mode") right after a text that openctrl typed for you is the next part of that text, and right after a
-  question of your AI it is the answer. "Turn on safe mode" always means the mode.
+- **The name alone** ("safe mode") right after a text that openctrl typed for you is the next part of that text. If your AI asks about
+  a mode ("Which mode shall the camera have?"), it is the answer. "Turn on safe mode" always means the mode.
+- **Only your own words take questions away.** If openctrl knows only the translation that came from the service for speech, the name
+  of a mode must stand in what you said. To get questions, the translation is enough.
 - **While the computer plays sound,** none of it counts, or a video could take the questions away. Say "pause the music" first, or hold
   the key while you speak.
 - **Heard wrong:** "save mode" and "safe mood" count as safe mode, if they were spoken. Nothing that only sounds like YOLO mode counts,
@@ -995,17 +1000,19 @@ In the languages of India, also with English in between and in Latin letters:
 
 | Language | YOLO mode | Safe mode | Which one is on |
 |---|---|---|---|
-| Hindi | "YOLO mode चालू करो", "मुझसे मत पूछो", "mujhse baar baar mat pucho" | "safe mode चालू करो", "भेजने से पहले मुझसे पूछो", "bhejne se pehle mujhse pucho" | "कौन सा मोड चालू है" |
-| Tamil | "YOLO mode ஆன் பண்ணு", "என்கிட்ட கேக்காத", "enkitta kekkatha" | "safe mode ஆன் பண்ணு", "அனுப்பறதுக்கு முன்னாடி என்கிட்ட கேளு" | "எந்த மோட் ஆன்ல இருக்கு" |
-| Telugu | "YOLO mode ఆన్ చెయ్యి", "నన్ను అడగకు" | "safe mode ఆన్ చెయ్యి", "పంపే ముందు నన్ను అడుగు" | "ఏ మోడ్ ఆన్ లో ఉంది" |
-| Kannada | "YOLO mode ಆನ್ ಮಾಡು", "ನನ್ನನ್ನು ಕೇಳಬೇಡ" | "safe mode ಆನ್ ಮಾಡು", "ಕಳುಹಿಸುವ ಮೊದಲು ನನ್ನನ್ನು ಕೇಳಿ" | "ಯಾವ ಮೋಡ್ ಆನ್ ಇದೆ" |
-| Malayalam | "YOLO mode ഓൺ ചെയ്യൂ", "എന്നോട് ചോദിക്കരുത്" | "safe mode ഓൺ ചെയ്യൂ", "അയക്കുന്നതിന് മുമ്പ് എന്നോട് ചോദിക്കൂ" | "ഏത് മോഡ് ഓൺ ആണ്" |
-| Bengali | "YOLO mode চালু করো", "আমাকে জিজ্ঞাসা করো না" | "safe mode চালু করো", "পাঠানোর আগে আমাকে জিজ্ঞাসা করো" | "কোন মোড চালু আছে" |
-| Marathi | "YOLO mode चालू करा", "मला विचारू नको" | "safe mode चालू करा", "पाठवण्याआधी मला विचारा" | "कोणता मोड चालू आहे" |
-| Gujarati | "YOLO mode ચાલુ કરો", "મને પૂછશો નહીં" | "safe mode ચાલુ કરો", "મોકલતા પહેલા મને પૂછો" | "કયો મોડ ચાલુ છે" |
-| Punjabi | "YOLO mode ਚਾਲੂ ਕਰੋ", "ਮੈਨੂੰ ਨਾ ਪੁੱਛੋ" | "safe mode ਚਾਲੂ ਕਰੋ", "ਭੇਜਣ ਤੋਂ ਪਹਿਲਾਂ ਮੈਨੂੰ ਪੁੱਛੋ" | "ਕਿਹੜਾ ਮੋਡ ਚਾਲੂ ਹੈ" |
-| Urdu | "YOLO mode آن کرو", "مجھ سے مت پوچھو" | "safe mode آن کرو", "بھیجنے سے پہلے مجھ سے پوچھو" | "کون سا موڈ آن ہے" |
+| Hindi | "YOLO mode चालू करो", "मुझसे बार बार मत पूछो", "ab mujhse mat pucho" | "safe mode चालू करो", "भेजने से पहले मुझसे पूछो", "bhejne se pehle mujhse pucho" | "कौन सा मोड चालू है" |
+| Tamil | "YOLO mode ஆன் பண்ணு", "இனிமே என்கிட்ட கேக்காத", "inimel enkitta kekkatha" | "safe mode ஆன் பண்ணு", "அனுப்பறதுக்கு முன்னாடி என்கிட்ட கேளு" | "எந்த மோட் ஆன்ல இருக்கு" |
+| Telugu | "YOLO mode ఆన్ చెయ్యి", "ఇకపై నన్ను అడగకు" | "safe mode ఆన్ చెయ్యి", "పంపే ముందు నన్ను అడుగు" | "ఏ మోడ్ ఆన్ లో ఉంది" |
+| Kannada | "YOLO mode ಆನ್ ಮಾಡು", "ಇನ್ಮುಂದೆ ನನ್ನನ್ನು ಕೇಳಬೇಡ" | "safe mode ಆನ್ ಮಾಡು", "ಕಳುಹಿಸುವ ಮೊದಲು ನನ್ನನ್ನು ಕೇಳಿ" | "ಯಾವ ಮೋಡ್ ಆನ್ ಇದೆ" |
+| Malayalam | "YOLO mode ഓൺ ചെയ്യൂ", "ഇനി എന്നോട് ചോദിക്കരുത്" | "safe mode ഓൺ ചെയ്യൂ", "അയക്കുന്നതിന് മുമ്പ് എന്നോട് ചോദിക്കൂ" | "ഏത് മോഡ് ഓൺ ആണ്" |
+| Bengali | "YOLO mode চালু করো", "এখন থেকে আমাকে জিজ্ঞাসা করো না" | "safe mode চালু করো", "পাঠানোর আগে আমাকে জিজ্ঞাসা করো" | "কোন মোড চালু আছে" |
+| Marathi | "YOLO mode चालू करा", "मला परत विचारू नको" | "safe mode चालू करा", "पाठवण्याआधी मला विचारा" | "कोणता मोड चालू आहे" |
+| Gujarati | "YOLO mode ચાલુ કરો", "હવેથી મને પૂછશો નહીં" | "safe mode ચાલુ કરો", "મોકલતા પહેલા મને પૂછો" | "કયો મોડ ચાલુ છે" |
+| Punjabi | "YOLO mode ਚਾਲੂ ਕਰੋ", "ਹੁਣ ਮੈਨੂੰ ਨਾ ਪੁੱਛੋ" | "safe mode ਚਾਲੂ ਕਰੋ", "ਭੇਜਣ ਤੋਂ ਪਹਿਲਾਂ ਮੈਨੂੰ ਪੁੱਛੋ" | "ਕਿਹੜਾ ਮੋਡ ਚਾਲੂ ਹੈ" |
+| Urdu | "YOLO mode آن کرو", "اب مجھ سے مت پوچھو" | "safe mode آن کرو", "بھیجنے سے پہلے مجھ سے پوچھو" | "کون سا موڈ آن ہے" |
 | Odia | "YOLO mode ଚାଲୁ କର" | "safe mode ଚାଲୁ କର" | In English |
+
+"From now on" or "again" belongs to it here as well: "मुझसे मत पूछो" alone is not clear enough.
 
 All words stand in `crates/openctrl-core/src/indian/mode.rs`. Nobody who speaks these languages has checked them yet.
 

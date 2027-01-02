@@ -152,6 +152,9 @@ fn every_sentence_of_the_page_about_both_modes_does_what_it_says() {
             [said, what] if what.starts_with("Nothing changes") => {
                 all_mean(said, Some(AboutMode::Which))
             }
+            [said, what] if what.starts_with("Not clear enough") => {
+                all_mean(said, Some(AboutMode::Unclear))
+            }
             [_, starts, asks, which] => {
                 all_mean(starts, Some(yolo))
                     + all_mean(asks, Some(safe))

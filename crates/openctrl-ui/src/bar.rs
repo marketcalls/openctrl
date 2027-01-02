@@ -873,16 +873,6 @@ impl Bar {
             .update(cx, |input, _| input.set_placeholder(what));
     }
 
-    /// To the question that is shown.
-    fn answer(&mut self, wish: &Wish, window: &mut Window, cx: &mut Context<Self>) {
-        let asked = matches!(self.scene, Some(Scene::Question { write: true, .. }));
-        if asked && !wish.is_empty() {
-            self.engine.answer(wish);
-            self.input.update(cx, |input, cx| input.clear(cx));
-            window.focus(&self.focus, cx);
-        }
-    }
-
     /// The answer stands somewhere else, so there is room for the next words.
     pub fn answered_elsewhere(&mut self, cx: &mut Context<Self>) {
         let scene = self.scene.take();
@@ -3220,14 +3210,10 @@ pub mod tests {
         }
     }
 
-    #[gpui::test]
-    fn a_question_can_be_answered_in_ones_own_words(cx: &mut TestAppContext) {
-        let desk = Desk::new(cx);
-        desk.write("rename it", cx);
-        desk.keys("enter", cx);
-        let scene = Scene::Question {
+    fn question_with_a_line(title: &str) -> Scene {
+        Scene::Question {
             progress: Progress::default(),
-            title: "What should it be called?".into(),
+            title: title.into(),
             about: String::new(),
             choices: vec![Choice {
                 label: "Skip".into(),
@@ -3235,7 +3221,15 @@ pub mod tests {
             }],
             write: true,
             by_voice: ByVoice::Plainly,
-        };
+        }
+    }
+
+    #[gpui::test]
+    fn a_question_can_be_answered_in_ones_own_words(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.write("rename it", cx);
+        desk.keys("enter", cx);
+        let scene = question_with_a_line("What should it be called?");
         desk.show(scene.clone(), cx);
         desk.keys("enter", cx);
         assert!(
@@ -3253,6 +3247,25 @@ pub mod tests {
         cx.executor().advance_clock(TOO_SOON);
         desk.keys("escape", cx);
         assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(0)]);
+    }
+
+    /// The AI waits on, and the line stays open for the answer.
+    #[gpui::test]
+    fn what_is_for_openctrl_itself_is_no_answer_to_the_ai(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.write("write to sam", cx);
+        desk.keys("enter", cx);
+        desk.show(question_with_a_line("Which Sam?"), cx);
+        desk.engine.is_about_itself.set(true);
+        desk.write("turn on safe mode", cx);
+        desk.keys("enter", cx);
+        assert_eq!(*desk.engine.between.borrow(), ["turn on safe mode"]);
+        assert!(desk.engine.answered.borrow().is_empty());
+        assert_eq!(desk.text(cx), "");
+        desk.engine.is_about_itself.set(false);
+        desk.write("the first one", cx);
+        desk.keys("enter", cx);
+        assert_eq!(*desk.engine.answered.borrow(), ["the first one"]);
     }
 
     #[gpui::test]

@@ -189,13 +189,28 @@ impl Buttons {
         self.hears && self.shared.now().asking.is_none()
     }
 
-    /// Above a question for a yes or a no, which stays. Gives back what the bar shows now. Nothing if there is no such question: what
-    /// the AI wants to know takes any words as the answer.
+    /// What the AI wants to know and what can be chosen, if it waits for that. Nothing if it is a question for a yes or a no.
+    pub fn asks_for_words(&self) -> Option<String> {
+        let now = self.shared.now();
+        now.asking.filter(|it| *it == Takes::Words)?;
+        let Some(Scene::Question {
+            title,
+            about,
+            choices,
+            ..
+        }) = &now.question
+        else {
+            return None;
+        };
+        let labels = choices.iter().map(|choice| choice.label.as_str());
+        let all: Vec<&str> = [title.as_str(), about].into_iter().chain(labels).collect();
+        Some(all.join("\n"))
+    }
+
+    /// Above the question on the screen, which stays. Gives back what the bar shows now. Nothing if there is none.
     pub fn says_above_the_question(&self, text: &str) -> Option<Scene> {
         let now = self.shared.now();
-        if now.asking? == Takes::Words {
-            return None;
-        }
+        now.asking?;
         let mut scene = now.question.clone()?;
         if let Scene::Question { about, .. } = &mut scene {
             *about = format!("{text}\n\n{about}").trim_end().into();

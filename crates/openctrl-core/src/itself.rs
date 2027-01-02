@@ -6,7 +6,7 @@ pub(crate) mod mode;
 use crate::ai::Thought;
 use crate::spoken::{plain_words, usual::sounds_like};
 use crate::{Wish, indian};
-pub use mode::{AboutMode, about_mode, can_only_be_about_mode};
+pub use mode::{AboutMode, about_mode, can_only_be_about_mode, speaks_of_a_mode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Itself {

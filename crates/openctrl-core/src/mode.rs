@@ -30,16 +30,27 @@ impl Mode {
     }
 
     /// What openctrl says once the person has chosen it, and how they get the other one without a hand.
-    pub fn is_on(self) -> &'static str {
+    pub fn is_on(self) -> String {
+        let what = match self {
+            Mode::Yolo => "I do what you say, from start to end, and ask nothing.",
+            Mode::Safe => {
+                "I ask once before I send, pay, delete or change access, and do everything else at once."
+            }
+        };
+        format!("{} is on. {what} {}", self.name(), self.how_to_change())
+    }
+
+    /// The same in short.
+    pub fn is_on_and_how_to_change(self) -> String {
+        format!("{} is on. {}", self.name(), self.how_to_change())
+    }
+
+    fn how_to_change(self) -> &'static str {
         match self {
             Mode::Yolo => {
-                "YOLO mode is on. I do what you say, from start to end, and ask nothing. Say “safe mode” if I should ask before I \
-                 send, pay, delete or change access."
+                "Say “safe mode” if I should ask before I send, pay, delete or change access."
             }
-            Mode::Safe => {
-                "Safe mode is on. I ask once before I send, pay, delete or change access, and do everything else at once. Say “YOLO \
-                 mode” if I should ask nothing."
-            }
+            Mode::Safe => "Say “YOLO mode” if I should ask nothing.",
         }
     }
 }
