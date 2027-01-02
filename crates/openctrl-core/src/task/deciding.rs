@@ -1,7 +1,9 @@
 //! Puts one question to a decision model, on a thread of its own. So nobody waits for a service that hangs, and the AI can be asked at
 //! the same moment.
 
-use crate::ai::{AiTrouble, DecisionModel, DecisionRequest, Goal, LONGEST_DECISION, Pick, Who};
+use crate::ai::{
+    AiTrouble, DecisionModel, DecisionRequest, Goal, LONGEST_DECISION, Pick, Usage, Who,
+};
 use crate::screen::Signal;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -31,6 +33,8 @@ pub struct Decided {
     pub wrong: u32,
     /// Then the AI did the task as always.
     pub trouble: Option<AiTrouble>,
+    /// It is a part of `Report::usage`.
+    pub usage: Usage,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

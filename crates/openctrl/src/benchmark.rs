@@ -11,6 +11,7 @@ mod run;
 mod stopwatch;
 #[cfg(test)]
 mod tests;
+mod way;
 #[cfg(all(test, target_os = "macos"))]
 mod whole;
 
@@ -27,7 +28,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::executor::block_on;
 use openctrl_core::ai::{DecisionModel, Thought};
-use openctrl_core::decisions::Deciding;
+use openctrl_core::decisions::{Deciding, DecisionsFrom};
 use openctrl_core::hands::{FOR_THEIR_HANDS, PersonDid};
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
@@ -41,7 +42,7 @@ use openctrl_core::screen::{
 };
 use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_core::taking::{NotTaken, Take, Taken};
-use openctrl_core::task::{Budget, Hands, Outcome, Report};
+use openctrl_core::task::{Budget, Decided, Hands, Outcome, Report};
 use openctrl_core::{Action, Address, App, Choice, Fix, Part, Scene, Way, Weight, Wish, action};
 use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Films, Finished, Pictures, Show, Suggestion};
 #[cfg(feature = "benchmark")]
@@ -54,6 +55,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 use stopwatch::{Mark, Stopwatch};
+use way::{Timed, with_wanted_way};
 
 /// The engine as always, with the benchmark in the place of the person. `tell` gets the events, and `input` is what the program
 /// says. The settings are in the folder.
@@ -96,6 +98,12 @@ fn own_tasks(folder: &Path) -> Learned {
 /// stay as they are.
 pub fn wanted_ai() -> Option<String> {
     std::env::var("OPENCTRL_BENCH_AI").ok()
+}
+
+/// For this run, and nothing of it is saved. `run` has looked at the words before anything began.
+pub fn as_wanted(settings: Settings) -> Settings {
+    let way = way::wanted().unwrap_or_default();
+    with_wanted_way(with_wanted_ai(settings, wanted_ai()), way)
 }
 
 pub fn with_wanted_ai(mut settings: Settings, wanted: Option<String>) -> Settings {
@@ -457,7 +465,7 @@ struct Measured<T> {
 impl<T: Tools> Measured<T> {
     /// Nothing if they cannot be read. Then nothing may be done from memory either, because nobody knows what is hidden.
     fn settings(&self) -> Option<Settings> {
-        Some(with_wanted_ai(home::look(&self.folder)?, wanted_ai()))
+        Some(as_wanted(home::look(&self.folder)?))
     }
 
     fn learns(&self) -> bool {
@@ -539,13 +547,22 @@ impl<T: Tools> Tools for Measured<T> {
         None
     }
 
-    /// As with the effort, whatever the person chose.
+    /// The way of this run, and not the one that the person chose: see `as_wanted`.
     fn decides(&self) -> Deciding {
-        Deciding::default()
+        self.tools.decides()
     }
 
     fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
-        self.tools.decisions()
+        let (model, watch) = (self.tools.decisions()?, self.observer.watch.clone());
+        Some(Arc::new(Timed { model, watch }))
+    }
+
+    fn decided(&self, from: Option<DecisionsFrom>, decided: &Decided) {
+        (self.observer.tell)(&Event::Decided {
+            way: self.decides(),
+            from,
+            decided: decided.clone(),
+        });
     }
 
     fn troubles(&self) -> &Troubles {

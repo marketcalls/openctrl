@@ -3,9 +3,10 @@
 
 use super::stopwatch::{Call, FirstStep, in_ms};
 use openctrl_core::ai::{AiTrouble, Usage};
+use openctrl_core::decisions::{Deciding, DecisionsFrom};
 use openctrl_core::screen::Trouble;
-use openctrl_core::task::Outcome;
-use serde_json::Value;
+use openctrl_core::task::{Decided, Outcome};
+use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -30,6 +31,12 @@ pub enum Event {
         used: Usage,
         call: Call,
     },
+    /// Who decided in a task of the AI, and what a decision model did in it. Directly before the end.
+    Decided {
+        way: Deciding,
+        from: Option<DecisionsFrom>,
+        decided: Decided,
+    },
     /// The AI let openctrl wait until some words are there. In vain if they did not come.
     Waited { time: Duration, in_vain: bool },
     Finished {
@@ -51,6 +58,7 @@ impl Event {
             Event::Question { .. } => "question",
             Event::Answered { .. } => "answered",
             Event::AiCall { .. } => "ai_call",
+            Event::Decided { .. } => "decided",
             Event::Waited { .. } => "waited",
             Event::Finished { .. } => "finished",
         }
@@ -73,6 +81,21 @@ impl Event {
                 Value::from(used.dollars),
                 in_ms(call.waited),
                 call.only_done,
+            ),
+            Event::Decided { way, from, decided } => format!(
+                r#""way":{},"from":{},"questions":{},"ms":{},"sure":{},"pressed":{},"held_back":{},"wrong":{},"trouble":{},"sent_tokens":{},"received_tokens":{},"dollars":{}"#,
+                json!(way),
+                json!(from),
+                decided.questions,
+                in_ms(decided.took),
+                decided.sure,
+                decided.pressed,
+                decided.held_back,
+                decided.wrong,
+                decided.trouble.is_some(),
+                decided.usage.sent_tokens,
+                decided.usage.received_tokens,
+                Value::from(decided.usage.dollars),
             ),
             Event::Waited { time, in_vain } => {
                 format!(r#""ms":{},"in_vain":{in_vain}"#, in_ms(*time))

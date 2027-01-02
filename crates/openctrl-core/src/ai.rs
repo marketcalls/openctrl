@@ -143,6 +143,22 @@ pub struct Usage {
     pub dollars: Option<f64>,
 }
 
+impl Usage {
+    /// What came since then. Never less than nothing, also if an estimate was too high.
+    pub fn since(self, before: Usage) -> Usage {
+        let dollars = self.dollars.map(|now| {
+            let new = now - before.dollars.unwrap_or_default();
+            new.max(0.0)
+        });
+        Usage {
+            sent_tokens: self.sent_tokens.saturating_sub(before.sent_tokens),
+            known_tokens: self.known_tokens.saturating_sub(before.known_tokens),
+            received_tokens: self.received_tokens.saturating_sub(before.received_tokens),
+            dollars,
+        }
+    }
+}
+
 /// A price that one of both does not publish stays out of the sum.
 impl Add for Usage {
     type Output = Usage;

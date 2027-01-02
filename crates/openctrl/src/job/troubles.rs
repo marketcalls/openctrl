@@ -3,7 +3,7 @@
 
 use super::Tools;
 use openctrl_core::ai::{AiTrouble, DecisionModel};
-use openctrl_core::decisions::DecisionsFrom;
+use openctrl_core::decisions::{DecidingWith, DecisionsFrom};
 use openctrl_core::task::{Decided, Outcome, Report};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -73,8 +73,11 @@ impl Kind {
     }
 }
 
-/// The decision model for the next task. Nothing if the person wants none, or while its service is left alone.
+/// The decision model for the next task. Nothing if the person lets the AI decide alone, or while its service is left alone.
 pub fn model(tools: &dyn Tools) -> Option<Arc<dyn DecisionModel>> {
+    if tools.decides().group() == DecidingWith::AiOnly {
+        return None;
+    }
     let model = tools.decisions()?;
     let rests = tools.troubles().rests(model.from(), Instant::now());
     (!rests).then_some(model)

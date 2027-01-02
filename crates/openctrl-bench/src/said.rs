@@ -1,6 +1,7 @@
 //! What openctrl reports about itself through `--events`, one line of JSON each. It holds numbers and never what was typed or
 //! shown. The runner counts with it, but never takes its word for a result.
 
+use crate::quick::Quick;
 use crate::spent::FirstStep;
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +35,18 @@ pub enum Said {
         /// It brought nothing but the word that the task is done.
         #[serde(default)]
         only_done: bool,
+    },
+    /// Who decided in a task of the AI, and what a decision model did in it.
+    Decided {
+        way: String,
+        /// The service of the decision model. Nothing if there was none.
+        from: Option<String>,
+        #[serde(flatten)]
+        quick: Quick,
+        sent_tokens: u64,
+        received_tokens: u64,
+        /// Nothing if the provider publishes no price.
+        dollars: Option<f64>,
     },
     /// It waited until some words are there, as the AI wanted. In vain if they did not come.
     Waited { ms: u64, in_vain: bool },

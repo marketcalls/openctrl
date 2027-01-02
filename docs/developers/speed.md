@@ -353,7 +353,8 @@ the task asks by itself.
 - [ ] Does nothing block the thread of the windows?
 - [ ] Did you measure it with [the benchmark](../benchmarks/README.md), before and after? A guess is no result. Its part "Where the
       time goes" says which stretch became shorter. The app tells these numbers in `openctrl/src/benchmark/stopwatch.rs`, and the
-      runner adds them up in `openctrl-bench/src/spent.rs`.
+      runner adds them up in `openctrl-bench/src/spent.rs`. What a decision model did is counted in `openctrl-bench/src/quick.rs`.
+      `OPENCTRL_BENCH_DECIDES` chooses the way, so that all five can be compared.
 
 Tests that hold these things: `openctrl-core/src/early.rs`, `openctrl/src/engine/tests/early.rs`, `openctrl/src/engine/tests/deciding.rs`,
 `openctrl-drivers/src/tests/warming.rs`, `openctrl-drivers/src/tests/stopping.rs` and `openctrl-core/src/learned/tests.rs`. How to

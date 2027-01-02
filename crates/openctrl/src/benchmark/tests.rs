@@ -1,5 +1,6 @@
 use super::*;
 use crate::draft::OnlyLooks;
+use crate::draft::fake::{Decisions, Says};
 use crate::job::tests::{FakeTools, press};
 use openctrl_bench::said::{Outcome as Heard, Said, answer as answer_line};
 use openctrl_bench::tasks::TASKS;
@@ -562,6 +563,79 @@ fn every_request_to_the_ai_is_told_before_the_end() {
         calls.collect::<Vec<_>>(),
         [("m \"1\"", Some(0.25)); 2],
         "{told:?}"
+    );
+}
+
+/// What it does is told in numbers, and what it costs as well. Every way can be measured, also those that need no key.
+#[test]
+fn what_a_decision_model_did_is_told_before_the_end() {
+    use Deciding::{AiOnly, DecisionsFirst, SortFirst, Together};
+    for (way, name, questions) in [
+        (AiOnly, "ai_only", 0),
+        (DecisionsFirst, "decisions_first", 2),
+        (Together, "together", 1),
+        (SortFirst, "sort_first", 1),
+    ] {
+        let tools = FakeTools::saying([vec![press(), done()]]);
+        *tools.0.decides.lock().unwrap() = way;
+        let says = [Says::Press("New note"), Says::Done];
+        *tools.0.decisions.lock().unwrap() = Some(Decisions::saying(says));
+        // In "together", the decision model is the first one.
+        *tools.0.thinks_for.lock().unwrap() = Duration::from_millis(300);
+        let mut desk = Desk::new(&tools, &Folder::new());
+        desk.submit("make a new note");
+        let told = desk.until_the_end();
+        let decided = told.iter().find_map(|said| match said {
+            Said::Decided {
+                way,
+                from,
+                quick,
+                dollars,
+                ..
+            } => Some((way.as_str(), from.as_deref(), *quick, *dollars)),
+            _ => None,
+        });
+        let Some((way, from, quick, dollars)) = decided else {
+            panic!("{name}: {told:?}");
+        };
+        assert_eq!(way, name);
+        assert_eq!(quick.questions, questions, "{name}: {quick:?}");
+        let pressed = u32::from(questions > 0);
+        assert_eq!(
+            (quick.pressed, quick.held_back, quick.wrong),
+            (pressed, 0, 0)
+        );
+        assert!(!quick.trouble);
+        assert_eq!(from, (questions > 0).then_some("gemini"));
+        let cents = dollars.map(|dollars| (dollars * 100.0).round());
+        assert_eq!(cents, (questions > 0).then_some(questions.into()), "{name}");
+        assert_eq!(desk.pressed(), 1, "{name}");
+    }
+}
+
+/// Otherwise all of its time would stand in the stretch "until something happens on the screen".
+#[test]
+fn the_time_of_a_decision_model_stands_in_the_stretch_of_thinking() {
+    const THINK: u64 = 250;
+    let tools = FakeTools::default();
+    *tools.0.decides.lock().unwrap() = Deciding::DecisionsFirst;
+    let decisions = Decisions::saying([Says::Press("New note"), Says::Done]);
+    *decisions.takes.lock().unwrap() = Duration::from_millis(THINK);
+    *tools.0.decisions.lock().unwrap() = Some(decisions);
+    let mut desk = Desk::new(&tools, &Folder::new());
+    desk.submit("make a new note");
+    let told = desk.until_the_end();
+    let Some(Said::Finished {
+        first: Some(first), ..
+    }) = told.last()
+    else {
+        panic!("{told:?}");
+    };
+    // Some systems wake up a little early.
+    assert!(first.thinks_ms >= Some(THINK - 5), "{first:?}");
+    assert!(
+        first.looks_ms.is_some() && first.acts_ms < Some(THINK),
+        "{first:?}"
     );
 }
 

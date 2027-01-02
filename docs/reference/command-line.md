@@ -136,7 +136,8 @@ yes for a person. Such a build is refused by the scripts that make the packages.
 | `--forget-tasks` | Only with `--benchmark`: deletes the saved tasks of the benchmark first. Yours are kept in another place |
 
 At its start it writes `This openctrl is only for the benchmark: a program answers its questions.` to the standard error output. If
-the saved tasks cannot be deleted, it writes `The saved tasks of the benchmark could not be deleted: {error}` and ends with 1.
+the saved tasks cannot be deleted, it writes `The saved tasks of the benchmark could not be deleted: {error}` and ends with 1. The
+same with `OPENCTRL_BENCH_DECIDES is not understood: {words}. It has to be like "decisions_first/gemini".`
 
 It reports these events besides those above:
 
@@ -147,6 +148,7 @@ It reports these events besides those above:
 | `question` | `number`, `safety` | A question is open. `safety` is false if only a person can know the answer |
 | `answered` | `number`, `yes` | How it understood the answer |
 | `ai_call` | `model`, `sent_tokens`, `known_tokens`, `received_tokens`, `dollars`, `waited_ms`, `only_done` | One call of the AI is over. `dollars` is `null` if nobody knows the price. `waited_ms` is without the time in which openctrl carried out steps of this call. `only_done`: it brought nothing but the word that the task is done |
+| `decided` | `way`, `from`, `questions`, `ms`, `sure`, `pressed`, `held_back`, `wrong`, `trouble`, `sent_tokens`, `received_tokens`, `dollars` | A task of the AI ends. `way` is who decided, and `from` the service of the decision model, or `null` if there was none. `sure` counts how often it was sure of a press. `held_back`: what it chose is only for the AI. `wrong`: that was not in the list, or its press changed nothing. `trouble`: its service did not answer as it should |
 | `waited` | `ms`, `in_vain` | The AI let openctrl wait until some words are there. `in_vain` if they did not come |
 | `finished` | `outcome`, `from_memory`, `ago_ms`, `first` | The task is over. `first` is `null` if nothing was done on the screen |
 
@@ -157,8 +159,8 @@ A stretch that there was not is `null`, and its time belongs to the next one.
 |---|---|
 | `hears_ms` | From the last new word in the bar until all of the order was there. Only if it was spoken. The pause after which openctrl begins is in it, and a translation, too |
 | `begins_ms` | From the order to the first look at the screen |
-| `looks_ms` | Until the request to the AI goes out |
-| `thinks_ms` | Until its first step is there. If the AI began to think while the person still spoke, it can be `null` or short |
+| `looks_ms` | Until the request to the AI or to the decision model goes out |
+| `thinks_ms` | Until the first step of one of them is there. If the AI began to think while the person still spoke, it can be `null` or short |
 | `acts_ms` | Until something happens on the screen |
 
 `outcome` is one of `done`, `said`, `stopped`, `refused`, `stuck`, `too_long`, `too_expensive` and `ai_failed`. An answer is one
@@ -298,6 +300,7 @@ How to prepare an account and what the numbers mean: [the benchmark](../benchmar
 | `PATH` | One of the places where openctrl looks for Claude Code, Codex, Antigravity and OpenCode. Only whole paths count | Whoever has an agent in an odd place |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY`, also in small letters | The library for connections reads them and prefers them to the proxy in the system settings. An AI on this computer is always reached without a proxy. Antigravity and OpenCode get `NO_PROXY` with this computer added, so that their way to openctrl's tool stays here | Whoever has a proxy and starts openctrl from a terminal. An app that was started by its icon does not see the variables of a terminal |
 | `OPENCTRL_BENCH_AI` | Another AI for this run than in the settings, as `Claude Code/sonnet`: service, slash, model | Benchmark builds only |
+| `OPENCTRL_BENCH_DECIDES` | Who decides in this run, as `decisions_first/gemini`: way, slash, service of the decision model. Without it, the AI decides alone, whatever the settings say. [All words](../benchmarks/README.md#run-it) | Benchmark builds only |
 
 openctrl hides these from the agent that it starts, so that the agent uses your plan and not a key:
 

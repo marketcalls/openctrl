@@ -1,7 +1,7 @@
 //! The app as a person starts it, with the benchmark in the place of the person.
 
 use super::hearing::Hears;
-use super::{engine, forget_tasks};
+use super::{engine, forget_tasks, way};
 use crate::job::Tools;
 use crate::services::LastAgent;
 use crate::system::settings_folder;
@@ -18,6 +18,11 @@ const MARK: &str = "This openctrl is only for the benchmark: a program answers i
 /// Coding agents cannot reach this one, because the program would let them in.
 pub fn run(options: Options, forget: bool) -> ExitCode {
     eprintln!("{MARK}");
+    if let Err(why) = way::wanted() {
+        // Or it would measure another way than the one that was asked for.
+        eprintln!("{why}");
+        return ExitCode::FAILURE;
+    }
     let folder = settings_folder();
     if forget && let Err(error) = forget_tasks(&folder) {
         // Or a run would count as the first one although it was done from memory.

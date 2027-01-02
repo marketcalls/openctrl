@@ -10,7 +10,7 @@
 use super::*;
 use crate::action::Action;
 use crate::ai::{DecisionModel, DecisionRequest, Goal, LONGEST_DECISION, Pick};
-use crate::decisions::Deciding;
+use crate::decisions::{Deciding, DecidingWith};
 use crate::safety::{Reach, may_be_picked, wants_to_switch};
 use crate::spoken::plain_words;
 use crate::task::deciding::{Asked, Decided, First, Question, Racer};
@@ -43,7 +43,8 @@ pub(in crate::task) struct Picking {
     useless: u32,
     /// The question that is put at the same moment as the next request to the AI.
     with_the_ai: Option<List>,
-    pub(in crate::task) decided: Decided,
+    decided: Decided,
+    used_before: Usage,
 }
 
 /// What it can choose from.
@@ -59,13 +60,14 @@ pub(super) enum FirstOf {
     Decisions(ControlId),
 }
 
+fn used(worker: &Worker) -> Usage {
+    (worker.decisions.as_ref()).map_or(Usage::default(), |it| it.used())
+}
+
 impl Picking {
     pub(super) fn new(worker: &Worker, has_begun: bool) -> Picking {
         let way = worker.computer.decides;
-        let asks = matches!(
-            way,
-            Deciding::DecisionsFirst | Deciding::Together | Deciding::SortFirst
-        );
+        let asks = way.group() == DecidingWith::AiAndDecisions;
         Picking {
             way,
             model: worker.decisions.clone().filter(|_| asks),
@@ -77,6 +79,15 @@ impl Picking {
             useless: 0,
             with_the_ai: None,
             decided: Decided::default(),
+            used_before: used(worker),
+        }
+    }
+
+    /// What came of it in this task.
+    pub(super) fn decided(&self, worker: &Worker) -> Decided {
+        Decided {
+            usage: used(worker).since(self.used_before),
+            ..self.decided.clone()
         }
     }
 

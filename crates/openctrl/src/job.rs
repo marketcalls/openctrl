@@ -15,7 +15,7 @@ use crate::face::{Face, Meant};
 use crate::services::AboutAi;
 use openctrl_core::action::{Action, Dial};
 use openctrl_core::ai::{Ai, DecisionModel, Thought};
-use openctrl_core::decisions::Deciding;
+use openctrl_core::decisions::{Deciding, DecisionsFrom};
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
 use openctrl_core::learned::{Played, Player, Task};
@@ -27,7 +27,7 @@ use openctrl_core::safety::{Rules, Told, Verdict};
 use openctrl_core::screen::{Desktop, InFront, Look, Running, Signal, Target, Trouble};
 use openctrl_core::taking::{NotTaken, Take, Taken};
 use openctrl_core::task::{
-    Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Worker,
+    Budget, Computer, Decided, Earlier, End, Hands, Outcome, Report, Rest, System, Worker,
 };
 use openctrl_core::touch::{
     self, INTO_A_FIELD, Touch, Touched, Typed, Waiting, may_go_on, says_thanks,
@@ -142,6 +142,8 @@ pub trait Tools: Send + Sync + 'static {
     /// Puts a picture on the clipboard until an app has pasted it. Belongs to the thread that asks for it. An error says what the
     /// person can do instead.
     fn lend(&self, png: &[u8]) -> Result<Box<dyn Loan>, String>;
+    /// What a decision model did in a task of the AI, and where it was asked. Only the benchmark wants to know.
+    fn decided(&self, _from: Option<DecisionsFrom>, _decided: &Decided) {}
     /// Everything that there is to save is saved. Only the benchmark wants to know. `from_memory` means that a saved task did it.
     fn ended(&self, _how: &Outcome, _from_memory: bool) {}
 }
@@ -546,6 +548,7 @@ impl Job {
         let end = End::from(&report);
         meter.count(); // the service may have told more by now
         tools.learn(&report);
+        tools.decided(decides, &report.decided);
         tools.ended(&report.outcome, false);
         let trouble = decides.and_then(|from| tools.troubles().after(from, &report));
         let more = format!("${:.2}", first.per_command);
@@ -1087,7 +1090,7 @@ pub mod tests {
         Control, ControlId, InFront, Picture, Place, Role, Settled, Target, Trouble, Window,
         WindowId, Word,
     };
-    use openctrl_core::task::{Decided, ForGood, SoFar};
+    use openctrl_core::task::{ForGood, SoFar};
     use openctrl_ui::Show;
     use std::collections::VecDeque;
     use std::ops::ControlFlow;

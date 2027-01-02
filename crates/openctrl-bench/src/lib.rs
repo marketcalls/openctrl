@@ -14,6 +14,7 @@ pub mod pretend;
 pub mod prove;
 #[cfg(test)]
 mod questions;
+pub mod quick;
 pub mod report;
 pub mod results;
 pub mod runner;

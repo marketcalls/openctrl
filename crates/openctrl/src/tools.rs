@@ -106,7 +106,7 @@ impl RealTools {
     fn settings(&self) -> Option<Settings> {
         let settings = home::look(&self.folder)?;
         #[cfg(feature = "benchmark")]
-        let settings = crate::benchmark::with_wanted_ai(settings, crate::benchmark::wanted_ai());
+        let settings = crate::benchmark::as_wanted(settings);
         Some(settings)
     }
 }

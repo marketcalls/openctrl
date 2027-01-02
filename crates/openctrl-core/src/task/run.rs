@@ -290,18 +290,7 @@ impl<'w, 'a> Run<'w, 'a> {
 
     /// Counted anew each time, because the provider tells the last numbers of a reply only after it.
     fn count(&mut self) {
-        let (paid, before, now) = (self.paid_before, self.used_before, used(self.worker));
-        let dollars = now
-            .dollars
-            .map(|it| (it - before.dollars.unwrap_or_default()).max(0.0));
-        let sum = paid.dollars.unwrap_or_default() + dollars.unwrap_or_default();
-        self.memory.usage = Usage {
-            sent_tokens: paid.sent_tokens + now.sent_tokens.saturating_sub(before.sent_tokens),
-            known_tokens: paid.known_tokens + now.known_tokens.saturating_sub(before.known_tokens),
-            received_tokens: paid.received_tokens
-                + now.received_tokens.saturating_sub(before.received_tokens),
-            dollars: paid.dollars.or(dollars).map(|_| sum),
-        };
+        self.memory.usage = self.paid_before + used(self.worker).since(self.used_before);
     }
 
     pub(super) fn work(mut self) -> Report {
@@ -362,7 +351,7 @@ impl<'w, 'a> Run<'w, 'a> {
             for_later,
             must_be_read: self.memory.must_be_read,
             turns: self.memory.turns,
-            decided: self.picking.decided,
+            decided: self.picking.decided(self.worker),
             usage: self.memory.usage,
             record: self.memory.record.clone(),
             rest: goes_on.then_some(self.memory),

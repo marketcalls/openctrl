@@ -153,7 +153,9 @@ fn it_gets_the_order_and_the_names_and_nothing_else() {
     for (way, goal) in WITH_DECISIONS.into_iter().zip(goals) {
         let mut stage = real(letters(), []);
         with(&mut stage, way, [sure("Unread")]);
-        ai_is_slow(&stage);
+        if way == Deciding::Together {
+            ai_is_slow(&stage);
+        }
         play(&mut stage, UNREAD[1]);
         let controls = "button \"Write\"\ntab \"Unread\"\nbutton \"Send\"\nrow \"Kim Stone: lunch\"\nrow \"Ravi Kumar: the plan\"";
         let order = "ORDER सिर्फ़ बिना पढ़े हुए दिखाओ\n(In English: only show the unread ones)";
@@ -456,7 +458,7 @@ fn the_two_ways_with_the_ai_alone_ask_nobody_else() {
         let report = play(&mut stage, UNREAD[0]);
         assert_eq!(report.outcome, Outcome::Done("Filtered.".into()));
         assert_eq!((asked(&stage).len(), stage.requests()), (0, 1));
-        assert_eq!(report.decided, Decided::default());
+        assert_eq!((report.decided.questions, report.decided.pressed), (0, 0));
     }
 }
 
@@ -625,6 +627,7 @@ fn its_costs_count() {
         let report = play(&mut stage, UNREAD[0]);
         let questions = f64::from(report.decided.questions);
         let dollars = report.usage.dollars.unwrap();
+        assert_eq!(report.decided.usage.dollars, Some(dollars));
         assert!(
             (dollars - questions * DECISION_COSTS).abs() < 1e-9,
             "{way:?} {dollars}"

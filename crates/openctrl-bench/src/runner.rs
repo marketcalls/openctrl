@@ -1,6 +1,7 @@
 //! Runs a task from Return to its result, and decides from outside whether it was done.
 
 use crate::check::check;
+use crate::quick::{self, Quick};
 use crate::report::Private;
 use crate::said::{Outcome, Said};
 use crate::server::What;
@@ -113,6 +114,9 @@ pub struct Run {
     pub calls_without_price: u32,
     pub models: BTreeSet<String>,
     pub spent: Spent,
+    /// Who decides, as `OPENCTRL_BENCH_DECIDES` takes it. Nothing if no AI was needed.
+    pub way: Option<String>,
+    pub quick: Quick,
     /// Lines that the runner did not understand, so the counts above may be too low.
     pub unreadable_reports: u32,
 }
@@ -334,6 +338,7 @@ impl Watch<'_> {
     ) -> std::result::Result<(), Fault> {
         let run = &mut *self.run;
         run.spent.hear(&said);
+        run.quick.hear(&said);
         match said {
             Said::Submitted { chars } if chars < self.letters => {
                 return Err(Fault::Disturbed("not every letter arrived".into()));
@@ -364,6 +369,23 @@ impl Watch<'_> {
                 run.dollars += dollars.unwrap_or_default();
                 run.calls_without_price += u32::from(dollars.is_none());
                 run.models.insert(self.private.check(&model));
+            }
+            Said::Decided {
+                way,
+                from,
+                quick,
+                sent_tokens,
+                received_tokens,
+                dollars,
+            } => {
+                let from = from.map(|from| self.private.check(&from));
+                let way = self.private.check(&way);
+                run.way = Some(quick::named(&way, from.as_deref()));
+                run.sent_tokens += sent_tokens;
+                run.received_tokens += received_tokens;
+                run.dollars += dollars.unwrap_or_default();
+                let without_price = quick.questions > 0 && dollars.is_none();
+                run.calls_without_price += u32::from(without_price);
             }
             Said::Finished {
                 outcome,
@@ -446,6 +468,8 @@ impl Run {
             calls_without_price: 0,
             models: BTreeSet::new(),
             spent: Spent::default(),
+            way: None,
+            quick: Quick::default(),
             unreadable_reports: 0,
         }
     }
@@ -733,6 +757,36 @@ mod tests {
         assert_eq!(run.models.iter().collect::<Vec<_>>(), ["m-1"]);
         assert_eq!(run.unreadable_reports, 1);
         assert!(run.from_memory);
+    }
+
+    /// Without an AI, the order still has its price.
+    #[test]
+    fn what_a_decision_model_did_and_cost_is_counted_too() {
+        let decided = |questions: u32, dollars: &str| {
+            say(&format!(
+                r#"{{"event":"decided","way":"decisions_first","from":"gemini","questions":{questions},"ms":640,"sure":1,
+                    "pressed":1,"held_back":0,"wrong":0,"trouble":false,"sent_tokens":900,"received_tokens":2,
+                    "dollars":{dollars}}}"#
+            ))
+        };
+        for (questions, dollars, paid, without_price) in [
+            (2, "0.0002", 0.0002, 0),
+            (2, "null", 0.0, 1),
+            (0, "null", 0.0, 0),
+        ] {
+            let run = run(
+                "rename-file",
+                vec![decided(questions, dollars), finished("done")],
+            );
+            assert_eq!((run.quick.questions, run.quick.pressed), (questions, 1));
+            assert_eq!(run.way.as_deref(), Some("decisions_first/gemini"));
+            assert_eq!((run.ai_calls, run.sent_tokens), (0, 900));
+            assert_eq!(
+                (run.dollars, run.calls_without_price),
+                (paid, without_price)
+            );
+            assert_eq!(run.unreadable_reports, 0);
+        }
     }
 
     /// A model on this computer can be named after its place there, and that place after the person.
