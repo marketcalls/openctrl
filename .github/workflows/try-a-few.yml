@@ -75,12 +75,12 @@ jobs:
         timeout-minutes: 15
         run: |
           cargo test --locked -p openctrl-desktop --lib -- ask_how_long ask_what_a_copy --ignored --show-output
-      - name: Videos and recordings, three times
+      - name: Videos and recordings, five times
         if: "!cancelled() && steps.build.outcome == 'success' && matrix.part == 1"
         timeout-minutes: 40
         run: |
           failed=0
-          for round in 1 2 3; do
+          for round in 1 2 3 4 5; do
             echo "== ROUND $round"
             cargo test --locked -p openctrl-desktop --lib --no-fail-fast -- film:: video:: --show-output || failed=1
           done
