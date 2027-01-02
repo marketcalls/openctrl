@@ -44,13 +44,11 @@ Counted on 2027-01-02:
 | 1454 | `crates/openctrl-core/src/safety/ordered.rs` |
 | 1438 | `crates/openctrl-desktop/src/mac/act.rs` |
 | 1362 | `crates/openctrl-core/src/safety/meaning.rs` |
-| 1261 | `crates/openctrl-ui/src/bar.rs` |
 | 1133 | `crates/openctrl/src/job.rs` |
-| 1096 | `crates/openctrl/src/ears.rs` |
 
 ## How
 
 - One function or file at a time, in a commit of its own that changes nothing about what openctrl does.
 - All tests pass before and after. For a safety rule, planted faults show that the tests still catch them.
-- First the ones that change most often: `attempt`, `harm_of`, `hands_free.rs` and `bar.rs`.
+- First the ones that change most often: `attempt`, `harm_of`, `hands_free.rs` and `engine.rs`.
 - Lists of words, cases or tasks may be long, because splitting them helps nobody. Their mark says so.

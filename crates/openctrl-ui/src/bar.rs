@@ -1,8 +1,10 @@
 //! The bar: a line to type into, and in its place whatever a task has to show.
 
 mod asked;
+mod for_task;
 mod look;
 mod meant;
+mod open;
 mod studio;
 
 use crate::engine::{Engine, Show, Suggestion};
@@ -16,11 +18,9 @@ use crate::studio::Studio;
 use crate::text_input::{TextEvent, TextInput};
 use crate::theme::Theme;
 use crate::updates::News;
-use crate::voice::{
-    Aside, HEARS_NOTHING, LOST, Listening, Moment, NOTHING_HEARD, NotDone, Open, PLAYS,
-    PLAYS_AT_WORK, PLAYS_BUT_STOP, SPEAK_NOW, TAKEN, TAKEN_BUT_STOP, THE_KEYS,
-};
+use crate::voice::{Listening, Moment, NotDone, Open, SPEAK_NOW};
 use asked::Asked;
+use for_task::To;
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
@@ -29,7 +29,6 @@ use gpui::{
 };
 pub(crate) use meant::is_still_meant;
 use meant::leaves;
-use openctrl_core::short::Short;
 use openctrl_core::sketch::OnScreen;
 use openctrl_core::{Action, Fix, ForStudio, Part, Progress, Scene, Way, Weight, Wish};
 use std::rc::Rc;
@@ -165,19 +164,6 @@ pub struct Bar {
     studio: Option<Entity<Studio>>,
     /// Since when what is shown comes from there.
     for_studio: Option<SystemTime>,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum To {
-    /// It is a new command.
-    Bar,
-    Question,
-    Task {
-        /// It waited before that.
-        paused: bool,
-    },
-    /// What they spoke to is gone, and something else is there that they did not mean.
-    Nobody,
 }
 
 /// Between a card that leaves because the person begins to speak, and their first word. The key has to be held for a moment.
@@ -456,51 +442,6 @@ impl Bar {
         cx.notify();
     }
 
-    /// One of the few words that count although a film may have said them. Each does what is safe if nobody meant it.
-    fn hears_beside(&mut self, aside: Aside, window: &mut Window, cx: &mut Context<Self>) {
-        let to = match aside {
-            Aside::Speaks(_) => self.begins_to_speak,
-            _ => self.begins_to_speak.take(),
-        };
-        let to = to.unwrap_or_else(|| self.who_listens());
-        let Some(aside) = self.beside_own_player(aside, to, cx) else {
-            return cx.notify();
-        };
-        let asks = matches!(self.scene, Some(Scene::Question { .. }));
-        self.not_done = match aside {
-            Aside::NotDone(why) => Some(why),
-            _ => None,
-        };
-        self.recording_hears_beside(&aside, to == To::Bar, cx);
-        match (aside, to) {
-            // Whatever is there by now.
-            (Aside::Stop, _) if asks || self.engine.is_working() => {
-                self.engine.add(&Wish::spoken("stop", None));
-            }
-            (Aside::Stop, To::Bar) if self.engine.has_agent() => {
-                self.submit(Wish::spoken("stop", None), window, cx);
-            }
-            (Aside::Yes(wish), To::Question) => self.answered_beside(&wish),
-            (Aside::Wait | Aside::Pause, To::Task { paused: false }) => {
-                // "Go on" could come from the film as well.
-                if !self.waits("Click Resume to go on") {
-                    self.submit(Wish::spoken("wait", None), window, cx);
-                }
-            }
-            (Aside::Sound(words), To::Task { paused: false }) => {
-                self.engine.add(&Wish::spoken(words, None));
-            }
-            // A new command would end what works there.
-            (_, To::Bar) if self.engine.is_working() => {}
-            (Aside::Pause, To::Bar) => {
-                self.submit(Wish::spoken("pause the music", None), window, cx);
-            }
-            (Aside::Sound(words), To::Bar) => self.submit(Wish::spoken(words, None), window, cx),
-            _ => {}
-        }
-        cx.notify();
-    }
-
     /// What does no harm begins before the sentence is over.
     fn tells_so_far(&self, is_first: bool, moment: &Moment, cx: &mut Context<Self>) {
         if is_first {
@@ -518,218 +459,6 @@ impl Bar {
         if is_new && !now.words.is_empty() {
             self.engine.hears(&now.words, now.rests);
         }
-    }
-
-    fn who_listens(&self) -> To {
-        match self.scene {
-            Some(Scene::Question { .. }) => To::Question,
-            Some(Scene::Working(_)) => To::Task { paused: false },
-            Some(Scene::Paused(_)) => To::Task { paused: true },
-            _ if self.starting => To::Task { paused: false },
-            _ => To::Bar,
-        }
-    }
-
-    /// Nobody speaks now, whether it goes on listening or not.
-    fn keep_open(&mut self, now: Option<Open>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.listening.is_some() {
-            self.hear(Moment::Over(Wish::default()), window, cx); // the end of the sentence got lost
-        }
-        self.speaks_to = None;
-        if now.is_some_and(|open| open.level > 0.0) {
-            let to = self.begins_to_speak.unwrap_or_else(|| self.who_listens());
-            self.begins_to_speak = Some(to); // not for the studio yet: this may be the voice in a video
-        } else {
-            self.begins_to_speak = None;
-            self.tells_studio_of_rest(now.as_ref(), cx);
-        }
-        if now.is_some() && self.needs_settings {
-            self.about_words = None;
-            self.needs_settings = false;
-        }
-        self.open = now;
-        if !matches!(self.scene, Some(Scene::Question { .. })) {
-            self.ask_for(self.invites(), cx);
-        }
-        cx.notify();
-    }
-
-    fn invites(&self) -> &'static str {
-        match self.open {
-            Some(open) if open.taken => WHAT_TO_DO,
-            Some(_) => LISTENS,
-            None if self.asked_to_listen => ONE_MOMENT,
-            None => WHAT_TO_DO,
-        }
-    }
-
-    fn is_beside_sound(&self) -> bool {
-        self.open.is_some_and(|open| open.plays || open.taken)
-    }
-
-    /// The same for the person, who may not know which keys these are.
-    pub(crate) fn trouble_in_words(&self) -> Option<String> {
-        let why = self.not_done.map(NotDone::in_words);
-        Some(why.or_else(|| self.trouble())?.replace(THE_KEYS, self.keys))
-    }
-
-    /// Why it does not hear everything now.
-    fn trouble(&self) -> Option<&'static str> {
-        match (self.open?, self.who_listens()) {
-            (Open { taken: true, .. }, To::Bar | To::Nobody) => Some(TAKEN),
-            (Open { lost: true, .. }, _) if self.is_beside_sound() => Some(HEARS_NOTHING),
-            (Open { taken: true, .. }, _) => Some(TAKEN_BUT_STOP),
-            (Open { plays: true, .. }, To::Bar | To::Nobody) => Some(PLAYS),
-            (Open { plays: true, .. }, To::Task { paused: true }) => Some(PLAYS_BUT_STOP),
-            (Open { plays: true, .. }, To::Task { .. }) => Some(PLAYS_AT_WORK),
-            // The question says itself what counts then.
-            (Open { plays: true, .. }, To::Question) => None,
-            (Open { muted: true, .. }, _) => Some(NOTHING_HEARD),
-            (Open { lost: true, .. }, _) => Some(LOST),
-            _ => None,
-        }
-    }
-
-    /// The click on the microphone.
-    fn turn_listening(&mut self, cx: &mut Context<Self>) {
-        let on = !(self.asked_to_listen || self.is_open());
-        self.asked_to_listen = on;
-        self.hushes_studio(cx);
-        if !self.is_open() {
-            self.ask_for(self.invites(), cx);
-        }
-        cx.emit(BarEvent::Listen(on));
-        cx.notify();
-    }
-
-    /// The last of what the person said while a task runs. It waited for that.
-    fn task_hears(
-        &mut self,
-        moment: Moment,
-        paused: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.done_listening(cx);
-        let still = match self.starting {
-            true => self.submitted.clone(), // an empty line would look as if it was lost
-            false => String::new(),
-        };
-        self.write(&still, cx);
-        let goes_on = match moment {
-            Moment::Over(wish) if wish.is_empty() => {
-                if !paused {
-                    self.engine.press(Action::Resume);
-                }
-                !paused
-            }
-            Moment::Over(wish) if self.is_beside_task(&wish, cx) => {
-                if !paused {
-                    self.engine.press(Action::Resume);
-                }
-                !paused
-            }
-            Moment::Over(wish) => match self.short_for_task(&wish) {
-                // A row of keys cannot wait, so for that it is a new command.
-                Some(Short::Wait) if self.waits("Say “go on” when I should continue") => false,
-                Some(Short::No) if self.waits("What should I do instead?") => {
-                    self.no = Some(wish);
-                    false
-                }
-                Some(short @ (Short::GoOn | Short::Yes | Short::Kind | Short::Leave)) => {
-                    if short == Short::Leave && wish.in_english().contains("listen") {
-                        cx.emit(BarEvent::Listen(false));
-                    } else if short == Short::Leave {
-                        self.leaves = true;
-                    }
-                    let goes_on = !paused || matches!(short, Short::GoOn | Short::Yes);
-                    if goes_on {
-                        self.no = None;
-                        self.engine.press(Action::Resume);
-                    }
-                    goes_on
-                }
-                _ if self.adds(&wish) => {
-                    self.own = None;
-                    true
-                }
-                // It has ended meanwhile.
-                _ => {
-                    if matches!(self.scene, Some(Scene::Answer { .. })) {
-                        // It came after they began to speak, so these words say nothing about it.
-                        let halts = matches!(wish.short(), Some(Short::Wait | Short::No));
-                        if halts && !self.engine.asked_back() {
-                            return cx.notify();
-                        }
-                        self.put_away(cx);
-                    }
-                    return self.submit(wish, window, cx);
-                }
-            },
-            Moment::Problem { title, .. } => {
-                self.engine.wait(); // perhaps nobody has listened at all
-                self.your_turn = Some(title);
-                false
-            }
-            _ => {
-                self.your_turn = Some(SAY_AGAIN.into());
-                false
-            }
-        };
-        // At once, or the bar would say for a moment that it is the person's turn.
-        if goes_on && let Some(Scene::Paused(progress)) = &self.scene {
-            self.scene = Some(Scene::Working(progress.clone()));
-        }
-        cx.notify();
-    }
-
-    /// Whoever says more than such a word wants to be heard again after it.
-    fn short_for_task(&mut self, wish: &Wish) -> Option<Short> {
-        let short = wish.short().filter(|_| self.engine.is_working());
-        self.leaves &= short.is_some();
-        short
-    }
-
-    /// Until the person says more. Returns whether the task can do that.
-    fn waits(&mut self, why: &str) -> bool {
-        let waits = self.engine.wait();
-        if waits {
-            self.your_turn = Some(why.into());
-        }
-        waits
-    }
-
-    /// If they said only "no" before, the task hears both, or it would not know that it did something wrong.
-    fn adds(&mut self, wish: &Wish) -> bool {
-        let no = self.no.take().filter(|_| wish.short().is_none());
-        match no {
-            Some(mut all) => {
-                all.add(wish);
-                self.engine.add(&all)
-            }
-            None => self.engine.add(wish),
-        }
-    }
-
-    /// Whether the words of the person stand where a task would be.
-    fn hears_for_task(&self) -> bool {
-        self.listening.is_some() && matches!(self.speaks_to, Some(To::Task { .. }))
-    }
-
-    /// It listens hands-free, whether someone speaks or not.
-    pub fn is_open(&self) -> bool {
-        self.open.is_some()
-    }
-
-    /// The same, or it will in a moment, such as when the microphone is back. Nobody expects that the next day.
-    pub fn is_open_soon(&self) -> bool {
-        let is_soon = |since: SystemTime| since.elapsed().is_ok_and(|time| time < PAUSES);
-        self.is_open() || self.pauses.is_some_and(is_soon)
-    }
-
-    #[cfg(test)]
-    pub fn waits_since(&mut self, time: Duration) {
-        self.pauses = Some(SystemTime::now() - time);
     }
 
     /// What is shown belongs to words of the person, and not to work for somebody else.
@@ -1265,6 +994,9 @@ pub mod tests {
     use crate::engine::{AboutVideo, AskedOfEditor};
     use crate::home::tests::preferences;
     use crate::studio::Finished;
+    use crate::voice::{
+        Aside, HEARS_NOTHING, LOST, PLAYS, PLAYS_AT_WORK, PLAYS_BUT_STOP, TAKEN, TAKEN_BUT_STOP,
+    };
     use gpui::{AnyWindowHandle, TestAppContext, WindowHandle, px};
     use openctrl_core::It;
     use openctrl_core::answer::ByVoice;
