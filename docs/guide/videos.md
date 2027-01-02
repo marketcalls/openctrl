@@ -56,6 +56,9 @@ down. Drag it wherever you like. It is never in the video. If openctrl cannot sh
 | "stop recording and make a presentation about water" | It ends, and your AI begins with the presentation. The same with "open the calculator", "take a picture" and another recording |
 | "throw it away" | It ends, and the video is deleted. "Undo that" brings it back |
 
+In Hindi and Tamil it is the same: "रिकॉर्डिंग बंद करो", "ரெக்கார்டிங்கை நிறுத்து". The others are in
+[While a recording runs](../reference/commands.md#while-a-recording-runs).
+
 **If your voice is in the video, everything else you say is for the video.** openctrl does nothing of it. Only these words count,
 and only if you are silent for a moment before and after them: "Wait, this one is wrong" pauses nothing.
 

@@ -2,15 +2,14 @@
 //! in Latin ones, as the same sentences in English. The verb stands at the end there, and "from" and "to" behind the time.
 
 mod choosing;
+mod steering;
 mod verbs;
 mod words;
 
-use super::{AT_THE_END, DO, does, without_endings, without_marks};
-use crate::film::During;
+use super::{AT_THE_END, does, without_endings, without_marks};
 pub(crate) use choosing::while_choosing;
-use verbs::{
-    AGAIN, BEGIN, HAVING_ENDED, OPENS, RECORD, RECORDING, VERBS, WAYS, WHILE_RECORDING, ZOOM,
-};
+pub(crate) use steering::during;
+use verbs::{AGAIN, BEGIN, HAVING_ENDED, OPENS, RECORD, RECORDING, VERBS, WAYS, ZOOM};
 use words::{NUMBERS, WORDS, Words};
 
 /// People and services write the dot under a letter in several ways, or leave it out.
@@ -37,28 +36,6 @@ fn known(of: Words, word: &str) -> Option<&'static str> {
     of.iter()
         .find(|(_, words)| is(words, word))
         .map(|(english, _)| *english)
-}
-
-/// What is meant while it records, in words without signs.
-pub(crate) fn during(words: &[String]) -> Option<During> {
-    let mut words: Vec<String> = words.iter().map(|it| plain(it)).collect();
-    while words.len() > 1
-        && words
-            .last()
-            .is_some_and(|it| does(it) || is(DO, it) || is(AT_THE_END, it))
-    {
-        words.pop();
-    }
-    words.retain(|it| it != "को" && it != "ko");
-    let all = words.join(" ");
-    let is_it = |known: &&str| {
-        let known: Vec<String> = known.split(' ').map(plain).collect();
-        known.join(" ") == all
-    };
-    let found = WHILE_RECORDING
-        .iter()
-        .find(|(_, known)| known.iter().any(is_it));
-    found.map(|(what, _)| *what)
 }
 
 /// "ரெக்கார்டிங்கை நிறுத்தி சேமி", "रिकॉर्डिंग बंद करके सेव करो": one word says that the first thing is done before the second. What comes

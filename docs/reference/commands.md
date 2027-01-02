@@ -530,6 +530,17 @@ If your voice is in it, these sentences count, alone and between two short pause
 | "throw it away", "discard the recording", "delete this recording", "stop and delete it" | The end, and it goes to the trash. Not "delete the video" |
 | "remember this place", "mark this", "set a marker", "bookmark this", "marker" | A place to find again |
 
+The same in Hindi and Tamil. What is recorded can be called "रिकॉर्डिंग", "वीडियो", "ரெக்கார்டிங்", "பதிவு" or "வீடியோ":
+
+| Meaning | Hindi | Tamil |
+|---|---|---|
+| Pause | "पॉज़ करो", "रिकॉर्डिंग पॉज़ करो", "थोड़ी देर रुको", "रिकॉर्डिंग को थोड़ी देर रोको" | "பாஸ் பண்ணு", "ரெக்கார்டிங்கை பாஸ் பண்ணு", "கொஞ்ச நேரம் நிறுத்து" |
+| Go on | "जारी रखो", "रिकॉर्डिंग चालू रखो", "फिर से शुरू करो" | "தொடரு", "ரெக்கார்டிங்கை தொடரு", "மறுபடியும் ஆரம்பி" |
+| The end | "रुको", "रिकॉर्डिंग बंद करो", "वीडियो खत्म करो", "सब कुछ रोको", "बस इतना ही" | "நிறுத்து", "ரெக்கார்டிங்கை நிறுத்து", "வீடியோவை முடி", "அவ்வளவுதான்" |
+| The end, and then that | "रिकॉर्डिंग खत्म करके सेव करो", "वीडियो बंद करो और सेव करो" | "ரெக்கார்டிங்கை முடிச்சு சேமி", "வீடியோவை நிறுத்திட்டு சேமி" |
+| The end, and to the trash | "इसे फेंक दो", "रिकॉर्डिंग मिटा दो" | "இதை தூக்கி போடு", "ரெக்கார்டிங்கை நீக்கு" |
+| A place to find again | "यहाँ निशान लगाओ", "मार्कर लगाओ", "यह जगह याद रखो" | "இங்க குறி", "இதை மார்க் பண்ணு", "இந்த இடத்தை ஞாபகம் வை" |
+
 | And then | |
 |---|---|
 | `openctrl, COMMAND` | openctrl does it, and cuts the sentence out of the video |

@@ -162,6 +162,187 @@ fn a_video_is_cut() {
     }
 }
 
+/// What the pages promise in English, and the same in Hindi and Tamil, as people say it.
+const STEERS: &[(&str, During, &[&str])] = &[
+    (
+        "pause",
+        During::Pause,
+        &["पॉज़ करो", "பாஸ் பண்ணு", "pause karo"],
+    ),
+    (
+        "pause the recording",
+        During::Pause,
+        &[
+            "रिकॉर्डिंग पॉज़ करो",
+            "रिकॉर्डिंग को पॉज़ करो",
+            "ரெக்கார்டிங்கை பாஸ் பண்ணு",
+            "வீடியோவை பாஸ் பண்ணு",
+            "recording ko pause karo",
+        ],
+    ),
+    (
+        "pause for a moment",
+        During::Pause,
+        &[
+            "रिकॉर्डिंग को थोड़ी देर रोको",
+            "थोड़ी देर रुको",
+            "थोड़ी देर के लिए रोक दो",
+            "கொஞ்ச நேரம் நிறுத்து",
+            "ரெக்கார்டிங்கை கொஞ்ச நேரம் நிறுத்து",
+        ],
+    ),
+    (
+        "wait",
+        During::Pause,
+        &["ठहरो", "इंतज़ार करो", "இரு", "காத்திரு"],
+    ),
+    ("continue", During::GoOn, &["जारी रखो", "தொடரு"]),
+    (
+        "continue recording",
+        During::GoOn,
+        &[
+            "रिकॉर्डिंग जारी रखो",
+            "रिकॉर्डिंग को जारी रखो",
+            "रिकॉर्डिंग चालू रखो",
+            "ரெக்கார்டிங்கை தொடரு",
+            "ரெக்கார்டிங் தொடரட்டும்",
+        ],
+    ),
+    (
+        "start again",
+        During::GoOn,
+        &["फिर से शुरू करो", "रिकॉर्डिंग फिर से शुरू करो", "மறுபடியும் ஆரம்பி"],
+    ),
+    (
+        "stop",
+        During::Stop,
+        &["रुको", "रोक दो", "நிறுத்து", "सब कुछ रोको"],
+    ),
+    (
+        "stop recording",
+        During::Stop,
+        &[
+            "रिकॉर्डिंग बंद करो",
+            "रिकॉर्डिंग को बंद कर दो",
+            "रिकॉर्डिंग रोको",
+            "रिकॉर्डिंग रोक दीजिए",
+            "रिकॉर्डिंग स्टॉप करो",
+            "ரெக்கார்டிங்கை நிறுத்து",
+            "ரெக்கார்டிங் நிறுத்துங்க",
+            "ரெக்கார்டிங்கை நிறுத்திடு",
+            "ரெக்கார்டிங் ஸ்டாப் பண்ணு",
+            "recording band kar do",
+        ],
+    ),
+    (
+        "end the recording",
+        During::Stop,
+        &[
+            "रिकॉर्डिंग खत्म करो",
+            "रिकॉर्डिंग ख़त्म कर दो",
+            "ரெக்கார்டிங்கை முடி",
+            "recording khatam karo",
+        ],
+    ),
+    (
+        "stop the video",
+        During::Stop,
+        &[
+            "वीडियो बंद करो",
+            "वीडियो रोको",
+            "வீடியோவை நிறுத்து",
+            "video band karo",
+        ],
+    ),
+    (
+        "finish the video",
+        During::Stop,
+        &[
+            "वीडियो खत्म करो",
+            "वीडियो समाप्त करो",
+            "வீடியோவை முடி",
+            "வீடியோவை முடிச்சிடு",
+        ],
+    ),
+    (
+        "that is all",
+        During::Stop,
+        &["बस इतना ही", "அவ்வளவுதான்", "அவ்ளோதான்", "bas itna hi"],
+    ),
+    (
+        "throw it away",
+        During::ThrowAway,
+        &["इसे फेंक दो", "இதை தூக்கி போடு"],
+    ),
+    (
+        "delete this recording",
+        During::ThrowAway,
+        &[
+            "रिकॉर्डिंग हटाओ",
+            "यह रिकॉर्डिंग हटा दो",
+            "रिकॉर्डिंग को मिटा दो",
+            "रिकॉर्डिंग डिलीट करो",
+            "ரெக்கார்டிங்கை அழி",
+            "ரெக்கார்டிங்கை நீக்கு",
+            "இந்த ரெக்கார்டிங்கை டெலீட் பண்ணு",
+        ],
+    ),
+    (
+        "remember this place",
+        During::Mark,
+        &["यह जगह याद रखो", "इस जगह को याद रखो", "இந்த இடத்தை ஞாபகம் வை"],
+    ),
+    (
+        "set a marker",
+        During::Mark,
+        &[
+            "मार्कर लगाओ",
+            "यहाँ मार्कर लगाओ",
+            "இங்க மார்க் பண்ணு",
+            "இதை மார்க் பண்ணு",
+        ],
+    ),
+];
+
+#[test]
+fn every_english_order_for_a_recording_has_its_hindi_and_tamil_one() {
+    for (english, meant, others) in STEERS {
+        for text in [&[*english], *others].concat() {
+            assert_eq!(during(text), Some(*meant), "{text}, for {english}");
+        }
+    }
+    // Said to those who watch the video, or for something else.
+    for text in [
+        "वीडियो हटाओ",
+        "வீடியோவை நீக்கு",
+        "दूसरी वीडियो बंद करो",
+        "यह वीडियो यहाँ खत्म होता है",
+        "थोड़ी देर",
+        "रिकॉर्डिंग",
+        "ரெக்கார்டிங்",
+        "खत्म",
+        "முடி",
+        "ரெக்கார்டிங் முடிஞ்சதும் சொல்றேன்",
+    ] {
+        assert_eq!(during(text), None, "{text}");
+    }
+}
+
+/// "Having ended it" and then what happens with the video, or an order of its own.
+#[test]
+fn what_ends_a_recording_can_be_followed_by_something() {
+    for (text, then) in [
+        ("रिकॉर्डिंग खत्म करके सेव करो", "सेव करो"),
+        ("रिकॉर्डिंग खत्म करो और सेव करो", "सेव करो"),
+        ("वीडियो बंद करो और सेव करो", "सेव करो"),
+        ("ரெக்கார்டிங்கை முடிச்சு சேவ் பண்ணு", "சேவ் பண்ணு"),
+        ("ரெக்கார்டிங்கை முடிச்சிட்டு சேமி", "சேமி"),
+        ("வீடியோவை நிறுத்திட்டு சேமி", "சேமி"),
+    ] {
+        assert_eq!(ends_and(text).map(|it| it.then), Some(then), "{text}");
+    }
+}
+
 #[test]
 fn a_recording_can_be_steered() {
     for (text, meant) in [
