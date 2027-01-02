@@ -272,8 +272,11 @@ The description that the agent gets:
   order number?" or "Please approve it on your phone". Ask for it with which, who, what, when or where. Two or more things in
   `choices`, such as two names, help openctrl to see that it is such a question.
 - **What you can decide yourself is not shown,** whatever stands in `choices`: "Shall I delete it?", "Paste it into the document?",
-  "Where should I paste it?", "Which app should I use?", "How would you like to proceed?" and "How does it look?". `choices` such as
-  "Yes" and "No", or "Paste it" and "Show it first", are ways to go on and no things.
+  "Where should I paste it?", "Which app should I use?", "Which style do you want?", "How long should it be?", "How would you like to
+  proceed?" and "How does it look?". `choices` such as "Yes" and "No", or "Paste it" and "Show it first", are ways to go on and no
+  things.
+- **About slides, the person is never asked such things,** also if they have left the questions on: how many, which style, whether they are
+  good, and whether to go on with the next ones.
 
 ```json
 {"name": "ask_user", "arguments": {"question": "Which folder is meant?", "choices": ["Invoices", "Receipts"]}}

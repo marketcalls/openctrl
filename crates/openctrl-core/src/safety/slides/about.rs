@@ -2,7 +2,7 @@
 //! they may mean a new presentation in words that no grammar knows, and whether they speak of one that is there already.
 
 use super::super::Told;
-use super::super::ordered::Request;
+use super::super::ordered::{About, Request, Verbs};
 use super::{Said, Slides, heard, with_plain_names};
 use crate::indian;
 use crate::spoken::plain_words;
@@ -21,7 +21,27 @@ const SLIDES: [&str; 11] = [
     "decks",
 ];
 
+/// "Make a Lampmaker about tea": something is to be made, and nobody has to know what.
+const MAKES: Verbs = Verbs {
+    all: "make, create, build, prepare, generate, design, produce, draft, compose, develop, put together, come up with",
+    on_buttons: "",
+    weak: "",
+    about: About::Anything,
+    can_wait: false,
+};
+
 impl Told {
+    /// Whether they want something made, whatever it is.
+    pub(crate) fn wants_something_made(&self) -> bool {
+        let own = self.words.iter().any(|words| {
+            parts(words).any(|part| {
+                part.iter().any(|it| indian::slides::speaks_of_making(it))
+                    && !indian::slides::only_tells(&part)
+            })
+        });
+        own || self.request().orders(&MAKES)
+    }
+
     /// Whether they may order a new one in words that [`Told::slides`] does not know: they name slides, they speak of making, and nothing
     /// says that they only tell of it, forbid it or ask somebody else. What could come of a mistake is a new file, and nobody else has it.
     pub(crate) fn may_mean_slides(&self, apps: &[String]) -> bool {

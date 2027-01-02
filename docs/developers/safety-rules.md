@@ -277,7 +277,8 @@ No key is pressed for a presentation, so no rule about buttons sees it. `task/sl
   as nobody has changed the file. For every other rule they do.
 - **A new one** (`Run::may_make` in `task/slides/allowed.rs`): the own words have to order slides (`wants_slides` in `safety/slides.rs`),
   this task has written some already, or the words name slides and speak of making, and nothing says no, later or somebody else
-  (`may_mean_slides` in `safety/slides/about.rs`). What could come of a mistake is a new file in Documents.
+  (`may_mean_slides` in `safety/slides/about.rs`). Or they want something made that nobody knows, such as with an app that is not here,
+  and the name or the first title says a word of theirs. What could come of a mistake is a new file in Documents.
 - **One that is there** (`Run::may_change`): this task has made it, or the person speaks of it. That is a word of its name, or words
   about slides while it is the one meant without a name: the one that this task worked on last, the one in front, or the newest. For
   "make it shorter" it has to be in front, or ordered just before. An order for a new one allows nothing about the others.
@@ -369,9 +370,13 @@ answer again is believed at once. If the person orders another text while the ta
 A presentation is handled like a story (`Wanted::Slides`), and in both modes, because it sends, pays and deletes nothing. It is missing
 until a portion without `more` is written, and the count begins anew after each portion. How many slides, the look and the audience are
 up to the AI also after that (`task/questions/slides.rs`). What it is to be about is a question for the person only if they have not
-said it. Nobody knows what the person of a coding agent ordered, so there a question that speaks of slides is judged by its words.
-For a change of slides that are there, only the words of a question count, and no answer is held back: what somebody else
-made is changed in its app.
+said it. Where the words do not say that slides were ordered, what the AI does can (`task/slides/signs.rs`): it asks how many slides, it
+has written some, or its answer lists them. For a change of slides that are there, only the words of a question count, and no answer is
+held back: what somebody else made is changed in its app.
+
+Nobody knows what the person of a coding agent ordered, so there a question that speaks of slides is judged by its words. For ten
+minutes after the agent has written slides, so are questions about the look, whether it is good and whether to go on. Somebody who wants
+no questions is never asked by an agent about style, color scheme, length or audience (`asks_for_the_looks`).
 
 To make that possible, every question of openctrl carries `Needs`:
 

@@ -1,7 +1,7 @@
 //! What an AI decides itself about a text: where it goes, how it is to be, and with which app it is written. What is to stand in a
 //! letter is not among them, because it would have to make that up.
 
-use super::slides::asks_about_slides;
+use super::slides::is_about_slides;
 use super::{AUXILIARIES, ENDS, MADE_UP, PASTES, PRONOUNS, TEXTS, has, is_in, says};
 use crate::indian::asks;
 use crate::safety::Wanted;
@@ -34,7 +34,7 @@ pub(super) fn is_up_to_the_ai(words: &[&str], wanted: Wanted) -> bool {
         || is_made_up && !has(words, FINDS)
         || wanted != Wanted::Nothing && is_about_the_text()
         || wanted == Wanted::Story && asks_how_it_goes_on(words)
-        || wanted == Wanted::Slides && asks_about_slides(words)
+        || wanted == Wanted::Slides && is_about_slides(words)
 }
 
 /// What happens in a story, who is in it and for whom it is. Nobody but the AI has to know that.

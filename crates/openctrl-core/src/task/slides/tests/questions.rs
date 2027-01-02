@@ -365,3 +365,75 @@ fn without_somebody_who_writes_them_nothing_is_different() {
     assert!(!stage.told_ai(0).contains("make_slides"));
     assert_eq!(stage.person.questions.len(), 1);
 }
+
+/// No list of words is ever complete. An AI that asks how many slides, or that has begun to make some, has understood what they want.
+#[test]
+fn what_the_ai_does_tells_what_was_ordered_too() {
+    const UNKNOWN: [&str; 3] = [
+        "prepare something for my talk on tea",
+        "how about making a presentation on tea",
+        "make a Lampmaker about tea",
+    ];
+    let firsts: [&dyn Fn() -> Says; 4] = [
+        &|| says([ask("How many slides should it have?", &["5", "10"])]),
+        &|| says([ask("Which style should the presentation have?", &[])]),
+        &|| {
+            says([
+                order(portion("Tea", 1..=10, true)),
+                ask("Does this look good? Should I go on with the rest?", &[]),
+            ])
+        },
+        &|| {
+            says([
+                order(portion("Tea", 1..=10, true)),
+                say("The first ten are ready. Should I continue?"),
+            ])
+        },
+    ];
+    for words in UNKNOWN {
+        for (at, first) in firsts.iter().enumerate() {
+            in_both_modes(|wants_no_questions| {
+                let rest = order(portion("Tea", 11..=12, false));
+                let (mut stage, presents) = desk([first(), says([rest, done("It is open.")])]);
+                stage.person.wants_no_questions = wants_no_questions;
+                let report = stage.play(words);
+                nobody_was_asked(&stage);
+                assert_eq!(says_done(&report), "It is open.", "{at} {words}");
+                let many = presents.titles("Tea").len();
+                assert_eq!(many, if at < 2 { 2 } else { 12 }, "{at} {words}");
+            });
+        }
+    }
+}
+
+/// Nobody knows an app that is not installed, and an outline that calls its parts slides is what a presentation begins with.
+#[test]
+fn an_outline_of_slides_is_not_the_work_either() {
+    const SLIDES: &str = "**Slide 1: Tea**\n- a leaf\n- hot water\n\n**Slide 2: Where it grows**\n- on hills\n\n**Slide 3: Cups**";
+    const HINDI: &str = "स्लाइड 1: चाय\nस्लाइड 2: पत्ते\nस्लाइड 3: पानी";
+    for outline in [SLIDES, HINDI] {
+        in_both_modes(|wants_no_questions| {
+            let made = says([makes("Tea", 3), done("It is open.")]);
+            let (mut stage, presents) = desk([says([say(outline)]), made]);
+            stage.person.wants_no_questions = wants_no_questions;
+            let report = stage.play("make a Lampmaker about tea");
+            assert_eq!(says_done(&report), "It is open.");
+            assert_eq!(presents.titles("Tea").len(), 3);
+
+            // Whoever only asks gets the answer.
+            for words in [
+                "what does Sam write about tea?",
+                "tell me about tea",
+                "how do I make a presentation about tea?",
+                "give me an outline for a talk about tea",
+            ] {
+                let (mut stage, _) = desk([says([say(outline)])]);
+                stage.person.wants_no_questions = wants_no_questions;
+                let report = stage.play(words);
+                // The marks are only for an AI.
+                assert_eq!(text_of(&report), outline.replace("**", ""), "{words}");
+                assert_eq!(stage.requests(), 1, "{words}");
+            }
+        });
+    }
+}

@@ -2,7 +2,7 @@
 //! can know what it is about, if they have not said it.
 
 use super::text::which;
-use super::{AUXILIARIES, has, is_in, says};
+use super::{AUXILIARIES, has, is_in, says, with_words};
 use crate::indian::{self, asks};
 use crate::spoken::plain_words;
 
@@ -20,7 +20,11 @@ const FINDS: &str = "open find mean meant send share delete close email mail";
 const WISHED: &str = "preferred favorite favourite taste choice preference";
 
 /// "How many slides", "which colors do you like", "what should be on the first slide", "who is the audience"
-pub(super) fn asks_about_slides(words: &[&str]) -> bool {
+pub(in crate::task) fn asks_about_slides(question: &str) -> bool {
+    with_words(question, is_about_slides)
+}
+
+pub(super) fn is_about_slides(words: &[&str]) -> bool {
     if has(words, FINDS) || has(words, "your") && !has(words, WISHED) {
         return false;
     }
@@ -43,6 +47,19 @@ pub(super) fn asks_about_slides(words: &[&str]) -> bool {
         || for_whom()
         || indian::slides::asks_how_many(words)
         || asks::is_about_its_looks(words)
+}
+
+/// "Which style do you want", "what color scheme should I use", "how long should it be". Whatever it is that an agent makes, it can decide
+/// that itself. Not "which color": that can be the color of a shirt that it buys.
+pub(in crate::task) fn asks_for_the_looks(question: &str) -> bool {
+    const LOOKS: &str = "style theme tone layout template design scheme palette font fonts structure outline background audience";
+    with_words(question, |words| {
+        let is_long = ["it", "this", "the"]
+            .iter()
+            .any(|it| says(words, &["how", "long", "should", it]));
+        let is_it = which(words, LOOKS).is_some() || says(words, &["the", "audience"]) || is_long;
+        is_it && !has(words, FINDS) && !has(words, "your")
+    })
 }
 
 /// For a coding agent, whose person openctrl has not heard.

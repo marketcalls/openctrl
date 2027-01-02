@@ -6,6 +6,10 @@ use crate::safety::Slides;
 use crate::slides::{Kept, Order, Presentation};
 use crate::spoken::plain_words;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// So long a question without a word about slides can still be about those that were just written.
+const JUST: Duration = Duration::from_secs(10 * 60);
 
 /// One that this task works on.
 #[derive(Clone)]
@@ -32,8 +36,8 @@ pub(in crate::task) struct Shelf {
     last: Option<Order>,
     /// The reply of the AI broke off after that.
     pub(in crate::task) broke_off: bool,
-    /// This task has written slides. So it may go on with that after a page or a mail.
-    pub(super) may_go_on: bool,
+    /// When this task has written slides. So it may go on with that after a page or a mail.
+    written: Option<Instant>,
     /// Those that it has read while it was allowed to change them.
     meant: Vec<PathBuf>,
     /// The one that stood in front of the person, before the task read a text of somebody else.
@@ -56,6 +60,15 @@ impl Shelf {
     /// "Now also write a letter about it"
     pub(in crate::task) fn gives_way(&mut self, added: &Wish) {
         self.is_over = !self.works.is_empty() && !super::wants_slides_in(added, &[]);
+    }
+
+    /// Also if they were taken back since.
+    pub(super) fn has_written(&self) -> bool {
+        self.written.is_some()
+    }
+
+    pub(super) fn has_just_written(&self) -> bool {
+        self.written.is_some_and(|at| at.elapsed() < JUST)
     }
 
     pub(super) fn called(&self, name: &str) -> Option<&Work> {
@@ -101,7 +114,7 @@ impl Shelf {
     pub(super) fn put(&mut self, work: Work) {
         self.works.retain(|it| it.file != work.file);
         self.works.push(work);
-        self.may_go_on = true;
+        self.written = Some(Instant::now());
         self.not_shown = None;
     }
 

@@ -181,6 +181,70 @@ fn an_agent_cannot_have_the_person_asked_about_slides() {
     }
 }
 
+/// Many questions of an agent do not name the slides, and it has just made some.
+#[test]
+fn an_agent_that_makes_slides_asks_nobody_about_them() {
+    for wants_no_questions in [false, true] {
+        let ask = |question: &str, choices: &[&str]| {
+            let (mut agent, _) = Agent::new();
+            agent.stage.person.wants_no_questions = wants_no_questions;
+            agent.stage.person.answers.push_back(Wish::default());
+            agent.sends([portion("Maps", 1..=10, true)]);
+            let choices = choices.iter().map(|it| (*it).into()).collect();
+            let visit = &mut agent.visit;
+            let heard = (agent.stage).hands(|hands| hands.ask(visit, question.into(), choices));
+            (heard, agent.stage.person.questions.len())
+        };
+        for (question, choices) in [
+            ("Which style do you want?", &["Modern", "Classic"][..]),
+            ("What color scheme should I use?", &[]),
+            ("How long should it be?", &[]),
+            ("Who is the audience?", &["Students", "Colleagues"]),
+            ("Does this look good?", &[]),
+            ("Should I continue with the rest?", &["Yes", "No"]),
+            ("कैसा लगा?", &[]),
+            ("மீதிய பண்ணட்டுமா?", &[]),
+        ] {
+            let (heard, asked) = ask(question, choices);
+            assert_eq!(asked, 0, "{question} {wants_no_questions}");
+            contains(heard.text.as_str(), "nobody is asked about them");
+        }
+        // That is for the person, whatever it has made before.
+        assert_eq!(ask("Which Sam do you mean?", &["Sam Lee", "Sam Roy"]).1, 1);
+        let asked = ask("Should I delete the old file?", &["Yes", "No"]).1;
+        assert_eq!(asked, usize::from(!wants_no_questions));
+    }
+}
+
+/// Before it has made any, nobody knows what it is about. So only whoever wants no questions is not asked how something is to look.
+#[test]
+fn whoever_wants_no_questions_is_not_asked_how_it_is_to_look() {
+    for (question, is_asked) in [
+        ("Which style do you want?", false),
+        ("What color scheme should I use?", false),
+        ("How long should it be?", false),
+        ("Who is the audience?", false),
+        ("Which design do you prefer?", false),
+        ("Which file should I send?", true),
+        ("Which color should the shirt have?", true),
+        ("Which number should I call?", true),
+        ("How long is the table?", true),
+    ] {
+        for wants_no_questions in [false, true] {
+            let (mut agent, _) = Agent::new();
+            agent.stage.person.wants_no_questions = wants_no_questions;
+            agent.stage.person.answers.push_back(Wish::default());
+            let visit = &mut agent.visit;
+            let heard = (agent.stage).hands(|hands| hands.ask(visit, question.into(), vec![]));
+            let asked = agent.stage.person.questions.len() == 1;
+            assert_eq!(asked, is_asked || !wants_no_questions, "{question}");
+            if !asked {
+                contains(heard.text.as_str(), "Decide it by what they asked you for.");
+            }
+        }
+    }
+}
+
 #[test]
 fn an_agent_hears_that_there_is_no_app() {
     let (mut agent, presents) = Agent::new();

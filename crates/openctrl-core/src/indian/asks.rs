@@ -155,6 +155,8 @@ const IF: &str = "अगर यदि agar yadi";
 /// "What next", "go on"
 const GOES_ON: &str =
     "आगे aage अगला अगली அடுத்து அடுத்தது தொடரட்டுமா தொடரவா aduthu తర్వాత ಮುಂದೆ അടുത്തത് এরপর આગળ ਅੱਗੇ पुढे آگے";
+const REST: &str =
+    "बाकी बाक़ी बची baaki baki மீதி மீதிய மீதியை meedhi మిగతా ಉಳಿದ ബാക്കി বাকি બાકી ਬਾਕੀ बाकीचे باقی";
 const STORY: &str = "कहानी कहानियाँ कविता निबंध kahani kavita গল্প કવિતા વાર્તા ਕਹਾਣੀ ਕਵਿਤਾ କାହାଣୀ கதை கதையை கதைக்கு கவிதை \
                      kadhai kavithai కథ కవిత ಕಥೆ ಕವನ കഥ കവിത गोष्ट कथा کہانی نظم";
 /// How a text is to be: its style, its length, its title
@@ -227,6 +229,11 @@ pub fn asks_for_a_file_name(words: &[&str]) -> bool {
 /// Whether they ask what to do next.
 pub fn goes_on(words: &[&str]) -> bool {
     has(words, GOES_ON) || has_pair(words, WHAT, SHALL_I_DO)
+}
+
+/// "Shall I do the rest"
+pub fn is_about_the_rest(words: &[&str]) -> bool {
+    has(words, REST)
 }
 
 /// "What else shall I write"

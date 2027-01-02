@@ -5,17 +5,23 @@ use super::{Run, is_title_of, name_of};
 use crate::Wish;
 use crate::safety::{Slides, Told};
 use crate::screen::{Look, Window};
-use crate::slides::{Apps, Kept, Presenter};
+use crate::slides::{Apps, Kept, Portion, Presenter};
 
 impl Run<'_, '_> {
     /// Whether a new one may be written. Nobody knows the words behind a coding agent, and its person decides there.
-    pub(super) fn may_make(&self, presenter: &dyn Presenter) -> bool {
+    pub(super) fn may_make(&self, presenter: &dyn Presenter, portion: &Portion) -> bool {
         let told = &self.memory.told;
-        if !self.is_led_astray() || self.memory.shelf.may_go_on {
+        if !self.is_led_astray() || self.memory.shelf.has_written() {
             return true;
         }
         let apps = presenter.names_of_apps();
-        told.wants_slides(&apps) || told.may_mean_slides(&apps)
+        // Many say the name of an app that is not here. What is made is theirs if it is about what they said.
+        let is_theirs = || {
+            let title = portion.slides.first().map(|it| it.title.as_str());
+            let mut names = [Some(portion.name.as_str()), title].into_iter().flatten();
+            told.wants_something_made() && names.any(|it| told.says_the_name(it))
+        };
+        told.wants_slides(&apps) || told.may_mean_slides(&apps) || is_theirs()
     }
 
     /// Whether this one may be written anew. An order for a new one says nothing about those that are there.

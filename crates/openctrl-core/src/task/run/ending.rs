@@ -9,14 +9,13 @@ impl Run<'_, '_> {
     /// yes in its own words.
     pub(super) fn ask_person(&mut self, question: &str, choices: &[String]) -> Result<(), Outcome> {
         self.memory.record.spoil();
-        let is_for_an_agent = self.memory.told.words.is_none() && self.worker.presenter.is_some();
-        let wanted = match is_for_an_agent && questions::speaks_of_slides(question) {
-            true => Wanted::Slides,
-            false => self.memory.wanted(),
-        };
+        let is_for_an_agent = self.memory.told.words.is_none();
+        let wanted = self.is_asked_about(question);
         // A presentation is made without a question in every mode, because it sends, pays and deletes nothing.
         let wants_none = self.worker.person.wants_no_questions() || wanted == Wanted::Slides;
-        if wants_none && !self.is_for_them(question, choices, wanted) {
+        // In a task, the words of the person tell whether that is up to the AI.
+        let is_for_the_agent = is_for_an_agent && questions::asks_for_the_looks(question);
+        if wants_none && (is_for_the_agent || !self.is_for_them(question, choices, wanted)) {
             let is_to_come = is_for_an_agent || self.memory.drafts.has_typed_nothing();
             let why = match wanted == Wanted::Slides && is_to_come {
                 true => no_questions::NOT_ABOUT_SLIDES,
@@ -184,6 +183,7 @@ impl Run<'_, '_> {
     /// What the AI hears if its answer only holds or offers what the person wanted done.
     fn is_no_end(&mut self, done: Option<&str>, said: &mut Vec<String>) -> Option<String> {
         let answer = done.or(said.last().map(String::as_str))?.to_owned();
+        self.hears_an_outline(&answer);
         let wants_none = self.worker.person.wants_no_questions();
         let memory = &mut self.memory;
         let wanted = memory.wanted();

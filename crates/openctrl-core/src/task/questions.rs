@@ -10,7 +10,7 @@ use crate::indian::asks;
 use crate::safety::Wanted;
 use crate::spoken::plain_words;
 use slides::asks_for_the_topic;
-pub(super) use slides::speaks_of_slides;
+pub(super) use slides::{asks_about_slides, asks_for_the_looks, speaks_of_slides};
 use text::{asks_for_an_opinion, is_up_to_the_ai, places_a_text};
 
 /// Not "why", because nothing needs the answer to that.
@@ -115,6 +115,18 @@ pub(super) fn is_about_them(question: &str, request: &str, wanted: Wanted) -> bo
     let all = sentences(question);
     let is_theirs = all.iter().any(|it| with_words(it, is_theirs));
     is_theirs || with_words(question, asks_which)
+}
+
+/// Whether a question of a coding agent that has just made slides can be meant for them, although it does not name them: how they are to
+/// be, whether they are good, and whether the next ones may come.
+pub(super) fn is_about_the_work(question: &str) -> bool {
+    let is_it = |words: &[&str]| {
+        is_up_to_the_ai(words, Wanted::Slides)
+            || asks_for_an_opinion(words)
+            || goes_on(words)
+            || asks::is_about_the_rest(words)
+    };
+    sentences(question).iter().any(|it| with_words(it, is_it))
 }
 
 /// "Shall I go on"

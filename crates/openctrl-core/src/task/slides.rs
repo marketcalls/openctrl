@@ -4,6 +4,7 @@
 mod allowed;
 mod reading;
 mod shelf;
+mod signs;
 #[cfg(test)]
 mod tests;
 
@@ -17,6 +18,7 @@ use super::words::{self, NAME, short};
 use crate::action::Action;
 use crate::answer::one_number;
 use crate::folder::Folder;
+use crate::safety::Slides;
 use crate::screen::{Look, Running, Trouble};
 use crate::slides::{
     Apps, Change, Closed, Kept, MOST_SLIDES, NotWritten, Order, Picture, Portion, Presentation,
@@ -78,7 +80,11 @@ impl Run<'_, '_> {
         };
         if memory.shelf.heard != *words {
             memory.shelf.heard.clone_from(words);
-            memory.shelf.ordered = memory.told.slides(&presenter.names_of_apps());
+            let apps = presenter.names_of_apps();
+            memory.shelf.ordered = match memory.told.slides(&apps) {
+                Slides::Nothing if memory.told.may_mean_slides(&apps) => Slides::Makes,
+                ordered => ordered,
+            };
         }
     }
 
@@ -125,9 +131,11 @@ impl Run<'_, '_> {
         if !self.fills_in(order, &there.unwrap_or_default()) {
             return Err(NOT_FILLED);
         }
-        match kept {
-            None if !self.may_make(presenter) => return Err(NOT_ORDERED),
-            Some(kept) if !self.may_change(presenter, kept) => return Err(NOT_THIS_ONE),
+        match (&*order, kept) {
+            (Order::Make(portion), _) if !self.may_make(presenter, portion) => {
+                return Err(NOT_ORDERED);
+            }
+            (_, Some(kept)) if !self.may_change(presenter, kept) => return Err(NOT_THIS_ONE),
             _ => {}
         }
         let pictures = order.newest_pictures();
@@ -232,6 +240,7 @@ impl Run<'_, '_> {
         }
         told += &all_divided(&written);
         self.memory.drafts.has_slides(more);
+        self.takes_for_an_order(Slides::Makes);
         self.memory.shelf.put(Work {
             grows: more,
             app,
@@ -270,6 +279,7 @@ impl Run<'_, '_> {
             told += &format!(" {why}");
         }
         told += &all_divided(&written);
+        self.takes_for_an_order(Slides::Changes);
         self.memory.shelf.put(Work {
             grows,
             app,
