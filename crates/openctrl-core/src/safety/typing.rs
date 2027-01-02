@@ -128,25 +128,28 @@ impl Judge<'_> {
                 "Replace",
                 true,
             );
-            match self.is_message_field(control) {
+            let asked = match self.is_message_field(control) {
                 true => is_draft(led(asked)),
                 false => led(asked),
+            };
+            match is_mostly_gone(old, text) {
+                true => asked.and(|| self.lose(old, letters(text) == 0)),
+                false => asked,
             }
         })
     }
 
-    /// Whoever names the words does not lose anything by mistake. But a text from elsewhere may have asked for it.
+    /// Whoever names the words does not lose anything by mistake, so only safe mode asks then. But a text from elsewhere may have
+    /// asked for it.
     pub fn replace(&self, control: Option<&Control>, old: &str, new: &str) -> Decision {
         if control.is_some_and(is_secret) {
             return never("openctrl does not read passwords.");
         }
-        let is_lost = is_long(old) && letters(new) * 2 < letters(old);
-        self.type_into(control, Some(new)).and(|| {
-            if !is_lost || self.is_their_own_wish() {
-                return Decision::Go;
-            }
-            self.lose(old, letters(new) == 0)
-        })
+        self.type_into(control, Some(new))
+            .and(|| match is_mostly_gone(old, new) {
+                true => self.lose(old, letters(new) == 0),
+                false => Decision::Go,
+            })
     }
 
     /// Nobody else can have asked for it.
@@ -159,11 +162,12 @@ impl Judge<'_> {
             true => ("Delete this text?", "Delete"),
             false => ("Replace this text?", "Replace"),
         };
-        let asked = led(ask(title.into(), self.place(old), yes, true));
-        match is_deleted {
-            true => counts_as(Sensitive::Deletes, asked),
-            false => asked,
-        }
+        let asked = ask(title.into(), self.place(old), yes, true);
+        let asked = match self.is_their_own_wish() {
+            true => asked,
+            false => led(asked),
+        };
+        counts_as(Sensitive::Deletes, asked)
     }
 
     /// The same in two steps: something is selected, and then a key or a text takes its place.
@@ -171,7 +175,10 @@ impl Judge<'_> {
         let Some(new) = self.put_there(control) else {
             return Decision::Go;
         };
-        if self.is_their_own_wish() || control.is_some_and(is_secret) {
+        let is_own = self.is_their_own_wish();
+        // What is cut out comes back somewhere else.
+        let moves = new.is_none() || self.cuts();
+        if is_own && moves || control.is_some_and(is_secret) {
             return Decision::Go;
         }
         let selected = self.target.selected_text.as_deref().unwrap_or_default();
@@ -185,11 +192,26 @@ impl Judge<'_> {
             (selected, _) => selected,
         };
         let is_unknown = old.is_empty() || is_cut(old);
-        let is_lost = is_long(old) && letters(new.unwrap_or_default()) * 2 < letters(old);
-        if !is_unknown && !is_lost {
-            return Decision::Go;
+        // Of their own wish, an unknown text is asked about only if nothing comes in its place.
+        let counts = is_unknown && (!is_own || new == Some(""));
+        match counts || is_mostly_gone(old, new.unwrap_or_default()) {
+            true => self.lose(old, new == Some("")),
+            false => Decision::Go,
         }
-        self.lose(old, new == Some(""))
+    }
+
+    fn cuts(&self) -> bool {
+        let is_cut = |name: &str| names::read(name).words == ["cut"];
+        match self.action {
+            Action::Key(_, keys) => pressed(keys, &plain(keys)) == "main x",
+            Action::Menu(path) => path.last().is_some_and(|it| is_cut(it)),
+            Action::Press(_) => self
+                .target
+                .control
+                .as_ref()
+                .is_some_and(|it| is_cut(&it.name)),
+            _ => false,
+        }
     }
 
     /// What comes in the place of the selected text with this step: nothing if it changes no text, and within that nothing if
@@ -790,6 +812,11 @@ fn letters(text: &str) -> usize {
 /// More than about a line. Not in words, because some languages write no spaces.
 fn is_long(text: &str) -> bool {
     letters(text) > 60
+}
+
+/// A long text of which less than half is there afterwards. One that was written anew is about as long as before.
+fn is_mostly_gone(old: &str, new: &str) -> bool {
+    is_long(old) && letters(new) * 2 < letters(old)
 }
 
 /// More than one line of it.

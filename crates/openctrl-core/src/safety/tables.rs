@@ -225,7 +225,6 @@ fn harmless() -> Vec<Case> {
         change("Body", "five", "six")
             .holding(LETTER)
             .after_reading_in("com.apple.Notes"),
-        change("Body", LETTER, "").holding(LETTER),
         change("Body", LETTER, "Dear Sam, that is a much friendlier letter than before it.")
             .holding(LETTER)
             .after_reading()
@@ -479,6 +478,7 @@ pub(super) fn risky() -> Vec<Case> {
         quit("Notes", "com.apple.Notes").titled("*Untitled"),
         set(Role::TextArea, "Note", "Milk").holding("The only copy of a long letter"),
         // A page may have told the AI to do so.
+        change("Body", LETTER, "").holding(LETTER),
         change("Body", LETTER, "").holding(LETTER).after_reading(),
         change("Body", LETTER, " ").holding(LETTER).agent(),
         change("Body", LETTER, "No").holding(LETTER).agent(),

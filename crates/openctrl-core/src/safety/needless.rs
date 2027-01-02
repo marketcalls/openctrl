@@ -1,7 +1,7 @@
 //! Questions that nobody needs, found by going through the tasks of the benchmark. Next to each stands what still asks.
 
 use super::case::*;
-use crate::safety::Verdict;
+use crate::safety::{Unasked, Verdict};
 use crate::screen::{Control, Role};
 
 const FILES: &str = "com.apple.finder";
@@ -387,10 +387,14 @@ fn what_is_selected_is_not_lost_without_a_question_after_a_text_from_elsewhere()
         }
         let elsewhere = case.clone().just_selected_in("com.example.chat");
         assert_eq!(elsewhere.answer(), "go", "{name}, somewhere else");
-        // The person wants it themselves.
+        // The person wants it themselves. Safe mode asks all the same if the text is gone then.
         let mut wanted = selected();
         wanted.told.read_foreign_text = false;
-        assert_eq!(wanted.answer(), "go", "{name}, wanted");
+        let goes = match wanted.verdict() {
+            Verdict::Ask(asked) => asked.settled(false, &wanted.told) == Some(Unasked::Goes),
+            verdict => matches!(verdict, Verdict::Go(_)),
+        };
+        assert!(goes, "{name}, wanted");
     }
     // The letter is written anew.
     let anew = || types(&long.to_uppercase());

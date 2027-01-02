@@ -12,6 +12,7 @@ mod languages;
 mod moves;
 mod pays;
 mod sends;
+mod texts;
 mod wording;
 
 /// A click, and what the person said that led to it.
