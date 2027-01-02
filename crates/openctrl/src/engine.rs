@@ -2,6 +2,7 @@
 
 mod agents;
 mod apps;
+mod before;
 mod beside;
 mod early;
 mod filming;
@@ -15,6 +16,7 @@ use crate::job::{Ended, Job, Tools};
 use crate::services::{LastAgent, about_ai};
 use agents::Agents;
 use apps::{Apps, Known};
+use before::{Before, JUST_DONE, MOST_BEFORE, Worked};
 use early::Early;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use numbers::Numbers;
@@ -24,7 +26,7 @@ use openctrl_core::local::{self, Local};
 use openctrl_core::screen::{InFront, Signal, Trouble};
 use openctrl_core::short::{Short, goes_on_playing};
 use openctrl_core::taking::Take;
-use openctrl_core::task::{Earlier, End};
+use openctrl_core::task::End;
 use openctrl_core::touch::{self, Touch, Typed, says_no_thanks};
 use openctrl_core::{
     Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Weight, Wish,
@@ -133,63 +135,6 @@ impl LastCall {
     }
 }
 
-/// A command that is over.
-struct Before {
-    number: u64,
-    /// By the clock, because no other time goes on while the computer sleeps.
-    since: SystemTime,
-    earlier: Earlier,
-    worked: Worked,
-    /// The words are a text that was written.
-    wrote: bool,
-    /// The Return key did something that the undo keys cannot take back.
-    entered: bool,
-    /// As `Ended` has it.
-    only_moved: bool,
-}
-
-impl Before {
-    fn did_nothing(&self) -> bool {
-        self.worked != Worked::Perhaps && self.earlier.end.did_nothing()
-    }
-}
-
-/// What came of a command that needs no AI.
-#[derive(Clone, Copy, PartialEq)]
-enum Worked {
-    /// Or it was one for the AI, which does not begin anew.
-    Yes,
-    /// Nothing was done.
-    No,
-    /// Some of it was done, or all of it.
-    Perhaps,
-    /// It was a recording, or would have been one. Only words that say so begin one.
-    Recording,
-}
-
-impl Worked {
-    fn of(ended: &Ended, needed_no_ai: bool) -> Worked {
-        match needed_no_ai && !taking::has_worked(ended) {
-            true if ended.in_part => Worked::Perhaps,
-            true => Worked::No,
-            false => Worked::Yes,
-        }
-    }
-}
-
-const PERHAPS_DONE: &str =
-    "Part of it may have been done already. Say the command itself once more";
-
-impl Before {
-    fn is_recent(&self) -> bool {
-        self.is_within(STILL_MEANT)
-    }
-
-    fn is_within(&self, time: Duration) -> bool {
-        self.since.elapsed().is_ok_and(|ago| ago < time)
-    }
-}
-
 /// What the person wants as soon as the command before it is over.
 struct Next {
     wish: Wish,
@@ -211,10 +156,6 @@ enum Begun {
     HowTo(String),
 }
 
-/// Like a talk that goes on. After a longer time, nobody means what was said before, and more would only make each command slower
-/// and dearer. It is never written to the disk.
-const STILL_MEANT: Duration = Duration::from_secs(60 * 60);
-const MOST_BEFORE: usize = 12;
 /// So long after a call, "stop" is meant for the agent if nothing else runs.
 const AGENT_THINKS: Duration = Duration::from_secs(2 * 60);
 /// "No, the other one", "don't delete it"
@@ -237,8 +178,6 @@ fn takes_back(wish: &Wish) -> bool {
 
 /// So long after "no", the next words can say what they want instead.
 const SAYS_IT_NEXT: Duration = Duration::from_secs(60);
-/// Later, "undo that" is more likely about their own work.
-const JUST_DONE: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Default)]
 enum Now {
@@ -1054,127 +993,12 @@ impl Task {
         Some(job)
     }
 
-    /// It is not over after all.
-    fn take_back(&mut self, number: u64) -> Option<Before> {
-        let is_it = |before: &Before| before.number == number;
-        let place = self.before.iter().rposition(is_it)?;
-        Some(self.before.remove(place))
-    }
-
-    /// A new command ended it, and only now it is known what it had done until then. Whoever is told only that it is not
-    /// finished does everything once more.
-    fn ended_late(&mut self, number: u64, end: End) {
-        let mut before = self.before.iter_mut().rev();
-        if let Some(before) = before.find(|before| before.number == number) {
-            before.earlier.end = end;
-        }
-    }
-
     fn forget(&mut self) {
         self.before.clear();
         self.next.clear();
         self.left = None;
         self.typed = None;
         self.lately.forget();
-    }
-
-    /// Whether the last thing that the person was told is a question.
-    fn asked_back(&self) -> bool {
-        let last = self.before.last();
-        last.is_some_and(|last| last.is_recent() && last.earlier.end.asks())
-    }
-
-    /// How to answer an app that asks something, if they were told that last.
-    fn app_asks(&self) -> Option<&str> {
-        let last = self.before.last().filter(|last| last.is_recent())?;
-        let end = &last.earlier.end;
-        end.app_asks().then(|| end.text())
-    }
-
-    fn over(&mut self, end: End) {
-        self.ended(end, Worked::Yes);
-    }
-
-    /// A command that needs no AI did not work.
-    fn failed(&mut self, end: End) {
-        self.ended(end, Worked::No);
-    }
-
-    /// What "try again" is about, if it is only that. A task that ended in the middle goes on with these words.
-    fn what_failed(&mut self) -> Option<Wish> {
-        let is_free = matches!(self.now, Now::Finished);
-        let last = self.before.last().filter(|_| is_free)?;
-        if last.worked != Worked::No || !last.is_recent() {
-            return None;
-        }
-        Some(self.before.pop()?.earlier.wish)
-    }
-
-    /// The command that openctrl has just done something for.
-    fn last_done(&self) -> Option<&Before> {
-        let just_now = self.before.iter().rev();
-        let mut just_now = just_now.take_while(|it| it.is_within(JUST_DONE));
-        just_now.find(|it| it.has_done_something())
-    }
-
-    /// What "undo that" is about, if openctrl has just done something. Otherwise they mean what they did themselves.
-    fn what_was_done(&self, apps: &[App]) -> Option<Touch> {
-        let last = self.last_done()?;
-        let by_keys = match meant(&last.earlier.wish, apps) {
-            // As if they had begun with "type".
-            _ if last.wrote => Touch::Type(String::new(), None).taken_back_by(),
-            _ if last.entered => None,
-            Meaning::Touch(touch) => touch.taken_back_by(),
-            _ => None,
-        };
-        Some(by_keys.unwrap_or(Touch::TakeBack))
-    }
-
-    /// What they asked for then, as long as nothing was done about it since. Otherwise it may be gone already, and the same words
-    /// fit something else too.
-    fn is_to_be_taken_back(&self) -> Option<String> {
-        let last = self.last_done()?;
-        let mut done = self.before.iter().rev();
-        let newest = done.find(|it| !it.did_nothing())?;
-        let is_newest = newest.number == last.number;
-        is_newest.then(|| last.earlier.wish.in_english().to_owned())
-    }
-
-    /// Why "try again" does nothing now. Nothing if it does.
-    fn is_not_repeated(&self) -> Option<&'static str> {
-        match self.before.last().filter(|last| last.is_recent())?.worked {
-            Worked::Perhaps => Some(PERHAPS_DONE),
-            Worked::Recording => Some(filming::SAY_IT_WHOLE),
-            Worked::Yes | Worked::No => None,
-        }
-    }
-
-    fn ended(&mut self, end: End, worked: Worked) {
-        let Some(wish) = self.wish.take() else { return };
-        self.over_since = Some(Instant::now());
-        let ago = Duration::ZERO;
-        self.before.push(Before {
-            number: self.number,
-            since: SystemTime::now(),
-            earlier: Earlier { wish, end, ago },
-            worked,
-            wrote: false,
-            entered: false,
-            only_moved: false,
-        });
-        let old = self.before.len().saturating_sub(MOST_BEFORE);
-        self.before.drain(..old);
-    }
-
-    /// What the next command may go on from.
-    fn just_before(&self, now: SystemTime) -> Vec<Earlier> {
-        let before = self.before.iter().filter_map(|before| {
-            Some(Earlier {
-                ago: now.duration_since(before.since).ok()?,
-                ..before.earlier.clone()
-            })
-        });
-        before.filter(|earlier| earlier.ago < STILL_MEANT).collect()
     }
 }
 
@@ -1352,6 +1176,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[cfg(test)]
 pub mod tests {
+    use super::before::{PERHAPS_DONE, STILL_MEANT};
     use super::*;
     use crate::job::tests::{FakeTools, press};
     use futures::StreamExt;
@@ -1359,6 +1184,7 @@ pub mod tests {
     use openctrl_core::It;
     use openctrl_core::ai::{Step as AiStep, Thought};
     use openctrl_core::sketch::{Board, OnScreen, Sketch};
+    use openctrl_core::task::Earlier;
     use std::path::PathBuf;
 
     mod early;
