@@ -160,13 +160,14 @@ impl Closing<'_, '_> {
             self.hands.desktop.settle(A_MOMENT);
             let began = Instant::now();
             let look = self.look()?;
+            // A window about which the app asks something stays in the list. So a question without it is about another presentation.
+            if self.shown_in(&look).is_none_or(|it| it.id != window) {
+                return Ok(true);
+            }
             let asks = look.window.as_ref().filter(|it| it.dialog);
             if asks.is_some_and(|it| self.apps.have(&it.app)) {
                 self.cancels(&look, began)?;
                 return Ok(false);
-            }
-            if self.shown_in(&look).is_none_or(|it| it.id != window) {
-                return Ok(true);
             }
             if Instant::now() >= end {
                 return Ok(false);
@@ -317,6 +318,26 @@ mod tests {
         let inputs = stage.inputs();
         assert_eq!(inputs.len(), 3, "{inputs:?}");
         assert!(inputs[2].starts_with("Close the question"), "{inputs:?}");
+    }
+
+    /// Somebody has worked on "Water", and its app still asks them about it. That says nothing about the other presentation.
+    #[test]
+    fn the_open_question_of_another_presentation_is_left_alone() {
+        let (mut stage, presents) = desk(&["Water", "Water (2)"], Closes::AtOnce);
+        let app = presents.app_for(None).unwrap();
+        let mut question = dialog(70, "Water", "Keep this document?", vec![text("Cancel")]);
+        question.window.app = app;
+        // It comes to the front as soon as the window before it is gone.
+        let mut world = stage.world.borrow_mut();
+        let mut panes = world.panes.iter();
+        let second = panes.position(|it| it.window.title == "Water (2) - Slides");
+        let second = world.panes.remove(second.unwrap());
+        world.show(question);
+        world.show(second);
+        drop(world);
+        assert_eq!(closed(&mut stage, "Water (2).pptx", None), Ok(Closed::Gone));
+        let inputs = stage.inputs();
+        assert_eq!(inputs, ["Close the window in Water (2) - Slides"]);
     }
 
     /// The system says in the title that something is not saved. Nobody asks then whether it can go.
