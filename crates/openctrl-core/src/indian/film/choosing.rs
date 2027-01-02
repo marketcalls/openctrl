@@ -47,6 +47,9 @@ pub(crate) fn while_choosing(text: &str) -> Option<String> {
 
 fn alone(all: &[String]) -> Option<String> {
     let all = without_verbs(all);
+    if let Some(sound) = only_sound(all) {
+        return Some(sound);
+    }
     match all {
         [recording, begin] if is(RECORDING, recording) && is(BEGIN, begin) => {
             return Some("start recording".into());
@@ -68,6 +71,24 @@ fn alone(all: &[String]) -> Option<String> {
         }
         _ => sources(all, "with").or_else(|| with(all)),
     }
+}
+
+/// "सिर्फ मेरी आवाज़", "என் குரல் மட்டும்" and "बिना तस्वीर के", also with "record" behind it.
+fn only_sound(all: &[String]) -> Option<String> {
+    let (verb, names) = match all {
+        [names @ .., record] if is(RECORD, record) => ("record ", names),
+        names => ("", names),
+    };
+    let names = in_order(names);
+    let mut names = as_words(&names);
+    if matches!(names[..], ["without", "picture"] | ["picture", "without"]) {
+        return Some(format!("{verb}without a picture"));
+    }
+    let count = names.len();
+    names.retain(|it| *it != "only");
+    let is_sound = |it: &&str| ["voice", "sound", "computer", "and"].contains(it);
+    let is_it = names.len() < count && !names.is_empty() && names.iter().all(is_sound);
+    is_it.then(|| format!("{verb}only {}", names.join(" ")))
 }
 
 fn without_verbs(mut all: &[String]) -> &[String] {

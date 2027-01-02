@@ -1,5 +1,6 @@
 //! An area from the first word to the order for the picture, without a real screen.
 
+mod sound;
 mod stays;
 mod video;
 

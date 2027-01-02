@@ -4,10 +4,12 @@
 //! "take it" mean something else.
 
 mod changes;
+mod sound;
 mod video;
 
 use super::{Kind, Of, Order, Part};
 use crate::answer::{nth, only_number};
+use crate::film::Source;
 use crate::indian::{choosing, film};
 use crate::spoken::plain_words;
 use crate::taking::Then;
@@ -35,11 +37,22 @@ pub fn read(text: &str) -> Option<Vec<Order>> {
 fn in_english(text: &str) -> Option<Vec<Order>> {
     let parts = text.split([',', ';', '.', '!', '?', '।', '\n']);
     let parts = parts.map(plain_words).filter(|words| !words.is_empty());
-    let mut all = Vec::new();
-    for words in parts {
+    let clauses = parts.map(|words| {
         let words: Vec<_> = words.iter().map(String::as_str).collect();
-        all.extend(clause(&words)?);
+        (sound::says_no_picture(&words), clause(&words))
+    });
+    let clauses: Vec<_> = clauses.collect();
+    // "Only sound, no picture" says it twice, and does not want to leave.
+    let is_sound = clauses.iter().any(|(says_none, orders)| {
+        !says_none && orders.as_ref().is_some_and(|all| sound::is_alone(all))
+    });
+    let mut all = Vec::new();
+    for (says_none, orders) in clauses {
+        if !(says_none && is_sound) {
+            all.extend(orders?);
+        }
     }
+    sound::belongs_to_its_picture(&mut all);
     // "Take it in five seconds" wants the five seconds first.
     all.sort_by_key(|order| *order == Order::Take);
     (!all.is_empty()).then_some(all)
@@ -49,18 +62,23 @@ fn clause(words: &[&str]) -> Option<Vec<Order>> {
     if words.len() > MOST_WORDS {
         return None;
     }
-    let is_around = |word: &&&str| {
+    let is_around = |word: &&str| {
         matches!(
-            **word,
-            "please" | "kindly" | "the" | "just" | "only" | "also" | "my" | "openctrl"
+            *word,
+            "please" | "kindly" | "the" | "also" | "my" | "openctrl"
         )
     };
-    let bare: Vec<_> = words
-        .iter()
-        .filter(|word| !is_around(word))
-        .copied()
+    let all = words.iter().copied().filter(|word| !is_around(word));
+    let all: Vec<_> = all
+        .map(|word| if word == "just" { "only" } else { word })
         .collect();
-    let bare = match &bare[..] {
+    let bare: Vec<_> = all.iter().copied().filter(|it| *it != "only").collect();
+    // "Only" says much about a sound, and nothing about a window.
+    let is_about_sound = |orders: &Vec<Order>| {
+        let is_off = Order::With(Source::Computer, Some(false));
+        sound::is_alone(orders) || orders.contains(&is_off)
+    };
+    let [all, bare] = [&all, &bare].map(|it| match &it[..] {
         ["can" | "could" | "would" | "will", "you", rest @ ..]
         | ["i", "want" | "need" | "would", "to" | "like", rest @ ..]
         | ["ok" | "okay" | "and" | "then" | "now", rest @ ..]
@@ -68,14 +86,17 @@ fn clause(words: &[&str]) -> Option<Vec<Order>> {
         {
             rest
         }
-        bare => bare,
-    };
-    orders(bare)
+        it => it,
+    });
+    orders(all).filter(is_about_sound).or_else(|| orders(bare))
 }
 
 fn orders(words: &[&str]) -> Option<Vec<Order>> {
     if words.is_empty() {
         return None;
+    }
+    if let Some(all) = sound::alone(words).or_else(|| video::with_sources(words, sound::alone)) {
+        return Some(all);
     }
     // Before the windows, because "without the sound of the app" names none.
     if let Some(all) = video::starts(words).or_else(|| video::sources(words)) {
@@ -90,7 +111,7 @@ fn orders(words: &[&str]) -> Option<Vec<Order>> {
     if let Some(all) = taken_at_once(words) {
         return Some(all);
     }
-    if let Some(all) = video::with_sources(words).or_else(|| with_a_wish(words)) {
+    if let Some(all) = video::with_sources(words, orders).or_else(|| with_a_wish(words)) {
         return Some(all);
     }
     // "Bigger and a little lower".

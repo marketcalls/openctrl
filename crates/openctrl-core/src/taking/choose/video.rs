@@ -35,9 +35,21 @@ impl Choice {
     }
 
     fn records_like(&mut self, record: &Record) {
+        let has_picture = record.what != film::What::OnlySound;
+        let With {
+            camera, pointer, ..
+        } = self.video.with;
         self.video = Video {
             is_wanted: true,
-            with: record.with,
+            with: match has_picture {
+                true => record.with,
+                // It says nothing about these two, so they are as before in the next video.
+                false => With {
+                    camera,
+                    pointer,
+                    ..record.with
+                },
+            },
             then: record.then,
         };
         // Nobody has to choose the countdown.
@@ -48,6 +60,9 @@ impl Choice {
     }
 
     pub(super) fn becomes_video(&mut self, is_video: bool) {
+        if !is_video {
+            self.chosen = self.with_picture();
+        }
         self.video.is_wanted = is_video;
     }
 
@@ -58,17 +73,21 @@ impl Choice {
         Some(match record.what {
             film::What::Front => Kind::Window,
             film::What::Screen => Kind::Screen,
+            film::What::OnlySound => Kind::OnlySound,
             _ => Kind::Area,
         })
     }
 
     /// On or off, and nothing changes what it is now. A picture has no sound and no camera, so whoever wants one wants a video.
     pub(super) fn records_with(&mut self, source: Source, on: Option<bool>) {
-        let is_on = on.unwrap_or(!self.video.with.has(source));
+        let is_on = on.unwrap_or(!self.with().has(source));
         if !self.video.is_wanted && !is_on {
             return;
         }
         self.video.is_wanted = true;
+        if matches!(source, Source::Voice | Source::Computer) {
+            self.sounds_are_chosen();
+        }
         self.video.with.set(source, is_on);
     }
 
@@ -116,13 +135,14 @@ impl Choice {
             what: match self.kind() {
                 Kind::Window => film::What::Front, // not this one, because it is not there the next time
                 Kind::Screen => film::What::Screen,
+                Kind::OnlySound => film::What::OnlySound,
                 _ => film::What::AreaByHand,
             },
-            with: self.video.with,
+            with: self.with(),
             wait: self.wait,
             then: self.video.then,
         };
-        record.way().unwrap_or_default() // these three always have one
+        record.way().unwrap_or_default() // these always have one
     }
 
     /// The video that is wanted. Otherwise why there is none yet.
@@ -133,10 +153,14 @@ impl Choice {
             Chosen::Window(_, number) => film::What::Window(number),
             Chosen::Screen => film::What::Screen,
             Chosen::Display(at) => film::What::Display(at + 1),
+            Chosen::OnlySound { .. } => {
+                self.can_be_heard()?;
+                film::What::OnlySound
+            }
         };
         Ok(Record {
             what,
-            with: self.video.with,
+            with: self.with(),
             wait: self.wait.max(COUNTDOWN),
             then: self.video.then,
         })
@@ -146,16 +170,11 @@ impl Choice {
         self.video.is_wanted
     }
 
-    /// What is recorded with a video.
-    pub fn with(&self) -> With {
-        self.video.with
-    }
-
     /// The buttons that there are.
     pub fn kinds(&self) -> &'static [Kind] {
         match self.video.is_wanted {
-            true => &Kind::ALL[..3],
-            false => &Kind::ALL,
+            true => &Kind::OF_VIDEO,
+            false => &Kind::OF_PICTURE,
         }
     }
 }

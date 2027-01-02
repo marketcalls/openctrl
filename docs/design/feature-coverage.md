@@ -77,7 +77,7 @@ design](pictures-and-videos.md), and what is missing in [the plan](../plans/pict
 | 12 effects for the whole picture; size, turning, order, lining up and groups; own styles with a name (built) | 5 |
 | Copy, print, and save as PNG, JPEG or PDF. What was blacked out is in no byte of it (built, JPEG and PDF by voice only) | 5 |
 | Find pictures and videos again by day, by app, by own words and by the words in the picture (built) | 5 |
-| Record the screen, a window or an area with the own voice, the sound of the computer, the camera and the pointer; countdown, pause, and a sign all the time; hidden apps left out. Also only sound (built, only sound by voice only) | 5 |
+| Record the screen, a window or an area with the own voice, the sound of the computer, the camera and the pointer; countdown, pause, and a sign all the time; hidden apps left out. Also only sound (built) | 5 |
 | Edit videos and their sound: trim, cut out, loudness of each sound, one moment as a picture, save as MP4 or moving GIF (built) | 5 |
 
 ## Teaching, watching, repeating

@@ -417,8 +417,11 @@ Only while you choose an area or a window.
 | "with the pointer", "without the pointer", "in five seconds", "no wait" | The switches |
 | "then copy it", "then save it", "then edit it" | What comes afterwards |
 | "make it a video", "with my voice", "without the camera", "make it a picture" | For a recording, and back |
+| "only sound", "only my voice", "only the sound of the computer", "without a picture" | For a recording without a picture. "Record only my voice" begins it at once |
 | "take it", "now", "done", "start", "copy it", "save it" | Takes it |
 | "undo", "cancel", "stop" | One word back, or nothing is taken |
+
+"Call this my report picture" keeps what is chosen now under that name, and so does "keep this as my report picture".
 
 ### In the editor
 
@@ -493,7 +496,7 @@ From 0.4.0, for people only, and so far tried with made-up pictures and sound. W
 | Part | Words |
 |---|---|
 | `VERB` | `record`, `film`, `start recording`, `make \| take \| shoot \| create a video of`, `start \| make a [screen] recording [of]` |
-| `WHAT` | `this`, `this window`, `this page`, `the [whole] screen`, `the second display`, `NAME window \| app`, `an area`, `only my voice`, `only the sound of the computer`, `what I do`, `everything that happens`. Without it, the window in front |
+| `WHAT` | `this`, `this window`, `this page`, `the [whole] screen`, `the second display`, `NAME window \| app`, `an area`, `only sound`, `only my voice`, `only the sound of the computer`, `what I do`, `everything that happens`. Without it, the window in front |
 | `SOURCE` | `my voice` (microphone, commentary), `the sound of the computer` (sound, audio), `the camera` (webcam, my face, me), `the pointer` (mouse, clicks), `everything`. Also `with only my voice`, `without sound` |
 | `THEN` | `save it`, `copy it`, `open it`. Without it, the bar offers them |
 | The countdown | 3 seconds at least, 10 minutes at most |

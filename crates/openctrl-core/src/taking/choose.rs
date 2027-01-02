@@ -9,6 +9,7 @@ mod change;
 pub(super) mod ground;
 mod mouse;
 mod said;
+mod sound;
 mod video;
 
 pub use change::{Change, Much, Sides};
@@ -40,16 +41,20 @@ pub enum Kind {
     LongPage,
     /// Of any of the others. Only the text in it is copied.
     Words,
+    /// No picture at all. Only what can be recorded can be that.
+    OnlySound,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [
+    /// In the order in which they stand there.
+    pub const OF_PICTURE: [Kind; 5] = [
         Kind::Area,
         Kind::Window,
         Kind::Screen,
         Kind::LongPage,
         Kind::Words,
     ];
+    pub const OF_VIDEO: [Kind; 4] = [Kind::Area, Kind::Window, Kind::Screen, Kind::OnlySound];
 
     /// On its button, so this can be said.
     pub fn name(self) -> &'static str {
@@ -59,6 +64,7 @@ impl Kind {
             Kind::Screen => "Whole screen",
             Kind::LongPage => "Long page",
             Kind::Words => "Words",
+            Kind::OnlySound => "Only sound",
         }
     }
 }
@@ -144,6 +150,17 @@ enum Chosen {
     Display(usize),
     /// The window in front. What goes on below it is not seen yet.
     Page(Place),
+    /// No picture. `both`: neither of the two sounds was on, so both are, as long as this is chosen.
+    OnlySound {
+        both: bool,
+    },
+}
+
+/// What [`Order::Back`] brings back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Before {
+    chosen: Chosen,
+    is_video: bool,
 }
 
 /// Everything that is chosen, until the picture is taken.
@@ -158,7 +175,7 @@ pub struct Choice {
     words: bool,
     /// The name of the preset and its way. It counts as long as nothing else was changed after it.
     preset: Option<(String, Way)>,
-    before: Vec<Chosen>,
+    before: Vec<Before>,
     last_change: Option<Change>,
     /// Several windows fit what was said, so their numbers have to be seen.
     asks: bool,
@@ -193,23 +210,44 @@ impl Choice {
     pub fn give(&mut self, orders: &[Order]) -> Done {
         let was = self.clone();
         self.asks = false;
-        let mut done = Done::Yes;
-        for order in orders {
-            match self.follow(order) {
-                Ok(next) => done = next,
-                Err(why) => {
-                    let asks = self.asks;
-                    *self = Choice { asks, ..was };
-                    return Done::No(why);
-                }
+        let mut all = orders.iter();
+        let done = all.try_fold(Done::Yes, |_, order| self.follow(order));
+        // Only at the end, because "with the camera, window one" says last that there is a picture.
+        let done = match done.and_then(|done| self.can_have(orders).map(|()| done)) {
+            Ok(done) => done,
+            Err(why) => {
+                let asks = self.asks;
+                *self = Choice { asks, ..was };
+                return Done::No(why);
             }
-        }
+        };
         self.fits_video();
-        let is_back = orders.contains(&Order::Back);
-        if was.chosen != self.chosen && !is_back {
-            self.before.push(was.chosen);
+        if !orders.contains(&Order::Back) {
+            self.has_left(Before {
+                chosen: was.chosen,
+                is_video: was.video.is_wanted,
+            });
         }
         done
+    }
+
+    /// One more step to go back, if something else is chosen now.
+    fn has_left(&mut self, before: Before) {
+        // Whoever turns a switch on or off chooses nothing.
+        let stays_sound = before.chosen.is_only_sound() && self.is_only_sound();
+        if before.chosen != self.chosen && !stays_sound {
+            self.before.push(before);
+        }
+    }
+
+    fn goes_back(&mut self) -> Result<(), String> {
+        let before = self.before.pop().ok_or(NOTHING_BEFORE)?;
+        // Only a video can be without a picture, so this can have made one of a picture, or the other way round.
+        if self.is_only_sound() || before.chosen.is_only_sound() {
+            self.video.is_wanted = before.is_video;
+        }
+        self.chosen = before.chosen;
+        Ok(())
     }
 
     fn follow(&mut self, order: &Order) -> Result<Done, String> {
@@ -222,21 +260,19 @@ impl Choice {
                 return Ok(Done::Takes);
             }
             Order::Leave => return Ok(Done::Leaves),
-            Order::Back => {
-                self.chosen = self.before.pop().ok_or(NOTHING_BEFORE)?;
-            }
+            Order::Back => self.goes_back()?,
             Order::Video(is_video) => self.becomes_video(*is_video),
             Order::Kind(kind) => self.becomes(*kind)?,
             Order::Change(change) => self.changes(*change)?,
             Order::More(much) => {
-                let change = self.last_change.ok_or(NOTHING_CHOSEN)?;
+                let change = self.last_change.ok_or_else(|| self.no_area())?;
                 self.changes(Change {
                     much: *much,
                     ..change
                 })?;
             }
             Order::Size(width, height) => {
-                let area = self.area().ok_or(NOTHING_CHOSEN)?;
+                let area = self.area().ok_or_else(|| self.no_area())?;
                 self.chosen = Chosen::Area(self.ground.sized(area, *width, *height));
             }
             Order::Pointer(on) if self.is_video() => self.records_with(Source::Pointer, *on),
@@ -303,7 +339,11 @@ impl Choice {
 
     fn becomes(&mut self, kind: Kind) -> Result<(), String> {
         self.can_be(kind)?;
-        self.chosen = match (kind, self.chosen) {
+        self.chosen = match (kind, self.with_picture()) {
+            (Kind::OnlySound, _) => {
+                self.becomes_only_sound();
+                return Ok(()); // "only the words" is still set for a picture
+            }
             (Kind::Words, now) => now,
             (Kind::Area, Chosen::Window(at, _) | Chosen::Page(at) | Chosen::Area(at)) => {
                 Chosen::Area(at)
@@ -323,7 +363,7 @@ impl Choice {
     }
 
     fn changes(&mut self, change: Change) -> Result<(), String> {
-        let area = self.area().ok_or(NOTHING_CHOSEN)?;
+        let area = self.area().ok_or_else(|| self.no_area())?;
         self.chosen = Chosen::Area(self.ground.changed(area, change));
         self.last_change = Some(change);
         Ok(())
@@ -369,6 +409,7 @@ impl Choice {
                 Kind::Screen => preset::What::Screen,
                 Kind::LongPage => preset::What::LongPage,
                 Kind::Words => preset::What::Words,
+                Kind::OnlySound => preset::What::OnlySound, // never here, because that is a video
             },
             pointer: self.pointer,
             wait_seconds: u32::try_from(self.wait.as_secs()).unwrap_or_default(),
@@ -389,7 +430,7 @@ impl Choice {
     /// The picture that is wanted. Otherwise why there is none yet.
     pub fn take(&self) -> Result<Take, String> {
         let what = match self.chosen {
-            Chosen::Nothing => return Err(NOTHING_CHOSEN.into()),
+            Chosen::Nothing | Chosen::OnlySound { .. } => return Err(NOTHING_CHOSEN.into()),
             Chosen::Area(area) | Chosen::Window(area, _) => What::Area(self.ground.in_points(area)),
             Chosen::Screen => What::Screen,
             Chosen::Display(at) => What::Display(at + 1),
@@ -414,6 +455,7 @@ impl Choice {
             Chosen::Window(..) => Kind::Window,
             Chosen::Screen | Chosen::Display(_) => Kind::Screen,
             Chosen::Page(_) => Kind::LongPage,
+            Chosen::OnlySound { .. } => Kind::OnlySound,
         }
     }
 
@@ -443,7 +485,7 @@ impl Choice {
     /// Everything that is in the picture lies in this. Nothing if nothing is chosen.
     pub fn area(&self) -> Option<Place> {
         match self.chosen {
-            Chosen::Nothing => None,
+            Chosen::Nothing | Chosen::OnlySound { .. } => None,
             Chosen::Area(at) | Chosen::Window(at, _) | Chosen::Page(at) => Some(at),
             Chosen::Screen => Some(self.ground.all()),
             Chosen::Display(at) => Some(self.ground.place_of(at)),

@@ -13,16 +13,16 @@ fn numbered() -> Vec<ShownWindow> {
     .collect()
 }
 
-fn for_video() -> Choice {
+pub(super) fn for_video() -> Choice {
     let record = Record::of(film::What::AreaByHand);
     Choice::of_video(vec![mac()], 0, &numbered(), &record)
 }
 
-fn recorded(choice: &Choice) -> film::What {
+pub(super) fn recorded(choice: &Choice) -> film::What {
     choice.record().unwrap().what
 }
 
-fn refused(choice: &mut Choice, text: &str) -> String {
+pub(super) fn refused(choice: &mut Choice, text: &str) -> String {
     match said(choice, text) {
         Done::No(why) => why,
         done => panic!("{text}: {done:?}"),
@@ -136,11 +136,11 @@ fn it_counts_down_and_is_kept_unless_they_say_more() {
 fn a_picture_becomes_a_video_and_a_picture_again() {
     let mut choice = Choice::new(vec![mac()], 0, &numbered(), &by_hand());
     assert!(!choice.is_video());
-    assert_eq!(choice.kinds(), Kind::ALL);
+    assert_eq!(choice.kinds(), Kind::OF_PICTURE);
     said(&mut choice, "window two, then copy it");
     said(&mut choice, "make it a video");
     assert!(choice.is_video());
-    assert_eq!(choice.kinds(), [Kind::Area, Kind::Window, Kind::Screen]);
+    assert_eq!(choice.kinds(), Kind::OF_VIDEO);
     assert_eq!(recorded(&choice), film::What::Window(72), "still this one");
     assert_eq!(choice.record().unwrap().then, film::Then::Keep);
     assert!(choice.pointer(), "a video has it, and a picture has not");

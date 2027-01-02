@@ -279,7 +279,7 @@ fn only_sound(words: &[&str]) -> Option<With> {
 /// What somebody wants to hear who says that there is no picture: "only my voice", "my voice without a picture". None of the two by its
 /// name for "only sound". Nothing if no word says that there is no picture, or if anything else is in these words, which come without
 /// "the" and "my".
-fn sounds_alone(words: &[&str]) -> Option<Vec<Source>> {
+pub(crate) fn sounds_alone(words: &[&str]) -> Option<Vec<Source>> {
     let words = match words {
         ["only", words @ ..]
         | [words @ .., "only"]
@@ -292,6 +292,12 @@ fn sounds_alone(words: &[&str]) -> Option<Vec<Source>> {
     }
     let sounds: Option<Vec<_>> = items(words).map(|item| sound(&item.join(" "))).collect();
     sounds.filter(|sounds| !sounds.is_empty())
+}
+
+/// The same behind "record" and everything else that begins a recording.
+pub(crate) fn records_sounds_alone(words: &[&str]) -> Option<Vec<Source>> {
+    let mut behind = VERBS.iter().filter_map(|verb| words.strip_prefix(*verb));
+    behind.find_map(sounds_alone)
 }
 
 /// "My voice and the sound of the computer". It says nothing about the picture, so each sound has to be named without a doubt.

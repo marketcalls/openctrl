@@ -2,7 +2,7 @@
 
 use super::change::rounded;
 use super::ground::{Edge, Ground};
-use super::{Choice, Chosen, Done};
+use super::{Before, Choice, Chosen, Done};
 use crate::screen::Place;
 
 /// So far beside a side or a grip a press still counts, in points.
@@ -37,7 +37,7 @@ pub enum Under {
 pub(super) struct Pull {
     from: (f32, f32),
     what: Pulls,
-    before: Chosen,
+    before: Before,
     /// It went further than a hand that is not quite still.
     is_drag: bool,
 }
@@ -66,7 +66,10 @@ impl Choice {
         self.pull = Some(Pull {
             from: at,
             what,
-            before: self.chosen,
+            before: Before {
+                chosen: self.chosen,
+                is_video: self.is_video(),
+            },
             is_drag: false,
         });
         Done::Yes
@@ -110,8 +113,14 @@ impl Choice {
             self.click(pull.what, at);
         }
         self.fits_video();
-        if self.chosen != pull.before {
-            self.before.push(pull.before);
+        self.has_left(pull.before);
+    }
+
+    /// The hand has come too late: what is said counts, also if the button of the mouse is still down. What was drawn until then is a
+    /// step of its own.
+    pub(super) fn lets_go(&mut self) {
+        if let Some(pull) = self.pull.take() {
+            self.has_left(pull.before);
         }
     }
 

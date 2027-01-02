@@ -74,8 +74,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   voice". Only you can begin a recording: no AI, no saved task and no coding agent can. A sign stands on the screen as long as it
   records. Say "pause", "go on", "remember this place", "stop" or "throw it away". If your voice is in the video, everything else
   you say is for the video, as long as you do not begin with the name of openctrl. What was recorded is kept, and a recording lasts
-  an hour at most. From start to end, this was tried with made-up pictures and sound only, not yet with a real screen, microphone or
-  camera, and not on Windows.
+  an hour at most. For a recording without a picture, say "record only sound", or press "Only sound" beside "Whole screen". From
+  start to end, this was tried with made-up pictures and sound only, not yet with a real screen, microphone or camera, and not on
+  Windows.
 - **Cut a video by saying it.** "Open it" opens the window for cutting. Say "cut out from 0:12 to 0:18", "hide the mail address",
   "save it" or "save it as a GIF", which comes in three sizes, or do it with the mouse. Every step is kept at once, and "undo" takes
   it back. "Insert it" and "send it to" with a name put it into another app. Tried in the same way, not yet with a real video.

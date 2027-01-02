@@ -357,6 +357,23 @@ mod tests {
         assert_eq!(settings.presets.all()[0].way, Way::default());
     }
 
+    /// With this very word, or whoever updates openctrl loses their voice notes.
+    #[test]
+    fn a_way_to_record_only_sound_stands_beside_the_others() {
+        let text = r#"{"presets": [{"name": "voice note", "way": {"what": "only_sound", "my_voice": true}}, {"name": "lesson video", "way": {"what": "video_of_window"}}]}"#;
+        let (settings, lost) = Settings::read(text);
+        assert_eq!(lost, Vec::<String>::new());
+        let whats: Vec<_> = settings
+            .presets
+            .all()
+            .iter()
+            .map(|it| it.way.what)
+            .collect();
+        assert_eq!(whats, [What::OnlySound, What::VideoOfWindow]);
+        assert!(settings.presets.all()[0].way.my_voice);
+        assert!(settings.write().contains("\"only_sound\""));
+    }
+
     #[test]
     fn a_file_that_is_no_settings_file_is_said_to_be_lost() {
         for text in ["", "{", "[1]", "\u{0}\u{0}"] {

@@ -1,6 +1,6 @@
 //! What somebody says about a video while they choose: that it is one, what is recorded with it, and that it begins.
 
-use super::{Order, is_a_thing, one, orders};
+use super::{Order, is_a_thing, one};
 use crate::film::{Source, named_sources};
 
 /// "Make it a video", "a picture instead". It only changes what the bar is about, and nothing is taken and nothing recorded.
@@ -135,8 +135,11 @@ fn named(words: &[&str], is_on: bool) -> Option<Vec<Order>> {
     (!orders.is_empty()).then_some(orders)
 }
 
-/// "Window three with my voice": something else, and then what is recorded with it.
-pub(super) fn with_sources(words: &[&str]) -> Option<Vec<Order>> {
+/// "Window three with my voice": something else, which `reads` knows, and then what is recorded with it.
+pub(super) fn with_sources(
+    words: &[&str],
+    reads: fn(&[&str]) -> Option<Vec<Order>>,
+) -> Option<Vec<Order>> {
     let begins = |word: &str| matches!(word, "with" | "without" | "including" | "plus" | "no");
     let mut places = (1..words.len()).filter(|at| begins(words[*at]));
     places.find_map(|at| {
@@ -145,7 +148,7 @@ pub(super) fn with_sources(words: &[&str]) -> Option<Vec<Order>> {
             [before @ .., "and" | "but"] => before,
             before => before,
         };
-        let mut all = orders(before)?;
+        let mut all = reads(before)?;
         all.extend(named);
         Some(all)
     })

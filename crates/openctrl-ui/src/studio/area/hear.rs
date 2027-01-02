@@ -42,7 +42,8 @@ impl Studio {
         }
         // "The report window" can be the name of a preset, too, and "close the other window" is none of a window here.
         let presets = &self.preferences.read(cx).settings().presets;
-        let said = texts(wish).find_map(|text| preset::read(text, presets));
+        let read = |text| preset::read(text, presets).or_else(|| preset::calls_this(text));
+        let said = texts(wish).find_map(read);
         if let Some(said) = said
             && self.area_hears_preset(said, wish, &chooser, cx)
         {
@@ -96,7 +97,13 @@ impl Studio {
                 self.area_has_done(done, wish, cx);
             }
             Said::Keep(name) => {
-                let way = chooser.read(cx).choice.way();
+                let way = match chooser.read(cx).choice.way_to_keep() {
+                    Ok(way) => way,
+                    Err(why) => {
+                        self.says(why);
+                        return true;
+                    }
+                };
                 let mut kept = Ok(None);
                 let problem = self.preferences.clone().update(cx, |it, cx| {
                     it.change(|settings| kept = settings.presets.keep(&name, way), cx);
