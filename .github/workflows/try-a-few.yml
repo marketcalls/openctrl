@@ -30,7 +30,7 @@ jobs:
       fail-fast: false
       matrix:
         computer: [windows-2022, windows-2025]
-        part: [1, 2]
+        part: [1]
     runs-on: ${{ matrix.computer }}
     timeout-minutes: 120
     steps:
@@ -70,37 +70,16 @@ jobs:
         id: build
         timeout-minutes: 60
         run: cargo test --locked -p openctrl-desktop --lib --no-run
-      - name: An open list, as it was
-        if: "!cancelled() && steps.build.outcome == 'success' && matrix.part == 1"
+      - name: How long a file seems
+        if: "!cancelled() && steps.build.outcome == 'success'"
         timeout-minutes: 15
         run: |
-          export TRY_OLD=1
-          cargo test --locked -p openctrl-desktop --lib --no-fail-fast -- a_list_that_opened_holds ask_over_the_turn --ignored --test-threads 1 --nocapture || echo "ASK RESULT old: failed"
-      - name: An open list, as it is now
-        if: "!cancelled() && steps.build.outcome == 'success' && matrix.part == 1"
+          cargo test --locked -p openctrl-desktop --lib -- ask_how_long_a_file_seems --ignored --nocapture
+      - name: A recording that is ended from outside
+        if: "!cancelled() && steps.build.outcome == 'success'"
         timeout-minutes: 20
         run: |
-          for round in 1 2 3; do
-            echo "== ROUND $round"
-            cargo test --locked -p openctrl-desktop --lib --no-fail-fast -- a_list_that_opened_holds an_item_is_chosen ask_over_the_turn ask_what_a_menu --ignored --test-threads 1 --nocapture || failed=1
-          done
-          [ -z "${failed:-}" ]
-      - name: A recording that is ended from outside, as it was
-        if: "!cancelled() && steps.build.outcome == 'success' && matrix.part == 2"
-        timeout-minutes: 15
-        run: |
-          export TRY_OLD=1
           cargo test --locked -p openctrl-desktop --lib -- ask_what_waits --ignored --nocapture
-      - name: A recording that is ended from outside, as it is now
-        if: "!cancelled() && steps.build.outcome == 'success' && matrix.part == 2"
-        timeout-minutes: 15
-        run: |
-          cargo test --locked -p openctrl-desktop --lib -- ask_what_waits --ignored --nocapture
-      - name: Where the time goes when many videos are written
-        if: "!cancelled() && steps.build.outcome == 'success' && matrix.part == 2"
-        timeout-minutes: 15
-        run: |
-          cargo test --locked -p openctrl-desktop --lib -- ask_where_the_time_goes --ignored --nocapture
       - name: Keep only what the next run can use
         if: "!cancelled() && steps.build.outcome == 'success' && matrix.part == 1 && steps.earlier.outputs.cache-hit != 'true'"
         run: rm -rf target/debug/build/openctrl* target/debug/openctrl* target/debug/examples || true

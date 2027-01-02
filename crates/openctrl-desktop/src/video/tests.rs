@@ -641,6 +641,9 @@ fn a_crash_leaves_what_was_recorded() {
         child.id(),
         reader.about().length
     );
+    if reader.about().length < Duration::from_millis(18_000) {
+        tell_short(&file);
+    }
     assert!(reader.about().length > Duration::from_secs(15));
     let pictures = reader.pictures_from(Duration::ZERO, None).unwrap();
     let pictures: Vec<_> = pictures.take_while(Result::is_ok).collect();
@@ -675,6 +678,93 @@ impl Drop for Busy {
     }
 }
 
+/// Only for trying. What is in a file that seems to be shorter than it should be, and whether it always seems so.
+fn tell_short(file: &Path) {
+    let all = fs::read(file).unwrap();
+    let mut words = format!("ASK short: {} bytes", all.len());
+    let number = |at: usize| u32::from_be_bytes(all[at..at + 4].try_into().unwrap()) as usize;
+    let mut at = 0;
+    while at + 8 <= all.len() {
+        let size = number(at);
+        let name = String::from_utf8_lossy(&all[at + 4..at + 8]).into_owned();
+        words += &format!(" | {at} {name} {size}");
+        if name == "moof" {
+            for place in at..(at + size).min(all.len()) - 20 {
+                match &all[place..place + 4] {
+                    b"tfdt" => {
+                        words += &format!(" t{}", number(place + 8) << 32 | number(place + 12));
+                    }
+                    b"trun" => words += &format!(" n{}", number(place + 8)),
+                    _ => {}
+                }
+            }
+        }
+        at += size.max(8);
+    }
+    println!("{words}");
+    let length = |file: &Path| Reader::open(file).map(|it| it.about().length);
+    let again: Vec<_> = (0..12)
+        .map(|_| {
+            thread::sleep(Duration::from_millis(30));
+            length(file)
+        })
+        .collect();
+    println!("ASK short: again {again:?}");
+    let copy = file.with_extension("copy.mp4");
+    fs::copy(file, &copy).unwrap();
+    println!("ASK short: a copy {:?}", length(&copy));
+    let reader = Reader::open(file).unwrap();
+    for from in [0, 10, 15] {
+        let pictures = reader.pictures_from(Duration::from_secs(from), None);
+        let times: Vec<_> = pictures.unwrap().map(|it| it.map(|it| it.time)).collect();
+        println!(
+            "ASK short: from {from} s {} pictures, the last {:?}",
+            times.len(),
+            times.last()
+        );
+    }
+}
+
+/// Only for trying. One file that a crash has left, read again and again by several at once.
+#[test]
+#[ignore = "only for trying"]
+fn ask_how_long_a_file_seems() {
+    let folder = Folder::new();
+    let file = folder.file("crash.mp4");
+    let it = writer(&file, &format(SIZE, &[1, 2], Pace::Patient)).unwrap();
+    for index in 0..20 * RATE_OF_PICTURES {
+        let (from, to) = (time_of(index), time_of(index + 1));
+        it.picture(numbered(index, SIZE)).unwrap();
+        it.sound(0, &tone(440.0, 1, from, to - from)).unwrap();
+        it.sound(1, &tone(440.0, 2, from, to - from)).unwrap();
+    }
+    while has_to_write(&it) {
+        thread::sleep(Duration::from_millis(5));
+    }
+    thread::sleep(Duration::from_secs(1));
+    let left = folder.file("left.mp4");
+    fs::write(&left, fs::read(&file).unwrap()).unwrap();
+    for times in [0, 2] {
+        let _busy = Busy::new(times);
+        let all = std::sync::Mutex::new(std::collections::BTreeMap::<u128, u32>::new());
+        thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..150 {
+                        let length = Reader::open(&left).map(|it| it.about().length.as_millis());
+                        *all.lock().unwrap().entry(length.unwrap_or(0)).or_default() += 1;
+                    }
+                });
+            }
+        });
+        println!(
+            "ASK RESULT lengths, busy {times}: {:?}",
+            all.lock().unwrap()
+        );
+    }
+    tell_short(&left);
+}
+
 /// Only for trying. Several at once, which is enough to keep the computer busy.
 #[test]
 #[ignore = "only for trying"]
@@ -683,7 +773,7 @@ fn ask_what_waits_on_a_busy_computer() {
     thread::scope(|scope| {
         for _ in 0..3 {
             scope.spawn(|| {
-                while began.elapsed() < Duration::from_secs(360) {
+                while began.elapsed() < Duration::from_secs(540) {
                     let one = std::panic::catch_unwind(a_crash_leaves_what_was_recorded);
                     println!("ASK RESULT crash: {}", one.is_ok());
                 }
