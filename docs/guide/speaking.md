@@ -171,7 +171,8 @@ What does no harm starts before you have finished:
   only at the end: openctrl checks each step with it before anything is pressed.
 - **This can cost something.** For each sentence, up to two of these early requests can be thrown away, and you pay them like any
   other.
-- It happens from 3 words on, and not while a task runs or openctrl asks something.
+- It happens from 3 words on, and not while a task runs or openctrl asks something. Your AI is not asked early either about what openctrl
+  does alone, such as "take my report picture", "move the bar down" or "stop recording and save it".
 
 How this works inside: [Speed](../developers/speed.md).
 

@@ -113,18 +113,28 @@ pub(super) fn comes_first(
     worker: &Worker,
     task: &Mutex<Task>,
 ) -> Option<Job> {
-    let wanted = match touch::takes_back(wish.in_english()) {
-        // That is about how openctrl decides, and not about what was made before.
-        true if lock(task).chose_a_way_last() => None,
-        true => lock(task).to_take_back(&worker.last).map(Wanted::from),
-        false => goes_back_or_again(wish, &lock(task), &worker.last)
-            .or_else(|| inserts_again(wish, &worker.last).then_some(Wanted::InsertAgain))
-            .or_else(|| preset_or_picture(wish, meaning, worker)),
-    };
+    let wanted = wanted(wish, meaning, worker, &lock(task));
     if wanted.is_none() && !matches!(meaning, Meaning::Take(_) | Meaning::Find(_)) {
         worker.last.is_about_something_else();
     }
     Some(worker.about_pictures(wish.clone(), wanted?))
+}
+
+fn wanted(wish: &Wish, meaning: &Meaning, worker: &Worker, task: &Task) -> Option<Wanted> {
+    match touch::takes_back(wish.in_english()) {
+        // That is about how openctrl decides, and not about what was made before.
+        true if task.chose_a_way_last() => None,
+        true => task.to_take_back(&worker.last).map(Wanted::from),
+        false => goes_back_or_again(wish, task, &worker.last)
+            .or_else(|| inserts_again(wish, &worker.last).then_some(Wanted::InsertAgain))
+            .or_else(|| preset_or_picture(wish, meaning, worker)),
+    }
+}
+
+/// Whether these words come here although they say nothing that openctrl knows without what was done before. Then no AI has to think about
+/// them while the person still speaks.
+pub(super) fn needs_no_ai(wish: &Wish, worker: &Worker, task: &Task) -> bool {
+    wanted(wish, &Meaning::Unknown, worker, task).is_some()
 }
 
 /// The same in words that are only certain right after slides were made or changed. Some can say both, such as "put it back". After "undo

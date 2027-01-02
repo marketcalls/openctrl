@@ -2,6 +2,7 @@
 
 use super::*;
 use openctrl_core::action::Action as Deed;
+use openctrl_core::preset::Way;
 use openctrl_core::screen::ControlId;
 
 const MAKE_A_NOTE: &str = "open calculator and make a note";
@@ -326,10 +327,17 @@ fn nobody_pays_for_more_than_two_tries_in_a_sentence() {
     eventually(|| asked(&tools) == 3);
 }
 
+pub(super) fn has_a_preset(tools: &FakeTools) {
+    let mut presets = tools.presets();
+    presets.keep("report picture", Way::default()).unwrap();
+    tools.keep_presets(presets).unwrap();
+}
+
 #[test]
 fn the_ai_is_not_asked_early_for_what_needs_none() {
     let tools = FakeTools::default();
     *tools.0.call.lock().unwrap() = Some(vec!["Meeting".into()]);
+    has_a_preset(&tools);
     for words in [
         "scroll down",
         "make the page smaller",
@@ -342,6 +350,14 @@ fn the_ai_is_not_asked_early_for_what_needs_none() {
         "use Claude Code",
         "use AI and decisions together",
         "use the key I copied",
+        "take my report picture",
+        "show my presets",
+        "rename my report picture to weekly picture",
+        "forget my report picture",
+        "forget my holiday picture",
+        "keep this as my other picture",
+        "take a picture of this window and put a red arrow on Save",
+        "take a picture of this window and put it on slide 2",
     ] {
         let desk = begins(tools.clone());
         desk.engine.hears(words, true);

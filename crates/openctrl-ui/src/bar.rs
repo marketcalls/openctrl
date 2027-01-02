@@ -1553,6 +1553,23 @@ pub mod tests {
         assert_eq!(told, [(String::new(), false), ("close".into(), false)]);
     }
 
+    /// An AI would think about it, and nobody would need what it says.
+    #[gpui::test]
+    fn what_is_about_openctrl_itself_is_not_told_early(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        for words in ["move the bar down", "open your settings"] {
+            let rests = Moment::Listening(Listening {
+                words: words.into(),
+                rests: true,
+                ..Listening::default()
+            });
+            hear(&desk, [open(), rests], cx);
+            let told = desk.engine.so_far.take();
+            assert_eq!(told, [(String::new(), false)], "{words}");
+            hear(&desk, [over("")], cx);
+        }
+    }
+
     /// What they say to a task or to a question begins nothing new.
     #[gpui::test]
     fn words_for_a_task_or_a_question_are_not_told_early(cx: &mut TestAppContext) {

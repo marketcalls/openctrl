@@ -3,7 +3,7 @@
 //! While a task runs, the line waits until the bar is free. What can be said about the video counts at once, because nobody waits for a
 //! line that they do not know of.
 
-use super::{COPY, OPEN, names_what_to_do};
+use super::{COPY, OPEN, is_for_recording, names_what_to_do};
 use crate::bar::{is_still_meant, says_undo};
 use crate::studio::library::{Act, open_one};
 use crate::studio::sending::Sending;
@@ -210,6 +210,13 @@ impl Studio {
             return false;
         }
         self.ends_recording_and(Wish::spoken(ends.then, None), cx)
+    }
+
+    /// Whether these words, or the first of them, are for a recording that runs.
+    pub fn recording_is_meant(&self, wish: &Wish) -> bool {
+        let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+        let ends = |text: &String| ends_and(text).is_some() || ends_before(text).is_some();
+        self.is_recording() && (is_for_recording(wish).is_some() || texts.any(ends))
     }
 
     /// What they want with the video waits until it is there. Anything else has nothing to do with it and begins at once, and for that

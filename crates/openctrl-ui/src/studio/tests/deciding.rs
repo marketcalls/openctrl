@@ -189,3 +189,39 @@ fn undo_that_is_about_the_choice_and_then_about_the_library(cx: &mut TestAppCont
     desk.hears("undo that", cx);
     assert_eq!(desk.engine.submitted.take(), [""; 0]);
 }
+
+/// Most of it openctrl does alone, and what an AI would have thought meanwhile is paid.
+#[gpui::test]
+fn words_for_a_recording_are_not_told_early(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    desk.films.records(film::read("record the screen").unwrap());
+    cx.run_until_parked();
+    let hear = |moment, cx: &mut TestAppContext| {
+        desk.overlay.update(cx, |overlay, cx| {
+            overlay.hear(moment, cx);
+        });
+        cx.run_until_parked();
+    };
+    let told = |words: &str, cx: &mut TestAppContext| {
+        let so_far = Listening {
+            words: words.into(),
+            rests: true,
+            ..Listening::default()
+        };
+        desk.engine.so_far.take();
+        hear(Moment::Starting, cx);
+        hear(Moment::Listening(so_far), cx);
+        let told = desk.engine.so_far.take();
+        hear(Moment::Over("".into()), cx);
+        told.iter().any(|(it, _)| it == words)
+    };
+    for words in [
+        "end the recording",
+        "stop recording and save it",
+        "stop recording and open the calculator",
+        "pause the recording",
+    ] {
+        assert!(!told(words, cx), "{words}");
+    }
+    assert!(told("make a new note", cx), "that is for the engine");
+}

@@ -3,9 +3,10 @@
 use super::{Bar, BarEvent, STILL_MEANT};
 use crate::own::{self, Own};
 use crate::scene_view::Pressed;
+use crate::studio::Studio;
 use crate::updates::News;
 use crate::voice::Moment;
-use gpui::{Context, Pixels, Window, point, px};
+use gpui::{Context, Entity, Pixels, Window, point, px};
 use openctrl_core::album::{self, Does, Which};
 use openctrl_core::indian::library;
 use openctrl_core::local::without_amount;
@@ -153,9 +154,24 @@ impl Bar {
         let before = self.listening.as_ref().filter(|_| !is_first);
         let is_new =
             before.is_none_or(|before| (&before.words, before.rests) != (&now.words, now.rests));
-        if is_new && !now.words.is_empty() {
+        if is_new && !now.words.is_empty() && !self.needs_no_engine(&now.words, cx) {
             self.engine.hears(&now.words, now.rests);
         }
+    }
+
+    /// "Move the bar down", and "stop recording and save it" while openctrl records. The engine would ask an AI about them at the next
+    /// short rest, and that is paid although nobody needs the answer.
+    fn needs_no_engine(&self, words: &str, cx: &mut Context<Self>) -> bool {
+        // "Close" is only about openctrl while one of its windows is in front.
+        let is_own = |words: &Vec<String>| {
+            let about = own::read(words);
+            matches!(about, Some(Own::Settings | Own::Move(_) | Own::Over(_)))
+        };
+        let is_for_recording = |studio: &Entity<Studio>| {
+            let wish = Wish::spoken(words, None);
+            studio.read(cx).recording_is_meant(&wish)
+        };
+        ways(words).iter().any(is_own) || self.studio.as_ref().is_some_and(is_for_recording)
     }
 
     /// Whether they only said what stands on a button. Then it is pressed.
