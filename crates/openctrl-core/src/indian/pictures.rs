@@ -762,6 +762,20 @@ pub(crate) fn is_for_somebody(words: &[&str]) -> bool {
         .any(|word| is(TO, word))
 }
 
+/// "Notes me likho" is for an app. "Click me" can stand on a button, so the English "me" needs such a word before it.
+pub(crate) fn is_in_something(words: &[&str]) -> bool {
+    const IN: &[&str] = &["में", "मे", "mein", "ல", "ல்", "உள்ள", "la", "ulla"];
+    const PLACES: &[&str] = &[
+        "note", "notes", "document", "doc", "file", "sheet", "mail", "email", "chat", "message",
+        "browser", "search", "diary", "calendar",
+    ];
+    match words {
+        [.., place, "me"] => is(PLACES, place),
+        [_, .., last] => is(IN, last),
+        _ => false,
+    }
+}
+
 /// Whether another order comes, although nobody has said "and".
 pub(crate) fn goes_on(word: &str) -> bool {
     is(HAVING_DONE, word)

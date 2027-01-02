@@ -185,7 +185,10 @@ impl<'a> Clause<'a> {
         };
         let first = words.first()?;
         // "Write this letter more politely" says nothing that could be written.
-        let is_about_it = pictures::is_it(&first.plain) || pictures::is_for_somebody(&plain(words));
+        let all = plain(words);
+        let is_about_it = pictures::is_it(&first.plain)
+            || pictures::is_for_somebody(&all)
+            || pictures::is_in_something(&all);
         if !first.is_quoted() && is_about_it {
             return None;
         }
