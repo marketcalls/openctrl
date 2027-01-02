@@ -65,7 +65,6 @@ fn is_about_what_was_kept(said: Said) -> bool {
 mod tests {
     use super::*;
     use crate::films::tests::Running;
-    use openctrl_core::film::{Record, What};
 
     fn at(begin: Instant, seconds: u64) -> Spoken {
         let began = begin + Duration::from_secs(seconds);
@@ -76,7 +75,7 @@ mod tests {
     /// What comes of these words, and whether the next ones are still for the video.
     fn said(words: &str, is_called: bool) -> (Left, bool) {
         let begin = Instant::now();
-        let film = Running::new(Record::of(What::Screen));
+        let film = Running::with_my_voice();
         film.ends_by_itself(begin);
         let said = Said {
             words,
@@ -133,7 +132,7 @@ mod tests {
         };
         for (words, hears) in [("wait", Aside::Wait), ("go on", Aside::GoOn)] {
             let begin = Instant::now();
-            let film = Running::new(Record::of(What::Screen));
+            let film = Running::with_my_voice();
             film.ends_by_itself(begin);
             let said = Said {
                 words,
@@ -147,7 +146,7 @@ mod tests {
     #[test]
     fn it_lasts_as_long_as_they_go_on() {
         let begin = Instant::now();
-        let film = Running::new(Record::of(What::Screen));
+        let film = Running::with_my_voice();
         film.ends_by_itself(begin);
         let knows = |seconds| !may_not_know(&film, at(begin, seconds).began);
         assert!(!knows(19) && knows(20));

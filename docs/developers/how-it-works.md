@@ -130,8 +130,9 @@ This is the whole way of the sentence "open the notes and write buy milk", with 
 
 With "Listen for its name" on (`speech.wakes`), `next_or_name` in `openctrl/src/voice/wake.rs` waits beside the orders for the
 thread that listens. The small model looks for the name in the first 2.5 seconds of each sentence, `openctrl-core/src/name.rs`
-decides, and `Moment::Called` opens the bar. The microphone and the sound of that sentence go along to step 3 as `Carried`, but not
-if the computer played sound meanwhile. Without the setting, the microphone is off here.
+decides, and `Moment::Called` opens the bar. The microphone and the sound of that sentence go along to step 3 as `Carried`, but
+not if the computer played sound meanwhile. Without the setting, the microphone is off here, unless a recording runs: then
+`Listens::now` in `ears/nearby.rs` decides, and `voice/alone.rs` also looks for the words of the recording.
 
 - The model that understands commands hears that sentence again and may write the name in another way. So `name::after_name` looks
   for it more loosely, and without a name nothing of the sentence counts.

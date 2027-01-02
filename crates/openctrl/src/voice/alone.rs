@@ -113,11 +113,10 @@ impl Alone {
 mod tests {
     use super::*;
     use crate::films::tests::Running;
-    use openctrl_core::film::{Record, What};
 
     /// What the recorder heard of these sentences, each with its words and from when to when it was said, in tenths of a second.
     fn told(said: &[(&str, u64, u64)]) -> Vec<String> {
-        let film = Arc::new(Running::new(Record::of(What::Screen)));
+        let film = Arc::new(Running::with_my_voice());
         let begin = Instant::now();
         let at = |tenths: u64| begin + Duration::from_millis(100 * tenths);
         let mut alone = Alone::new(film.clone());

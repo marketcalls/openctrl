@@ -10,14 +10,14 @@ use crate::services::Store;
 use crate::speech_service;
 use crate::tools;
 use crate::voice;
-use crate::voice::filming::{last_with_my_voice, with_my_voice};
+use crate::voice::filming::{last_with_my_voice, that_runs};
 use crate::voice::names::Names;
 use crate::voice::{
     Body, Carried, Ended, Microphone, Recognizer, listen, listen_on, missed, next_or_name,
     no_sound, password, problem, without_own_sound,
 };
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
-use nearby::{Knows, Nearby};
+use nearby::{Knows, Listens, Nearby};
 use openctrl_cloud_speech::{Before, Service};
 use openctrl_core::dictation::{Dictation, Ending, Field, Refused};
 use openctrl_core::hold::{Cancel, Change, HoldKey};
@@ -265,7 +265,7 @@ impl Listener {
         }
     }
 
-    /// Meanwhile it listens for its name, if the person wants that.
+    /// Meanwhile it listens for its name, if the person wants that, and for the words of a recording that runs.
     fn next_order(
         &mut self,
         orders: &Receiver<Order>,
@@ -273,9 +273,10 @@ impl Listener {
     ) -> Result<Order, RecvTimeoutError> {
         self.carried = None;
         let set = home::look(&self.folder).map(|settings| settings.speech);
-        // The switch is only there for whoever can be understood, and nobody else could turn the microphone off.
-        let film = with_my_voice(&*self.films);
-        let set = set.filter(|set| film.is_some() || set.wakes && self.understands());
+        let film = that_runs(&*self.films);
+        let listens = |set: &Speaking| Listens::now(set, film.as_deref(), self.understands());
+        let listens = set.as_ref().map_or(Listens::Not, listens);
+        let set = set.filter(|_| listens != Listens::Not);
         let knows = |set: &Speaking| Knows::now(set, film.is_some(), &self.models);
         let (Some(set), Some(knows)) = (set.as_ref(), set.as_ref().and_then(knows)) else {
             self.waits_with = None;
@@ -285,7 +286,7 @@ impl Listener {
             Permission::Allowed => {}
             // They have just turned it on, so they know why the system asks.
             Permission::NotAsked => {
-                if !std::mem::replace(&mut self.asked, true) {
+                if listens == Listens::Surely && !std::mem::replace(&mut self.asked, true) {
                     let answered = self.orders.clone();
                     microphone::ask(move |_| {
                         let _ = answered.send(Order::Look); // the app is about to end

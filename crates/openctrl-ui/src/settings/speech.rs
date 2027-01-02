@@ -446,9 +446,12 @@ impl SettingsWindow {
                 ),
             ),
         ]);
-        const WHEN: &str = "only while you hold the key or the bar shows that it listens";
-        const ALWAYS: &str = "for its name all the time, and for the rest while you hold the key or the bar shows that it \
-                              listens";
+        // While a recording runs, "stop recording" is heard also with the bar closed, and always on this computer.
+        const WHEN: &str =
+            "only while you hold the key, the bar shows that it listens, or a recording runs";
+        const ALWAYS: &str = "for its name all the time, and for the rest while you hold the key, the bar shows that it \
+                              listens, or a recording runs";
+        const SENT: &str = "only while you hold the key or the bar shows that it listens";
         let waits = wakes && now.can_wake;
         let when = if waits { ALWAYS } else { WHEN };
         // What waits for the name is always the small model here.
@@ -482,7 +485,7 @@ impl SettingsWindow {
                         .into_any_element(),
                     "What you say goes to Sarvam",
                     format!(
-                        "openctrl sends your voice there {WHEN}, and the sound of a clip if you ask what is said in it. It cannot \
+                        "openctrl sends your voice there {SENT}, and the sound of a clip if you ask what is said in it. It cannot \
                          hide anything in a voice, as it does in text. By default Sarvam keeps it for 30 days and trains its AI \
                          with it. You can turn that off in your account there.{name_stays}"
                     ),

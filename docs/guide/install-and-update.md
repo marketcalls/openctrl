@@ -82,8 +82,8 @@ says "openctrl did not open again" and why:
 
 More questions can come from macOS later:
 
-- **Microphone:** "openctrl listens only while you hold the speech key, while its bar shows that it listens, and while you record
-  your voice. Your words are recognized on this computer unless you choose a service for that, and their sound is not kept. Only a
+- **Microphone:** "openctrl listens only while you hold the speech key, while its bar shows that it listens, and while a recording
+  runs. Your words are recognized on this computer unless you choose a service for that, and their sound is not kept. Only a
   recording that you start yourself is kept, on this computer." Version 0.3.0 says it shorter, because it records nothing.
 - **Camera:** see the table.
 - **The Desktop folder:** "openctrl saves the screenshots there that you ask for." This comes with your first screenshot, if your

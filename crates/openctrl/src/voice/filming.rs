@@ -1,6 +1,9 @@
 //! For whom a sentence is while a recording has the voice of the person in it. Then what they say is for their video, and not a command:
 //! only the few words for the recording itself count, and whatever begins with the name of openctrl.
 //!
+//! Without the voice, the same is asked only while the bar is closed. Then most of what they say is for somebody else, and even fewer
+//! words count, see [`Recorded::ends`].
+//!
 //! What this part may rely on:
 //!
 //! - [`Body::recording`](super::Body::recording) is asked as soon as a sentence begins. Without a voice in the recording it gives nothing,
@@ -89,19 +92,24 @@ impl Said<'_> {
     }
 }
 
-/// A sentence that the recording hears as well.
+/// A sentence while it runs. If the voice of the person is in it, it hears that as well.
 pub struct Recorded {
     pub film: Arc<dyn RunningFilm>,
 }
 
 /// The recording with the voice of the person in it that runs, or the last one until the next begins.
 pub fn last_with_my_voice(films: &dyn Films) -> Option<Arc<dyn RunningFilm>> {
-    films.running().filter(|film| film.record().with.my_voice)
+    films.running().filter(|film| hears_them(&**film))
 }
 
-/// The one that hears the person right now. Nothing once it is over, or if they did not want their voice in it.
-pub fn with_my_voice(films: &dyn Films) -> Option<Arc<dyn RunningFilm>> {
-    last_with_my_voice(films).filter(runs)
+/// The microphone is on for it in any case.
+pub fn hears_them(film: &dyn RunningFilm) -> bool {
+    film.record().with.my_voice
+}
+
+/// The one that runs right now, with their voice or without it. Nothing once it is over.
+pub fn that_runs(films: &dyn Films) -> Option<Arc<dyn RunningFilm>> {
+    films.running().filter(runs)
 }
 
 pub fn runs(film: &Arc<dyn RunningFilm>) -> bool {
@@ -142,6 +150,9 @@ impl Recorded {
         if !self.runs() {
             return after::ends(&*self.film, said, spoken, now.at_work);
         }
+        if !hears_them(&*self.film) {
+            return self.ends_without_the_voice(said, now);
+        }
         let Spoken { began, ended } = spoken;
         match whose(said, now) {
             For::Recording { what, also } => {
@@ -160,6 +171,31 @@ impl Recorded {
                 self.film.own_command(began, ended);
                 Left::Do(words)
             }
+            For::Video => Left::Nothing,
+        }
+    }
+
+    /// Nothing has to be cut out of the video. They may talk to somebody else all the time, so a "stop" counts only if it names openctrl or
+    /// the recording.
+    fn ends_without_the_voice(&self, said: Said, now: Meanwhile) -> Left {
+        let names_it =
+            |words| names_the_recording(words) || ends_and(words).is_some_and(|ends| ends.is_named);
+        if !said.is_for_openctrl() && !names_it(said.words) {
+            return Left::Nothing;
+        }
+        match whose(said, now) {
+            For::Recording { what, also } => {
+                match what {
+                    During::Pause => self.film.pause(),
+                    During::GoOn => self.film.go_on(),
+                    During::Stop => self.film.stop(),
+                    During::ThrowAway => self.film.throw_away(),
+                    During::Mark => self.film.mark(),
+                }
+                also.map_or(Left::Nothing, Left::Tell)
+            }
+            For::Task(end) => Left::Tell(Aside::NeverMind(end)),
+            For::Openctrl(words) => Left::Do(words),
             For::Video => Left::Nothing,
         }
     }
@@ -320,7 +356,7 @@ mod tests {
     use super::*;
     use crate::films::tests::{Recorder, Running};
     use openctrl_core::answer::ByVoice;
-    use openctrl_core::film::{Record, What, With};
+    use openctrl_core::film::{Record, What};
     use openctrl_core::{Choice, Weight};
     use openctrl_ui::Became;
 
@@ -358,26 +394,22 @@ mod tests {
         whose(said, now)
     }
 
+    /// The open bar hears everything as always then, and only the closed one has to know of it.
     #[test]
-    fn without_my_voice_everything_is_as_always() {
+    fn a_recording_without_my_voice_is_known_only_to_the_closed_bar() {
         let films = Recorder::default();
-        let hears = |my_voice| {
-            let with = With {
-                my_voice,
-                ..With::default()
-            };
-            let film = Running::new(Record {
-                with,
-                ..Record::of(What::Screen)
-            });
+        let hears = |film: Running| {
             *films.running.lock().unwrap() = Some(Arc::new(film));
-            with_my_voice(&films).is_some()
+            (
+                last_with_my_voice(&films).is_some(),
+                that_runs(&films).is_some(),
+            )
         };
-        assert!(!hears(false));
-        assert!(hears(true));
+        assert_eq!(hears(Running::new(Record::of(What::Screen))), (false, true));
+        assert_eq!(hears(Running::with_my_voice()), (true, true));
         let film = films.running.lock().unwrap().clone().unwrap();
         *film.became.lock().unwrap() = Some(Became::Nothing(None));
-        assert!(with_my_voice(&films).is_none(), "it is over");
+        assert!(that_runs(&films).is_none(), "it is over");
     }
 
     #[test]
@@ -680,7 +712,7 @@ mod tests {
 
     #[test]
     fn the_recorder_hears_what_was_not_for_the_video() {
-        let film = Arc::new(Running::new(Record::of(What::Screen)));
+        let film = Arc::new(Running::with_my_voice());
         let sentence = Recorded { film: film.clone() };
         let until = Instant::now();
         let mut spoken = Spoken::since(until, 2 * SAMPLES_A_SECOND);
@@ -719,7 +751,7 @@ mod tests {
             ended: now,
         };
         let is_unnoticed = |words, besides| {
-            let film = Arc::new(Running::new(Record::of(What::Screen)));
+            let film = Arc::new(Running::with_my_voice());
             let said = Said {
                 words,
                 ..Said::default()

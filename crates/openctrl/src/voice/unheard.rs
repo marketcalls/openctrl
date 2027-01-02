@@ -259,7 +259,7 @@ mod tests {
     use super::super::tests::{Next, World};
     use super::*;
     use crate::films::tests::Running;
-    use openctrl_core::film::{During, Record, What};
+    use openctrl_core::film::During;
     use openctrl_core::hold::Cancel;
     use openctrl_ui::Open;
     use std::sync::Arc;
@@ -342,7 +342,7 @@ mod tests {
 
     #[test]
     fn a_recording_with_the_voice_ends_without_the_service() {
-        let film = Arc::new(Running::new(Record::of(What::Screen)));
+        let film = Arc::new(Running::with_my_voice());
         let mut world = world(Ok("stop recording"), None);
         (world.works, world.other_works) = (false, true);
         world.recording = Some(film.clone());

@@ -58,8 +58,9 @@ down. Drag it wherever you like. It is never in the video. If openctrl cannot sh
 **If your voice is in the video, everything else you say is for the video.** openctrl does nothing of it. Only these words count,
 and only if you are silent for a moment before and after them: "Wait, this one is wrong" pauses nothing.
 
-**If your voice is not in the video, nothing is different from always.** openctrl hears you while the bar is open, while you hold
-the key, and after "Hey openctrl" if that is switched on.
+**If your voice is not in the video, nothing is different while the bar is open.** With the bar closed, only what names the
+recording or openctrl counts: "stop recording", "pause the recording", "stop recording and save it", or "openctrl" and what you
+want. When openctrl does not listen then: [Speaking](speaking.md#hands-free).
 
 **If you want something from openctrl while your voice is in the video, begin with its name:** "openctrl, open the calculator". You
 can also say only "openctrl", and then what you want within six seconds. What you said to openctrl is cut out of the video. If you
@@ -69,7 +70,7 @@ want it in there, say "bring my commands back" when you cut it.
 |---|---|
 | Music or a film plays | "pause", "remember this place" and "stop". "Pause" holds the music as well. For "go on", "throw it away" and what comes after "stop recording and" say "openctrl" first. Nothing else is done, and the bar says why |
 | A task asks you something | One of its answers also counts without the name: "Mara Berg", "the second one", "yes". It is cut out of the video. "Ok" and "right" are no answer then, because you say them all the time |
-| You are in a call | Only "stop", also with "openctrl" before it |
+| You are in a call | Only "stop", also with "openctrl" before it. If the bar is closed and your voice is not in the video, say "stop recording" or "openctrl, stop" |
 | You hold the key for speaking | Everything is a command, and the time in which you hold it is cut out |
 | You hold the key for dictation | The text is typed, and your voice stays in the video |
 

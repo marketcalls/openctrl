@@ -61,7 +61,6 @@ mod tests {
     use super::super::tests::{Next, World, so_far};
     use super::*;
     use crate::films::tests::Running;
-    use openctrl_core::film::{Record, What};
     use openctrl_core::hold::{Cancel, Change};
     use openctrl_speech::{Heard, Lost};
     use openctrl_ui::{Aside, Moment};
@@ -228,7 +227,7 @@ mod tests {
             ("pause", &["Pause"], vec![]),
             ("stop", &["Stop"], vec![Aside::Stop]),
         ] {
-            let film = Arc::new(Running::new(Record::of(What::Screen)));
+            let film = Arc::new(Running::with_my_voice());
             let mut world = beside(words, 5);
             world.recording = Some(film.clone());
             let shown = world.run_hands_free().0;
@@ -239,7 +238,7 @@ mod tests {
             );
             assert!(!is_command(&shown));
         }
-        let film = Arc::new(Running::new(Record::of(What::Screen)));
+        let film = Arc::new(Running::with_my_voice());
         let mut world = beside("openctrl, cut here", 20);
         world.recording = Some(film.clone());
         let shown = world.run_hands_free().0;

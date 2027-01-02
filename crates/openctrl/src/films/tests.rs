@@ -38,6 +38,13 @@ impl Running {
         }
     }
 
+    pub fn with_my_voice() -> Running {
+        Running::new(Record {
+            with: desk::with_my_voice().with,
+            ..Record::of(What::Screen)
+        })
+    }
+
     /// What it recorded was closed then, and nobody told the person.
     pub fn ends_by_itself(&self, at: Instant) {
         let length = Millis(48_000);

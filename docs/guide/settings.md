@@ -244,7 +244,7 @@ At the top, the page says where your voice goes:
 
 | | |
 |---|---|
-| "Your voice never leaves this computer" | "openctrl turns it into text right here, and listens only while you hold the key or the bar shows that it listens. What openctrl cannot do by itself goes to your AI as text, while you still speak." |
+| "Your voice never leaves this computer" | "openctrl turns it into text right here, and listens only while you hold the key, the bar shows that it listens, or a recording runs. What openctrl cannot do by itself goes to your AI as text, while you still speak." |
 | "What you say goes to Sarvam" | "openctrl sends your voice there only while you hold the key or the bar shows that it listens, and the sound of a clip if you ask what is said in it. It cannot hide anything in a voice, as it does in text. By default Sarvam keeps it for 30 days and trains its AI with it. You can turn that off in your account there." |
 
 ### What understands speech (menu)
@@ -326,6 +326,8 @@ nowhere else." (on Windows "of Windows") and has the button "Remove".
 
 "Just talk, and a pause starts what you said. It stops when you close the bar, type, or say nothing for a minute." The row appears
 once speech is ready.
+
+While a [recording](videos.md#while-it-records) runs, this switch also lets openctrl hear "stop recording" with the bar closed.
 
 As long as nothing was loaded and the microphone was never allowed, the bar does not listen by itself. Click the microphone in the
 bar once, and the system asks you.

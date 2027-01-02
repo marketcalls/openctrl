@@ -1,8 +1,7 @@
 //! Waits for somebody to say the name of openctrl while the bar is closed. What is said without it goes nowhere and is forgotten.
 //!
-//! While a recording has the voice of the person in it, this listens also if they do not want to be waited for otherwise: the
-//! microphone is on in any case, and without this nobody could end the recording with a word. The few words for it count then as well,
-//! see [`Alone`].
+//! While a recording runs, this listens also if they do not want to be waited for otherwise. Without it nobody could end the recording
+//! with a word. The few words for it count then as well, see [`Alone`].
 
 use super::alone::Alone;
 use super::aside::Besides;
@@ -45,7 +44,7 @@ pub trait Place {
     fn in_a_call(&mut self) -> bool;
     /// What can be heard of this computer right now.
     fn plays(&mut self) -> Option<Besides>;
-    /// The recording that runs, if the voice of the person is in it.
+    /// The one that runs, with the voice of the person or without it.
     fn recording(&self) -> Option<Arc<dyn RunningFilm>>;
     /// What openctrl does besides the recording.
     fn at_work(&self) -> AtWork;
@@ -233,7 +232,7 @@ struct Hears {
     has_played: Option<Besides>,
     since_played: usize,
     lost_in_a_row: u32,
-    /// For a recording with the voice of the person.
+    /// For the recording that runs.
     alone: Option<Alone>,
 }
 
@@ -693,7 +692,15 @@ pub mod tests {
         next: impl IntoIterator<Item = Next>,
         last: &'static str,
     ) -> (Waited, World, Arc<Running>) {
-        let film = Arc::new(Running::new(Record::of(What::Screen)));
+        recorded_by(Running::with_my_voice(), next, last)
+    }
+
+    fn recorded_by(
+        film: Running,
+        next: impl IntoIterator<Item = Next>,
+        last: &'static str,
+    ) -> (Waited, World, Arc<Running>) {
+        let film = Arc::new(film);
         let mut world = World::new(next);
         world.piece = 1600;
         world.final_words = last;
@@ -723,6 +730,46 @@ pub mod tests {
                 assert!((850..=950).contains(&at(*from)), "{}", at(*from));
                 assert!((1_600..=1_700).contains(&at(*to)), "{}", at(*to));
             }
+        }
+    }
+
+    /// Nobody has to open the bar to end it. They talk to others meanwhile, so the words have to name the recording or openctrl.
+    #[test]
+    fn with_the_bar_closed_a_recording_without_the_voice_hears_its_words() {
+        let silent = || Running::new(Record::of(What::Screen));
+        for (words, told) in [
+            ("stop recording", &["stop"][..]),
+            ("stop the recording", &["stop"]),
+            ("pause the recording", &["pause"]),
+            ("go on recording", &["go on"]),
+            ("रिकॉर्डिंग बंद करो", &["stop"]),
+            ("stop", &[]),
+            ("wait", &[]),
+            ("go on", &[]),
+            ("throw it away", &[]),
+            ("open the calculator", &[]),
+        ] {
+            let next = room(10).chain(voice(5)).chain(room(10));
+            let (waited, world, film) = recorded_by(silent(), next, words);
+            assert!(matches!(waited, Waited::Over), "{words}");
+            assert_eq!(film.told(), told, "{words}");
+            assert_eq!(count(&world, "all stops"), 0, "{words}");
+        }
+        for (begins, words, told) in [
+            (Next::Call(true), "openctrl, stop recording", &["stop"][..]),
+            (Next::Call(true), "openctrl, stop", &["stop"]),
+            (Next::Call(true), "stop recording", &["stop"]),
+            (Next::Call(true), "stop", &[]),
+            (Next::Call(true), "openctrl, open the mail", &[]),
+            (Next::Plays(true), "openctrl, stop", &["stop"]),
+            (Next::Plays(true), "openctrl, pause", &["pause"]),
+            (Next::Plays(true), "stop", &[]),
+        ] {
+            let next = [begins].into_iter().chain(room(25));
+            let next = next.chain(voice(5)).chain(room(12));
+            let (waited, _, film) = recorded_by(silent(), next, words);
+            assert!(matches!(waited, Waited::Over), "{words}");
+            assert_eq!(film.told(), told, "{words}");
         }
     }
 
@@ -805,7 +852,7 @@ pub mod tests {
 
     #[test]
     fn it_ends_together_with_the_recording() {
-        let film = Arc::new(Running::new(Record::of(What::Screen)));
+        let film = Arc::new(Running::with_my_voice());
         *film.became.lock().unwrap() = Some(openctrl_ui::Became::Nothing(None));
         let mut world = World::new(room(50));
         world.recording = Some(film);

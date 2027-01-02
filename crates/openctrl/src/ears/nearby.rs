@@ -2,6 +2,7 @@
 
 use super::{chosen, lock};
 use crate::models::{Models, language};
+use crate::voice::filming::hears_them;
 use crate::voice::player::OwnPlayer;
 use crate::voice::{Besides, Microphone, Place, Recognizer, without_own_sound};
 use futures::channel::mpsc::UnboundedSender;
@@ -11,6 +12,30 @@ use openctrl_desktop::session;
 use openctrl_speech::{Heard, Installed, Language, Speech};
 use openctrl_ui::{Aim, Aside, AtWork, Moment, RunningFilm};
 use std::sync::{Arc, Mutex};
+
+/// Whether openctrl listens while the bar is closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listens {
+    Not,
+    /// As long as the system lets it. Nobody is asked for the microphone because of a recording that does not need it.
+    IfItMay,
+    /// The person wants the microphone on.
+    Surely,
+}
+
+impl Listens {
+    /// Nobody has to open the bar only to end a recording, so that is heard also if it has no voice in it and nobody is waited for
+    /// otherwise. Unless they never want to be heard without a key.
+    pub fn now(set: &Speaking, film: Option<&dyn RunningFilm>, understands: bool) -> Listens {
+        // The switch is only there for whoever can be understood, and nobody else could turn the microphone off.
+        let wakes = set.wakes && understands;
+        match film {
+            _ if wakes || film.is_some_and(hears_them) => Listens::Surely,
+            Some(_) if set.hands_free => Listens::IfItMay,
+            _ => Listens::Not,
+        }
+    }
+}
 
 /// What recognizes the words, always on this computer.
 pub struct Knows {
@@ -61,7 +86,7 @@ pub struct Nearby<'a> {
     pub knows: Knows,
     pub speech: &'a Speech,
     pub expected: Vec<String>,
-    /// The recording that hears the person as well.
+    /// The recording that runs.
     pub film: Option<Arc<dyn RunningFilm>>,
     pub show: &'a UnboundedSender<(Aim, Moment)>,
     pub player: OwnPlayer,
@@ -70,7 +95,7 @@ pub struct Nearby<'a> {
 
 impl Place for Nearby<'_> {
     fn microphone(&mut self) -> Result<Box<dyn Microphone>, Trouble> {
-        if self.film.is_some() {
+        if self.film.as_deref().is_some_and(hears_them) {
             // It is on already for that, also a headset.
             let id = chosen(self.microphone.as_deref())?;
             return Ok(without_own_sound(microphone::record(&id)?));
@@ -127,6 +152,36 @@ impl Place for Nearby<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::films::tests::Running;
+    use openctrl_core::film::{Record, What};
+
+    #[test]
+    fn while_a_recording_runs_somebody_listens_also_with_the_bar_closed() {
+        let (voice, silent) = (
+            Running::with_my_voice(),
+            Running::new(Record::of(What::Screen)),
+        );
+        let now = |wakes, hands_free, film: Option<&Running>| {
+            let set = Speaking {
+                wakes,
+                hands_free,
+                ..Speaking::default()
+            };
+            Listens::now(&set, film.map(|it| it as &dyn RunningFilm), true)
+        };
+        assert_eq!(now(false, true, None), Listens::Not);
+        assert_eq!(now(true, false, None), Listens::Surely);
+        assert_eq!(now(false, false, Some(&voice)), Listens::Surely);
+        assert_eq!(now(false, true, Some(&silent)), Listens::IfItMay);
+        assert_eq!(now(true, true, Some(&silent)), Listens::Surely);
+        // They want to be heard only while they hold a key.
+        assert_eq!(now(false, false, Some(&silent)), Listens::Not);
+        let set = Speaking {
+            wakes: true,
+            ..Speaking::default()
+        };
+        assert_eq!(Listens::now(&set, None, false), Listens::Not);
+    }
 
     /// The music of a wireless headset gets much worse while its microphone is on. For a command that is short.
     #[test]

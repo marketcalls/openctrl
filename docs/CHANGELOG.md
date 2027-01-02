@@ -67,6 +67,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   recording, and "never mind" or "stop the task" only the task. If openctrl asks you something while your voice is in the video,
   you can simply answer. If a recording ends by itself while openctrl works on something else, its sign says why until the bar
   does, and "save it" counts at once.
+- **"Stop recording" is heard as long as a recording runs,** also with the bar closed, in a call, and if your voice is not in the
+  video. Only your own computer listens for it. "Listen while the bar is open" turns that off.
 - **"Stop" is heard also if Sarvam cannot be reached.** Before, nobody heard it then, and the bar only said that it could not make
   out the last words. Now your computer recognizes "stop", "wait", "go on" and the words for a recording itself, and the bar gives
   the real reason.

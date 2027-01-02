@@ -17,8 +17,8 @@ cp assets/logo/openctrl.icns LICENSE "$app/Contents/Resources/"
 [ ! -f "$programs/THIRD-PARTY.txt" ] || cp "$programs/THIRD-PARTY.txt" "$app/Contents/Resources/"
 bash scripts/pack-speech.sh "$speech" "$app/Contents/Resources/speech"
 chmod +x "$app/Contents/MacOS/"* # it gets lost on the way from one computer of CI to the next
-microphone="openctrl listens only while you hold the speech key, while its bar shows that it listens, and while you record your \
-voice. Your words are recognized on this computer unless you choose a service for that, and their sound is not kept. Only a \
+microphone="openctrl listens only while you hold the speech key, while its bar shows that it listens, and while a recording \
+runs. Your words are recognized on this computer unless you choose a service for that, and their sound is not kept. Only a \
 recording that you start yourself is kept, on this computer."
 camera="openctrl turns the camera on only while you record a video with it. The video stays on this computer."
 cat > "$app/Contents/Info.plist" << TEXT

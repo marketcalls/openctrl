@@ -897,7 +897,6 @@ mod tests {
     use super::*;
     use crate::films::tests::Running;
     use openctrl_core::answer::ByVoice;
-    use openctrl_core::film::{Record, What};
     use openctrl_core::hold::Cancel;
     use openctrl_core::{Choice, Weight};
     use openctrl_speech::{Heard, Lost};
@@ -989,7 +988,7 @@ mod tests {
 
     /// What is shown, and what the recorder heard.
     fn filmed(words: &'static str, has_name: bool) -> (Vec<Moment>, Vec<String>) {
-        let film = Arc::new(Running::new(Record::of(What::Screen)));
+        let film = Arc::new(Running::with_my_voice());
         let mut world = world(room(5).chain(sentence(words)).chain([STOP]));
         world.final_words = words;
         world.begins_with_name = has_name;
@@ -1026,7 +1025,7 @@ mod tests {
     #[test]
     fn the_recording_hears_what_was_translated() {
         for begins in [None, Some(Next::Plays(true))] {
-            let film = Arc::new(Running::new(Record::of(What::Screen)));
+            let film = Arc::new(Running::with_my_voice());
             let words = "రికార్డింగ్ ఆపండి";
             let next = begins.into_iter().chain(room(25)).chain(sentence(words));
             let mut world = world(next.chain([STOP]));
@@ -1059,7 +1058,7 @@ mod tests {
     /// What becomes of two sentences, the first of which is only the name. `quiet` tenths of a second lie between them. The bar was open, or
     /// it opens because of the name.
     fn after_the_name(quiet: usize, has_name: bool) -> (Vec<String>, Vec<String>) {
-        let film = Arc::new(Running::new(Record::of(What::Screen)));
+        let film = Arc::new(Running::with_my_voice());
         let words = Rc::new(Cell::new("openctrl"));
         let next_words = words.clone();
         let next = room(5)
@@ -1097,7 +1096,7 @@ mod tests {
     #[test]
     fn whoever_begins_too_early_has_their_sentence_in_the_video() {
         let says = |words: &'static str| {
-            let film = Arc::new(Running::new(Record::of(What::Screen)));
+            let film = Arc::new(Running::with_my_voice());
             let (later, begins) = (Rc::default(), film.clone());
             let mut world = world([]);
             world.begins_later = Rc::clone(&later);
@@ -1123,7 +1122,7 @@ mod tests {
     /// Whoever explains something in a video may not pause for minutes.
     #[test]
     fn a_long_sentence_in_a_video_does_not_end_the_listening() {
-        let film = Arc::new(Running::new(Record::of(What::Screen)));
+        let film = Arc::new(Running::with_my_voice());
         let long = MOST / 1600 + 50;
         let next = room(5).chain(voice(5)).chain([so_far("and this here")]);
         let next = next.chain(voice(long)).chain(room(20));
@@ -1138,7 +1137,7 @@ mod tests {
     /// What is shown after a recording has ended by itself, if nobody speaks for so many tenths of a second and then says this. The
     /// recording was heard until the end of the sentence before.
     fn after_it_ended(words: &'static str, quiet: usize) -> Vec<Moment> {
-        let film = Arc::new(Running::new(Record::of(What::Screen)));
+        let film = Arc::new(Running::with_my_voice());
         let (ends, at) = (film.clone(), Instant::now());
         let ends = move || {
             ends.told();
@@ -1208,7 +1207,7 @@ mod tests {
     #[test]
     fn the_recorder_hears_exactly_when_a_sentence_was_said() {
         for besides in [None, Some(Next::Plays(true))] {
-            let film = Arc::new(Running::new(Record::of(What::Screen)));
+            let film = Arc::new(Running::with_my_voice());
             let beside = besides.into_iter().chain(room(25));
             let next = beside.chain(sentence("openctrl, turn it down"));
             let mut world = world(next.chain(room(10)).chain([STOP]));
@@ -1228,7 +1227,7 @@ mod tests {
     #[test]
     fn a_task_beside_a_recording_hears_what_can_only_be_for_it() {
         let hears = |words: &'static str| {
-            let film = Arc::new(Running::new(Record::of(What::Screen)));
+            let film = Arc::new(Running::with_my_voice());
             let next = room(25).chain(sentence(words)).chain(room(20));
             let mut world = world(next.chain([STOP]));
             world.final_words = words;
@@ -1266,7 +1265,7 @@ mod tests {
                 ("openctrl", vec![]),
                 ("and now the calculator", vec![]),
             ] {
-                let film = Arc::new(Running::new(Record::of(What::Screen)));
+                let film = Arc::new(Running::with_my_voice());
                 let begins = match why {
                     NotDone::InACall => Next::Call(true),
                     _ => Next::Plays(true),
@@ -1287,7 +1286,7 @@ mod tests {
     #[test]
     fn beside_sound_less_counts_for_a_recording() {
         let beside = |begins, words: &'static str| {
-            let film = Arc::new(Running::new(Record::of(What::Screen)));
+            let film = Arc::new(Running::with_my_voice());
             let next = [begins].into_iter().chain(room(25)).chain(sentence(words));
             let mut world = world(next.chain(room(10)).chain([STOP]));
             world.final_words = words;

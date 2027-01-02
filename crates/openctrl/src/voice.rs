@@ -403,7 +403,6 @@ fn not_here(why: &Refused) -> Moment {
 pub mod tests {
     use super::*;
     use crate::films::tests::Running;
-    use openctrl_core::film::{Record, What};
     use std::cell::{Cell, RefCell};
     use std::collections::VecDeque;
     use std::rc::Rc;
@@ -932,7 +931,7 @@ pub mod tests {
     #[test]
     fn what_is_said_with_the_key_for_the_bar_is_not_in_the_video() {
         for (aim, told) in [(Aim::Bar, &["openctrl was meant"][..]), (Aim::Field, &[])] {
-            let film = Arc::new(Running::new(Record::of(What::Screen)));
+            let film = Arc::new(Running::with_my_voice());
             let mut world = World::new([Next::Sound, RELEASED]);
             world.recording = Some(film.clone());
             let (shown, _) = world.run(aim);
@@ -945,7 +944,7 @@ pub mod tests {
     #[test]
     fn whoever_holds_the_key_knows_that_the_recording_is_over() {
         for (aim, knows) in [(Aim::Bar, true), (Aim::Field, false)] {
-            let film = Arc::new(Running::new(Record::of(What::Screen)));
+            let film = Arc::new(Running::with_my_voice());
             film.ends_by_itself(Instant::now());
             let mut world = World::new([Next::Sound, RELEASED]);
             world.recording = Some(film.clone());

@@ -72,7 +72,12 @@ What you can say: [Everything you can say](everything-you-can-say.md).
 | The display | Stays on while openctrl listens, until 5 minutes have passed without a word that counts |
 
 - openctrl listens **only while the bar shows it,** or while you hold a key. If the bar is closed, the microphone is off, unless
-  you switched on [its name](#its-name).
+  you switched on [its name](#its-name) or a recording runs.
+- **While a [recording](videos.md#while-it-records) runs,** openctrl listens also with the bar closed, for its name and for "stop
+  recording", "pause the recording" and "go on recording". Nobody has to open the bar only to end it. Your own computer recognizes
+  that, also with Sarvam, and forgets everything else. Without your voice in the video it does not listen with the bar closed if
+  "Listen while the bar is open" and "Listen for its name" are off, if the microphone was never allowed, or if your only
+  microphone is a Bluetooth headset that you did not choose in the settings.
 - The bar opens and listens by itself in one case: you stopped a coding agent, want no questions, and it calls again. Then openctrl
   asks [whether it may go on](mcp.md#after-a-stop). The microphone goes off again with that question.
 - It does not listen while the computer is locked. If the microphone is pulled out, it waits up to 5 minutes for it to come back.
@@ -105,7 +110,8 @@ Say "Hey openctrl", and the bar opens and listens. So you need no key at all.
 - **Only this computer looks for the name,** also if you chose Sarvam. What is said without the name is forgotten when the sentence
   is over, and nothing is written down. The sentence with the name goes the usual way: with Sarvam, it goes there.
 - **The microphone goes off** while the computer is locked, while the display is dark, and while another app records, such as in a
-  call. A Mac tells openctrl about other apps only from macOS 14.2 on. Its own screen recorder and movie player do not count.
+  call. While openctrl records a video, only the lock turns it off. A Mac tells openctrl about other apps only from macOS 14.2 on.
+  Its own screen recorder and movie player do not count.
 - **Something that only sounds like the name can open the bar.** That is why it leaves so soon. Until then it takes what it hears
   for commands, as always when it is open.
 - **A Bluetooth headset** plays worse as long as its microphone is on. If it is the only microphone, openctrl does not wait for its

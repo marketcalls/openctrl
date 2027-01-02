@@ -1745,7 +1745,8 @@ pub mod tests {
         let desk = speech(SpeechModel::Ready, cx);
         assert!(desk.settings(cx).speech.hands_free);
         // A click on the microphone in the bar listens also without the switch.
-        let when = "only while you hold the key or the bar shows that it listens";
+        let when =
+            "only while you hold the key, the bar shows that it listens, or a recording runs";
         assert!(desk.shows(when, cx));
         desk.click(SWITCH, cx);
         assert!(!desk.settings(cx).speech.hands_free);
@@ -1759,8 +1760,9 @@ pub mod tests {
         const SWITCH: &str = "Listen for its name";
         let desk = speech(SpeechModel::Ready, cx);
         assert!(!desk.settings(cx).speech.wakes);
-        let only = "only while you hold the key or the bar shows that it listens";
-        let always = "for its name all the time, and for the rest while you hold the key or the bar shows that it listens";
+        let only =
+            "only while you hold the key, the bar shows that it listens, or a recording runs";
+        let always = "for its name all the time, and for the rest while you hold the key, the bar shows that it listens, or a recording runs";
         assert!(desk.shows(only, cx) && !desk.shows(always, cx));
         desk.click(SWITCH, cx);
         assert!(desk.settings(cx).speech.wakes);

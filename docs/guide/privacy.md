@@ -209,8 +209,12 @@ The settings say it shorter: "Keys, tokens, ID and card numbers are masked first
 | Key | None | Your own |
 | What the settings say | "Your voice never leaves this computer" | "What you say goes to Sarvam" |
 
-- **When it listens:** "only while you hold the key or the bar shows that it listens". That is so until you switch on "Listen for
-  its name".
+- **When it listens:** "only while you hold the key, the bar shows that it listens, or a recording runs". That is so until you
+  switch on "Listen for its name".
+- **While a recording runs,** the microphone is on also with the bar closed and during a call, so that "stop recording" is heard.
+  Your own computer looks for these few words and for the name, also with Sarvam, and everything else is forgotten when the
+  sentence is over. If you did not say "with my voice", nothing of it is in the video. If you do not want that, switch off "Listen
+  while the bar is open" and "Listen for its name".
 - **After you stopped a coding agent,** the bar comes by itself and asks whether it may go on. If you want no questions, it
   listens for your answer, and only as long as the question is there. Without an answer it leaves after 45 seconds, and comes
   again at the next call of the agent. No other question of an agent turns on the microphone. If you don't want that, switch off
