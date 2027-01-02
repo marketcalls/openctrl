@@ -298,6 +298,9 @@ If a step fails, the reply ends there, and the AI hears `Nothing after that step
 for a world in which it worked. If the very same step fails twice, the AI hears that it needs another way. The
 third time, the task ends as `Stuck`.
 
+A step that worked and comes in a third reply gets one look more before it. Numbers that change while only the AI is thinking, and not
+once for each step, count by themselves and are no news (`task/alive.rs`).
+
 ### What is never repeated
 
 A step that sends, pays, deletes or submits is never repeated by openctrl itself. If it is not certain what came of it

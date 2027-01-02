@@ -102,7 +102,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   what is closed to it. [More](guide/mcp.md#does-openctrl-ask-you)
 - **A long job goes on until it is done.** Before, openctrl stopped after 30 questions to the AI, or 120, and wanted to hear "go on".
   Now it ends by itself only if it gets nowhere. Then the AI first has to take a way that it has not tried yet. If that leads
-  nowhere either, openctrl says so, and says what it tried. Before, a step that failed twice was the end at once.
+  nowhere either, openctrl says so, and says what it tried. Before, a step that failed twice was the end at once. Numbers on a
+  page that count by themselves, such as visitors, do not hide that it gets nowhere.
 - **No stop any more because a single order costs more than $1.** Only the limit for a day is left, and only if you set one. Before, it was $5
   from the start. Now nothing stops for the costs, and the bar says once that a day has cost more than $5. **If you want the $5 as a limit,**
   choose it once in the settings, because the old file does not say whether that was your choice. Any other limit stays.

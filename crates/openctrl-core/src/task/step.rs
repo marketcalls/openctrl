@@ -18,6 +18,7 @@ pub use self::wording::NOT_FILLED;
 use self::wording::*;
 pub(super) use self::wording::{ADDED, LATE, NOTHING_AFTER, NOTHING_COPIED, RAN_BEFORE};
 use self::yes::{counted, key_there, same_question, site};
+use super::alive::When;
 use super::answers::{self, No};
 use super::back::Back;
 use super::drafts;
@@ -136,6 +137,7 @@ impl Run<'_, '_> {
             self.memory.tries(&doing);
         }
         self.begin(doing);
+        self.look_what_lives(&action, &key)?;
         match self.fate(&action, &key)? {
             Fate::Ran(text) => {
                 self.memory.failed.retain(|failed| *failed != key);
@@ -532,6 +534,20 @@ impl Run<'_, '_> {
     pub(super) fn has_copied_nothing(&mut self) -> bool {
         let before = self.memory.copied_before.take();
         before.is_some_and(|before| !has_copied(before, &mut *self.worker.desktop))
+    }
+
+    /// See [`super::alive`]. A coding agent counts its rounds itself, and nobody waits for a saved task to take another way.
+    fn look_what_lives(&mut self, action: &Action, step: &Key) -> Result<(), Outcome> {
+        let plans_itself = self.limit.is_some() || self.expected.is_some();
+        let memory = &mut self.memory;
+        if plans_itself || action.only_looks() || !memory.rounds.wants_a_look(step, memory.turns) {
+            return Ok(());
+        }
+        let seen = self.look(false)?;
+        if !self.is_theirs(&seen) {
+            self.memory.rounds.sees(&seen, When::AfterTheAiThought);
+        }
+        Ok(())
     }
 
     /// Not for what only a picture shows, such as a game: there the lists stay the same while a lot happens.

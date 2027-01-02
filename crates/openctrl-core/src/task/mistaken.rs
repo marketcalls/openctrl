@@ -40,7 +40,8 @@ fn answered(words: &str) -> Outcome {
 
 // What moves by itself
 
-/// A player that goes on by a second whenever somebody looks, with a slider that shows the same.
+/// A player that goes on by a second with each step, with a slider that shows the same. More looks take no more time here, and a clock
+/// that ran ahead of the time would be none.
 fn with_player(stage: &mut Stage) {
     let mut world = stage.world.borrow_mut();
     world.front_mut().things.push(text("Playing 0:00"));
@@ -49,7 +50,7 @@ fn with_player(stage: &mut Stage) {
     world.front_mut().things.push(slider);
     let mut seconds = 0;
     world.chaos = Some(Box::new(move |moment, world| {
-        if moment != Moment::Look {
+        if moment != Moment::Settle {
             return;
         }
         seconds += 1;

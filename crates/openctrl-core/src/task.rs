@@ -1,5 +1,6 @@
 //! Works on what the person asked for, until it is done.
 
+mod alive;
 mod answers;
 mod back;
 mod beside;

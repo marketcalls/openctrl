@@ -3,6 +3,7 @@
 mod ending;
 mod looking;
 
+use super::alive::When;
 use super::back::Away;
 use super::earlier;
 use super::memory::{Key, Last, Rest};
@@ -458,7 +459,8 @@ impl<'w, 'a> Run<'w, 'a> {
         let memory = &mut self.memory;
         let before = memory.before.replace(seen.clone());
         let painted = std::mem::take(&mut memory.touched);
-        let is_same = |before: &Seen| before.same(seen, &painted);
+        memory.rounds.sees(seen, When::BeforeTheAiThinks);
+        let is_same = |before: &Seen| memory.rounds.same(before, seen, &painted);
         let changed = before.as_ref().is_none_or(|before| !is_same(before));
         let late = match memory.last {
             Last::Unchanged | Last::Repainted => !is_same(&memory.newest),
