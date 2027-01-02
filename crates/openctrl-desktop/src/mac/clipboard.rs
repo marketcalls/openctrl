@@ -37,8 +37,10 @@ const LATER: Duration = Duration::from_secs(30);
 /// What the person had there. Only given back, never looked at.
 pub struct Lent {
     pub(super) old: Vec<Item>,
-    /// The number of the clipboard with the text of openctrl on it.
-    pub(super) number: isize,
+    /// The number of the clipboard with that.
+    pub(super) before: Number,
+    /// And with the text of openctrl on it.
+    pub(super) number: Number,
 }
 
 /// Another one as soon as any app copies something.
@@ -72,7 +74,8 @@ pub fn lend_instead(before: Lent, what: What) -> Result<Lent, Stays> {
         before.give_back_later();
         return Err(Stays::Failed);
     };
-    put_on(&NSPasteboard::generalPasteboard(), before.old, item)
+    let board = NSPasteboard::generalPasteboard();
+    put_on(&board, (before.old, before.before), item)
 }
 
 fn item(what: What) -> Option<Item> {
@@ -174,16 +177,24 @@ fn lend_on(board: &NSPasteboard, item: Item, most: usize) -> Result<Lent, Stays>
     if board.changeCount() != before {
         return Err(Stays::CannotComeBack);
     }
-    put_on(board, old, item)
+    put_on(board, (old, before), item)
 }
 
-fn put_on(board: &NSPasteboard, old: Vec<Item>, mut item: Item) -> Result<Lent, Stays> {
+fn put_on(
+    board: &NSPasteboard,
+    (old, before): (Vec<Item>, Number),
+    mut item: Item,
+) -> Result<Lent, Stays> {
     // Not on the other devices of the person.
     board.prepareForNewContentsWithOptions(NSPasteboardContentsOptions::CurrentHostOnly);
     item.extend(PASSING.map(|mark| (mark.to_owned(), Vec::new())));
     let is_there = write(board, &[item]);
     let number = board.changeCount();
-    let lent = Lent { old, number };
+    let lent = Lent {
+        old,
+        before,
+        number,
+    };
     if is_there {
         return Ok(lent);
     }
@@ -238,24 +249,17 @@ fn write(board: &NSPasteboard, items: &[Item]) -> bool {
 }
 
 impl Lent {
-    /// What somebody has copied since then stays.
-    pub fn give_back(self) {
-        #[cfg(test)]
-        if super::fake::give_back(&self).is_some() {
-            return;
-        }
-        self.give_back_to(&NSPasteboard::generalPasteboard());
-    }
-
-    fn give_back_to(&self, board: &NSPasteboard) {
+    fn give_back_to(&self, board: &NSPasteboard) -> Option<Number> {
         if board.changeCount() != self.number {
-            return;
+            return None;
         }
         board.clearContents();
         if !self.old.is_empty() {
             write(board, &self.old);
         }
-        OWN.store(board.changeCount(), Ordering::Relaxed);
+        let now = board.changeCount();
+        OWN.store(now, Ordering::Relaxed);
+        Some(now)
     }
 
     /// For an app that may still fetch the picture before.
@@ -268,6 +272,8 @@ impl Lent {
 }
 
 impl Lease for Lent {
+    type Number = Number;
+
     fn is_there(&self) -> bool {
         #[cfg(test)]
         if let Some(is_there) = super::fake::is_lent(self) {
@@ -276,8 +282,20 @@ impl Lease for Lent {
         NSPasteboard::generalPasteboard().changeCount() == self.number
     }
 
-    fn give_back(self) {
-        Lent::give_back(self);
+    fn before(&self) -> Number {
+        self.before
+    }
+
+    fn forget(&mut self) {
+        self.old.clear();
+    }
+
+    fn give_back(self) -> Option<Number> {
+        #[cfg(test)]
+        if let Some(now) = super::fake::give_back(&self) {
+            return now;
+        }
+        self.give_back_to(&NSPasteboard::generalPasteboard())
     }
 }
 
@@ -344,7 +362,7 @@ mod tests {
         let now = all_of(&board, MOST).unwrap();
         let has = |name: &str| now[0].iter().any(|it| it.0 == name);
         assert!(has("public.file-url") && PASSING.iter().all(|it| has(it)));
-        let second = put_on(&board, lent.old, picture(PNG).unwrap()).unwrap();
+        let second = put_on(&board, (lent.old, lent.before), picture(PNG).unwrap()).unwrap();
         second.give_back_to(&board);
         assert_eq!(all_of(&board, MOST).unwrap(), before);
         away(&board);
@@ -455,7 +473,7 @@ mod tests {
         let before = vec![vec![form("public.utf8-plain-text", b"mine")]];
         let board = copied(&before);
         let first = lend_on(&board, picture(PNG).unwrap(), MOST_WITH_A_PICTURE).unwrap();
-        let second = put_on(&board, first.old, picture(PNG).unwrap()).unwrap();
+        let second = put_on(&board, (first.old, first.before), picture(PNG).unwrap()).unwrap();
         second.give_back_to(&board);
         assert_eq!(all_of(&board, MOST).unwrap(), before);
         away(&board);

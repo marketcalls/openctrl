@@ -112,7 +112,7 @@ pub(crate) fn lend_words(text: &str) -> Option<LentWords> {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn give_back_now() {
     if let Some(lent) = slot().take() {
-        lent.give_back();
+        let _ = lent.give_back();
     }
 }
 

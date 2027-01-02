@@ -391,7 +391,8 @@ they have English names, so elsewhere your AI decides alone, as quickly as witho
 1. "Decisions first". openctrl keeps that, and says which keys fit if there is none.
 2. Open the page of the service, and copy a key there. "Click copy" does it, if the page has such a button.
 3. "Use the key I copied". openctrl reads the clipboard only now. It tries the key with one tiny question of its own words, keeps it
-   in the key store of your system, and takes it off the clipboard. The key is never shown or read out.
+   in the key store of your system, and takes it off the clipboard. The key is never shown or read out. This also works while a task
+   is writing or inserting a picture: openctrl waits until the app has that, and the key does not come back later.
 4. "What are you using?" tells what is on.
 
 Also: "use AI only", "turn off the decisions", "take the decisions from Jev", "forget my Google key", and "undo that" right after a choice.

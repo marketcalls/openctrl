@@ -46,18 +46,24 @@ pub enum NotCopied {
 /// Blocks for as long as the system asks the person. Nobody may call this without being told to use what was copied.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn copied_words(signal: &Signal) -> Result<Copied, NotCopied> {
+    let begin = Instant::now();
+    let is_stopped = || signal.check() == Err(Trouble::Stopped);
     // What openctrl lent to an app may still lie there. They mean what they copied themselves.
-    slot().makes_room();
+    if !slot().makes_room_soon(|| !is_stopped() && begin.elapsed() < LONGEST) {
+        return Err(match is_stopped() {
+            true => NotCopied::Stopped,
+            false => NotCopied::Closed,
+        });
+    }
     let (send, words) = channel();
     let reads = move || {
         let _ = send.send(system::words_there());
     };
-    let begin = Instant::now();
     thread::Builder::new()
         .spawn(reads)
         .map_err(|_| NotCopied::Closed)?;
     loop {
-        if signal.check() == Err(Trouble::Stopped) {
+        if is_stopped() {
             return Err(NotCopied::Stopped);
         }
         match words.recv_timeout(LOOK) {
@@ -74,10 +80,10 @@ impl Copied {
         &self.words
     }
 
-    /// Off the clipboard. `false` if the system did not do it. If something else was copied since then, these words are gone already, and
+    /// Off the clipboard, also if openctrl has lent it to an app meanwhile. `false` if the system did not do it. If something else was copied since then, these words are gone already, and
     /// that one stays. A program that keeps a history of the clipboard can still have them.
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub fn take_away(self) -> bool {
-        system::take_away(self.number)
+        slot().let_go(self.number).is_none_or(system::take_away)
     }
 }

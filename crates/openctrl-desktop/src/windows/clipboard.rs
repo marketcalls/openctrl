@@ -46,8 +46,10 @@ const PROMISED: &str = "DataObject";
 /// What the person had there. Only given back, never looked at.
 pub struct Lent {
     old: Vec<Form>,
-    /// The number of the clipboard with the text of openctrl on it.
-    number: u32,
+    /// The number of the clipboard with that.
+    before: Number,
+    /// And with the text of openctrl on it.
+    number: Number,
 }
 
 /// Another one as soon as any app copies something.
@@ -73,7 +75,7 @@ pub fn lend_instead(before: Lent, what: What) -> Result<Lent, Stays> {
         before.give_back_later();
         return Err(Stays::Failed);
     };
-    put(open, before.old, forms)
+    put(open, (before.old, before.before), forms)
 }
 
 fn forms(what: What) -> Option<Vec<Form>> {
@@ -146,34 +148,32 @@ fn picture(png: &[u8]) -> Option<Vec<Form>> {
 fn lend_forms(forms: Vec<Form>, most: usize) -> Result<Lent, Stays> {
     let open = Open::new().ok_or(Stays::Failed)?;
     let old = open.all(most).ok_or(Stays::CannotComeBack)?;
-    put(open, old, forms)
+    // While it is open, nobody can copy anything else.
+    let before = number();
+    put(open, (old, before), forms)
 }
 
-fn put(open: Open, old: Vec<Form>, mut forms: Vec<Form>) -> Result<Lent, Stays> {
+fn put(
+    open: Open,
+    (old, before): (Vec<Form>, Number),
+    mut forms: Vec<Form>,
+) -> Result<Lent, Stays> {
     forms.extend(PASSING.map(|name| (number_of(name), vec![0; 4])));
     let is_there = open.write(&forms);
     drop(open);
     let lent = Lent {
         old,
+        before,
         number: number(),
     };
     if is_there {
         return Ok(lent);
     }
-    lent.give_back();
+    let _ = lent.give_back();
     Err(Stays::Failed)
 }
 
 impl Lent {
-    /// What somebody has copied since then stays.
-    pub fn give_back(self) {
-        if let Some(open) = Open::new()
-            && number() == self.number
-        {
-            open.write(&self.old);
-        }
-    }
-
     /// For an app that may still fetch the picture before.
     fn give_back_later(self) {
         thread::spawn(move || {
@@ -184,12 +184,25 @@ impl Lent {
 }
 
 impl Lease for Lent {
+    type Number = Number;
+
     fn is_there(&self) -> bool {
         number() == self.number
     }
 
-    fn give_back(self) {
-        Lent::give_back(self);
+    fn before(&self) -> Number {
+        self.before
+    }
+
+    fn forget(&mut self) {
+        self.old.clear();
+    }
+
+    fn give_back(self) -> Option<Number> {
+        let open = Open::new().filter(|_| number() == self.number)?;
+        open.write(&self.old);
+        drop(open);
+        Some(number())
     }
 }
 
@@ -491,7 +504,7 @@ pub mod tests {
         assert_eq!(copied(PNG).as_deref(), Some(FOUR));
         let second = lend_instead(first, What::Picture(FOUR)).unwrap();
         assert!(second.is_there());
-        Lent::give_back(second);
+        second.give_back();
         assert_eq!(copied("text"), Some(wide("mine")));
         assert!(copy_picture(FOUR));
         assert_eq!(copied(PNG).as_deref(), Some(FOUR));

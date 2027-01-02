@@ -484,9 +484,14 @@ pub fn lend(words: &str) -> Option<Option<Lent>> {
             "" => Vec::new(),
             text => vec![vec![("text".into(), text.into())]],
         };
-        (there.text, there.times) = (words.into(), there.times + 1);
-        let number = there.times;
-        Some((Lent { old, number }, there.lent.take()))
+        let before = there.times;
+        (there.text, there.times) = (words.into(), before + 1);
+        let lent = Lent {
+            old,
+            before,
+            number: there.times,
+        };
+        Some((lent, there.lent.take()))
     })?;
     Some(lent.map(|(lent, spring)| {
         if let Some(spring) = spring {
@@ -496,14 +501,14 @@ pub fn lend(words: &str) -> Option<Option<Lent>> {
     }))
 }
 
-pub fn give_back(lent: &Lent) -> Option<()> {
+pub fn give_back(lent: &Lent) -> Option<Option<isize>> {
     screen(|it| {
-        let there = it.clipboard.as_mut().filter(|it| it.times == lent.number);
-        if let Some(there) = there {
-            let old = lent.old.first().map(|it| it[0].1.clone());
-            there.text = String::from_utf8(old.unwrap_or_default()).unwrap();
-            there.times += 1;
-        }
+        let there = it.clipboard.as_mut();
+        let there = there.filter(|it| it.times == lent.number)?;
+        let old = lent.old.first().map(|it| it[0].1.clone());
+        there.text = String::from_utf8(old.unwrap_or_default()).unwrap();
+        there.times += 1;
+        Some(there.times)
     })
 }
 
