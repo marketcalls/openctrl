@@ -573,8 +573,8 @@ impl<T: Tools> Tools for Measured<T> {
         });
     }
 
-    fn news_of_decisions(&self) -> Option<String> {
-        self.tools.news_of_decisions()
+    fn news_of_decisions(&self, has_room: bool) -> Option<String> {
+        self.tools.news_of_decisions(has_room)
     }
 
     fn decide(&self, _: AboutDeciding, _: &Signal) -> Result<Outcome, Problem> {

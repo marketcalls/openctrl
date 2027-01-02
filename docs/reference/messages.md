@@ -255,7 +255,8 @@ Answers about the AI itself. They come at once and cost nothing:
 ### If the decisions do not come
 
 With "Decisions first", "AI and decisions together" and "Sort first", a service besides your AI decides which button is pressed. If it
-does not work, your AI does the order as always. You hear of it once, below the answer to that order. The sentences stand in this order:
+does not work, your AI does the order as always. You hear of it once, below the answer to that order. If that order had a trouble of its
+own, you hear only that, and the other one with the next answer of your AI, unless it is over by then. The sentences stand in this order:
 
 | Part | Text |
 |---|---|
@@ -265,6 +266,7 @@ does not work, your AI does the order as always. You hear of it once, below the 
 | | `The decisions come from {source}. {company} has nobody for {source} who keeps nothing of what is sent.`, `… does not offer the model that decides to this key.` |
 | | `{company} does not take your key for the decisions.` |
 | | `The answers of {source} about the decisions make no sense.` |
+| | `The decisions come from {source}, and there is no internet connection.` With an AI on your own computer |
 | | `I could not get the key for the decisions, so my AI did this alone: {reason}` |
 | Who decides now | `So my AI went on alone.` The next order asks the same source again |
 | | `My AI went on alone. From the next order on, the decisions come from {source}.` |
@@ -281,7 +283,9 @@ What openctrl does, and how long it lasts:
 | It wants a pause | As long as it says, 5 minutes at most | Once for each start of openctrl |
 | No answer within a second | Nothing at first. 5 minutes after three in a row | Once for each start of openctrl |
 | An answer that makes no sense | The same | After three in a row |
-| There is no internet connection | Nothing | Your AI says it |
+| There is no internet connection | Nothing | Once for each start of openctrl. If your AI needs the internet, too, it says it each time |
+
+If you choose a way or a source again, by voice or in the settings, or enter another key, each source is tried again at once.
 
 Then the next source with a key takes its place: Gemini, Gemini over OpenRouter, OpenAI, OpenAI over OpenRouter, Jev over OpenRouter.
 If you chose one yourself, none does, because that company would get what you say. A new key is tried at once.

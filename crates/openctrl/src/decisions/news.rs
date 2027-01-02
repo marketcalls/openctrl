@@ -74,10 +74,13 @@ fn what(from: DecisionsFrom, trouble: &AiTrouble) -> String {
         | AiTrouble::WrongChoice(words)
         | AiTrouble::TooLong(words)
         | AiTrouble::Other(words) => format!("The decisions come from {}. {words}", from.name()),
+        AiTrouble::NoInternet => format!(
+            "The decisions come from {}, and there is no internet connection.",
+            from.name()
+        ),
         AiTrouble::BrokenReply
         | AiTrouble::UselessReply(_)
         | AiTrouble::Endless
-        | AiTrouble::NoInternet
         | AiTrouble::Stopped => format!(
             "The answers of {} about the decisions make no sense.",
             from.name()

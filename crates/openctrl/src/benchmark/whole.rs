@@ -569,7 +569,7 @@ impl Tools for Stage {
         None
     }
 
-    fn news_of_decisions(&self) -> Option<String> {
+    fn news_of_decisions(&self, _: bool) -> Option<String> {
         None
     }
 

@@ -180,9 +180,9 @@ pub fn forget(whose: KeyOf, set: &Settings, keys: &dyn Keys) -> Result<(), Strin
     keys.forget(&kept_as(whose))
 }
 
-/// What the person has to hear at the end of a task, once.
-pub fn news(set: &Settings, keys: &dyn Keys, health: &Health) -> Option<String> {
-    let news = health.news()?;
+/// What the person has to hear at the end of a task, once. It waits if there is no room for it.
+pub fn news(set: &Settings, keys: &dyn Keys, health: &Health, has_room: bool) -> Option<String> {
+    let news = health.news(has_room)?;
     if set.decides.group() == DecidingWith::AiOnly {
         return None; // they changed it in the meantime
     }

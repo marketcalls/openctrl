@@ -174,22 +174,22 @@ fn the_person_hears_once_what_is_wrong_and_who_decides_now() {
     let store = with(&[GOOGLE, OPENAI]);
     let first = set(Deciding::DecisionsFirst, None);
     let health = Health::default();
-    assert_eq!(news(&first, &store, &health), None);
+    assert_eq!(news(&first, &store, &health, true), None);
     health.failed(DecisionsFrom::Gemini, &limit());
     assert_eq!(
-        news(&first, &store, &health).unwrap(),
+        news(&first, &store, &health, true).unwrap(),
         "The decisions come from Gemini. The credit at Google Gemini is used up, or a limit is reached. My AI went on alone. From \
          the next order on, the decisions come from OpenAI. If you have added credit, say \u{201c}Decisions first\u{201d}, and I \
          try it again."
     );
-    assert_eq!(news(&first, &store, &health), None, "once");
+    assert_eq!(news(&first, &store, &health, true), None, "once");
     assert_eq!(
         source_now(&first, &store, &health).unwrap(),
         Some(DecisionsFrom::OpenAi)
     );
     health.failed(DecisionsFrom::OpenAi, &AiTrouble::KeyRefused);
     assert_eq!(
-        news(&first, &store, &health).unwrap(),
+        news(&first, &store, &health, true).unwrap(),
         "OpenAI does not take your key for the decisions. My AI decides alone until that is better. Copy a new key, and say \
          \u{201c}use the key I copied\u{201d}."
     );
@@ -201,7 +201,7 @@ fn whoever_went_back_to_the_ai_alone_hears_nothing_of_it() {
     let health = Health::default();
     health.failed(DecisionsFrom::Gemini, &limit());
     for way in [Deciding::AiOnly, Deciding::DecisionsFirst] {
-        assert_eq!(news(&set(way, None), &with(&[GOOGLE]), &health), None);
+        assert_eq!(news(&set(way, None), &with(&[GOOGLE]), &health, true), None);
     }
 }
 
@@ -213,7 +213,7 @@ fn what_the_person_chose_is_not_replaced_when_it_fails() {
     let health = Health::default();
     health.failed(DecisionsFrom::Gemini, &limit());
     assert!(source_now(&chosen, &store, &health).unwrap().is_none());
-    let news = news(&chosen, &store, &health).unwrap();
+    let news = news(&chosen, &store, &health, true).unwrap();
     assert!(
         news.contains("My AI decides alone until that is better."),
         "{news}"
@@ -228,7 +228,7 @@ fn one_slow_answer_changes_nothing_for_the_next_order() {
     let slow = AiTrouble::Unreachable("Google Gemini did not answer in time.".into());
     health.failed(DecisionsFrom::Gemini, &slow);
     assert_eq!(
-        news(&first, &store, &health).unwrap(),
+        news(&first, &store, &health, true).unwrap(),
         "The decisions come from Gemini. Google Gemini did not answer in time. So my AI went on alone."
     );
     let from = || source_now(&first, &store, &health).unwrap();
@@ -236,7 +236,11 @@ fn one_slow_answer_changes_nothing_for_the_next_order() {
     health.failed(DecisionsFrom::Gemini, &slow);
     health.failed(DecisionsFrom::Gemini, &slow);
     assert_eq!(from(), Some(DecisionsFrom::OpenAi), "after three of them");
-    assert_eq!(news(&first, &store, &health), None, "they heard of it");
+    assert_eq!(
+        news(&first, &store, &health, true),
+        None,
+        "they heard of it"
+    );
 }
 
 #[test]
@@ -247,7 +251,7 @@ fn a_key_store_that_is_locked_leaves_it_to_the_ai_and_says_so_once() {
     let health = Arc::<Health>::default();
     for told in [true, false] {
         assert!(model(&first, 0.0, &store, &health, &service).is_none());
-        let news = news(&first, &store, &health);
+        let news = news(&first, &store, &health, true);
         assert_eq!(news.is_some(), told);
         if let Some(news) = news {
             assert_eq!(
@@ -256,4 +260,16 @@ fn a_key_store_that_is_locked_leaves_it_to_the_ai_and_says_so_once() {
             );
         }
     }
+}
+
+/// With an AI on this computer. In the words of the other troubles, its answers would make no sense.
+#[test]
+fn without_internet_the_person_hears_just_that() {
+    let health = Health::default();
+    health.failed(DecisionsFrom::Gemini, &AiTrouble::NoInternet);
+    let first = set(Deciding::DecisionsFirst, None);
+    assert_eq!(
+        news(&first, &with(&[GOOGLE]), &health, true).unwrap(),
+        "The decisions come from Gemini, and there is no internet connection. So my AI went on alone."
+    );
 }

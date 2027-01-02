@@ -56,8 +56,8 @@ enum Kind {
     Key,
     Credit,
     NotOffered,
-    /// It comes and goes, so once for each start of openctrl is enough.
     Slow,
+    NoInternet,
     Odd,
 }
 
@@ -65,8 +65,8 @@ impl Kind {
     /// Nothing if it says nothing about the service.
     fn of(trouble: &AiTrouble) -> Option<Kind> {
         Some(match trouble {
-            // The AI cannot be reached then either, and says so.
-            AiTrouble::NoInternet | AiTrouble::Stopped => return None,
+            AiTrouble::Stopped => return None,
+            AiTrouble::NoInternet => Kind::NoInternet,
             AiTrouble::KeyMissing | AiTrouble::KeyRefused => Kind::Key,
             AiTrouble::Limit(_) => Kind::Credit,
             AiTrouble::WrongChoice(_) => Kind::NotOffered,
@@ -83,6 +83,20 @@ impl Kind {
     fn is_about_the_key(self) -> bool {
         matches!(self, Kind::Key | Kind::Credit)
     }
+
+    /// So once for each start of openctrl is enough, and nobody hears of it when it is over.
+    fn comes_and_goes(self) -> bool {
+        matches!(self, Kind::Slow | Kind::NoInternet)
+    }
+}
+
+impl News {
+    fn comes_and_goes(&self) -> bool {
+        match self {
+            News::Trouble { trouble, .. } => Kind::of(trouble).is_some_and(Kind::comes_and_goes),
+            News::KeyStore(_) => false,
+        }
+    }
 }
 
 impl State {
@@ -93,6 +107,13 @@ impl State {
             self.sources.len() - 1
         });
         &mut self.sources[place].1
+    }
+
+    /// The person has not heard it, so they can hear it the next time.
+    fn drops_what_comes_and_goes(&mut self) {
+        if let Some(News::Trouble { from, .. }) = self.news.take_if(|news| news.comes_and_goes()) {
+            self.of(from).told.retain(|kind| !kind.comes_and_goes());
+        }
     }
 }
 
@@ -119,13 +140,16 @@ impl Health {
 
     fn worked(&self, from: DecisionsFrom) {
         let mut state = self.state();
+        if matches!(&state.news, Some(News::Trouble { from: it, .. }) if *it == from) {
+            state.drops_what_comes_and_goes();
+        }
         let it = state.of(from);
         it.rests_until = None;
         it.failed_in_a_row = 0;
-        it.told.retain(|kind| *kind == Kind::Slow);
+        it.told.retain(|kind| kind.comes_and_goes());
     }
 
-    pub(super) fn failed(&self, from: DecisionsFrom, trouble: &AiTrouble) {
+    pub fn failed(&self, from: DecisionsFrom, trouble: &AiTrouble) {
         self.failed_at(from, trouble, Instant::now());
     }
 
@@ -135,10 +159,12 @@ impl Health {
         };
         let mut state = self.state();
         let it = state.of(from);
-        it.failed_in_a_row += 1;
+        // That says nothing about the service.
+        it.failed_in_a_row += u32::from(kind != Kind::NoInternet);
         let rest = match (kind, trouble) {
             (Kind::Key | Kind::Credit | Kind::NotOffered, _) => Some(LONG_REST),
             (_, AiTrouble::Wait(time, _)) => Some((*time).min(SHORT_REST)),
+            (Kind::NoInternet, _) => None,
             _ if it.failed_in_a_row >= MOST_IN_A_ROW => Some(SHORT_REST),
             _ => None,
         };
@@ -171,9 +197,15 @@ impl Health {
         }
     }
 
-    /// What the person has not heard yet. After this they have.
-    pub(super) fn news(&self) -> Option<News> {
-        self.state().news.take()
+    /// What the person has not heard yet. After this they have. If the end of their order has no room for it, it waits, unless it will
+    /// be over by then.
+    pub(super) fn news(&self, has_room: bool) -> Option<News> {
+        let mut state = self.state();
+        if !has_room {
+            state.drops_what_comes_and_goes();
+            return None;
+        }
+        state.news.take()
     }
 
     /// There is another key of this company, or none any more. What was wrong with the one before says nothing about it.

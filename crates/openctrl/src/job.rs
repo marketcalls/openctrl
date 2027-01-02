@@ -281,10 +281,7 @@ impl Job {
     ) -> Ended {
         face.asks(tools.asks());
         match self.try_to_run(tools, face, signal, begins, typed) {
-            Ok(ended) => Ended {
-                scene: ending::with_news(ended.scene, || tools.news_of_decisions()),
-                ..ended
-            },
+            Ok(ended) => ended,
             // Something was missing. As soon as it is there, the task goes on from where it was. If it began anew, everything
             // that is done already would be done twice.
             Err(problem) => Ended {
@@ -480,6 +477,7 @@ impl Job {
             picture: self.picture.take(),
         });
         let scene = with_what_was_found(scene, report.so_far.found_out);
+        let scene = ending::with_news(scene, |has_room| tools.news_of_decisions(has_room));
         let numbered = None;
         Ended {
             scene,
@@ -1301,8 +1299,8 @@ pub mod tests {
             decisions::model(&self.settings(), self.day(), keys, health, &makes)
         }
 
-        fn news_of_decisions(&self) -> Option<String> {
-            decisions::news(&self.settings(), &self.0.keys, &self.0.health)
+        fn news_of_decisions(&self, has_room: bool) -> Option<String> {
+            decisions::news(&self.settings(), &self.0.keys, &self.0.health, has_room)
         }
 
         fn decide(&self, about: AboutDeciding, _: &Signal) -> Result<Outcome, Problem> {

@@ -15,7 +15,7 @@ fn slow() -> AiTrouble {
 }
 
 fn is_told(health: &Health) -> bool {
-    health.news().is_some()
+    health.news(true).is_some()
 }
 
 /// Without credit, all models at one company are without credit. A model that it does not offer says nothing about the others.
@@ -49,7 +49,7 @@ fn a_service_that_wants_to_wait_is_left_alone_so_long() {
     let wait = |seconds| AiTrouble::Wait(Duration::from_secs(seconds), "Too many.".into());
     health.failed_at(GEMINI, &wait(20), now);
     assert_eq!(health.at_rest_at(now + Duration::from_secs(19)), [GEMINI]);
-    let news = health.news();
+    let news = health.news(true);
     assert!(
         matches!(news, Some(News::Trouble { rests: false, .. })),
         "over before the next order: {news:?}"
@@ -95,6 +95,39 @@ fn each_trouble_is_told_once_until_it_worked_again() {
     health.worked(GEMINI);
     health.failed_at(GEMINI, &slow(), now);
     assert!(!is_told(&health));
+}
+
+/// An AI on this computer does the order without the internet, and the person wonders why it takes longer. It is no reason to leave the
+/// service alone, because the first order with the internet gets its decision again.
+#[test]
+fn that_there_is_no_internet_is_told_once_and_nothing_rests() {
+    let (health, now) = (Health::default(), Instant::now());
+    for number in 0..5 {
+        health.failed_at(GEMINI, &AiTrouble::NoInternet, now);
+        assert!(health.at_rest_at(now).is_empty());
+        assert_eq!(is_told(&health), number == 0, "{number}");
+    }
+}
+
+/// The AI could not be reached either, and the person heard that. Later, with the next answer, it would be wrong.
+#[test]
+fn what_comes_and_goes_is_not_told_when_it_is_over() {
+    let now = Instant::now();
+    for trouble in [slow(), AiTrouble::NoInternet] {
+        let health = Health::default();
+        health.failed_at(GEMINI, &trouble, now);
+        assert_eq!(health.news(false), None, "no room for it");
+        assert_eq!(health.news(true), None, "{trouble:?}");
+        health.failed_at(GEMINI, &trouble, now);
+        health.worked(GEMINI);
+        assert!(!is_told(&health), "{trouble:?}");
+        health.failed_at(GEMINI, &trouble, now);
+        assert!(is_told(&health), "they have not heard it yet: {trouble:?}");
+    }
+    let health = Health::default();
+    health.failed_at(GEMINI, &AiTrouble::KeyRefused, now);
+    assert_eq!(health.news(false), None);
+    assert!(is_told(&health), "a key does not get better by itself");
 }
 
 #[test]

@@ -227,8 +227,8 @@ impl Tools for RealTools {
         )
     }
 
-    fn news_of_decisions(&self) -> Option<String> {
-        decisions::news(&self.settings()?, &services::Store, &self.health)
+    fn news_of_decisions(&self, has_room: bool) -> Option<String> {
+        decisions::news(&self.settings()?, &services::Store, &self.health, has_room)
     }
 
     fn decide(&self, about: AboutDeciding, signal: &Signal) -> Result<Outcome, Problem> {

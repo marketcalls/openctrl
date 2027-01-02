@@ -64,8 +64,9 @@ pub trait Tools: Send + Sync + 'static {
     /// Picks what to press, if the person wants that besides their AI, has a key for it, and the service works. Each time a new one,
     /// because what it has used is counted from its beginning.
     fn decisions(&self) -> Option<Arc<dyn DecisionModel>>;
-    /// What the person has to hear about it, once, such as that the credit is used up. In whole sentences.
-    fn news_of_decisions(&self) -> Option<String>;
+    /// What the person has to hear about it, once, such as that the credit is used up. In whole sentences. Without room for it, it
+    /// waits for the end of another task.
+    fn news_of_decisions(&self, has_room: bool) -> Option<String>;
     /// What the person said about how openctrl decides, such as "decisions first" or "use the key I copied". Blocks while a key is tried.
     fn decide(&self, about: AboutDeciding, signal: &Signal) -> Result<Outcome, Problem>;
     /// So long from now on. Says how that went.
