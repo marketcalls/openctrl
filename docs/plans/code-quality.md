@@ -35,7 +35,7 @@ Counted on 2027-01-02:
 | 1595 | `crates/openctrl-core/src/task/seeing.rs` |
 | 1452 | `crates/openctrl-desktop/src/mac/act.rs` |
 | 1345 | `crates/openctrl-core/src/safety/ordered.rs` |
-| 1147 | `crates/openctrl/src/engine.rs` |
+| 1146 | `crates/openctrl/src/engine.rs` |
 
 ## How
 

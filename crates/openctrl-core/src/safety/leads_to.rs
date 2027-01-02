@@ -60,6 +60,11 @@ fn is_in(list: &str, word: &str) -> bool {
     !word.is_empty() && list.split_whitespace().any(|it| it == word)
 }
 
+/// Whether safe mode asks before it is opened, also if the person has said it word for word.
+pub fn does_something(address: &Address) -> bool {
+    done_by(address).is_some()
+}
+
 /// Nothing if it only opens a page.
 pub(super) fn done_by(address: &Address) -> Option<Done> {
     let whole = address.as_str().to_lowercase();

@@ -435,3 +435,34 @@ fn it_says_nothing_about_the_command_before() {
         assert_eq!(pressed(&tools), 2, "{words}");
     }
 }
+
+/// Somebody is signed out as soon as the page opens. So safe mode asks, whoever opens it, and nothing opens before they have said it all.
+#[test]
+fn an_address_that_does_something_is_asked_about_in_safe_mode() {
+    const OUT: &str = "open www.example.com/logout";
+    let opened = |desk: &Desk, tools: &FakeTools| {
+        let by_system = desk.engine.system.opened.lock().unwrap().len();
+        by_system + tools.0.opened.lock().unwrap().len()
+    };
+    for (answer, opens) in [("yes", 1), ("no", 0)] {
+        let (mut desk, tools) = in_mode(Mode::Safe, vec![]);
+        desk.engine.hears(OUT, true);
+        desk.hears(OUT);
+        assert_eq!(opened(&desk, &tools), 0, "nobody has said yes");
+        let scene = desk.next();
+        let Scene::Question { title, about, .. } = scene else {
+            panic!("it has to ask: {scene:?}");
+        };
+        assert_eq!(title, "Open www.example.com?");
+        assert!(about.contains("/logout"), "{about}");
+        desk.engine.choose_aloud(usize::from(answer == "no"));
+        desk.next();
+        assert_eq!(opened(&desk, &tools), opens, "{answer}");
+    }
+    // A page that only shows something opens at once, and so does everything in YOLO mode.
+    for (mode, words) in [(Mode::Safe, "open www.example.com/cart"), (Mode::Yolo, OUT)] {
+        let (mut desk, tools) = in_mode(mode, vec![]);
+        desk.hears(words);
+        eventually(|| opened(&desk, &tools) == 1);
+    }
+}

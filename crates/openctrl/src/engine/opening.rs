@@ -1,8 +1,11 @@
 //! Opens an app or a page without any AI, and tells when it is there.
 
 use super::{Next, Now, Outcome, System, Task, Then, Worker, goes_on_or_shows, lock, only_says};
+use crate::job::Job;
+use openctrl_core::local::Local;
+use openctrl_core::safety::does_something;
 use openctrl_core::task::End;
-use openctrl_core::{App, Meaning, Progress, Scene, State, Step};
+use openctrl_core::{Address, App, Meaning, Progress, Scene, State, Step, Wish};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -42,7 +45,25 @@ pub(super) fn open_app<S: System>(
     });
 }
 
-pub(super) fn open(
+/// In safe mode, one that does something by being opened goes through the rules, because those ask.
+pub(super) fn open_address<S: System>(
+    system: &Arc<S>,
+    worker: &Worker,
+    task: &Arc<Mutex<Task>>,
+    number: u64,
+    wish: &Wish,
+    address: Address,
+) {
+    if does_something(&address) && worker.tools.asks() {
+        let visit = Job::local(wish.clone(), Local::Visit(address));
+        return worker.work(task, number, visit);
+    }
+    open(worker, task, number, address.host(), |then| {
+        system.open_address(&address, then);
+    });
+}
+
+fn open(
     worker: &Worker,
     task: &Arc<Mutex<Task>>,
     number: u64,

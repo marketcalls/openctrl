@@ -1604,7 +1604,7 @@ pub mod tests {
                 Action::Press(id) | Action::Type(id, _) | Action::Key(id, _) => *id,
                 Action::Replace { control, .. } | Action::Select(control, _) => *control,
                 Action::ClickAt { .. } => ControlId(0),
-                Action::Adjust(_) => return Ok(Target::default()),
+                Action::Adjust(_) | Action::OpenUrl(_) => return Ok(Target::default()),
                 Action::FocusWindow(_) => {
                     return Ok(Target {
                         app: app(),
@@ -1664,6 +1664,10 @@ pub mod tests {
             }
             if let Action::OpenApp(name) = it.action() {
                 self.0.opened.lock().unwrap().push(name.clone());
+                return Ok(None);
+            }
+            if let Action::OpenUrl(address) = it.action() {
+                self.0.opened.lock().unwrap().push(address.as_str().into());
                 return Ok(None);
             }
             if let Action::Key(_, keys) = it.action() {

@@ -38,7 +38,7 @@ use openctrl_core::{
     about_mode, asks_for_the_browser, meant, suggest, understand,
 };
 use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Finished, Show, Suggestion};
-use opening::{LONGEST_OPENING, Opening, is_there, open, open_app, opened};
+use opening::{LONGEST_OPENING, Opening, is_there, open_address, open_app, opened};
 use playing::{pauses_something, plays, says_pause};
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
@@ -1032,9 +1032,7 @@ fn start<S: System>(
             return open_app(system, worker, task, number, &app);
         }
         Meaning::Visit(address) => {
-            return open(worker, task, number, address.host(), |then| {
-                system.open_address(&address, then);
-            });
+            return open_address(system, worker, task, number, wish, address);
         }
         Meaning::Several(apps) => return ask(task, number, &wish.words, apps),
         Meaning::Refused(Refused::HidesItsHost) => problem(

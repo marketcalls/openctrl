@@ -219,8 +219,9 @@ openctrl asks once, before the last step. These are the four kinds:
   - **pays:** a payment or a refund with the tool of a payment service
   - **changes access:** rights for everybody on a file, its owner, the firewall, signing in or out, roles and keys, installers, and
     whatever is loaded from the internet and run at once
-- **An address** that does something by being opened asks as well: one that signs you out, deletes, cancels, orders or confirms. The
-  card shows the whole address. A page that only shows a cart, a checkout or a help text just opens.
+- **An address** that does something by being opened asks as well, also if you said it word for word: one that signs you out,
+  deletes, cancels, orders or confirms. The card shows the whole address. A page that only shows a cart, a checkout or a help text
+  just opens.
 
 **What goes without a question,** exactly as in YOLO mode: opening, closing, scrolling, typing, saving, arranging windows, the
 volume, switching a light, playing and recording, hanging up, a button without a name, and a button with a word that openctrl

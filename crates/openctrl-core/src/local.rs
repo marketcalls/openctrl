@@ -2,6 +2,7 @@
 //! only, and only if all the words fit.
 
 use crate::action::{Action, Dial, Direction, Position};
+use crate::address::Address;
 use crate::answer::only_number;
 use crate::command::App;
 use crate::folder::{self, Folder};
@@ -19,6 +20,9 @@ pub enum Local {
     /// Whoever carries it out looks first whether something plays, see [`Playing`].
     Playing(Playing),
     Open(Folder),
+    /// A page that does something by being opened, such as signing out. So it goes through the rules like a button. All others are opened by
+    /// the system at once.
+    Visit(Address),
     /// The window in front.
     Arrange(Position),
     /// The two windows that were used last.
@@ -60,6 +64,7 @@ impl Local {
             Local::Adjust(dial) => vec![Action::Adjust(*dial)],
             Local::Playing(_) => vec![Action::Adjust(Dial::PlayOrPause)],
             Local::Open(folder) => vec![Action::OpenFolder(*folder)],
+            Local::Visit(address) => vec![Action::OpenUrl(address.clone())],
             Local::Close(app) => vec![Action::CloseApp(app.name.clone())],
             Local::End(app) => vec![Action::EndApp(app.name.clone())],
             Local::Photograph(Some(app)) => vec![Action::Photograph(app.name.clone(), None)],
@@ -100,6 +105,7 @@ impl Local {
             self,
             Local::Adjust(_)
                 | Local::Playing(_)
+                | Local::Visit(_)
                 | Local::Close(_)
                 | Local::End(_)
                 | Local::Photograph(Some(_))
@@ -159,6 +165,7 @@ impl Local {
         match self {
             Local::Close(app) => return format!("Closed {}", app.name),
             Local::End(app) => return format!("Ended {}", app.name),
+            Local::Visit(address) => return format!("Opened {}", address.host()),
             Local::Adjust(dial) => match dial {
                 Dial::Volume(percent) => return format!("The volume is at {percent} percent"),
                 Dial::Brightness(percent) => {
