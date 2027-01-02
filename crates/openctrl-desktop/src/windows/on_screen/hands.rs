@@ -99,10 +99,12 @@ fn a_hand_that_moves_the_mouse_changes_no_click_and_pauses_nothing() {
     let signal = Signal::default();
     let watch = StopWatch::for_task(signal.clone()).unwrap();
     let hand = Hand::moves();
-    let look = bench.windows.look(true).unwrap();
-    let send = control(&look, Role::Button, "Send").place;
-    let (x, y) = (send.x + send.width / 2.0, send.y + send.height / 2.0);
     for how in [Click::Once; 3] {
+        // A task waits and takes a new picture after each click, too. In the one before it, "Send" has no frame of the keyboard yet.
+        bench.windows.settle(LONG);
+        let look = bench.windows.look(true).unwrap();
+        let send = control(&look, Role::Button, "Send").place;
+        let (x, y) = (send.x + send.width / 2.0, send.y + send.height / 2.0);
         let click = Action::ClickAt { x, y, how };
         let began = Instant::now();
         let done = bench.run_until(&look, click, &signal);
@@ -112,6 +114,7 @@ fn a_hand_that_moves_the_mouse_changes_no_click_and_pauses_nothing() {
         let pressed = others.iter().filter(|it| it.starts_with("pressed"));
         assert_eq!(pressed.count(), 0, "{others:?}");
     }
+    let look = bench.look();
     let name = id(&look, Role::TextField, "Name");
     let typed = Action::Type(name, "Hello".into());
     assert_eq!(bench.run_until(&look, typed, &signal), Ok(None));
