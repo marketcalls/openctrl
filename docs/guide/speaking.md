@@ -367,6 +367,10 @@ openctrl never changes by itself between the service and your computer. If the s
 - In a call, nothing is understood or sent while openctrl does nothing. While a task runs, it listens for "stop", and with the
   speech service, short sayings that your microphone picks up then go there. While you only record a video, it listens for "stop"
   as well, but what it hears then is understood on your computer and never sent.
+- **If Sarvam cannot be reached, you can still stop openctrl with your voice.** While a task or a recording runs, this computer then
+  recognizes "stop", "wait", "pause", "go on", "never mind" and "stop recording" by itself, and the bar says so. It does that in
+  your language if its model is on this computer, see [Settings](settings.md), and otherwise in English. All else waits until Sarvam
+  can be reached again.
 - Speech on this computer costs nothing and works without the internet.
 - openctrl writes no log file with your words. Only [tasks that it remembers](saved-tasks.md) are stored with the words that you
   used.

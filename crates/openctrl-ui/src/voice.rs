@@ -182,7 +182,18 @@ pub struct Open {
     pub taken: bool,
     pub muted: bool,
     /// The last sound could not be recognized, and the next one may be.
-    pub lost: bool,
+    pub lost: Option<Unheard>,
+}
+
+/// Why nobody knows what they said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unheard {
+    /// It only happened to these words.
+    Words,
+    /// The speech service cannot be reached.
+    Service,
+    /// The same, but this computer recognizes "stop" and the other words for what goes on by itself.
+    AllButStop,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -246,6 +257,9 @@ impl fmt::Debug for Moment {
 pub const SPEAK_NOW: &str = "Speak now";
 pub const NOTHING_HEARD: &str = "Nothing but silence comes from the microphone. Is it muted?";
 pub const LOST: &str = "I could not make out the last words. Please say them again.";
+pub const NO_SERVICE: &str = "I can’t reach Sarvam. Please check your internet connection.";
+pub const NO_SERVICE_BUT_STOP: &str = "I can’t reach Sarvam, so I only hear words like “stop”, “wait” and “go on”. Please check your \
+                                       internet connection.";
 /// Beside sound or during a call, when they cannot simply say it again.
 pub const HEARS_NOTHING: &str = "I can’t recognize any words right now, not even “stop”.";
 /// Loud sound covers the words, and then nothing seems to happen.

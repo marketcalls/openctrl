@@ -67,6 +67,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   recording, and "never mind" or "stop the task" only the task. If openctrl asks you something while your voice is in the video,
   you can simply answer. If a recording ends by itself while openctrl works on something else, its sign says why until the bar
   does, and "save it" counts at once.
+- **"Stop" is heard also if Sarvam cannot be reached.** Before, nobody heard it then, and the bar only said that it could not make
+  out the last words. Now your computer recognizes "stop", "wait", "go on" and the words for a recording itself, and the bar gives
+  the real reason.
 - **Begin a recording while openctrl works on something.** "Record the screen", "show my pictures" and "open my last video" are no
   order for the task any more. openctrl does them beside it.
 - **Say in one sentence how a recording ends and what comes then.** "Stop recording and save it", "stop recording and send it to

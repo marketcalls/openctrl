@@ -8,6 +8,7 @@ mod hands_free;
 pub mod names;
 mod own_sound;
 pub mod player;
+mod unheard;
 pub mod wake;
 
 pub use aside::Besides;
@@ -49,9 +50,12 @@ pub trait Body {
     fn recording(&self) -> Option<Arc<dyn RunningFilm>>;
     /// The words come to `tell`, on another thread.
     fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>>;
-    /// The same, but never by a service. For what somebody says in a call.
+    /// The same, but never by a service. For what somebody says in a call, and for the few words that count while the service cannot be
+    /// reached.
     fn recognize_here(&mut self, tell: Box<dyn FnMut(Heard) + Send>)
     -> Option<Box<dyn Recognizer>>;
+    /// Whether a service recognizes what they say, and not this computer. It can be out of reach.
+    fn asks_a_service(&self) -> bool;
     /// By host, as the person has set them.
     fn usual_sites(&self) -> Vec<String>;
     /// Whether this computer plays sound right now. The microphone would take a video for the person.
@@ -472,6 +476,8 @@ pub mod tests {
         /// The same for a test in which they change.
         pub says: Option<Rc<Cell<&'static str>>>,
         pub final_english: Option<&'static str>,
+        /// A service recognizes the words, and this is what the model on this computer hears in the same sound. Or there is none.
+        pub here: Option<Result<&'static str, ()>>,
         pub translated_from: Option<&'static str>,
         pub sites: Vec<String>,
         /// How many samples come at once.
@@ -511,6 +517,7 @@ pub mod tests {
                 final_words: "see you at five",
                 says: None,
                 final_english: None,
+                here: None,
                 translated_from: None,
                 sites: Vec::new(),
                 piece: 160,
@@ -697,7 +704,22 @@ pub mod tests {
             tell: Box<dyn FnMut(Heard) + Send>,
         ) -> Option<Box<dyn Recognizer>> {
             self.did.borrow_mut().push("only here".into());
-            self.recognize(tell)
+            let words = self.recognize(tell);
+            let Some(Ok(here)) = self.here else {
+                return words.filter(|_| self.here.is_none());
+            };
+            Some(Box::new(Words {
+                did: self.did.clone(),
+                tell: self.tell.clone(),
+                last: here,
+                loses: Rc::default(),
+                english: None,
+                translated_from: None,
+            }))
+        }
+
+        fn asks_a_service(&self) -> bool {
+            self.here.is_some()
         }
 
         fn usual_sites(&self) -> Vec<String> {

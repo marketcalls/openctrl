@@ -153,7 +153,7 @@ mod tests {
         let world = world(next.chain(lost).chain(voice(2)).chain(room(15)), "");
         let shown = world.run_hands_free().0;
         assert_eq!(heard(&shown), (String::new(), false));
-        let is_told = |it: &Moment| matches!(it, Moment::Open(open) if open.lost);
+        let is_told = |it: &Moment| matches!(it, Moment::Open(open) if open.lost.is_some());
         assert!(shown.iter().any(is_told), "{shown:?}");
     }
 

@@ -757,12 +757,17 @@ impl Body for ThisComputer<'_> {
         &mut self,
         tell: Box<dyn FnMut(Heard) + Send>,
     ) -> Option<Box<dyn Recognizer>> {
-        let (model, language) = match (self.by_service(), &self.installed) {
-            (false, Some(installed)) => (installed, self.language?),
+        // In their language if openctrl knows that here. The small model is there in any case, but only for English.
+        let (model, language) = match (&self.installed, self.language) {
+            (Some(installed), Some(language)) => (installed, language),
             _ => (self.for_the_name.as_ref()?, Language::english()),
         };
         let recording = self.speech?.listen(model, language, &self.names, tell);
         Some(Box::new(recording))
+    }
+
+    fn asks_a_service(&self) -> bool {
+        self.by_service()
     }
 
     fn usual_sites(&self) -> Vec<String> {

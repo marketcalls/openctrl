@@ -1307,6 +1307,10 @@ pub mod tests {
     }
 
     impl super::super::Body for Bar<'_> {
+        fn asks_a_service(&self) -> bool {
+            false
+        }
+
         type Field = ();
 
         fn problem(&mut self) -> Option<openctrl_ui::Moment> {

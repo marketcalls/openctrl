@@ -2,8 +2,8 @@
 
 use super::{Bar, BarEvent, LISTENS, ONE_MOMENT, PAUSES, To, WHAT_TO_DO};
 use crate::voice::{
-    HEARS_NOTHING, LOST, Moment, NOTHING_HEARD, NotDone, Open, PLAYS, PLAYS_AT_WORK,
-    PLAYS_BUT_STOP, TAKEN, TAKEN_BUT_STOP, THE_KEYS,
+    HEARS_NOTHING, LOST, Moment, NO_SERVICE, NO_SERVICE_BUT_STOP, NOTHING_HEARD, NotDone, Open,
+    PLAYS, PLAYS_AT_WORK, PLAYS_BUT_STOP, TAKEN, TAKEN_BUT_STOP, THE_KEYS, Unheard,
 };
 use gpui::{App, Context, Window};
 use openctrl_core::{Scene, Wish};
@@ -74,7 +74,7 @@ impl Bar {
     pub(super) fn trouble(&self) -> Option<&'static str> {
         match (self.open?, self.who_listens()) {
             (Open { taken: true, .. }, To::Bar | To::Nobody) => Some(TAKEN),
-            (Open { lost: true, .. }, _) if self.is_beside_sound() => Some(HEARS_NOTHING),
+            (Open { lost: Some(_), .. }, _) if self.is_beside_sound() => Some(HEARS_NOTHING),
             (Open { taken: true, .. }, _) => Some(TAKEN_BUT_STOP),
             (Open { plays: true, .. }, To::Bar | To::Nobody) => Some(PLAYS),
             (Open { plays: true, .. }, To::Task { paused: true }) => Some(PLAYS_BUT_STOP),
@@ -82,8 +82,11 @@ impl Bar {
             // The question says itself what counts then.
             (Open { plays: true, .. }, To::Question) => None,
             (Open { muted: true, .. }, _) => Some(NOTHING_HEARD),
-            (Open { lost: true, .. }, _) => Some(LOST),
-            _ => None,
+            (Open { lost, .. }, _) => lost.map(|why| match why {
+                Unheard::Words => LOST,
+                Unheard::Service => NO_SERVICE,
+                Unheard::AllButStop => NO_SERVICE_BUT_STOP,
+            }),
         }
     }
 

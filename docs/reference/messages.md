@@ -840,6 +840,8 @@ Three more have a form of their own:
 | `Your computer plays sound, so I only hear “stop”, and best in a quiet moment. Or hold the keys while you speak.` | The same, while a task waits for you or asks |
 | `Another app uses the microphone, so I don’t listen. Hold the keys while you speak.` | You are in a call |
 | `Another app uses the microphone, so I only hear “stop”. Or hold the keys while you speak.` | The same, while a task runs |
+| `I can’t reach Sarvam. Please check your internet connection.` | Nothing that you say is understood now |
+| `I can’t reach Sarvam, so I only hear words like “stop”, “wait” and “go on”. Please check your internet connection.` | While a task or a recording runs. This computer recognizes those words itself |
 | `I can’t recognize any words right now, not even “stop”.` | Press Esc twice to stop |
 | `The computer is locked.`, `Windows is locked or asks you something.` | Listening pauses |
 | `Until then I can’t hear “stop”. To stop me, press Esc twice.` | Stands behind the reason while a task runs |

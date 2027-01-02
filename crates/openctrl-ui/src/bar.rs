@@ -998,7 +998,8 @@ pub mod tests {
     use crate::home::tests::preferences;
     use crate::studio::Finished;
     use crate::voice::{
-        Aside, HEARS_NOTHING, LOST, PLAYS, PLAYS_AT_WORK, PLAYS_BUT_STOP, TAKEN, TAKEN_BUT_STOP,
+        Aside, HEARS_NOTHING, LOST, NO_SERVICE, NO_SERVICE_BUT_STOP, PLAYS, PLAYS_AT_WORK,
+        PLAYS_BUT_STOP, TAKEN, TAKEN_BUT_STOP, Unheard,
     };
     use gpui::{AnyWindowHandle, TestAppContext, WindowHandle, px};
     use openctrl_core::It;
@@ -2415,7 +2416,7 @@ pub mod tests {
         // Beside sound nobody can simply say it again, and "stop" would get lost as well.
         let lost = |plays, taken| {
             Moment::Open(Open {
-                lost: true,
+                lost: Some(Unheard::Words),
                 plays,
                 taken,
                 ..Open::default()
@@ -2425,8 +2426,18 @@ pub mod tests {
         assert_eq!(trouble(&desk, cx), Some(HEARS_NOTHING));
         hear(&desk, [lost(false, true)], cx);
         assert_eq!(trouble(&desk, cx), Some(HEARS_NOTHING));
-        hear(&desk, [lost(false, false)], cx);
-        assert_eq!(trouble(&desk, cx), Some(LOST));
+        for (lost, says) in [
+            (Unheard::Words, LOST),
+            (Unheard::Service, NO_SERVICE),
+            (Unheard::AllButStop, NO_SERVICE_BUT_STOP),
+        ] {
+            let moment = Moment::Open(Open {
+                lost: Some(lost),
+                ..Open::default()
+            });
+            hear(&desk, [moment], cx);
+            assert_eq!(trouble(&desk, cx), Some(says));
+        }
         hear(&desk, [open()], cx);
         assert_eq!(trouble(&desk, cx), None);
         for text in [TAKEN, PLAYS, PLAYS_AT_WORK, PLAYS_BUT_STOP, TAKEN_BUT_STOP] {
