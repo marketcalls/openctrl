@@ -15,7 +15,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows::Win32::Graphics::Gdi::{COLOR_BTNFACE, CreateFontIndirectW, HBRUSH, HFONT};
+use windows::Win32::Graphics::Gdi::{
+    COLOR_BTNFACE, ClientToScreen, CreateFontIndirectW, HBRUSH, HFONT,
+};
 use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -613,11 +615,18 @@ unsafe extern "system" fn on_message(
             DM_GETDEFID => return LRESULT((DC_HASDEFID as isize) << 16 | SEND as isize),
             WM_LBUTTONDOWN => {
                 say("down", "window");
+                let mut at = POINT {
+                    x: i32::from(second.0 as i16),
+                    y: i32::from((second.0 >> 16) as i16),
+                };
+                let _ = ClientToScreen(window, &mut at);
+                say("at", &format!("{} {}", at.x, at.y));
                 if Special::of_this_window().covers {
                     SetTimer(Some(main), COVER, 400, None);
                 }
             }
             WM_LBUTTONUP => say("up", "window"),
+            WM_MBUTTONUP => say("up", "middle"),
             WM_CONTEXTMENU => {
                 let at = POINT {
                     x: i32::from(second.0 as i16),

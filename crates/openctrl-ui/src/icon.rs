@@ -24,6 +24,11 @@ pub enum Icon {
     Terminal,
     Again,
     Microphone,
+    Play,
+    Plus,
+    /// What is said.
+    Bubble,
+    Screen,
 }
 
 pub const SIZE: Pixels = px(16.0);
@@ -70,6 +75,10 @@ impl Icon {
                 "M6 4.5A2 2 0 0 1 10 4.5V7.5A2 2 0 0 1 6 7.5ZM3.5 7.5A4.5 4.5 0 0 0 12.5 7.5M8 12V14",
                 false,
             ),
+            Icon::Play => ("M5 3L12.5 8L5 13Z", true),
+            Icon::Plus => ("M8 3V13M3 8H13", false),
+            Icon::Bubble => ("M2.5 3H13.5V11H7.7L5 13.5V11H2.5Z", false),
+            Icon::Screen => ("M2.5 3H13.5V10.4H2.5ZM6 13H10.3", false),
             Icon::Back => ("M10 4L6 8L10 12", false),
             Icon::Download => ("M8 2.5V9.5M5 7L8 10L11 7M3 13H13", false),
             Icon::Key => (

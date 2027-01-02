@@ -26,28 +26,27 @@ pub enum Event {
         down: bool,
     },
     /// One half of a character, whatever the keyboard.
-    Letter {
-        unit: u16,
-        down: bool,
-    },
+    Letter { unit: u16, down: bool },
     /// To this pixel.
-    Move {
-        x: i32,
-        y: i32,
-    },
+    Move { x: i32, y: i32 },
+    /// At this pixel. The place belongs to the button itself, and not only to a movement before it. Otherwise a movement of the
+    /// person in between would take the button along. Even so it happens on Windows 10, see `post::Pinned`.
     Mouse {
         button: Button,
         down: bool,
+        at: (i32, i32),
     },
-    /// Turns of the wheel, 120 for a notch.
+    /// Turns of the wheel at this pixel, 120 for a notch.
     Wheel {
         down: i32,
         right: i32,
+        at: (i32, i32),
     },
 }
 
-/// Events that belong together, such as a key that goes down and up again. Windows takes them all at once, so nothing gets in
-/// between and no key stays down.
+/// Events that belong together, such as a key that goes down and up again. Windows takes them all at once, so no key stays down.
+/// Whoever watches the keyboard or the mouse, as openctrl does during a task, is told of each event before the next one, and what the
+/// person does may come in then. So none of them relies on the one before it.
 pub type Input = Vec<Event>;
 
 const SHIFT: u16 = 0x10;
@@ -103,11 +102,19 @@ fn letter(letter: char) -> Input {
 }
 
 /// All of it is one input, because two clicks that are too far apart are no double click.
-pub fn clicks(button: Button, (x, y): (i32, i32), times: usize) -> Input {
-    let click = [true, false].map(|down| Event::Mouse { button, down });
+pub fn clicks(button: Button, at: (i32, i32), times: usize) -> Input {
+    let (x, y) = at;
+    let click = [true, false].map(|down| Event::Mouse { button, down, at });
     let mut input = vec![Event::Move { x, y }];
     input.extend(std::iter::repeat_n(click, times).flatten());
     input
+}
+
+/// The wheel turns whatever is under the pointer, so each turn goes there itself. `turns` are down and right.
+pub fn wheel(at: (i32, i32), turns: Vec<(i32, i32)>) -> Vec<Input> {
+    let there = Event::Move { x: at.0, y: at.1 };
+    let turn = |(down, right)| vec![there, Event::Wheel { down, right, at }];
+    turns.into_iter().map(turn).collect()
 }
 
 /// Takes something, moves it over there and lets go. In steps, because apps notice only a movement that takes a moment.
@@ -116,8 +123,7 @@ pub fn drag(from: (i32, i32), to: (i32, i32)) -> Vec<Input> {
         x: from.0 + (to.0 - from.0) * part / 4,
         y: from.1 + (to.1 - from.1) * part / 4,
     };
-    let button = Button::Left;
-    let mut inputs = vec![vec![part(0), Event::Mouse { button, down: true }]];
+    let mut inputs = vec![vec![part(0), left(true, from)]];
     // Less than this counts as a click with a trembling hand.
     let first = Event::Move {
         x: from.0 + 12,
@@ -130,13 +136,7 @@ pub fn drag(from: (i32, i32), to: (i32, i32)) -> Vec<Input> {
         y: to.1,
     };
     inputs.push(vec![last]);
-    inputs.push(vec![
-        part(4),
-        Event::Mouse {
-            button,
-            down: false,
-        },
-    ]);
+    inputs.push(vec![part(4), left(false, to)]);
     inputs
 }
 
@@ -145,35 +145,53 @@ pub fn stroke(line: &[(i32, i32)]) -> Vec<Input> {
     let (Some(&(x, y)), Some(&end)) = (line.first(), line.last()) else {
         return Vec::new();
     };
-    let down = Event::Mouse {
-        button: Button::Left,
-        down: true,
-    };
-    let mut inputs = vec![vec![Event::Move { x, y }, down]];
+    let mut inputs = vec![vec![Event::Move { x, y }, left(true, (x, y))]];
     let ways = line.windows(2).filter(|two| two[0] != two[1]);
     inputs.extend(ways.map(|two| {
         let (x, y) = two[1];
         vec![Event::Move { x, y }]
     }));
-    let (x, y) = end;
-    inputs.push(vec![Event::Move { x, y }, up()]);
+    inputs.push(up(end));
     inputs
 }
 
-pub fn up() -> Event {
+fn left(down: bool, at: (i32, i32)) -> Event {
     Event::Mouse {
         button: Button::Left,
-        down: false,
+        down,
+        at,
     }
 }
 
-/// Gives up a drag that has begun: Escape, and then the thing goes back to where it was.
-pub fn undo_drag((x, y): (i32, i32)) -> Vec<Input> {
-    let up = Event::Mouse {
-        button: Button::Left,
-        down: false,
-    };
-    vec![key(ESCAPE), vec![Event::Move { x, y }, up]]
+/// Lets go of the button there.
+pub fn up(at: (i32, i32)) -> Input {
+    vec![Event::Move { x: at.0, y: at.1 }, left(false, at)]
+}
+
+/// Gives up a drag that has begun: Escape, and then the thing goes back to where it was. In another window Escape could close
+/// something, so it is left out if this one is not `in_front`.
+pub fn undo_drag(from: (i32, i32), in_front: bool) -> Vec<Input> {
+    let escape = in_front.then(|| key(ESCAPE));
+    escape.into_iter().chain([up(from)]).collect()
+}
+
+/// The button that openctrl holds down along a way. Windows knows only one, so a click of the person lets go of it, too. Then the
+/// thing has dropped there, and the rest of the way would move nothing.
+#[derive(Default)]
+pub struct Grip {
+    was_held: bool,
+}
+
+impl Grip {
+    /// Before every part of the way after the first. `is_held` is what Windows says about the button now. Only if it once said yes,
+    /// a no means that somebody let go.
+    pub fn still_holds(&mut self, is_held: bool) -> Result<(), Trouble> {
+        self.was_held |= is_held;
+        if self.was_held && !is_held {
+            return Err(Trouble::Unclear);
+        }
+        Ok(())
+    }
 }
 
 /// Lets go of everything that is down after these events, the last one first.
@@ -187,13 +205,19 @@ pub fn left_down(events: &[Event]) -> Vec<Event> {
                 down: false,
             },
             Event::Letter { unit, .. } => Event::Letter { unit, down: false },
-            Event::Mouse { button, .. } => Event::Mouse {
+            Event::Mouse { button, at, .. } => Event::Mouse {
                 button,
                 down: false,
+                at,
             },
             Event::Move { .. } | Event::Wheel { .. } => continue,
         };
-        down.retain(|it| *it != up);
+        // A button can go up somewhere else.
+        let is_the_same = |it: &Event| match (it, &up) {
+            (Event::Mouse { button, .. }, Event::Mouse { button: this, .. }) => button == this,
+            _ => *it == up,
+        };
+        down.retain(|it| !is_the_same(it));
         if up != *event {
             down.insert(0, up);
         }
@@ -309,7 +333,7 @@ mod tests {
             let (what, goes_down) = match *event {
                 Event::Key { code, down, .. } => ((0, code), down),
                 Event::Letter { unit, down } => ((1, unit), down),
-                Event::Mouse { button, down } => ((2, button as u16), down),
+                Event::Mouse { button, down, .. } => ((2, button as u16), down),
                 _ => continue,
             };
             if goes_down {
@@ -471,6 +495,58 @@ mod tests {
         assert!(all_up(&input));
     }
 
+    /// Whatever the person does with the mouse meanwhile, each of these goes to its own place. Only what lies between the ends of a
+    /// line can be bent.
+    #[test]
+    fn a_press_carries_its_own_place_and_goes_out_together_with_it() {
+        let (here, there) = ((10, 10), (410, 210));
+        let complete = [
+            vec![clicks(Button::Left, here, 1), clicks(Button::Left, here, 2)],
+            vec![clicks(Button::Right, here, 1)],
+            wheel(here, vec![(240, 0), (0, -120)]),
+        ]
+        .concat();
+        assert_eq!(complete.len(), 5);
+        let place = |event: &Event| match *event {
+            Event::Move { x, y } => (x, y),
+            Event::Mouse { at, .. } | Event::Wheel { at, .. } => at,
+            ref other => panic!("{other:?}"),
+        };
+        for input in &complete {
+            assert!(all_up(input), "nothing stays down: {input:?}");
+            assert!(input.iter().all(|it| place(it) == here), "{input:?}");
+        }
+        let turn = Event::Wheel {
+            down: 240,
+            right: 0,
+            at: here,
+        };
+        assert_eq!(complete[3], [Event::Move { x: 10, y: 10 }, turn]);
+        // The ends of a way as well.
+        for line in [drag(here, there), stroke(&[here, (200, 90), there])] {
+            let ends = [&line[0], &line[line.len() - 1]];
+            for (input, end) in ends.into_iter().zip([here, there]) {
+                assert_eq!(input.iter().map(place).collect::<Vec<_>>(), [end; 2]);
+            }
+        }
+        assert!(undo_drag(here, true)[1].iter().all(|it| place(it) == here));
+    }
+
+    /// Otherwise a file drops in a folder on the way, and openctrl says that it is where it should be.
+    #[test]
+    fn a_way_that_the_person_has_ended_does_not_go_on() {
+        let mut grip = Grip::default();
+        for is_held in [true, true] {
+            assert_eq!(grip.still_holds(is_held), Ok(()));
+        }
+        assert_eq!(grip.still_holds(false), Err(Trouble::Unclear));
+        // Where Windows never says that it is held, nobody knows anything.
+        let mut grip = Grip::default();
+        for _ in 0..3 {
+            assert_eq!(grip.still_holds(false), Ok(()));
+        }
+    }
+
     #[test]
     fn a_drag_ends_where_it_should_and_lets_go() {
         let inputs = drag((10, 10), (410, 210));
@@ -480,9 +556,17 @@ mod tests {
         // Given up in the middle, it goes back to where it came from.
         let mut half = inputs[..3].concat();
         assert!(!all_up(&half));
-        half.extend(undo_drag((10, 10)).concat());
+        half.extend(undo_drag((10, 10), true).concat());
         assert!(all_up(&half));
         assert_eq!(half[half.len() - 2], Event::Move { x: 10, y: 10 });
+        assert_eq!(undo_drag((10, 10), false), [up((10, 10))], "no Escape");
+        // What Windows took only a part of goes up as well, wherever it went down.
+        let inputs = inputs.concat();
+        for taken in 0..=inputs.len() {
+            let mut out = inputs[..taken].to_vec();
+            out.extend(left_down(&inputs[..taken]));
+            assert!(all_up(&out), "{taken}");
+        }
     }
 
     #[test]

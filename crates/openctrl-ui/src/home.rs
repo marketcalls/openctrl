@@ -1,12 +1,17 @@
 //! What the windows for settings and first start need from the app behind them.
 
+#[cfg(any(test, feature = "test-support"))]
+pub mod fake;
+
 use crate::panel;
 use crate::shortcut::{self, ShortcutError, Shortcuts};
 use crate::theme::Theme;
 use gpui::{Context, EventEmitter, Window, WindowAppearance};
+use openctrl_core::decisions::{Deciding, DecisionsFrom, KeyOf};
 use openctrl_core::hold::HoldKey;
 use openctrl_core::settings::{AiChoice, Appearance, Keys, Settings};
 use std::rc::Rc;
+use std::sync::Arc;
 
 pub trait Home {
     /// As they were kept, and what is wrong with them in words for the person, if anything is.
@@ -50,6 +55,7 @@ pub trait Home {
     fn costs(&self, ai: &AiChoice) -> Costs;
     /// Whether it makes a difference how long the person wants this AI to think.
     fn lets_choose_effort(&self, ai: &AiChoice) -> bool;
+    fn decision_keys(&self) -> Arc<dyn DecisionKeys>;
 
     /// What can be done again without the AI, last used first.
     fn saved_tasks(&self) -> Vec<SavedTask>;
@@ -78,6 +84,23 @@ pub trait Home {
     fn ask_for_microphone(&self);
     /// The same for noticing that a key is held.
     fn ask_for_keys(&self);
+}
+
+/// The keys that a decision model can be asked with. Whoever uses such a company for their AI with a key has one there already. The
+/// sign-in of an agent is none. Everything here can take a moment, so nobody calls it on the main thread. What goes wrong is said in
+/// words for the person.
+pub trait DecisionKeys: Send + Sync {
+    /// Whose keys are there. The system asks the person nothing because of that.
+    fn are_there(&self) -> Result<Vec<KeyOf>, String>;
+    /// The last letters of this one, so that the person knows which it is. Nothing if it is so short that they would tell too much.
+    /// The system may ask the person before it gives a key away, so this is only for the one that is used now.
+    fn end_of(&self, whose: KeyOf) -> Result<Option<String>, String>;
+    /// Why this source is not asked at the moment and what helps, as the person also hears it. Nothing if it is asked, or if the last
+    /// question went well.
+    fn trouble(&self, from: DecisionsFrom, way: Deciding) -> Option<String>;
+    /// Puts one small question to the company with this key, which costs far less than a cent. Only a key that works is kept, in place
+    /// of the one from before.
+    fn connect(&self, to: DecisionsFrom, key: &str) -> Result<(), String>;
 }
 
 /// What the page about speech shows, besides what is set.
@@ -136,7 +159,7 @@ pub struct Understands {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Commands {
     All,
-    /// Open and close something, and the few words for a task, such as "stop".
+    /// Open and close something, the few words for a task, such as "stop", and everyday ones, such as "louder".
     Few,
     Nothing,
 }
@@ -477,324 +500,9 @@ impl Preferences {
 
 #[cfg(test)]
 pub mod tests {
+    pub use super::fake::*;
     use super::*;
-    use gpui::{AppContext, Entity, TestAppContext};
-    use std::cell::{Cell, RefCell};
-    use std::collections::HashMap;
-
-    #[derive(Default)]
-    pub struct FakeHome {
-        pub first: Settings,
-        /// Every time something was kept.
-        pub kept: RefCell<Vec<Settings>>,
-        /// What a task has changed since then.
-        pub changed: RefCell<Option<Settings>>,
-        /// The disk is full, for example.
-        pub refuses: Cell<bool>,
-        pub login: Cell<bool>,
-        pub granted: Cell<[bool; 3]>,
-        /// Like Windows.
-        pub allows_everything: bool,
-        pub asked: RefCell<Vec<usize>>,
-        pub known: Vec<KnownApp>,
-        /// What a service answers, by its name or address.
-        pub answers: RefCell<HashMap<String, Connecting>>,
-        /// Every key that was tried, with its service.
-        pub tried: RefCell<Vec<(String, Option<String>)>>,
-        pub forgot: RefCell<Vec<String>>,
-        pub agent: RefCell<Option<String>>,
-        pub saved: RefCell<Vec<SavedTask>>,
-        pub speech: RefCell<SpeechNow>,
-        /// What was asked for on the page about speech.
-        pub about_speech: RefCell<Vec<&'static str>>,
-        /// What the service for speech says about a key.
-        pub refuses_speech_key: RefCell<Option<String>>,
-        pub speech_keys: RefCell<Vec<String>>,
-        pub costs: Cell<Costs>,
-        pub fixed_effort: Cell<bool>,
-        /// Whose sign-in was started.
-        pub signed_in: RefCell<Vec<String>>,
-    }
-
-    impl Default for SpeechNow {
-        fn default() -> SpeechNow {
-            let choice = |(id, name): (&str, &str)| Choice {
-                id: id.into(),
-                name: name.into(),
-            };
-            let languages = [
-                ("en-US", "English"),
-                ("fr-FR", "French"),
-                ("hi-IN", "Hindi"),
-            ];
-            SpeechNow {
-                model: SpeechModel::Missing {
-                    size: 463_945_051,
-                    here: 0,
-                },
-                larger: None,
-                understands: Some(Understands {
-                    language: "English".into(),
-                    others: vec![],
-                    commands: Commands::All,
-                }),
-                license: "From a maker, under a license".into(),
-                microphone_allowed: true,
-                keys_allowed: true,
-                keys: vec![HoldKey::RightCommand, HoldKey::RightAlt],
-                microphones: [("inside", "Built-in"), ("cable", "Headset")]
-                    .map(choice)
-                    .into(),
-                about_microphone: None,
-                languages: languages.map(choice).into(),
-                system_language: Some("English".into()),
-                can_wake: true,
-                service: SpeechService {
-                    has_key: false,
-                    languages: [("hi-IN", "Hindi"), ("ta-IN", "Tamil")].map(choice).into(),
-                },
-            }
-        }
-    }
-
-    impl Home for FakeHome {
-        fn settings(&self) -> (Settings, Option<String>) {
-            (self.first.clone(), None)
-        }
-
-        fn newest(&self) -> Option<Settings> {
-            self.changed.borrow_mut().take()
-        }
-
-        fn keep(&self, settings: &Settings) -> Result<(), String> {
-            if self.refuses.get() {
-                return Err("The disk is full.".into());
-            }
-            self.kept.borrow_mut().push(settings.clone());
-            Ok(())
-        }
-
-        fn opens_at_login(&self) -> bool {
-            self.login.get()
-        }
-
-        fn open_at_login(&self, on: bool) -> Result<(), String> {
-            if self.refuses.get() {
-                return Err("The system does not allow it.".into());
-            }
-            self.login.set(on);
-            Ok(())
-        }
-
-        fn permissions(&self) -> Vec<Permission> {
-            let names = [
-                "Control other apps",
-                "Notice Esc and the mouse",
-                "See the screen",
-            ];
-            let permission = |(name, granted): (&str, bool)| Permission {
-                name: name.into(),
-                reason: format!("Why: {name}"),
-                granted,
-                new_start: name == "See the screen",
-            };
-            let asked_for = if self.allows_everything {
-                0
-            } else {
-                names.len()
-            };
-            names
-                .into_iter()
-                .zip(self.granted.get())
-                .take(asked_for)
-                .map(permission)
-                .collect()
-        }
-
-        fn ask_for(&self, permission: usize) {
-            self.asked.borrow_mut().push(permission);
-        }
-
-        fn apps(&self) -> Box<dyn FnOnce() -> Vec<KnownApp> + Send> {
-            let known = self.known.clone();
-            Box::new(move || known)
-        }
-
-        fn services(&self) -> Vec<Service> {
-            let service = |(name, tested): (&str, bool)| Service {
-                name: name.into(),
-                tested,
-                agent: name.starts_with("Agent").then(|| Agent {
-                    about: match name {
-                        "Agent Three" => "It uses what you connected there.".into(),
-                        _ => "It thinks for you.".into(),
-                    },
-                    on_a_plan: name != "Agent Three",
-                }),
-            };
-            let services = [
-                ("Agent One", true),
-                ("Agent Two", true),
-                ("Agent Three", true),
-                ("Big AI", true),
-                ("Router", false),
-                ("Local", false),
-            ];
-            services.map(service).into()
-        }
-
-        fn find_services(&self, words: &str) -> Vec<String> {
-            let others = ["Far AI", "Farther AI", "Quick AI Plus", "Quick AI"];
-            let fits = |name: &&str| name.to_lowercase().contains(&words.to_lowercase());
-            let found = others.into_iter().filter(fits);
-            found
-                .filter(|_| !words.is_empty())
-                .map(Into::into)
-                .collect()
-        }
-
-        fn more_services(&self) -> usize {
-            3
-        }
-
-        fn connect(
-            &self,
-            to: ServiceAt,
-            key: Option<String>,
-        ) -> Box<dyn FnOnce() -> Connecting + Send> {
-            let at = to.address.unwrap_or(to.name);
-            let answer = self.answers.borrow().get(&at).cloned();
-            let answer = answer.unwrap_or(Err(NotConnected::NoKey));
-            self.tried.borrow_mut().push((at, key));
-            Box::new(move || answer)
-        }
-
-        fn forget_key(&self, of: &ServiceAt) -> Result<(), String> {
-            self.forgot.borrow_mut().push(of.name.clone());
-            Ok(())
-        }
-
-        fn sign_in(&self, to: &ServiceAt) -> Box<dyn FnOnce() -> Result<(), String> + Send> {
-            self.signed_in.borrow_mut().push(to.name.clone());
-            let refuses = self.refuses.get();
-            Box::new(move || match refuses {
-                true => Err("There is no browser.".into()),
-                false => Ok(()),
-            })
-        }
-
-        fn spent_today(&self) -> f64 {
-            0.416
-        }
-
-        fn costs(&self, _: &AiChoice) -> Costs {
-            self.costs.get()
-        }
-
-        fn lets_choose_effort(&self, _: &AiChoice) -> bool {
-            !self.fixed_effort.get()
-        }
-
-        fn saved_tasks(&self) -> Vec<SavedTask> {
-            self.saved.borrow().clone()
-        }
-
-        fn forget_task(&self, words: Option<&str>) -> Result<(), String> {
-            if self.refuses.get() {
-                return Err("The disk is full.".into());
-            }
-            let other = |task: &SavedTask| words.is_some_and(|words| task.words != words);
-            self.saved.borrow_mut().retain(other);
-            Ok(())
-        }
-
-        fn agents(&self) -> Vec<KnownAgent> {
-            let agent = |name: &str| KnownAgent {
-                name: name.into(),
-                connects: Connects::Line(format!("{} add openctrl", name.to_lowercase())),
-            };
-            let other = KnownAgent {
-                name: "Any other app".into(),
-                connects: Connects::Setup("a setup with openctrl".into()),
-            };
-            vec![agent("Agent One"), agent("Agent Two"), other]
-        }
-
-        fn last_agent(&self) -> Option<String> {
-            self.agent.borrow().clone()
-        }
-
-        fn speech(&self) -> Box<dyn FnOnce() -> SpeechNow + Send> {
-            let now = self.speech.borrow().clone();
-            Box::new(move || now)
-        }
-
-        fn load_speech(&self) {
-            self.about_speech.borrow_mut().push("load");
-            self.speech.borrow_mut().model = SpeechModel::Loading(0);
-        }
-
-        fn load_larger_speech(&self) {
-            self.about_speech.borrow_mut().push("load the larger one");
-            self.speech.borrow_mut().larger = Some(SpeechModel::Loading(0));
-        }
-
-        fn stop_loading_speech(&self) {
-            self.about_speech.borrow_mut().push("stop");
-            let size = 463_945_051;
-            let here = size / 2;
-            self.speech.borrow_mut().model = SpeechModel::Missing { size, here };
-        }
-
-        fn delete_speech(&self) {
-            self.about_speech.borrow_mut().push("delete");
-        }
-
-        fn connect_speech(&self, key: String) -> Box<dyn FnOnce() -> Result<(), String> + Send> {
-            self.speech_keys.borrow_mut().push(key);
-            let refuses = self.refuses_speech_key.borrow().clone();
-            self.speech.borrow_mut().service.has_key = refuses.is_none();
-            Box::new(move || refuses.map_or(Ok(()), Err))
-        }
-
-        fn forget_speech_key(&self) -> Result<(), String> {
-            self.speech.borrow_mut().service.has_key = false;
-            Ok(())
-        }
-
-        fn ask_for_microphone(&self) {
-            self.about_speech.borrow_mut().push("microphone");
-        }
-
-        fn ask_for_keys(&self) {
-            self.about_speech.borrow_mut().push("keys");
-        }
-    }
-
-    /// Another app uses these keys.
-    #[derive(Default)]
-    pub struct FakeShortcuts {
-        pub taken: Option<Keys>,
-        pub now: Rc<Cell<Option<Keys>>>,
-    }
-
-    impl Shortcuts for FakeShortcuts {
-        fn choose(&mut self, keys: Keys) -> Result<(), ShortcutError> {
-            if self.taken == Some(keys) {
-                return Err(ShortcutError::Refused("in use".into()));
-            }
-            self.now.set(Some(keys));
-            Ok(())
-        }
-
-        fn let_go(&mut self) {
-            self.now.set(None);
-        }
-    }
-
-    pub fn preferences(home: Rc<FakeHome>, cx: &mut gpui::App) -> Entity<Preferences> {
-        cx.new(|_| Preferences::new(home, Box::new(FakeShortcuts::default())))
-    }
+    use gpui::{AppContext, TestAppContext};
 
     /// Otherwise the next click in the settings would take it back.
     #[gpui::test]

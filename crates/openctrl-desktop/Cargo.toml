@@ -11,8 +11,15 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# For tests of other crates: a made-up screen with made-up sounds, see src/film/made_up.rs, and shortcuts although the main thread of a
+# test does not answer, see src/mac/layout.rs. Only as a dev-dependency, so no build for people has it.
+test-support = []
+
 [dependencies]
 openctrl-core = { path = "../openctrl-core" }
+# What lies over the pictures of a video is drawn when it is saved and when it is played.
+openctrl-picture = { path = "../openctrl-picture" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.189"
@@ -25,23 +32,79 @@ cpal = "0.18.2"
 block2 = "0.6"
 dispatch2 = "0.3.1"
 objc2 = "0.6.5"
-objc2-app-kit = "0.3.2"
+# The feature asks which app opens a kind of file. Without it, only programs compile that get it from another crate.
+objc2-app-kit = { version = "0.3.2", features = ["objc2-uniform-type-identifiers"] }
 objc2-application-services = "0.3.2"
 objc2-av-foundation = { version = "0.3.2", default-features = false, features = [
     "std",
+    "AVAsset",
+    "AVAssetImageGenerator",
+    "AVAssetReader",
+    "AVAssetReaderOutput",
+    "AVAssetTrack",
+    "AVAssetWriter",
+    "AVAssetWriterInput",
     "AVCaptureDevice",
+    "AVCaptureInput",
+    "AVCaptureOutputBase",
+    "AVCaptureSession",
+    "AVCaptureSessionPreset",
+    "AVCaptureVideoDataOutput",
+    "AVError",
     "AVMediaFormat",
+    "AVVideoSettings",
     "block2",
+    "dispatch2",
+    "objc2-core-foundation",
+    "objc2-core-graphics",
+    "objc2-core-media",
+    "objc2-core-video",
+] }
+# Only the names of its settings.
+objc2-avf-audio = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "AVAudioSettings",
 ] }
 objc2-core-audio = { version = "0.3.2", default-features = false, features = [
     "std",
     "AudioHardware",
     "objc2-core-audio-types",
 ] }
+objc2-core-audio-types = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CoreAudioBaseTypes",
+] }
 objc2-core-foundation = "0.3.2"
 objc2-core-graphics = "0.3.2"
+# The pictures, the sound and the times of a video, also while it is recorded.
+objc2-core-media = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CMBase",
+    "CMBlockBuffer",
+    "CMFormatDescription",
+    "CMSampleBuffer",
+    "CMSync",
+    "CMTime",
+    "CMTimeRange",
+    "objc2-core-audio-types",
+    "objc2-core-video",
+] }
+objc2-core-video = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CVBase",
+    "CVBuffer",
+    "CVImageBuffer",
+    "CVPixelBuffer",
+    "CVPixelBufferPool",
+    "CVReturn",
+] }
 objc2-foundation = "0.3.2"
 objc2-service-management = "0.3.2"
+# Names a kind of file, to ask which app opens it. Part of objc2-app-kit.
+objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "UTType",
+] }
 objc2-vision = { version = "0.3.2", default-features = false, features = [
     "std",
     "objc2-core-foundation",
@@ -53,7 +116,7 @@ objc2-vision = { version = "0.3.2", default-features = false, features = [
 ] }
 security-framework = "3.7"
 
-# Only pictures of the front app's own windows, and the sound that it plays. The media parts are left out.
+# Pictures of the screen and of the front app's own windows, the sound that plays, and both together in a video.
 objc2-screen-capture-kit = { version = "0.3.2", default-features = false, features = [
     "std",
     "bitflags",
@@ -62,6 +125,8 @@ objc2-screen-capture-kit = { version = "0.3.2", default-features = false, featur
     "libc",
     "objc2-core-foundation",
     "objc2-core-graphics",
+    "objc2-core-media",
+    "SCError",
     "SCScreenshotManager",
     "SCShareableContent",
     "SCStream",
@@ -71,7 +136,11 @@ objc2-screen-capture-kit = { version = "0.3.2", default-features = false, featur
 png = "0.18.1"
 windows = { version = "0.62", features = [
   "Foundation_Collections",
+  "Foundation_Metadata",
   "Globalization",
+  "Graphics_Capture",
+  "Graphics_DirectX",
+  "Graphics_DirectX_Direct3D11",
   "Graphics_Imaging",
   "Media_Control",
   "Media_Ocr",
@@ -81,10 +150,18 @@ windows = { version = "0.62", features = [
   "Win32_Devices_FunctionDiscovery",
   "Win32_Foundation",
   "Win32_Globalization",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D11",
   "Win32_Graphics_Dwm",
+  "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Dxgi_Common",
   "Win32_Graphics_Gdi",
+  "Win32_Graphics_Printing",
   "Win32_Media_Audio",
   "Win32_Media_Audio_Endpoints",
+  "Win32_Media_KernelStreaming",
+  "Win32_Media_MediaFoundation",
+  "Win32_Media_Multimedia",
   "Win32_Security",
   "Win32_Security_Authorization",
   "Win32_Security_Credentials",
@@ -100,15 +177,22 @@ windows = { version = "0.62", features = [
   "Win32_System_LibraryLoader",
   "Win32_System_Memory",
   "Win32_System_Ole",
+  "Win32_System_Performance",
   "Win32_System_Pipes",
   "Win32_System_Power",
+  "Win32_System_ProcessStatus",
   "Win32_System_Registry",
+  "Win32_System_RemoteDesktop",
   "Win32_System_Shutdown",
   "Win32_System_StationsAndDesktops",
   "Win32_System_SystemInformation",
   "Win32_System_SystemServices",
   "Win32_System_Threading",
   "Win32_System_Variant",
+  "Win32_System_WinRT",
+  "Win32_System_WinRT_Direct3D11",
+  "Win32_System_WinRT_Graphics",
+  "Win32_System_WinRT_Graphics_Capture",
   "Win32_UI_Accessibility",
   "Win32_UI_Controls",
   "Win32_UI_HiDpi",
@@ -123,4 +207,12 @@ windows-core = "0.62"
 
 # The part for Windows that only computes is tested on every system.
 [dev-dependencies]
+# Reads the moving GIFs that were saved here.
+gif = { version = "0.14.2", default-features = false, features = ["std"] }
 png = "0.18.1"
+
+# The trial that plays a video in a window.
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dev-dependencies]
+gpui = { version = "=0.3.0", default-features = false }
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["runtime_shaders"] }
+image = { version = "0.25", default-features = false }

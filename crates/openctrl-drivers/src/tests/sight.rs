@@ -198,6 +198,28 @@ fn an_ai_is_told_of_listening_only_where_openctrl_can() {
     }
 }
 
+/// And for presentations, which nobody may be there to write.
+#[test]
+fn an_ai_is_told_of_presentations_only_where_openctrl_writes_them() {
+    for speaks in ALL {
+        let told = |presents: bool| {
+            let done = r#"{"steps":[{"n":1,"do":"done","text":"Done."}]}"#;
+            let server = Server::new([Answer::stream(&steps(speaks, &[done], End::Finished))]);
+            let request = Request {
+                presents,
+                ..request()
+            };
+            send(&connection(speaks, &server), &request).unwrap();
+            server.seen()[0].json().to_string()
+        };
+        assert!(!told(false).contains("_slides\""), "{speaks:?}");
+        let told = told(true);
+        for step in ["make_slides", "change_slides", "read_slides"] {
+            assert!(told.contains(&format!("\"{step}\"")), "{speaks:?}: {step}");
+        }
+    }
+}
+
 #[test]
 fn who_refuses_a_picture_gets_no_more() {
     for (status, words) in [

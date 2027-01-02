@@ -29,6 +29,14 @@ pub struct Theme {
     pub key: Rgba,
     pub key_on_action: Rgba,
     pub selection: Rgba,
+    /// Behind the picture in the editor.
+    pub desk: Rgba,
+    /// Behind what is chosen in a list and among the tools.
+    pub chosen: Rgba,
+    /// The one of a few choices beside each other that is set.
+    pub raised: Rgba,
+    /// What the knob of a slider has not reached yet.
+    pub track: Rgba,
 }
 
 impl Theme {
@@ -41,6 +49,10 @@ impl Theme {
             theme.key_on_action = rgba(if light { DARK_KEY } else { LIGHT_KEY });
         }
         theme
+    }
+
+    pub fn is_dark(&self) -> bool {
+        self.surface == dark_theme().surface
     }
 }
 
@@ -99,6 +111,10 @@ fn light_theme() -> Theme {
         key: rgba(LIGHT_KEY),
         key_on_action: rgba(DARK_KEY),
         selection: rgba(0xff3b7433),
+        desk: rgb(0xeceaee),
+        chosen: rgb(0xe6e2e9),
+        raised: rgb(0xffffff),
+        track: rgb(0xdcd7df),
     }
 }
 
@@ -123,6 +139,10 @@ fn dark_theme() -> Theme {
         key: rgba(DARK_KEY),
         key_on_action: rgba(LIGHT_KEY),
         selection: rgba(0xff5c8a4d),
+        desk: rgb(0x120e15),
+        chosen: rgb(0x3a3240),
+        raised: rgb(0x4a404f),
+        track: rgb(0x3a3240),
     }
 }
 
@@ -147,6 +167,9 @@ mod tests {
                 ("success on quiet", theme.success, theme.quiet),
                 ("text on the side", theme.text, theme.side),
                 ("muted on the side", theme.muted, theme.side),
+                ("text on what is chosen", theme.text, theme.chosen),
+                ("muted on what is chosen", theme.muted, theme.chosen),
+                ("text on the raised choice", theme.text, theme.raised),
             ] {
                 let contrast = contrast(text, ground);
                 assert!(

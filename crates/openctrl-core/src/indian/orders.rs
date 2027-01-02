@@ -3,6 +3,7 @@
 
 mod changing;
 mod computer;
+mod letter;
 mod putting;
 mod talk;
 mod telling;
@@ -11,7 +12,7 @@ pub use changing::wants_a_change;
 
 use super::{DOES, THAT, is, without_marks};
 
-const SEND: &[&str] = &[
+pub(super) const SEND: &[&str] = &[
     "भेजो",
     "भेजें",
     "भेजिए",
@@ -29,7 +30,7 @@ const SEND: &[&str] = &[
     "anuppidu",
     "anuppidunga",
 ];
-const DELETE: &[&str] = &[
+pub(super) const DELETE: &[&str] = &[
     "हटाओ",
     "हटाइए",
     "हटाना",
@@ -82,7 +83,7 @@ const BEGUN: &[(&str, &[&str])] = &[
     ),
     ("chat", &["பேச", "pesa"]),
 ];
-const GIVE: &[&str] = &["दो", "दें", "देना", "दीजिए", "do", "dena", "dijiye"];
+pub(super) const GIVE: &[&str] = &["दो", "दें", "देना", "दीजिए", "do", "dena", "dijiye"];
 /// English words in the letters of the language.
 const ENGLISH: &[(&str, &[&str])] = &[
     ("send", &["सेंड", "सेन्ड", "சென்ட்", "செண்ட்"]),
@@ -338,6 +339,11 @@ pub(super) fn is_order(words: &[&str]) -> bool {
     order.is_some_and(|(_, length)| length == words.len())
 }
 
+/// Whether they say only "do it": "कर दो", "చెయ్యి".
+pub(crate) fn only_does(words: &[&str]) -> bool {
+    done(words) == Some(words.len())
+}
+
 fn words(line: &str) -> Vec<Word<'_>> {
     let word = |raw| {
         let plain = without_marks(raw);
@@ -366,6 +372,9 @@ fn parts<'a>(line: &'a [Word<'a>]) -> Vec<Part<'a>> {
             .filter(|it| !it.is_parted);
         let begin = line[..at].iter().rposition(|word| word.ends);
         let earlier = &line[begin.map_or(0, |it| it + 1)..at];
+        if for_others == Some(false) && sends_what_was_written(earlier, sentence) {
+            for_others = None;
+        }
         let mut said = said(sentence, before).or_else(|| said_with(earlier, sentence));
         if let Some(said) = &mut said
             && is_between_two(said, sentence)
@@ -399,6 +408,50 @@ fn parts<'a>(line: &'a [Word<'a>]) -> Vec<Part<'a>> {
         }
     }
     parts
+}
+
+/// "… and send it" at the end of "write Mara a mail that …", where everything before it is the mail. Not if the mail has an order of
+/// its own: "write Mara that she shall check it and send it".
+fn sends_what_was_written(earlier: &[Word], sentence: &[Word]) -> bool {
+    const WRITES: &[&str] = &[
+        "लिखो",
+        "लिखिए",
+        "लिखना",
+        "लिख",
+        "likho",
+        "likhiye",
+        "likhna",
+        "likh",
+    ];
+    const AND: &[&str] = &["और", "aur"];
+    const IT: &[&str] = &[
+        "उसे",
+        "इसे",
+        "ये",
+        "वो",
+        "मेल",
+        "मैसेज",
+        "use",
+        "ise",
+        "mail",
+        "message",
+    ];
+    let plain: Vec<_> = sentence.iter().map(|word| word.plain.as_str()).collect();
+    let [and, order @ ..] = &plain[..] else {
+        return false;
+    };
+    let order = match order {
+        [it, order @ ..] if is(IT, it) => order,
+        order => order,
+    };
+    let sends = verb(order).is_some_and(|(verb, length)| verb == "send" && length == order.len());
+    let Some(writes) = earlier.iter().position(|word| is(WRITES, &word.plain)) else {
+        return false;
+    };
+    let behind = &earlier[writes + 1..];
+    let that = behind.iter().position(|word| is(THAT, &word.plain));
+    let letter = &behind[that.map_or(0, |that| that + 1)..];
+    is(AND, and) && sends && !letter::tells_the_reader(letter)
 }
 
 /// What only the words before it make an order.
@@ -818,6 +871,60 @@ mod tests {
         ] {
             assert_eq!(in_english(words), english, "{words}");
         }
+    }
+
+    /// What stands behind "that" is the letter, up to the last words. Behind "tell Ravi that" they can be for Ravi.
+    #[test]
+    fn whoever_writes_a_letter_can_say_at_the_end_that_it_is_sent() {
+        for (words, sends) in [
+            ("मारा को मेल लिखो कि हम शुक्रवार को मिलेंगे, और भेज दो।", true),
+            ("मारा को मेल लिखो कि हम शुक्रवार को मिलेंगे और उसे भेज दो", true),
+            (
+                "Mara ko mail likho ki hum Friday ko milenge aur bhej do",
+                true,
+            ),
+            ("मारा को मेल लिखो कि हम शुक्रवार को मिलेंगे।", false),
+            ("मारा को मेल लिखो कि वह फ़ाइल भेज दो", false),
+            ("मारा को मेल लिखो कि हम मिलेंगे, और मत भेजो", false),
+            (
+                "मारा को मेल लिखो कि हम मिलेंगे, और पहले मुझे दिखाओ फिर भेज दो",
+                false,
+            ),
+            // Mara can be the one who shall check the report and send it.
+            (
+                "Sam ko message likho ki report check karo aur bhej do",
+                false,
+            ),
+            (
+                "Sam ko message likho ki report check karo aur mail bhej do",
+                false,
+            ),
+            ("सैम को मैसेज लिखो कि रिपोर्ट देखो और भेज दो", false),
+            ("सैम को मैसेज लिखो कि रिपोर्ट देखो, और भेज दो", false),
+            ("सैम को मैसेज लिखो कि रिपोर्ट चेक कर दो और भेज दो", false),
+            ("सैम को मैसेज लिखो कि रिपोर्ट देखिए और भेज दो", false),
+            ("सैम को मैसेज लिखो कि रिपोर्ट देख लेना और भेज दो", false),
+            (
+                "Sam ko message likho ki ek photo chuno aur use bhej do",
+                false,
+            ),
+            (
+                "Sam ko message likho ki report check kar aur bhej do",
+                false,
+            ),
+            // After a full stop, and where nobody is told to do something, it can only be for openctrl.
+            ("सैम को मैसेज लिखो कि रिपोर्ट देखो। और भेज दो", true),
+            (
+                "Sam ko message likho ki main do baje aaunga aur photo bahut achchhi hai aur bhej do",
+                true,
+            ),
+            ("सैम को मैसेज लिखो कि मुझे कल दफ़्तर जाना है और भेज दो", true),
+            ("सैम को मैसेज लिखो कि मुझे वह किताब चाहिए और भेज दो", true),
+            ("सैम को मैसेज लिखो कि कल छुट्टी है तो मिलते हैं और भेज दो", true),
+        ] {
+            assert_eq!(in_english(words).contains(". send it."), sends, "{words}");
+        }
+        assert!(!in_english("मारा को मेल लिखो कि हम मिलेंगे, और मत भेजो").contains(". send it"));
     }
 
     /// The English verb alone would be an order for the rules.

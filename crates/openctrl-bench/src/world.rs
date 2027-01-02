@@ -3,8 +3,9 @@
 use crate::browse::Site;
 use crate::check::check;
 use crate::folder::{Folder, Tree};
-use crate::jobs::MADE;
+use crate::jobs::{MADE, PRESENTED};
 use crate::server::{Received, Server, What};
+use crate::slides::{self, Slide};
 use crate::task::{App, Open, Task};
 use std::collections::BTreeSet;
 use std::io::Result;
@@ -69,6 +70,8 @@ pub struct Seen {
     pub files: Tree,
     pub received: Vec<Received>,
     pub screen: Screen,
+    /// What stands in the presentation that the task asks for.
+    pub presented: Option<Vec<Slide>>,
 }
 
 pub struct World<S> {
@@ -84,6 +87,9 @@ pub struct World<S> {
     /// Where openctrl puts the project that a task asks for. Only what was not there before the task is deleted.
     made: Option<PathBuf>,
     makes: bool,
+    /// The same for a presentation.
+    presented: Option<PathBuf>,
+    presents: bool,
 }
 
 /// For an app or a page to appear.
@@ -104,6 +110,8 @@ impl<S: System> World<S> {
             working: None,
             made: None,
             makes: false,
+            presented: None,
+            presents: false,
         })
     }
 
@@ -112,6 +120,11 @@ impl<S: System> World<S> {
         let made = folder.join(MADE);
         self.server.show_made(&made);
         self.made = Some(made);
+    }
+
+    /// And its presentations into this one.
+    pub fn watch_documents(&mut self, folder: &Path) {
+        self.presented = Some(folder.join(PRESENTED).with_extension("pptx"));
     }
 
     /// Lays out the files, opens what the task needs, and waits until all of it is there and nothing moves any more.
@@ -124,6 +137,16 @@ impl<S: System> World<S> {
                 return Err(format!("there is a project with the name {MADE} already"));
             }
             self.makes = true;
+        }
+        if task.request.contains(PRESENTED)
+            && let Some(presented) = &self.presented
+        {
+            if presented.symlink_metadata().is_ok() {
+                return Err(format!(
+                    "there is a presentation with the name {PRESENTED} already"
+                ));
+            }
+            self.presents = true;
         }
         self.run += 1;
         self.server.begin(self.run);
@@ -169,6 +192,11 @@ impl<S: System> World<S> {
         {
             std::fs::remove_dir_all(made).map_err(|_| "the project could not be deleted")?;
         }
+        if std::mem::take(&mut self.presents)
+            && let Some(presented) = self.presented.as_ref().filter(|it| it.exists())
+        {
+            std::fs::remove_file(presented).map_err(|_| "the presentation could not be deleted")?;
+        }
         let cleared = self.folder.clear();
         cleared.map_err(|_| "the test files could not be deleted")?;
         stranger.map_or(Ok(()), |app| Err(someone_opened(app)))
@@ -179,7 +207,19 @@ impl<S: System> World<S> {
             files: self.folder.tree(),
             received: self.server.received(),
             screen: self.system.look(leave_out),
+            presented: self.presentation(),
         }
+    }
+
+    /// Only while a task asks for it. Nobody else's is read.
+    fn presentation(&self) -> Option<Vec<Slide>> {
+        let file = self.presented.as_ref().filter(|_| self.presents)?;
+        slides::read(&std::fs::read(file).ok()?)
+    }
+
+    /// Where the presentation of a task belongs.
+    pub fn presented(&self) -> Option<&Path> {
+        self.presented.as_deref()
     }
 
     /// With the address of the test pages in it. That stays the same while the runner runs, so a saved task finds it again.

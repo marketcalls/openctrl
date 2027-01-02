@@ -1,30 +1,39 @@
 //! What a task needs, from this computer and from the person's settings.
 
 use crate::clip;
+use crate::decisions::{self, ByVoice, Health, OfTheSystem};
 use crate::ending::{Problem, ai_failed, problem};
+use crate::films::Films;
 use crate::home;
 use crate::job::{Service, Tools};
 use crate::learned::Learned;
 use crate::models::Models;
+use crate::pictures::Store;
 use crate::purse::Purse;
 use crate::services;
-use openctrl_core::ai::{AiTrouble, Thought};
+use crate::slides::Slides;
+use openctrl_core::ai::{AiTrouble, DecisionModel, Thought};
+use openctrl_core::decisions::Deciding;
 use openctrl_core::hearing::Hears;
+use openctrl_core::insert::Loan;
 use openctrl_core::learned::Task;
+use openctrl_core::preset::Presets;
 use openctrl_core::projects::Workshop;
-use openctrl_core::safety::Rules;
+use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Desktop, Running, Signal};
 use openctrl_core::settings::{AiChoice, Settings, SpeechBy};
-use openctrl_core::task::{Budget, Report};
-use openctrl_core::{Part, Way};
+use openctrl_core::taking::{NotTaken, Take, Taken};
+use openctrl_core::task::{Budget, Hands, Outcome, Report};
+use openctrl_core::{AboutDeciding, AboutMode, Mode, Part, Way};
 use openctrl_desktop::projects::Here;
 use openctrl_desktop::stop::{StopProof, StopWatch};
-use openctrl_desktop::{Press, apps, keys, last_press, microphone};
+use openctrl_desktop::{Press, apps, keep, keys, last_press, microphone, on_screenshot, taking};
 use openctrl_drivers::{AgentKind, Connection, OwnAgent, Provider};
-use openctrl_ui::{NotConnected, ServiceAt};
+use openctrl_ui::{NotConnected, Pictures, ServiceAt};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread;
 use std::time::Duration;
 
 pub struct RealTools {
@@ -33,16 +42,76 @@ pub struct RealTools {
     learned: Learned,
     /// What understands speech on this computer. Without it, openctrl listens to no app.
     models: Option<Models>,
+    pictures: Arc<Store>,
+    films: Arc<Films>,
+    slides: Arc<Slides>,
+    /// Whether the services for decisions work.
+    health: Arc<Health>,
+    undo: decisions::Undo,
+}
+
+/// Both share the library and the trash, which lie in `folder`. `settings` is the folder with the settings.
+fn kept_in(folder: &Path, settings: &Path) -> (Arc<Store>, Arc<Films>) {
+    let pictures = Arc::new(Store::new(folder));
+    let films = Arc::new(Films::new(settings, pictures.clone()));
+    (pictures, films)
+}
+
+/// The newest of these pictures can stand on a slide.
+fn slides_with(folder: &Path, pictures: &Arc<Store>) -> Arc<Slides> {
+    Arc::new(Slides::new(folder, pictures.clone()))
 }
 
 impl RealTools {
+    /// For the ears, which have to know when a recording begins.
+    pub fn recorder(&self) -> Arc<Films> {
+        self.films.clone()
+    }
+
     pub fn new(folder: PathBuf) -> RealTools {
+        let (pictures, films) = kept_in(&folder, &folder);
         RealTools {
             purse: Purse::new(&folder),
             learned: Learned::new(&folder),
+            slides: slides_with(&folder, &pictures),
+            pictures,
+            films,
             folder,
             models: None,
+            health: Health::shared(),
+            undo: decisions::Undo::default(),
         }
+    }
+
+    /// The pictures and the videos of the person lie in this folder. Nothing may have asked for them before.
+    pub fn with_pictures(self, folder: &Path) -> RealTools {
+        let (pictures, films) = kept_in(folder, &self.folder);
+        RealTools {
+            slides: slides_with(&self.folder, &pictures),
+            pictures,
+            films,
+            ..self
+        }
+    }
+
+    /// From now on, every screenshot is in the library, too. It is saved already, so nobody waits for that.
+    pub fn with_screenshots(self) -> RealTools {
+        let pictures = self.pictures.clone();
+        on_screenshot(move |file, time| {
+            let (pictures, file, time) = (pictures.clone(), file.to_owned(), *time);
+            let keeps = move || {
+                // The person has their file, and heard that it is saved. That holds without the library, too.
+                let _ = pictures.keep_saved(&file, time);
+            };
+            let _ = thread::Builder::new().spawn(keeps);
+        });
+        self
+    }
+
+    /// From now on, what openctrl keeps of a presentation goes soon after its file, also if nobody asks for one any more.
+    pub fn with_tidy_slides(self) -> RealTools {
+        self.slides.keeps_tidy();
+        self
     }
 
     pub fn with_speech(self, models: Models) -> RealTools {
@@ -60,13 +129,13 @@ impl RealTools {
     fn settings(&self) -> Option<Settings> {
         let settings = home::look(&self.folder)?;
         #[cfg(feature = "benchmark")]
-        let settings = crate::benchmark::with_wanted_ai(settings, crate::benchmark::wanted_ai());
+        let settings = crate::benchmark::as_wanted(settings);
         Some(settings)
     }
 }
 
 impl Tools for RealTools {
-    fn watch(&self, signal: &Signal) -> Result<Box<dyn Any>, Problem> {
+    fn watch(&self, signal: &Signal) -> Result<Box<dyn Any + Send>, Problem> {
         let watch = StopWatch::for_task(signal.clone()).map_err(|_| no_stop(None, None))?;
         match watch.prove(PROOF) {
             StopProof::Works => Ok(Box::new(watch)),
@@ -92,7 +161,11 @@ impl Tools for RealTools {
     }
 
     fn warm_up(&self) {
-        let choice = self.settings().and_then(|settings| settings.ai);
+        let settings = self.settings();
+        if let Some(settings) = &settings {
+            decisions::warm_up(settings, &services::Store, &self.health);
+        }
+        let choice = settings.and_then(|settings| settings.ai);
         if let Some((kind, choice)) = own_agent(choice.as_ref()) {
             if let Some(agent) = services::own_agent(kind, choice, &self.folder) {
                 agent.warm_up();
@@ -105,7 +178,7 @@ impl Tools for RealTools {
     }
 
     fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {
-        Ok(desktop(&self.folder.join("asked-apps")))
+        Ok(desktop(&self.folder.join("asked-apps"), self.rules()?))
     }
 
     fn rules(&self) -> Result<Rules, Problem> {
@@ -114,6 +187,10 @@ impl Tools for RealTools {
 
     fn workshop(&self) -> Option<Box<dyn Workshop>> {
         Here::new().map(|here| Box::new(here) as Box<dyn Workshop>)
+    }
+
+    fn slides(&self) -> Option<Arc<Slides>> {
+        Some(self.slides.clone())
     }
 
     fn hears(&self) -> Option<Box<dyn Hears>> {
@@ -161,6 +238,47 @@ impl Tools for RealTools {
         self.settings()?.thinks
     }
 
+    fn decides(&self) -> Deciding {
+        self.settings().unwrap_or_default().decides
+    }
+
+    fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
+        let (settings, spent) = (self.settings()?, self.purse.today());
+        decisions::model(
+            &settings,
+            spent,
+            &services::Store,
+            &self.health,
+            &decisions::service,
+        )
+    }
+
+    fn news_of_decisions(&self, has_room: bool) -> Option<String> {
+        decisions::news(&self.settings()?, &services::Store, &self.health, has_room)
+    }
+
+    fn may_mean(&self, about: AboutDeciding) -> bool {
+        let set = self.settings().unwrap_or_default();
+        decisions::may_mean(about, &set, &services::Store)
+    }
+
+    fn decide(&self, about: AboutDeciding, signal: &Signal) -> Result<Outcome, Problem> {
+        let set = self.settings().ok_or_else(unreadable)?;
+        let by_voice = ByVoice {
+            folder: &self.folder,
+            which_ai: which_ai(&set),
+            set,
+            spent_today: self.purse.today(),
+            keys: &services::Store,
+            health: &self.health,
+            tries: &decisions::tries,
+            undo: &self.undo,
+        };
+        let outcome = by_voice.does(about, &mut OfTheSystem::new(signal))?;
+        self.warm_up();
+        Ok(outcome)
+    }
+
     fn think(&self, effort: Option<Thought>) -> Result<String, Problem> {
         let settings = self.settings().ok_or_else(unreadable)?;
         home::think(&self.folder, effort).map_err(|error| {
@@ -168,6 +286,18 @@ impl Tools for RealTools {
             problem("I can’t change the effort", &why, None)
         })?;
         Ok(thinks_so_long(effort, settings.ai.as_ref()))
+    }
+
+    fn mode(&self, about: AboutMode) -> Result<Mode, Problem> {
+        let settings = self.settings().ok_or_else(unreadable)?;
+        let AboutMode::Set(mode) = about else {
+            return Ok(settings.mode());
+        };
+        home::set_mode(&self.folder, mode).map_err(|error| {
+            let why = format!("Your settings could not be saved: {error}.");
+            problem("I can’t change the mode", &why, None)
+        })?;
+        Ok(mode)
     }
 
     fn think_with(&self, name: &str) -> Result<String, Problem> {
@@ -223,6 +353,44 @@ impl Tools for RealTools {
         }
     }
 
+    fn pictures(&self) -> Arc<dyn Pictures> {
+        self.pictures.clone()
+    }
+
+    fn films(&self) -> Arc<dyn openctrl_ui::Films> {
+        self.films.clone()
+    }
+
+    fn take(
+        &self,
+        take: &Take,
+        told: &Told,
+        rules: &Rules,
+        hands: &mut Hands,
+    ) -> Result<Taken, NotTaken> {
+        taking::take(take, told, rules, hands)
+    }
+
+    fn presets(&self) -> Presets {
+        self.settings()
+            .map_or_else(Presets::default, |settings| settings.presets)
+    }
+
+    fn keep_presets(&self, presets: Presets) -> Result<(), Problem> {
+        home::keep_presets(&self.folder, presets).map_err(|error| {
+            let why = format!("Your settings could not be saved: {error}.");
+            problem("I can’t change your presets", &why, None)
+        })
+    }
+
+    fn lend(&self, png: &[u8]) -> Result<Box<dyn Loan>, String> {
+        keep::lend_picture(png)
+    }
+
+    fn lend_file(&self, file: &Path) -> Result<Box<dyn Loan>, String> {
+        keep::lend_file(file)
+    }
+
     fn forget(&self, words: &str) {
         // If the disk is full, it stays, and they can still delete it in the settings.
         let _ = self.learned.forget(Some(words));
@@ -230,10 +398,10 @@ impl Tools for RealTools {
 }
 
 /// How long the test event for the stop keys may take.
-const PROOF: Duration = Duration::from_millis(500);
+pub const PROOF: Duration = Duration::from_millis(500);
 
 /// The app for which the system hides all keys, if it tells.
-fn who_hides_keys() -> Option<String> {
+pub fn who_hides_keys() -> Option<String> {
     #[cfg(target_os = "macos")]
     return openctrl_desktop::stop::who_hides_keys();
     #[cfg(not(target_os = "macos"))]
@@ -282,13 +450,14 @@ fn unreadable() -> Problem {
     )
 }
 
-/// `notes` lists the apps that were asked to show their controls, so that this can be taken back after a crash.
-pub fn desktop(notes: &Path) -> Box<dyn Desktop> {
+/// `notes` lists the apps that were asked to show their controls, so that this can be taken back after a crash. What `rules` hide is in
+/// no picture of the whole screen.
+pub fn desktop(notes: &Path, rules: Rules) -> Box<dyn Desktop> {
     #[cfg(target_os = "macos")]
     use openctrl_desktop::mac::Mac as ThisDesktop;
     #[cfg(target_os = "windows")]
     use openctrl_desktop::windows::Windows as ThisDesktop;
-    Box::new(ThisDesktop::new(notes))
+    Box::new(ThisDesktop::new(notes).with_rules(rules))
 }
 
 pub fn rules(settings: Settings) -> Rules {
@@ -306,7 +475,6 @@ fn budget(settings: &Settings, spent_today: f64) -> Budget {
     Budget {
         per_day: limit.map_or(f64::INFINITY, |cents| f64::from(cents) / 100.0),
         spent_today,
-        ..Budget::default()
     }
 }
 
@@ -325,12 +493,24 @@ fn about_itself(settings: &Settings, spent_today: f64) -> String {
             }
             _ if !tells => "Nobody knows what it costs, except the service itself.".into(),
             Some(cents) => format!(
-                "Until now openctrl used about ${spent_today:.2} of ${:.2} today. It asks before it goes over that.",
+                "Until now openctrl used about ${spent_today:.2} of ${:.2} today. Before it goes over that, it tells the person.",
                 f64::from(cents) / 100.0
             ),
             None => format!("Until now openctrl used about ${spent_today:.2} today, and there is no limit."),
         });
     }
+    about.push(match settings.mode() {
+        Mode::Yolo => {
+            "openctrl is in YOLO mode, so it asks the person nothing before it acts. Only they can change that: they say “safe mode”, \
+             or choose it in the settings."
+                .into()
+        }
+        Mode::Safe => {
+            "openctrl is in safe mode, so it asks the person once before it sends, pays, deletes or changes access. Only they can \
+             change that: they say “YOLO mode”, or choose it in the settings."
+                .into()
+        }
+    });
     about.push(match settings.speech.by {
         SpeechBy::ThisComputer => {
             "What the person says aloud is turned into text on this computer.".into()
@@ -340,8 +520,17 @@ fn about_itself(settings: &Settings, spent_today: f64) -> String {
                 .into()
         }
     });
+    // That one hears what it heard in version 0.3.
+    if settings.decides != Deciding::AiOnlyAsBefore {
+        about.push(HOW_IT_DECIDES.into());
+    }
     about.join(" ")
 }
+
+/// Somebody can want another way in words that openctrl does not know. Then the AI can only tell them which ones it knows.
+const HOW_IT_DECIDES: &str = "You cannot change how openctrl decides. The person does it with these words: \u{201c}use AI only\u{201d}, \
+                              \u{201c}use AI only as before\u{201d}, \u{201c}use decisions first\u{201d}, \u{201c}use AI and decisions \
+                              together\u{201d}, \u{201c}use sort first\u{201d} and \u{201c}take the decisions from Gemini\u{201d}.";
 
 fn no_way(why: &str) -> Problem {
     let fix = Some(("Open the settings", Way::Settings(Part::Ai)));
@@ -482,8 +671,10 @@ fn connection(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openctrl_core::slides::Presenter;
     #[cfg(target_os = "macos")]
     use openctrl_core::{App, Meaning, understand};
+    use openctrl_core::{Wish, can_only_be_about_deciding};
     use std::cell::{Cell, RefCell};
 
     /// Opens nothing and writes nothing.
@@ -503,6 +694,32 @@ mod tests {
         let kept = tools.thinks();
         let _ = std::fs::remove_dir_all(&folder);
         assert_eq!(kept, Some(Thought::Most));
+    }
+
+    /// Nobody has to switch it on. Until the first one, there is nothing on the disk.
+    #[test]
+    fn every_task_can_make_presentations() {
+        let own = format!("openctrl-test-{}-tools-slides", std::process::id());
+        let folder = std::env::temp_dir().join(own);
+        let tools = RealTools::new(folder.clone());
+        let (one, other) = (tools.slides().unwrap(), tools.slides().unwrap());
+        assert!(Arc::ptr_eq(&one, &other), "it knows what was written last");
+        assert!(one.begins(None).kept().is_empty() && !folder.exists());
+    }
+
+    /// The same tools, so nobody has to start openctrl again.
+    #[test]
+    fn the_way_to_decide_that_was_chosen_counts_from_the_next_task_on() {
+        let own = format!("openctrl-test-{}-tools-decides", std::process::id());
+        let folder = std::env::temp_dir().join(own);
+        let tools = RealTools::new(folder.clone());
+        let first = crate::job::computer(&tools).decides;
+        std::fs::create_dir_all(&folder).unwrap();
+        let chosen = r#"{"decides": "ai_only_as_before"}"#;
+        std::fs::write(folder.join("settings.json"), chosen).unwrap();
+        let then = crate::job::computer(&tools).decides;
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!((first, then), (Deciding::AiOnly, Deciding::AiOnlyAsBefore));
     }
 
     /// Only looks at what is there.
@@ -552,11 +769,32 @@ mod tests {
         };
         assert_eq!(
             about_itself(&settings, 0.416),
-            "You are the model claude-haiku-5-5 of Anthropic. Until now openctrl used about $0.42 of $10.00 today. It asks \
-             before it goes over that. What the person says aloud is turned into text on this computer."
+            format!(
+                "You are the model claude-haiku-5-5 of Anthropic. Until now openctrl used about $0.42 of $10.00 today. Before it goes \
+                 over that, it tells the person. openctrl is in YOLO mode, so it asks the person nothing before it acts. Only they can \
+                 change that: they say “safe mode”, or choose it in the settings. What the person says aloud is turned into text on this \
+                 computer. {HOW_IT_DECIDES}"
+            )
         );
-        settings.daily_limit = None;
+        for words in HOW_IT_DECIDES
+            .split('\u{201c}')
+            .skip(1)
+            .filter_map(|it| it.split_once('\u{201d}'))
+        {
+            let wish = Wish::spoken(words.0, None);
+            assert!(can_only_be_about_deciding(&wish), "{}", words.0);
+        }
+        settings.decides = Deciding::AiOnlyAsBefore;
         let text = about_itself(&settings, 0.416);
+        assert!(text.ends_with("into text on this computer."), "{text}");
+        settings.decides = Deciding::AiOnly;
+        settings.daily_limit = None;
+        settings.set_mode(Mode::Safe);
+        let text = about_itself(&settings, 0.416);
+        assert!(
+            text.contains("asks the person once before it sends, pays, deletes or changes access"),
+            "{text}"
+        );
         assert!(
             text.contains("about $0.42 today, and there is no limit."),
             "{text}"
@@ -783,6 +1021,5 @@ mod tests {
         };
         assert_eq!(budget(&by_key, 0.75).per_day, 2.5);
         assert!(about_itself(&by_key, 0.0).contains("Nobody knows what it costs"));
-        assert_eq!(unlimited.per_command, Budget::default().per_command);
     }
 }

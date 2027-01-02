@@ -844,7 +844,7 @@ fn what_was_used_before_an_answer_still_counts_after_it() {
 
 #[test]
 fn only_the_agent_reaches_the_tool() {
-    let tool = Tool::open(steps::list_at_once(true, false)).unwrap();
+    let tool = Tool::open(steps::list_at_once(true, false, false)).unwrap();
     let place = tool.place();
     let (at, allowed) = (
         place["url"].as_str().unwrap(),
@@ -879,7 +879,7 @@ fn only_the_agent_reaches_the_tool() {
 
 #[test]
 fn the_tool_says_what_it_is() {
-    let tool = Tool::open(steps::list_at_once(true, false)).unwrap();
+    let tool = Tool::open(steps::list_at_once(true, false, false)).unwrap();
     let place = tool.place();
     let (at, allowed) = (
         place["url"].as_str().unwrap(),
@@ -1009,10 +1009,12 @@ fn it_is_told_how_every_step_is_written() {
     };
     let hears = Request {
         hears: true,
+        presents: true,
         ..request()
     };
     for (sees, request) in [(true, &request()), (false, &hears)] {
-        let the_tool_says = openctrl_core::steps::list_at_once(sees, request.hears);
+        let the_tool_says =
+            openctrl_core::steps::list_at_once(sees, request.hears, request.presents);
         assert_eq!(how_of(request, sees), the_tool_says);
     }
 }

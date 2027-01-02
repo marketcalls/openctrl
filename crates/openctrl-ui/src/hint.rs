@@ -175,9 +175,9 @@ pub mod tests {
 
     #[cfg(target_os = "macos")] // only there, pictures are drawn
     impl HintWindow {
-        pub fn with_look(mut self, dark: bool) -> HintWindow {
+        pub fn set_look(&mut self, dark: bool, cx: &mut Context<Self>) {
             self.theme = Theme::new(dark, None);
-            self
+            cx.notify();
         }
     }
 

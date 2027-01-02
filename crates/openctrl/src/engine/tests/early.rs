@@ -2,12 +2,13 @@
 
 use super::*;
 use openctrl_core::action::Action as Deed;
+use openctrl_core::preset::Way;
 use openctrl_core::screen::ControlId;
 
 const MAKE_A_NOTE: &str = "open calculator and make a note";
 
 /// They begin to speak. Nothing runs, and nothing is on the screen from before.
-fn begins(tools: FakeTools) -> Desk {
+pub(super) fn begins(tools: FakeTools) -> Desk {
     *tools.0.no_questions.lock().unwrap() = true;
     let engine = LocalEngine::new(FakeSystem::default(), tools);
     engine.apps.wait();
@@ -19,7 +20,7 @@ fn begins(tools: FakeTools) -> Desk {
 
 impl Desk {
     /// Word by word, as it comes from the recognizer.
-    fn so_far(&self, words: &str) {
+    pub(super) fn so_far(&self, words: &str) {
         for (end, _) in words.match_indices(' ').chain([(words.len(), "")]) {
             self.engine.hears(&words[..end], false);
         }
@@ -173,20 +174,20 @@ fn notes() -> FakeTools {
     tools
 }
 
-fn asked(tools: &FakeTools) -> usize {
+pub(super) fn asked(tools: &FakeTools) -> usize {
     *tools.0.asked.lock().unwrap()
 }
 
-fn pressed(tools: &FakeTools) -> usize {
+pub(super) fn pressed(tools: &FakeTools) -> usize {
     *tools.0.pressed.lock().unwrap()
 }
 
-fn cents(tools: &FakeTools) -> f64 {
+pub(super) fn cents(tools: &FakeTools) -> f64 {
     (tools.0.spent.lock().unwrap().iter().sum::<f64>() * 100.0).round()
 }
 
 /// Long enough for everything that would happen by mistake.
-fn a_while() {
+pub(super) fn a_while() {
     std::thread::sleep(Duration::from_millis(100));
 }
 
@@ -326,16 +327,37 @@ fn nobody_pays_for_more_than_two_tries_in_a_sentence() {
     eventually(|| asked(&tools) == 3);
 }
 
+pub(super) fn has_a_preset(tools: &FakeTools) {
+    let mut presets = tools.presets();
+    presets.keep("report picture", Way::default()).unwrap();
+    tools.keep_presets(presets).unwrap();
+}
+
 #[test]
 fn the_ai_is_not_asked_early_for_what_needs_none() {
     let tools = FakeTools::default();
     *tools.0.call.lock().unwrap() = Some(vec!["Meeting".into()]);
+    has_a_preset(&tools);
     for words in [
         "scroll down",
+        "make the page smaller",
+        "please stop the music",
+        "what is 12 plus 30",
         "open photo studio",
         "open the web browser",
         "make a",
         "mute my microphone",
+        "use Claude Code",
+        "use AI and decisions together",
+        "use the key I copied",
+        "take my report picture",
+        "show my presets",
+        "rename my report picture to weekly picture",
+        "forget my report picture",
+        "forget my holiday picture",
+        "keep this as my other picture",
+        "take a picture of this window and put a red arrow on Save",
+        "take a picture of this window and put it on slide 2",
     ] {
         let desk = begins(tools.clone());
         desk.engine.hears(words, true);
@@ -353,23 +375,103 @@ fn the_ai_is_not_asked_early_for_what_needs_none() {
     assert_eq!((asked(&tools), asked(&typed)), (0, 0));
 }
 
-/// It would be asked twice for every sentence.
+impl Desk {
+    /// The translation comes with the end of the sentence, and never before.
+    pub(super) fn hears_with(&mut self, words: &str, english: &str) {
+        let (show, scenes) = Show::new();
+        let wish = Wish::spoken(words, Some(english));
+        self.engine.submit(&wish, show);
+        self.scenes = scenes;
+    }
+}
+
 #[test]
-fn whoever_gets_a_translation_at_the_end_is_not_answered_early() {
-    let tools = FakeTools::saying(vec![vec![AiStep::Say("Ready.".into())]; 3]);
+fn a_translation_at_the_end_does_not_spoil_what_the_ai_thought() {
+    let words = "ஒரு புது குறிப்பை உருவாக்கு";
+    let tools = FakeTools::saying([vec![press()], vec![AiStep::Done("Made it".into())]]);
     let mut desk = begins(tools.clone());
-    desk.engine.hears("naya note banao abhi", true);
+    // Also for whoever has got one before.
+    for asked_before in [0, 2] {
+        desk.engine.hears("", false);
+        desk.engine.hears(words, true);
+        eventually(|| asked(&tools) == asked_before + 1);
+        a_while();
+        assert_eq!(pressed(&tools), asked_before / 2, "not before the end");
+        desk.hears_with(&format!("{words}."), "Create a new note.");
+        assert_eq!(desk.answer(), "Made it");
+        assert_eq!(asked(&tools), asked_before + 2, "not asked twice");
+        assert_eq!(pressed(&tools), asked_before / 2 + 1);
+        let early = told(&tools, asked_before);
+        assert!(early.contains(words) && !early.contains("In English"));
+        let later = told(&tools, asked_before + 1);
+        assert!(
+            later.contains("(In English: Create a new note.)"),
+            "{later}"
+        );
+        let again = [vec![press()], vec![AiStep::Done("Made it".into())]];
+        tools.0.replies.lock().unwrap().extend(again.map(Ok));
+    }
+}
+
+/// Only the translation may be new. Here the last word came late, or the screen has changed.
+#[test]
+fn with_a_translation_the_words_and_the_screen_have_to_be_the_same_too() {
+    for (words, title) in [
+        ("नया नोट बनाओ अभी मत", ""),
+        ("नया नोट बनाओ अभी", " of today"),
+    ] {
+        let tools = FakeTools::saying([vec![press()], vec![AiStep::Say("I asked again.".into())]]);
+        let mut desk = begins(tools.clone());
+        desk.engine.hears("नया नोट बनाओ अभी", true);
+        eventually(|| asked(&tools) == 1);
+        *tools.0.title.lock().unwrap() = title.into();
+        desk.hears_with(words, "Make a new note now");
+        assert_eq!(desk.answer(), "I asked again", "{words}");
+        assert_eq!((asked(&tools), pressed(&tools)), (2, 0), "{words}");
+    }
+}
+
+/// The AI answered without it. But whether a step was ordered is judged when it is done, and then the translation is there.
+#[test]
+fn an_early_step_is_judged_with_the_translation() {
+    let words = "obriši ovu belešku odmah";
+    let delete = || AiStep::Do(Deed::Press(ControlId(4)));
+    for (english, times) in [
+        ("Delete this note right now", 1),
+        ("Do not delete this note", 0),
+    ] {
+        let ends = [true, false].map(|begins_early| {
+            let replies = vec![vec![delete()], vec![AiStep::Say("That was it.".into())]];
+            let tools = FakeTools::saying(replies);
+            let mut desk = begins(tools.clone());
+            if begins_early {
+                desk.engine.hears(words, true);
+                eventually(|| asked(&tools) == 1);
+                a_while();
+                assert_eq!(pressed(&tools), 0);
+            }
+            desk.hears_with(words, english);
+            let answer = desk.answer();
+            assert_eq!(pressed(&tools), times, "{english}: {answer}");
+            (answer, asked(&tools))
+        });
+        assert_eq!(ends[0], ends[1], "{english}");
+    }
+}
+
+/// Openctrl knows the command from the translation. So nobody needs what the AI thought, and it is paid all the same.
+#[test]
+fn a_command_that_needs_no_ai_comes_first_with_a_translation_too() {
+    let tools = FakeTools::saying([vec![press()]]);
+    *tools.0.price.lock().unwrap() = 0.01;
+    let mut desk = begins(tools.clone());
+    desk.engine.hears("otvori kalkulator sada molim", true);
     eventually(|| asked(&tools) == 1);
-    let wish = Wish::spoken("naya note banao abhi", Some("make a new note now"));
-    let (show, scenes) = Show::new();
-    desk.engine.submit(&wish, show);
-    desk.scenes = scenes;
-    desk.next();
-    assert_eq!(asked(&tools), 2, "the AI has to know the translation");
-    desk.engine.hears("", false);
-    desk.engine.hears("naya note banao abhi", true);
-    a_while();
-    assert_eq!(asked(&tools), 2);
+    desk.hears_with("otvori kalkulator sada molim", "Open the calculator");
+    desk.finish(Ok(()));
+    assert_eq!(desk.answer(), "Opened Calculator");
+    eventually(|| cents(&tools) == 1.0);
+    assert_eq!((asked(&tools), pressed(&tools)), (1, 0));
 }
 
 #[test]
@@ -478,4 +580,50 @@ fn a_remembered_task_needs_no_ai_and_does_not_open_twice() {
         2,
         "as often as before"
     );
+}
+
+/// An early answer can end with "done" like every other, and nobody has seen then what the press brings up. Whether it was ordered,
+/// the translation tells as well, which comes after that answer.
+#[test]
+fn an_early_done_counts_only_behind_what_was_ordered() {
+    for (words, english, times) in [
+        ("write down the names of today", None, 2),
+        ("open the newest note of today", None, 1),
+        (
+            "zapiši današnja imena odmah",
+            Some("Write down the names of today"),
+            2,
+        ),
+        (
+            "otvori najnoviju bilješku odmah",
+            Some("Open the newest note right now"),
+            1,
+        ),
+    ] {
+        let tools = FakeTools::saying([
+            vec![press(), AiStep::Done("Made it".into())],
+            vec![AiStep::Done("Looked at it".into())],
+        ]);
+        *tools.0.leads_to_a_bill.lock().unwrap() = true;
+        let mut desk = begins(tools.clone());
+        desk.engine.hears(words, true);
+        eventually(|| asked(&tools) == 1);
+        a_while();
+        assert_eq!(pressed(&tools), 0, "{words}");
+        match english {
+            Some(english) => desk.hears_with(words, english),
+            None => desk.hears(words),
+        }
+        let answer = if times == 1 {
+            "Made it"
+        } else {
+            "Looked at it"
+        };
+        assert_eq!(desk.answer(), answer, "{words}");
+        assert_eq!((asked(&tools), pressed(&tools)), (times, 1), "{words}");
+        if times == 2 {
+            let told = tools.0.heard.lock().unwrap().join("\n");
+            assert!(told.contains("that you have not seen"), "{told}");
+        }
+    }
 }

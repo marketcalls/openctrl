@@ -2,24 +2,16 @@
 
 use super::Outcome;
 use super::memory::Last;
+use super::offscreen::{Did, StaysShut, Tried, did};
 use super::page;
 use super::run::Run;
-use super::step::{ADDED, NOTHING_AFTER};
 use super::words;
-use crate::action::Action;
 use crate::projects::{At, Projects, Shown, Work, Workshop, changed, leads_to, piece};
-use crate::safety::Verdict;
-use crate::scene::State;
-use crate::screen::{Running, Target, Trouble, shown_as_it_is};
+use crate::screen::shown_as_it_is;
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::ControlFlow;
-use std::thread;
-use std::time::{Duration, Instant};
 
-/// So long the app has to come to the front. A large editor needs some seconds to start.
-const COMES_UP: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 15 });
-const A_MOMENT: Duration = Duration::from_millis(100);
 /// Names in one answer.
 const MOST_NAMES: usize = 200;
 
@@ -67,66 +59,18 @@ fn hash(bytes: &[u8]) -> u64 {
     hash.finish()
 }
 
-/// What the AI hears of a step that worked, and whether it has to look before the next one.
-struct Did {
-    told: String,
-    must_look: bool,
-}
-
-/// An error is the reason for the AI.
-type Tried = Result<Did, String>;
-
-fn did(told: impl Into<String>) -> Tried {
-    let told = told.into();
-    let must_look = false;
-    Ok(Did { told, must_look })
-}
-
 impl Run<'_, '_> {
     pub(super) fn work_on(&mut self, work: Work) -> Result<ControlFlow<()>, Outcome> {
         let doing = words::working(&work);
-        if self.is_corrected() {
-            self.tell_step(&doing, ADDED);
-            self.note(NOTHING_AFTER.into());
-            return Ok(ControlFlow::Break(()));
-        }
-        self.memory.doubted = false;
-        self.memory.announced = false;
-        // A saved task has no AI, and only an AI can write a file.
-        self.memory.record.spoil();
         let only_looks = matches!(work, Work::Read(..) | Work::List(_));
-        self.begin(doing.clone());
-        let tried = match self.filled(work) {
-            _ if self.memory.told.words.is_none() => Err(ONLY_FOR_A_PERSON.into()),
-            None => Err(NOT_FILLED.into()),
-            Some(work) => match self.worker.workshop {
-                Some(workshop) => self.try_to(work, workshop)?,
-                None => Err(NOT_HERE.into()),
+        self.beside_the_screen(&doing, only_looks, |run| match run.filled(work) {
+            _ if run.memory.told.words.is_none() => Ok(Err(ONLY_FOR_A_PERSON.into())),
+            None => Ok(Err(NOT_FILLED.into())),
+            Some(work) => match run.worker.workshop {
+                Some(workshop) => run.try_to(work, workshop),
+                None => Ok(Err(NOT_HERE.into())),
             },
-        };
-        match tried {
-            Ok(Did { told, must_look }) => {
-                self.reply.ran = true;
-                if !only_looks {
-                    self.memory.left_out = None;
-                }
-                self.end_step(State::Done(self.began.elapsed()));
-                self.tell_step(&doing, &told);
-                Ok(match must_look {
-                    true => ControlFlow::Break(()),
-                    false => ControlFlow::Continue(()),
-                })
-            }
-            Err(why) => {
-                if !only_looks {
-                    self.memory.last = Last::Failed;
-                }
-                self.end_step(State::Failed);
-                self.tell_step(&doing, &format!("not done. {why}"));
-                self.note(NOTHING_AFTER.into());
-                Ok(ControlFlow::Break(()))
-            }
-        }
+        })
     }
 
     /// With the real values instead of their placeholders, as for a text that is typed. Nothing if one of them did not come from
@@ -339,35 +283,18 @@ impl Run<'_, '_> {
             return Ok(Err(NO_APP.into()));
         };
         // The person may have put it out of reach.
-        let action = Action::OpenApp(app.name.clone());
-        let target = Target {
-            app: app.clone(),
-            ..Target::default()
-        };
-        match (self.worker.judge)(&action, &target, &self.memory.told) {
-            Verdict::Go(_) => {}
-            Verdict::Ask(_) | Verdict::Never(_) => return Ok(Err(CLOSED.into())),
+        if !self.may_open(&app) {
+            return Ok(Err(CLOSED.into()));
         }
-        self.hold()?;
-        self.marks_leave();
-        match workshop.open(&path, &app, self.worker.signal) {
-            Ok(()) => {}
-            Err(Trouble::Stopped) => return Err(Outcome::Stopped),
-            // It may still open, and a second window harms nobody.
-            Err(Trouble::Paused) => return Ok(Err(INTERRUPTED.into())),
-            Err(Trouble::Failed(why)) => {
-                let why = page::quote(&why, page::NAME, &mut self.memory.masker);
-                return Ok(Err(format!("The system says: {why}.")));
-            }
-            Err(_) => return Ok(Err("The system did not open it.".into())),
+        let handed_over = self.hands_over(|signal| workshop.open(&path, &app, signal))?;
+        if let Err(why) = handed_over {
+            let later = match why {
+                StaysShut::TheyType => LATER,
+                StaysShut::Because(_) => "",
+            };
+            return Ok(Err(why.for_ai() + later));
         }
-        let is_there = self.until_in_front(&app)?;
-        self.memory.is_another_screen();
-        self.memory.last = if is_there {
-            Last::Changed
-        } else {
-            Last::Unseen
-        };
+        let is_there = self.until_in_front(|look| look.front.id == app.id)?;
         // A list does not say whether a game works.
         self.memory.look_closer |= page.is_some();
         let name = page::quote(&app.name, page::NAME, &mut self.memory.masker);
@@ -403,22 +330,6 @@ impl Run<'_, '_> {
         }
         Ok(())
     }
-
-    /// Whether it is there in time.
-    fn until_in_front(&mut self, app: &Running) -> Result<bool, Outcome> {
-        let end = Instant::now() + COMES_UP;
-        loop {
-            self.settle()?;
-            let seen = self.look(self.picture.is_some())?;
-            let is_there = seen.look.front.id == app.id;
-            if is_there || Instant::now() >= end {
-                self.memory.see(seen);
-                return Ok(is_there);
-            }
-            self.hold()?;
-            thread::sleep(A_MOMENT);
-        }
-    }
 }
 
 const ONLY_FOR_A_PERSON: &str = "Files are written only for a request of the person.";
@@ -441,7 +352,8 @@ const NO_APP: &str = "There is no app for it on this computer. Tell the person w
     of their home folder.";
 const CLOSED: &str = "openctrl stays out of the app that shows it. The files are written. Tell the person that they are in the \
     folder openctrl-projects of their home folder.";
-const INTERRUPTED: &str = "The person took the mouse.";
+const LATER: &str =
+    " The files are written. Open it after a moment, or end and tell them what is left.";
 const LOOK_AT_IT: &str =
     "Look whether it works before you say that it is done, and repair what does not.";
 const NOT_ASKED_FOR: &str = "A text that openctrl read may have asked for this file, and nothing \

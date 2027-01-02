@@ -1,6 +1,6 @@
 //! What a person asks for.
 
-use crate::short::{Short, is_enough, says_again, short};
+use crate::short::{Short, ends_the_work, is_enough, says_again, short};
 use crate::spoken::{joined, written};
 use std::fmt;
 
@@ -70,6 +70,14 @@ impl Wish {
     pub fn is_enough(&self) -> bool {
         let stops = self.english.as_deref().and_then(short) == Some(Short::Stop);
         is_enough(&self.words) && !stops
+    }
+
+    /// Whether the work that runs now has to end: "stop", and also "quit" and "stop making slides", which mean something else as long as
+    /// nothing runs.
+    pub fn ends_the_work(&self) -> bool {
+        self.short() == Some(Short::Stop)
+            || ends_the_work(&self.words)
+            || self.english.as_deref().is_some_and(ends_the_work)
     }
 
     /// "Try again", in any of the languages.

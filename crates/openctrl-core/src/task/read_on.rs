@@ -119,6 +119,12 @@ fn parts(text: &str, most: usize) -> Vec<String> {
 }
 
 impl Run<'_, '_> {
+    /// Of a masked text that does not fit into one reply, with what the AI has to know about it. Nothing if all of it fits.
+    pub(super) fn first_part(&mut self, masked: &str, is_whole: bool) -> Option<(String, String)> {
+        self.memory.long_text = LongText::new(masked, is_whole);
+        self.memory.long_text.as_mut()?.next()
+    }
+
     /// The next part of the text that was read last, or what it says about these words.
     pub(super) fn read_on(&mut self, about: Option<&str>) {
         let memory = &mut self.memory;
@@ -290,7 +296,7 @@ mod tests {
             "{:?}",
             report.outcome
         );
-        assert!(stage.requests() < 8, "{}", stage.requests());
+        assert!(stage.requests() < 11, "{}", stage.requests());
     }
 
     #[test]

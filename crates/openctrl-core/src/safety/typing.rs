@@ -6,9 +6,9 @@ mod keys;
 use addresses::is_address_field;
 use keys::{plain, pressed};
 
-use super::Canvas;
 use super::decision::{
-    Decision, ask, does, gives_away, is_draft, led, line_by_line, never, of_kind, orders_nothing,
+    Decision, ask, counts_as, does, gives_away, is_draft, led, line_by_line, never, of_kind,
+    orders_nothing,
 };
 use super::judge::{Judge, is_secret, says};
 use super::known;
@@ -20,6 +20,7 @@ use super::ordered::{About, Verbs};
 use super::places;
 use super::question::has_ending;
 use super::unasked::{Act, recipients};
+use super::{Canvas, Sensitive};
 use crate::action::{Action, Keys};
 use crate::address::Address;
 use crate::passage::replaced;
@@ -43,25 +44,32 @@ pub(crate) fn is_a_cell(control: &Control) -> bool {
 
 /// A word processor, or an app for slides or notes. Return only begins a new paragraph in their documents.
 pub(crate) fn is_for_documents(app: &str) -> bool {
-    const APPS: [&str; 13] = [
+    const APPS: [&str; 10] = [
         "com.apple.notes",
         "com.apple.textedit",
         "com.apple.iwork.pages",
-        "com.apple.iwork.keynote",
         "com.microsoft.word",
-        "com.microsoft.powerpoint",
         "com.microsoft.onenote.mac",
         "notepad.exe",
         "microsoft.windowsnotepad_8wekyb3d8bbwe",
         "wordpad.exe",
         "winword.exe",
-        "powerpnt.exe",
         "onenote.exe",
     ];
     let is = |entry: &&str| {
         places::is_app(app, entry) || app.to_lowercase().starts_with(&format!("{entry}!"))
     };
-    APPS.iter().any(is)
+    is_for_slides(app) || APPS.iter().any(is)
+}
+
+/// One that shows nothing but presentations.
+pub(crate) fn is_for_slides(app: &str) -> bool {
+    const APPS: [&str; 3] = [
+        "com.apple.iwork.keynote",
+        "com.microsoft.powerpoint",
+        "powerpnt.exe",
+    ];
+    APPS.iter().any(|entry| places::is_app(app, entry))
 }
 
 /// Control and minus delete cells there, or whole rows. In other apps they only make everything smaller.
@@ -120,25 +128,28 @@ impl Judge<'_> {
                 "Replace",
                 true,
             );
-            match self.is_message_field(control) {
+            let asked = match self.is_message_field(control) {
                 true => is_draft(led(asked)),
                 false => led(asked),
+            };
+            match is_mostly_gone(old, text) {
+                true => asked.and(|| self.lose(old, letters(text) == 0)),
+                false => asked,
             }
         })
     }
 
-    /// Whoever names the words does not lose anything by mistake. But a text from elsewhere may have asked for it.
+    /// Whoever names the words does not lose anything by mistake, so only safe mode asks then. But a text from elsewhere may have
+    /// asked for it.
     pub fn replace(&self, control: Option<&Control>, old: &str, new: &str) -> Decision {
         if control.is_some_and(is_secret) {
             return never("openctrl does not read passwords.");
         }
-        let is_lost = is_long(old) && letters(new) * 2 < letters(old);
-        self.type_into(control, Some(new)).and(|| {
-            if !is_lost || self.is_their_own_wish() {
-                return Decision::Go;
-            }
-            self.lose(old, letters(new) == 0)
-        })
+        self.type_into(control, Some(new))
+            .and(|| match is_mostly_gone(old, new) {
+                true => self.lose(old, letters(new) == 0),
+                false => Decision::Go,
+            })
     }
 
     /// Nobody else can have asked for it.
@@ -151,7 +162,12 @@ impl Judge<'_> {
             true => ("Delete this text?", "Delete"),
             false => ("Replace this text?", "Replace"),
         };
-        led(ask(title.into(), self.place(old), yes, true))
+        let asked = ask(title.into(), self.place(old), yes, true);
+        let asked = match self.is_their_own_wish() {
+            true => asked,
+            false => led(asked),
+        };
+        counts_as(Sensitive::Deletes, asked)
     }
 
     /// The same in two steps: something is selected, and then a key or a text takes its place.
@@ -159,7 +175,10 @@ impl Judge<'_> {
         let Some(new) = self.put_there(control) else {
             return Decision::Go;
         };
-        if self.is_their_own_wish() || control.is_some_and(is_secret) {
+        let is_own = self.is_their_own_wish();
+        // What is cut out comes back somewhere else.
+        let moves = new.is_none() || self.cuts();
+        if is_own && moves || control.is_some_and(is_secret) {
             return Decision::Go;
         }
         let selected = self.target.selected_text.as_deref().unwrap_or_default();
@@ -173,11 +192,26 @@ impl Judge<'_> {
             (selected, _) => selected,
         };
         let is_unknown = old.is_empty() || is_cut(old);
-        let is_lost = is_long(old) && letters(new.unwrap_or_default()) * 2 < letters(old);
-        if !is_unknown && !is_lost {
-            return Decision::Go;
+        // Of their own wish, an unknown text is asked about only if nothing comes in its place.
+        let counts = is_unknown && (!is_own || new == Some(""));
+        match counts || is_mostly_gone(old, new.unwrap_or_default()) {
+            true => self.lose(old, new == Some("")),
+            false => Decision::Go,
         }
-        self.lose(old, new == Some(""))
+    }
+
+    fn cuts(&self) -> bool {
+        let is_cut = |name: &str| names::read(name).words == ["cut"];
+        match self.action {
+            Action::Key(_, keys) => pressed(keys, &plain(keys)) == "main x",
+            Action::Menu(path) => path.last().is_some_and(|it| is_cut(it)),
+            Action::Press(_) => self
+                .target
+                .control
+                .as_ref()
+                .is_some_and(|it| is_cut(&it.name)),
+            _ => false,
+        }
     }
 
     /// What comes in the place of the selected text with this step: nothing if it changes no text, and within that nothing if
@@ -780,6 +814,11 @@ fn is_long(text: &str) -> bool {
     letters(text) > 60
 }
 
+/// A long text of which less than half is there afterwards. One that was written anew is about as long as before.
+fn is_mostly_gone(old: &str, new: &str) -> bool {
+    is_long(old) && letters(new) * 2 < letters(old)
+}
+
 /// More than one line of it.
 fn holds_text(control: &Control) -> bool {
     let has_lines = || control.value.as_ref().is_some_and(|it| it.contains('\n'));
@@ -819,7 +858,7 @@ pub(crate) fn selects_much(action: &Action) -> Option<bool> {
 }
 
 /// Whether this is only the first part of a long text. Nobody can say then whether a new text keeps the rest.
-fn is_cut(text: &str) -> bool {
+pub(crate) fn is_cut(text: &str) -> bool {
     const SHORTEST: usize = 1_000;
     text.ends_with('\u{2026}') && text.chars().count() > SHORTEST
 }

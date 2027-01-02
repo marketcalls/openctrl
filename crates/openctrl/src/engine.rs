@@ -1,32 +1,53 @@
 //! Carries out what the person asks for: by itself if it can, otherwise as a task with the AI.
 
 mod agents;
+mod apps;
+mod before;
+mod beside;
+mod between;
 mod early;
+mod filming;
+mod modes;
+pub mod numbers;
+mod opening;
+mod playing;
+mod showing;
+mod stopping;
+mod sums;
+pub mod taking;
 
 use crate::ending::{answer, hint, problem, with_what_waits};
 use crate::face::{Buttons, PATIENCE, face};
 use crate::job::{Ended, Job, Tools};
 use crate::services::{LastAgent, about_ai};
 use agents::Agents;
+use apps::{Apps, Known};
+use before::{Before, JUST_DONE, MOST_BEFORE, Worked, undoes};
 use early::Early;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
-use openctrl_core::action::Dial;
+use numbers::Numbers;
 use openctrl_core::answer::ByVoice;
 use openctrl_core::local::{self, Local};
 use openctrl_core::screen::{InFront, Signal, Trouble};
-use openctrl_core::short::{Short, goes_on_playing};
-use openctrl_core::task::{Earlier, End};
-use openctrl_core::touch::{self, Numbered, Touch, Typed, says_no_thanks};
+use openctrl_core::short::Short;
+use openctrl_core::taking::Take;
+use openctrl_core::task::{End, EndedIn};
+use openctrl_core::touch::{self, Touch, Typed, says_no_thanks};
 use openctrl_core::{
-    Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, Wish,
-    asks_for_the_browser, meant, suggest, understand,
+    Action, Address, App, Choice, Chosen, Meaning, Progress, Refused, Scene, State, Weight, Wish,
+    about_mode, asks_for_the_browser, meant, suggest, understand,
 };
-use openctrl_ui::{Engine, Show, Suggestion};
+use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Finished, Show, Suggestion};
+use opening::{LONGEST_OPENING, Opening, is_there, open_address, open_app, opened};
+use playing::{pauses_something, plays, says_pause};
 use std::borrow::Cow;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
+use taking::orders::Asks;
+use taking::sending::Handed;
+use taking::{Last, Wanted};
 
 /// Why something did not open, in words for the person.
 pub type Outcome = Result<(), String>;
@@ -46,6 +67,8 @@ pub trait System: Send + Sync + 'static {
     fn plays(&self) -> bool;
     /// The names of the AIs that the person has used.
     fn used_ais(&self) -> Vec<String>;
+    /// The language that the person chose for the computer, such as "en-IN", if anybody knows it.
+    fn language(&self) -> Option<String>;
 }
 
 pub struct LocalEngine<S> {
@@ -57,39 +80,15 @@ pub struct LocalEngine<S> {
     /// When the line to the AI was opened in advance. By the clock, because no other time goes on while the computer sleeps.
     warmed: Mutex<Option<SystemTime>>,
     /// Where the bar learns about work for others, and the end that it takes.
-    visits: (
-        Visits,
-        Mutex<Option<UnboundedReceiver<UnboundedReceiver<Scene>>>>,
-    ),
+    visits: (Visits, Unseen),
 }
 
 type Visits = UnboundedSender<UnboundedReceiver<Scene>>;
-
-/// The apps on this computer. Looking for them takes a moment, so it happens in the background.
-#[derive(Default)]
-struct Apps {
-    found: Mutex<Option<Found>>,
-    arrived: Condvar,
-}
-
-#[derive(Clone)]
-struct Found {
-    known: Arc<Known>,
-    since: Instant,
-}
-
-#[derive(Default)]
-struct Known {
-    apps: Vec<App>,
-    /// The one of them that the person has chosen for web pages.
-    browser: Option<App>,
-}
+/// Nothing as soon as the bar is there and has taken it.
+type Unseen = Arc<Mutex<Option<UnboundedReceiver<UnboundedReceiver<Scene>>>>>;
 
 /// A line that nobody uses is closed soon after this.
 const STAYS_OPEN: Duration = Duration::from_secs(100);
-
-/// After this time an app may have been added or removed.
-const FOUND_IS_OLD: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 struct Task {
@@ -103,8 +102,12 @@ struct Task {
     next: VecDeque<Next>,
     /// They only said that the last command was wrong. What they say next is what they want instead.
     instead: Option<(SystemTime, Wish)>,
+    /// What they chose about openctrl itself while a task ran, and when. Nothing if they have said something else since.
+    chose_beside: Option<(SystemTime, Chosen)>,
     /// What they asked for before that.
     before: Vec<Before>,
+    /// Where the last one ended, until something else begins.
+    ended_in: Option<EndedIn>,
     /// A task that ended early, with its number. Then a short command came in between, and it can still go on after that.
     left: Option<(u64, Box<Job>)>,
     /// The person types or speaks into the bar, and may be about to ask for something.
@@ -113,18 +116,17 @@ struct Task {
     began: u64,
     /// What the sentence that they are saying has begun already.
     early: Early,
-    /// The last thing that they said came with its meaning in English, which the AI gets too. Nobody knows it before the end.
-    brings_english: bool,
     /// When the last command was over.
     over_since: Option<Instant>,
     /// What was in front when they began to speak, until their next command. Nothing if openctrl was still at work then.
     said_to: Option<InFront>,
     /// What was typed for the person a moment ago. They may go on with it.
     typed: Option<Typed>,
-    /// The coding agent that called last.
-    agent: Option<LastCall>,
+    /// The last call of each coding agent that may go on, by the process that it comes from.
+    agents: HashMap<u32, LastCall>,
     /// The last one that changed something.
     agent_did: Option<LastCall>,
+    lately: taking::Lately,
     /// When the person stopped the agents between two calls. Each one that worked before has to be allowed again.
     agents_stopped: Option<Instant>,
 }
@@ -138,49 +140,6 @@ struct LastCall {
 }
 
 impl LastCall {
-    fn is_within(&self, time: Duration) -> bool {
-        self.since.elapsed().is_ok_and(|ago| ago < time)
-    }
-}
-
-/// A command that is over.
-struct Before {
-    number: u64,
-    /// By the clock, because no other time goes on while the computer sleeps.
-    since: SystemTime,
-    earlier: Earlier,
-    worked: Worked,
-    /// The words are a text that was written.
-    wrote: bool,
-    /// The Return key did something that the undo keys cannot take back.
-    entered: bool,
-}
-
-impl Before {
-    fn did_nothing(&self) -> bool {
-        self.worked != Worked::Perhaps && self.earlier.end.did_nothing()
-    }
-}
-
-/// What came of a command that needs no AI.
-#[derive(Clone, Copy, PartialEq)]
-enum Worked {
-    /// Or it was one for the AI, which does not begin anew.
-    Yes,
-    /// Nothing was done.
-    No,
-    /// Some of it was done, or all of it.
-    Perhaps,
-}
-
-const PERHAPS_DONE: &str =
-    "Part of it may have been done already. Say the command itself once more";
-
-impl Before {
-    fn is_recent(&self) -> bool {
-        self.is_within(STILL_MEANT)
-    }
-
     fn is_within(&self, time: Duration) -> bool {
         self.since.elapsed().is_ok_and(|ago| ago < time)
     }
@@ -207,10 +166,6 @@ enum Begun {
     HowTo(String),
 }
 
-/// Like a talk that goes on. After a longer time, nobody means what was said before, and more would only make each command slower
-/// and dearer. It is never written to the disk.
-const STILL_MEANT: Duration = Duration::from_secs(60 * 60);
-const MOST_BEFORE: usize = 12;
 /// So long after a call, "stop" is meant for the agent if nothing else runs.
 const AGENT_THINKS: Duration = Duration::from_secs(2 * 60);
 /// "No, the other one", "don't delete it"
@@ -233,13 +188,13 @@ fn takes_back(wish: &Wish) -> bool {
 
 /// So long after "no", the next words can say what they want instead.
 const SAYS_IT_NEXT: Duration = Duration::from_secs(60);
-/// Later, "undo that" is more likely about their own work.
-const JUST_DONE: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Default)]
 enum Now {
     #[default]
     Finished,
+    /// For the first search for apps, which can take a moment after the start. Until then nobody knows what was meant.
+    Waiting,
     Opening(Opening),
     Asking(Vec<App>),
     /// With the AI.
@@ -247,64 +202,14 @@ enum Now {
     /// It ended early, and the person can let it go on.
     Unfinished(Box<Job>),
     /// These have their numbers on the screen.
-    Numbered(Numbered),
-}
-
-struct Opening {
-    /// The app or the website, as the person knows it.
-    name: String,
-    since: Instant,
-    /// What the AI would do for it, if the person is still speaking.
-    early: Option<openctrl_core::action::Action>,
-}
-
-/// Then the app may be there and has only not said so.
-const LONGEST_OPENING: Duration = Duration::from_secs(10);
-
-impl Opening {
-    fn progress(&self, state: State) -> Progress {
-        Progress {
-            title: format!("Open {}", self.name),
-            steps: vec![Step {
-                text: format!("Opening {}", self.name),
-                state,
-            }],
-            said: None,
-        }
-    }
-}
-
-impl Apps {
-    fn get(&self) -> Option<Found> {
-        lock(&self.found).clone()
-    }
-
-    /// Only for a thread that may stand still.
-    fn wait(&self) -> Arc<Known> {
-        let mut found = lock(&self.found);
-        loop {
-            if let Some(found) = &*found {
-                return found.known.clone();
-            }
-            let waited = self.arrived.wait(found);
-            found = waited.unwrap_or_else(PoisonError::into_inner);
-        }
-    }
-
-    fn set(&self, known: Arc<Known>) {
-        *lock(&self.found) = Some(Found {
-            known,
-            since: Instant::now(),
-        });
-        self.arrived.notify_all();
-    }
+    Numbered(Numbers),
 }
 
 impl<S: System> LocalEngine<S> {
     pub fn new(system: S, tools: impl Tools) -> Self {
         let (visits, shown) = unbounded();
         let engine = LocalEngine {
-            visits: (visits, Mutex::new(Some(shown))),
+            visits: (visits, Arc::new(Mutex::new(Some(shown)))),
             system: Arc::new(system),
             apps: Arc::default(),
             task: Arc::default(),
@@ -312,6 +217,8 @@ impl<S: System> LocalEngine<S> {
                 tools: Arc::new(tools),
                 turn: Arc::default(),
                 patience: LONGEST_OPENING,
+                waits: PATIENCE,
+                last: Last::default(),
             },
             warmed: Mutex::default(),
         };
@@ -336,7 +243,7 @@ impl<S: System> LocalEngine<S> {
         Agents::new(
             self.task.clone(),
             self.worker.clone(),
-            self.visits.0.clone(),
+            (self.visits.0.clone(), self.visits.1.clone()),
             last,
             Box::new(show),
         )
@@ -355,27 +262,6 @@ impl<S: System> LocalEngine<S> {
         let _ = std::thread::Builder::new().spawn(move || tools.warm_up());
     }
 
-    fn find_apps(&self) {
-        let (system, apps) = (self.system.clone(), self.apps.clone());
-        std::thread::spawn(move || {
-            let installed = system.installed();
-            apps.set(Arc::new(Known {
-                browser: system.browser(&installed),
-                apps: installed,
-            }));
-        });
-    }
-
-    /// The apps found last. If that was long ago, it looks again for the next time.
-    fn known_apps(&self) -> Option<Arc<Known>> {
-        let found = self.apps.get()?;
-        if found.since.elapsed() > FOUND_IS_OLD {
-            self.apps.set(found.known.clone()); // so that the next letter does not start a second search
-            self.find_apps();
-        }
-        Some(found.known)
-    }
-
     /// Begins with what the person asks for, now or later.
     fn begins(&self) -> Begins {
         let (system, worker) = (self.system.clone(), self.worker.clone());
@@ -383,9 +269,8 @@ impl<S: System> LocalEngine<S> {
         let known = self.known_apps();
         Box::new(move |wish| {
             let mut now = lock(&task);
-            match wish.spoken {
-                true => now.brings_english = wish.english.is_some(),
-                false => now.early = Early::default(),
+            if !wish.spoken {
+                now.early = Early::default();
             }
             let number = now.number + 1;
             let numbered = now.has_the_number(wish);
@@ -409,17 +294,16 @@ impl<S: System> LocalEngine<S> {
             };
             drop(now);
             let wish = wish.clone();
-            if let Some(touch) = numbered {
-                return worker.work(&task, number, Job::touch(wish, touch));
+            if let Some(job) = numbered {
+                return worker.work(&task, number, job);
             }
+            let waits = task.clone();
             let start = move |known: &Known| {
                 start(&system, &worker, &task, number, &wish, no, known);
             };
             match known {
                 Some(known) => start(&known),
-                None => {
-                    std::thread::spawn(move || start(&apps.wait()));
-                }
+                None => apps.once_known(waits, number, start),
             }
         })
     }
@@ -456,9 +340,11 @@ impl<S: System> LocalEngine<S> {
     fn is_a_half(&self, task: &Task, wish: &Wish) -> bool {
         let known = self.known_apps().unwrap_or_default();
         let meant = |wish: &Wish| meant(wish, &known.apps);
+        // "Write down", and then "12 plus 30".
+        let can_be_one = |it: Meaning| matches!(it, Meaning::Unknown | Meaning::Sum(_));
         let mut waiting = task.next.iter().map(|next| meant(&next.wish)).rev();
-        waiting.next() == Some(Meaning::Unknown)
-            && meant(wish) == Meaning::Unknown
+        waiting.next().is_some_and(can_be_one)
+            && can_be_one(meant(wish))
             && !waiting.any(|it| matches!(it, Meaning::Touch(Touch::Type(..))))
     }
 }
@@ -493,6 +379,10 @@ impl<S: System> Engine for LocalEngine<S> {
             | Meaning::Touch(
                 Touch::Keys(..) | Touch::Type(..) | Touch::ShowNumbers | Touch::ShowGrid,
             ) => Some(meant(sentence(text), COMPUTER)),
+            Meaning::Sum(sum) => {
+                let answer = sum.answer(self.system.language().as_deref());
+                answer.map(|answer| meant(answer, COMPUTER))
+            }
             _ => None,
         };
         let found = suggest(text, apps).into_iter();
@@ -522,18 +412,8 @@ impl<S: System> Engine for LocalEngine<S> {
         let failed = wish.says_again().then(|| task.what_failed()).flatten();
         let wish = failed.as_ref().unwrap_or(wish);
         if task.is_about_what_plays(wish) {
-            let (system, begins) = (self.system.clone(), self.begins());
-            let plain = wish.clone();
-            // "Continue" itself would bring back the task.
-            let music = Wish {
-                words: "play or pause the music".into(),
-                english: None,
-                ..wish.clone()
-            };
-            // One key does both, so it is right only while nothing plays. The system can take a moment to say so, and this thread
-            // draws the window.
-            std::thread::spawn(move || begins(if system.plays() { &plain } else { &music }));
-            return;
+            drop(task);
+            return self.plays_on(wish);
         }
         let short = wish.short();
         let is_recent = task.before.last().is_some_and(Before::is_recent);
@@ -585,6 +465,9 @@ impl<S: System> Engine for LocalEngine<S> {
         let mut task = lock(&self.task);
         if action == Action::Stop {
             task.next.clear();
+            if let Some(stopped) = task.stops_what_has_just_ended() {
+                return task.show(only_says(stopped));
+            }
         }
         // Whatever comes next, the same button never counts twice.
         match (std::mem::take(&mut task.now), action) {
@@ -605,6 +488,11 @@ impl<S: System> Engine for LocalEngine<S> {
                 task.over(End::nothing());
                 task.show(only_says("Nothing was opened"));
             }
+            (Now::Waiting, Action::Stop) => {
+                task.number += 1; // so it does not begin any more
+                task.over(End::nothing());
+                task.ends_here(only_says("Stopped"));
+            }
             (Now::Opening(opening), Action::Stop) => {
                 let name = opening.name;
                 task.failed(End::nothing());
@@ -621,8 +509,27 @@ impl<S: System> Engine for LocalEngine<S> {
                 buttons.press(action);
                 task.now = Now::Working(buttons);
             }
-            (now, _) => task.now = now,
+            (now, action) => {
+                task.now = now;
+                drop(task);
+                match action {
+                    Action::Undo => self.takes_back(),
+                    Action::Show => self.shows_it(),
+                    _ => {}
+                }
+            }
         }
+    }
+
+    fn can_show(&self) -> bool {
+        self.has_a_window_to_show()
+    }
+
+    fn choose_aloud(&self, choice: usize) {
+        if let Now::Working(buttons) = &lock(&self.task).now {
+            return buttons.choose_aloud(choice);
+        }
+        self.press(Action::Choose(choice));
     }
 
     fn is_working(&self) -> bool {
@@ -700,40 +607,41 @@ impl<S: System> Engine for LocalEngine<S> {
         matches!(&lock(&self.task).now, Now::Working(buttons) if buttons.wait())
     }
 
+    fn answers_between(&self, wish: &Wish) -> bool {
+        self.decides_otherwise(wish) || self.changes_the_mode(wish)
+    }
+
     fn add(&self, wish: &Wish) -> bool {
-        match wish.short() {
-            Some(Short::Stop) => {
-                self.press(Action::Stop); // if it has just ended by itself, that is what they wanted, too
-                return true;
-            }
-            Some(Short::Afresh) if self.is_working() => {
-                self.press(Action::Stop);
-                let mut task = lock(&self.task);
-                task.wish = None;
-                task.forget();
-                return true;
-            }
-            _ => {}
-        }
-        let mut task = lock(&self.task);
-        let taken_back = takes_back(wish).then(|| task.all_that_waits()).flatten();
-        let with_that = taken_back.map(|mut all| {
-            all.add(wish);
-            all
-        });
-        let wish = with_that.as_ref().unwrap_or(wish);
-        let added = matches!(&task.now, Now::Working(buttons) if buttons.add(wish));
-        if added && with_that.is_some() {
-            task.next.clear();
-        }
-        if added && let Some(all) = &mut task.wish {
-            all.add(wish);
-        }
-        added
+        self.hears_between(wish)
     }
 
     fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {
         lock(&self.visits.1).take()
+    }
+
+    fn take(&self, take: &Take, more: &str, show: Show) {
+        self.takes(take, more, show);
+    }
+
+    fn insert(&self, picture: &Finished, show: Show) {
+        self.carries_out("insert the picture", Wanted::Insert(picture.clone()), show);
+    }
+
+    fn send(&self, wish: &Wish, picture: &Finished, show: Show) {
+        self.sends(wish, Handed::Picture(picture.clone()), show);
+    }
+
+    fn orders(&self, asked: &AskedOfEditor, show: Show) {
+        let asks = Asks::Editor(asked.clone());
+        self.carries_out(&*asked.words, Wanted::Orders(asks, false), show);
+    }
+
+    fn video(&self, about: AboutVideo, show: Show) {
+        self.about_video(about, show);
+    }
+
+    fn beside(&self, wish: &Wish, show: Show) -> bool {
+        self.does_beside(wish, &show)
     }
 }
 
@@ -745,6 +653,10 @@ struct Worker {
     turn: Arc<Mutex<()>>,
     /// How long the next command waits for an app that opens.
     patience: Duration,
+    /// And how long a question waits for the person.
+    waits: Duration,
+    /// What is known about the last picture.
+    last: Last,
 }
 
 impl Worker {
@@ -775,6 +687,21 @@ impl Worker {
         });
     }
 
+    /// The AI gets it. `no` is what they said right before, if they say now what they want instead.
+    fn thinks_about(&self, task: &Arc<Mutex<Task>>, number: u64, wish: &Wish, no: Option<Wish>) {
+        let Some(mut all) = no else {
+            return self.work(task, number, Job::new(wish.clone()));
+        };
+        all.add(wish);
+        {
+            let mut task = lock(task);
+            if task.number == number {
+                task.wish = Some(all.clone());
+            }
+        }
+        self.work(task, number, Job::new(all).corrects());
+    }
+
     fn work(&self, task: &Arc<Mutex<Task>>, number: u64, mut job: Job) {
         let signal = Signal::default();
         let mut face = {
@@ -782,7 +709,9 @@ impl Worker {
             let Some(show) = task.show.clone().filter(|_| task.number == number) else {
                 return;
             };
-            let (mut face, mut buttons) = face(show, &signal, PATIENCE);
+            let (mut face, mut buttons) = face(show, &signal, self.waits);
+            let tools = self.tools.clone();
+            face.asks(move || tools.asks());
             buttons.hears = job.hears();
             buttons.progress = job.progress();
             if job.finishes() {
@@ -828,50 +757,39 @@ impl Worker {
             };
             let job = job.after(before);
             let end = job.end().clone();
+            let is_recording = job.is_recording();
             let run = || job.run(&*worker.tools, &mut face, &signal, &begins, &mut typed);
-            let ended = catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|_| {
-                let text = "This is a fault in openctrl. What was done before that stays done.";
-                let problem = problem("Something went wrong", text, None);
-                // Whoever is told only that it is not finished sends the same message once more.
-                let so_far = Some(End::so_far(face.progress()));
-                Ended {
-                    end: so_far.filter(|it| *it != End::nothing()).unwrap_or(end),
-                    in_part: true,
-                    ..problem.into()
-                }
-            });
+            let ended = catch_unwind(AssertUnwindSafe(run));
+            let ended = ended.unwrap_or_else(|_| Ended::after_a_fault(face.progress(), end));
             let mut task = lock(&task);
             if signal.check() == Err(Trouble::Stopped) && task.number == number {
                 task.next.clear(); // Stop is for everything
             }
             drop(turn);
-            // Whoever says something new has not answered yet. Whoever says "stop" has.
-            if let Some(typed) = typed.as_mut().filter(|_| task.number == number) {
-                typed.unanswered = None;
-            }
             task.typed = typed;
             if task.number != number {
                 task.ended_late(number, ended.end);
+                task.has_presented(number, ended.slides, ended.only_moved);
             } else {
                 let needed_no_ai = matches!(&task.now, Now::Working(buttons) if !buttons.hears);
-                let worked = matches!(ended.end, End::Done(_));
-                let is_over = worked && ended.job.is_none() && !ended.must_be_read;
+                let worked = match is_recording {
+                    true => Worked::Recording,
+                    false => Worked::of(&ended, needed_no_ai),
+                };
+                let is_over = taking::is_over(&ended);
                 let shows_numbers = ended.numbered.is_some();
                 task.now = match (ended.job, ended.numbered) {
                     (Some(job), _) => Now::Unfinished(Box::new(job)),
                     (None, Some(numbered)) => Now::Numbered(numbered),
                     (None, None) => Now::Finished,
                 };
-                let worked = match needed_no_ai && !worked {
-                    true if ended.in_part => Worked::Perhaps,
-                    true => Worked::No,
-                    false => Worked::Yes,
-                };
                 task.ended(ended.end, worked);
+                task.ended_in = ended.ended_in;
                 if let Some(last) = task.before.last_mut().filter(|it| it.number == number) {
                     last.wrote = ended.wrote;
                     last.entered = ended.entered;
                 }
+                task.has_presented(number, ended.slides, ended.only_moved);
                 let next = task.next.front();
                 let is_chosen = next.is_some_and(|it| task.has_the_number(&it.wish).is_some());
                 match () {
@@ -893,7 +811,7 @@ impl Task {
     }
 
     fn is_at_work(&self) -> bool {
-        matches!(self.now, Now::Working(_) | Now::Opening(_))
+        matches!(self.now, Now::Working(_) | Now::Opening(_) | Now::Waiting)
     }
 
     /// What waits, as one request.
@@ -924,18 +842,17 @@ impl Task {
     }
 
     /// What they mean if the numbers are on the screen.
-    fn has_the_number(&self, wish: &Wish) -> Option<Touch> {
-        let Now::Numbered(numbered) = &self.now else {
-            return None;
-        };
-        let read = |words| touch::read_number(words, numbered);
-        read(wish.in_english()).or_else(|| read(&wish.words))
+    fn has_the_number(&self, wish: &Wish) -> Option<Job> {
+        match &self.now {
+            Now::Numbered(numbers) => numbers.chosen(wish),
+            _ => None,
+        }
     }
 
     /// The words of the last command, if they say now that it was wrong. It must not be done like that once more.
     fn what_was_wrong(&self, wish: &Wish) -> Option<String> {
-        if self.asked_back() {
-            return None; // then it is an answer
+        if self.asked_back() || about_mode(wish).is_some() {
+            return None; // then it is an answer, or about all that comes later: "no more questions"
         }
         let words = wish.in_english();
         let first = words
@@ -972,9 +889,12 @@ impl Task {
 
     /// Makes room for a new command.
     fn begin(&mut self, wish: &Wish) -> Begun {
-        self.over(End::nothing()); // what was done of it follows when it has really ended
         let last = std::mem::take(&mut self.now);
+        self.over(End::nothing()); // what was done of it follows when it has really ended
         let no = self.instead.take();
+        if !undoes(wish) {
+            self.chose_beside = None;
+        }
         // Nobody looks at the one before any more, so it must not go on by itself.
         if let Now::Working(buttons) = &last {
             buttons.press(Action::Stop);
@@ -988,19 +908,20 @@ impl Task {
             return Begun::HowTo(how.into());
         }
         if let Now::Finished = last
-            && matches!(wish.short(), Some(Short::Stop | Short::Wait))
-            && !pauses_something(wish)
-            && let Some(name) = self.stops_the_agent()
+            && (matches!(wish.short(), Some(Short::Stop | Short::Wait)) && !pauses_something(wish)
+                || self.names_an_agent_to_stop(wish))
+            && let Some(stopped) = self.stops_the_agents()
         {
-            let text = format!("Stopped. {name} does nothing more until you allow it");
-            return Begun::Says(text.into());
+            return Begun::Says(stopped.into());
         }
         let says = match (wish.short(), last) {
             (Some(Short::Afresh), _) => {
                 self.forget();
                 "Forgotten. We start afresh"
             }
-            (_, Now::Finished) if wish.says_again() && self.is_done_perhaps() => PERHAPS_DONE,
+            (_, Now::Finished) if wish.says_again() && self.is_not_repeated().is_some() => {
+                self.is_not_repeated().unwrap_or_default()
+            }
             (Some(Short::Wait), Now::Unfinished(job)) => {
                 self.now = Now::Unfinished(job);
                 self.number = before;
@@ -1011,7 +932,7 @@ impl Task {
                 "Left as it is"
             }
             (Some(Short::Stop | Short::No), Now::Numbered(_)) => "Left as it is",
-            (Some(Short::Stop | Short::Wait), Now::Working(_)) => "Stopped",
+            (Some(Short::Stop | Short::Wait), Now::Working(_) | Now::Waiting) => "Stopped",
             (Some(Short::Wait), _) if says_pause(wish) && !pauses_something(wish) => {
                 "Nothing is running. Say “press space” to pause a video"
             }
@@ -1045,38 +966,6 @@ impl Task {
         Begun::Says(says.into())
     }
 
-    fn has_agent(&self) -> bool {
-        let agent = self.agent.as_ref();
-        agent.is_some_and(|agent| agent.is_within(AGENT_THINKS))
-    }
-
-    /// Its name, if one may be about to go on.
-    fn stops_the_agent(&mut self) -> Option<String> {
-        if !self.has_agent() {
-            return None;
-        }
-        self.agents_stopped = Some(Instant::now());
-        Some(self.agent.take()?.name)
-    }
-
-    /// Its name, if the last thing that was done is something that a coding agent did.
-    fn agent_did_it(&self) -> Option<&str> {
-        let agent = self.agent_did.as_ref()?;
-        let is_newest = self.last_done().is_none_or(|own| own.since < agent.since);
-        (is_newest && agent.is_within(JUST_DONE)).then_some(&agent.name)
-    }
-
-    /// "Pause the music", and then "continue". A task that stopped long before stays as it is.
-    fn is_about_what_plays(&self, wish: &Wish) -> bool {
-        let pauses = |last: &Before| {
-            let meant = meant(&last.earlier.wish, &[]);
-            let is_it = matches!(meant, Meaning::Do(Local::Adjust(Dial::PlayOrPause)));
-            is_it && last.is_recent()
-        };
-        let is_free = matches!(self.now, Now::Finished);
-        is_free && goes_on_playing(wish.in_english()) && self.before.last().is_some_and(pauses)
-    }
-
     /// Nothing if there is none, or if nobody means it any more.
     fn go_on_with_what_was_left(&mut self) -> Option<Box<Job>> {
         let (number, job) = self.left.take()?;
@@ -1088,145 +977,22 @@ impl Task {
         Some(job)
     }
 
-    /// It is not over after all.
-    fn take_back(&mut self, number: u64) -> Option<Before> {
-        let is_it = |before: &Before| before.number == number;
-        let place = self.before.iter().rposition(is_it)?;
-        Some(self.before.remove(place))
-    }
-
-    /// A new command ended it, and only now it is known what it had done until then. Whoever is told only that it is not
-    /// finished does everything once more.
-    fn ended_late(&mut self, number: u64, end: End) {
-        let mut before = self.before.iter_mut().rev();
-        if let Some(before) = before.find(|before| before.number == number) {
-            before.earlier.end = end;
-        }
-    }
-
     fn forget(&mut self) {
         self.before.clear();
         self.next.clear();
         self.left = None;
         self.typed = None;
+        self.lately.forget();
     }
-
-    /// Whether the last thing that the person was told is a question.
-    fn asked_back(&self) -> bool {
-        let last = self.before.last();
-        last.is_some_and(|last| last.is_recent() && last.earlier.end.asks())
-    }
-
-    /// How to answer an app that asks something, if they were told that last.
-    fn app_asks(&self) -> Option<&str> {
-        let last = self.before.last().filter(|last| last.is_recent())?;
-        let end = &last.earlier.end;
-        end.app_asks().then(|| end.text())
-    }
-
-    fn over(&mut self, end: End) {
-        self.ended(end, Worked::Yes);
-    }
-
-    /// A command that needs no AI did not work.
-    fn failed(&mut self, end: End) {
-        self.ended(end, Worked::No);
-    }
-
-    /// What "try again" is about, if it is only that. A task that ended in the middle goes on with these words.
-    fn what_failed(&mut self) -> Option<Wish> {
-        let is_free = matches!(self.now, Now::Finished);
-        let last = self.before.last().filter(|_| is_free)?;
-        if last.worked != Worked::No || !last.is_recent() {
-            return None;
-        }
-        Some(self.before.pop()?.earlier.wish)
-    }
-
-    /// The command that openctrl has just done something for. An answer changed nothing, and whoever says "undo that" twice still
-    /// means the same.
-    fn last_done(&self) -> Option<&Before> {
-        let just_now = self.before.iter().rev();
-        let mut just_now = just_now.take_while(|it| it.is_within(JUST_DONE));
-        just_now.find(|it| {
-            let wish = &it.earlier.wish;
-            !it.did_nothing() && !touch::takes_back(wish.in_english())
-        })
-    }
-
-    /// What "undo that" is about, if openctrl has just done something. Otherwise they mean what they did themselves.
-    fn what_was_done(&self, apps: &[App]) -> Option<Touch> {
-        let last = self.last_done()?;
-        let by_keys = match meant(&last.earlier.wish, apps) {
-            // As if they had begun with "type".
-            _ if last.wrote => Touch::Type(String::new(), None).taken_back_by(),
-            _ if last.entered => None,
-            Meaning::Touch(touch) => touch.taken_back_by(),
-            _ => None,
-        };
-        Some(by_keys.unwrap_or(Touch::TakeBack))
-    }
-
-    /// What they asked for then, as long as nothing was done about it since. Otherwise it may be gone already, and the same words
-    /// fit something else too.
-    fn is_to_be_taken_back(&self) -> Option<String> {
-        let last = self.last_done()?;
-        let mut done = self.before.iter().rev();
-        let newest = done.find(|it| !it.did_nothing())?;
-        let is_newest = newest.number == last.number;
-        is_newest.then(|| last.earlier.wish.in_english().to_owned())
-    }
-
-    /// Whether "try again" would do something a second time.
-    fn is_done_perhaps(&self) -> bool {
-        let last = self.before.last();
-        last.is_some_and(|last| last.worked == Worked::Perhaps && last.is_recent())
-    }
-
-    fn ended(&mut self, end: End, worked: Worked) {
-        let Some(wish) = self.wish.take() else { return };
-        self.over_since = Some(Instant::now());
-        let ago = Duration::ZERO;
-        self.before.push(Before {
-            number: self.number,
-            since: SystemTime::now(),
-            earlier: Earlier { wish, end, ago },
-            worked,
-            wrote: false,
-            entered: false,
-        });
-        let old = self.before.len().saturating_sub(MOST_BEFORE);
-        self.before.drain(..old);
-    }
-
-    /// What the next command may go on from.
-    fn just_before(&self, now: SystemTime) -> Vec<Earlier> {
-        let before = self.before.iter().filter_map(|before| {
-            Some(Earlier {
-                ago: now.duration_since(before.since).ok()?,
-                ..before.earlier.clone()
-            })
-        });
-        before.filter(|earlier| earlier.ago < STILL_MEANT).collect()
-    }
-}
-
-/// A film without sound seems to be nothing that plays.
-fn says_pause(wish: &Wish) -> bool {
-    wish.in_english().to_lowercase().contains("pause")
-}
-
-/// Whether they say what to pause. Without a task, that is something else, such as a film.
-fn pauses_something(wish: &Wish) -> bool {
-    let words = wish.in_english().to_lowercase();
-    let mut things = ["it", "this", "that"].iter();
-    things.any(|thing| words.contains(&format!("pause {thing}")))
 }
 
 /// With what they asked for in the meantime. If that is nothing, they see how this one ended.
 fn goes_on_or_shows(mut task: MutexGuard<Task>, scene: Scene) {
     match task.next.pop_front() {
         Some(Next { wish, begins }) => {
+            if let Scene::Studio(_) = scene {
+                task.show(scene); // a window waits for it, and not only the bar
+            }
             drop(task);
             begins(&wish);
         }
@@ -1243,22 +1009,36 @@ fn start<S: System>(
     number: u64,
     wish: &Wish,
     no: Option<Wish>,
-    Known { apps, browser }: &Known,
+    known: &Known,
 ) {
-    let browser = browser.clone().filter(|_| asks_for_the_browser(wish, apps));
+    let apps = &known.apps;
+    let browser = known
+        .browser
+        .clone()
+        .filter(|_| asks_for_the_browser(wish, apps));
     // A translation can name something that they never said.
     let meaning = browser.map_or_else(|| meant(wish, apps), Meaning::Open);
     if lock(task).early.has_opened(&meaning) {
         return is_there(task, number, &meaning);
+    }
+    lock(task).early.ends_for(&meaning);
+    if let Some(job) = taking::comes_first(wish, &meaning, worker, task) {
+        return worker.work(task, number, job);
+    }
+    let taken_back = lock(task).takes_choice_back(wish);
+    if let Some(chosen) = taken_back {
+        lock(task).chose_beside = None; // once
+        return worker.work(task, number, Job::takes_choice_back(wish.clone(), chosen));
+    }
+    if let Some(job) = modes::comes_first(wish, &meaning, no.is_some()) {
+        return worker.work(task, number, job);
     }
     let scene = match meaning {
         Meaning::Open(app) => {
             return open_app(system, worker, task, number, &app);
         }
         Meaning::Visit(address) => {
-            return open(worker, task, number, address.host(), |then| {
-                system.open_address(&address, then);
-            });
+            return open_address(system, worker, task, number, wish, address);
         }
         Meaning::Several(apps) => return ask(task, number, &wish.words, apps),
         Meaning::Refused(Refused::HidesItsHost) => problem(
@@ -1274,12 +1054,23 @@ fn start<S: System>(
             None,
         )
         .into(),
+        Meaning::Do(Local::Playing(wanted)) => {
+            return plays(system, worker, task, number, wish, no, wanted);
+        }
         Meaning::Do(local) => return worker.work(task, number, Job::local(wish.clone(), local)),
+        Meaning::Take(take) => return worker.work(task, number, worker.takes(wish.clone(), take)),
+        Meaning::Record(film) => {
+            return worker.work(task, number, worker.records(wish.clone(), film, known));
+        }
+        Meaning::Find(find) => return taking::finds(task, number, find),
+        Meaning::Sum(sum) => {
+            return sums::works_out(&**system, worker, task, number, wish, no, &sum);
+        }
         Meaning::Touch(touch) => {
             let is_about_the_last = touch::takes_back(wish.in_english());
             let (agent, last, before) = match lock(task) {
                 now if is_about_the_last => (
-                    now.agent_did_it().map(String::from),
+                    now.agent_did_it().map(str::to_owned),
                     now.what_was_done(apps),
                     now.is_to_be_taken_back(),
                 ),
@@ -1297,24 +1088,15 @@ fn start<S: System>(
             ))
         }
         Meaning::Unknown => {
-            // What was wrong before is not about openctrl itself.
-            if let (None, Some(about)) = (&no, about_ai(wish, &system.used_ais())) {
+            // What was wrong before is not about openctrl itself, unless they chose something right before.
+            let is_for_itself = no.is_none() || lock(task).chosen_last().is_some();
+            if let Some(about) = about_ai(wish, &system.used_ais()).filter(|_| is_for_itself) {
                 return worker.work(task, number, Job::about_ai(wish.clone(), about));
             }
             if wish.spoken {
                 system.not_understood();
             }
-            let Some(mut all) = no else {
-                return worker.work(task, number, Job::new(wish.clone()));
-            };
-            all.add(wish);
-            {
-                let mut task = lock(task);
-                if task.number == number {
-                    task.wish = Some(all.clone());
-                }
-            }
-            return worker.work(task, number, Job::new(all).corrects());
+            return worker.thinks_about(task, number, wish, no);
         }
     };
     let mut task = lock(task);
@@ -1363,109 +1145,6 @@ fn ask(task: &Mutex<Task>, number: u64, text: &str, mut apps: Vec<App>) {
 /// More would no longer be quicker than typing one more word.
 const MOST_CHOICES: usize = 5;
 
-fn open_app<S: System>(
-    system: &Arc<S>,
-    worker: &Worker,
-    task: &Arc<Mutex<Task>>,
-    number: u64,
-    app: &App,
-) {
-    open(worker, task, number, &app.name, |then| {
-        system.open_app(app, then);
-    });
-}
-
-fn open(
-    worker: &Worker,
-    task: &Arc<Mutex<Task>>,
-    number: u64,
-    name: &str,
-    open: impl FnOnce(Then),
-) {
-    {
-        let mut now = lock(task);
-        if now.number != number {
-            return;
-        }
-        let opening = Opening {
-            name: name.into(),
-            since: Instant::now(),
-            early: None,
-        };
-        now.show(Scene::Working(opening.progress(State::Now)));
-        now.now = Now::Opening(opening);
-        if !now.next.is_empty() {
-            worker.waits_only_so_long(task, number);
-        }
-    }
-    let task = task.clone();
-    open(Box::new(move |outcome| {
-        opened(&task, number, Some(outcome));
-    }));
-}
-
-/// It opened while they were still speaking, and they wanted nothing else.
-fn is_there(task: &Mutex<Task>, number: u64, meaning: &Meaning) {
-    let mut task = lock(task);
-    if task.number != number {
-        return;
-    }
-    let text = match meaning {
-        Meaning::Open(app) => format!("Opened {}", app.name),
-        Meaning::Visit(address) => format!("Opened {}", address.host()),
-        _ => return,
-    };
-    task.over(End::Done(text.clone().into()));
-    goes_on_or_shows(task, only_says(text));
-}
-
-/// Without an outcome, nobody waits for it any longer.
-fn opened(task: &Mutex<Task>, number: u64, outcome: Option<Outcome>) {
-    let mut task = lock(task);
-    if task.number != number {
-        return;
-    }
-    let Now::Opening(opening) = std::mem::take(&mut task.now) else {
-        return; // the person pressed Stop
-    };
-    if let Some(deed) = opening.early {
-        // If it did not open, the AI may find another way.
-        if outcome.is_none_or(|outcome| outcome.is_ok()) {
-            task.early.opened.push(deed);
-        }
-        if let Some(Next { wish, begins }) = task.next.pop_front() {
-            drop(task);
-            begins(&wish);
-        }
-        return;
-    }
-    let name = &opening.name;
-    let text = match outcome {
-        Some(_) => format!("Opened {name}"),
-        None => format!("{name} is still opening"),
-    };
-    if let Some(reason) = outcome.and_then(Result::err) {
-        task.failed(End::nothing());
-        let waited = !std::mem::take(&mut task.next).is_empty();
-        return task.show(Scene::Problem {
-            title: format!("{name} did not open"),
-            text: match waited {
-                true => format!("{reason} So I did not go on from there."),
-                false => reason,
-            },
-            fix: None,
-        });
-    }
-    task.over(End::Done(text.clone().into()));
-    let progress = opening.progress(State::Done(opening.since.elapsed()));
-    let scene = Scene::Done {
-        progress,
-        text,
-        undo: None,
-    };
-    goes_on_or_shows(task, scene);
-}
-
 /// A thread that panicked leaves nothing half done here, so the others go on.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -1473,6 +1152,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[cfg(test)]
 pub mod tests {
+    use super::before::{PERHAPS_DONE, STILL_MEANT};
     use super::*;
     use crate::job::tests::{FakeTools, press};
     use futures::StreamExt;
@@ -1480,21 +1160,30 @@ pub mod tests {
     use openctrl_core::It;
     use openctrl_core::ai::{Step as AiStep, Thought};
     use openctrl_core::sketch::{Board, OnScreen, Sketch};
+    use openctrl_core::task::Earlier;
     use std::path::PathBuf;
 
+    mod deciding;
     mod early;
+    mod modes;
+    mod playing;
+    mod sums;
+    mod ways;
 
     /// Opens nothing, but writes down what it should have opened. The test decides when and how that ends.
     #[derive(Default)]
     pub struct FakeSystem {
         opened: Mutex<Vec<String>>,
-        then: Mutex<Option<Then>>,
+        pub then: Mutex<Option<Then>>,
+        /// Everything opens by itself, as on a real computer.
+        pub opens: bool,
         /// While the test holds it, the search for apps does not end.
         searching: Arc<Mutex<()>>,
         /// The threads on which somebody asked for the browser.
         asked_on: Mutex<Vec<std::thread::ThreadId>>,
         pub not_understood: Mutex<usize>,
         plays: Mutex<bool>,
+        language: Mutex<Option<String>>,
     }
 
     /// One from the long list of services.
@@ -1507,6 +1196,10 @@ pub mod tests {
 
         fn used_ais(&self) -> Vec<String> {
             vec![USED.into()]
+        }
+
+        fn language(&self) -> Option<String> {
+            self.language.lock().unwrap().clone()
         }
 
         fn installed(&self) -> Vec<App> {
@@ -1527,17 +1220,25 @@ pub mod tests {
         }
 
         fn open_app(&self, app: &App, then: Then) {
-            self.opened.lock().unwrap().push(app.name.clone());
-            *self.then.lock().unwrap() = Some(then);
+            self.opens_now(&app.name, then);
         }
 
         fn open_address(&self, address: &Address, then: Then) {
-            self.opened.lock().unwrap().push(address.as_str().into());
-            *self.then.lock().unwrap() = Some(then);
+            self.opens_now(address.as_str(), then);
         }
 
         fn not_understood(&self) {
             *self.not_understood.lock().unwrap() += 1;
+        }
+    }
+
+    impl FakeSystem {
+        fn opens_now(&self, what: &str, then: Then) {
+            self.opened.lock().unwrap().push(what.into());
+            match self.opens {
+                true => drop(std::thread::spawn(move || then(Ok(())))),
+                false => *self.then.lock().unwrap() = Some(then),
+            }
         }
     }
 
@@ -1644,11 +1345,11 @@ pub mod tests {
     #[test]
     fn spoken_words_that_are_no_command_are_told() {
         for (wish, told) in [
-            (Wish::spoken("keezhe scroll pannu", None), 1),
+            (Wish::spoken("keezhe enna irukku", None), 1),
             (Wish::spoken("open calculator", None), 0),
             (Wish::spoken("scroll down", None), 0),
             (Wish::spoken("stop", None), 0),
-            ("keezhe scroll pannu".into(), 0),
+            ("keezhe enna irukku".into(), 0),
         ] {
             let engine = LocalEngine::new(FakeSystem::default(), FakeTools::default());
             engine.apps.wait();
@@ -1736,6 +1437,56 @@ pub mod tests {
         drop(search);
         let first = futures::executor::block_on(futures::StreamExt::next(&mut desk.scenes));
         assert!(matches!(first, Some(Scene::Working(_))), "{first:?}");
+    }
+
+    /// On a slow computer the first search can take long, and whoever stops in that time must not see it begin afterwards.
+    #[test]
+    fn a_stop_counts_also_while_a_command_waits_for_the_first_search_for_apps() {
+        for stop in ["the button", "stop", "no"] {
+            let system = FakeSystem::default();
+            let searching = system.searching.clone();
+            let search = searching.lock().unwrap();
+            let tools = FakeTools::default();
+            let engine = LocalEngine::new(system, tools.clone());
+            let (show, scenes) = Show::new();
+            engine.submit(&"click new note".into(), show);
+            assert!(
+                engine.is_working(),
+                "{stop}: nobody would know that it can be stopped"
+            );
+            match stop {
+                "the button" => engine.press(Action::Stop),
+                word => engine.submit(&Wish::spoken(word, None), Show::new().0),
+            }
+            assert!(!engine.is_working(), "{stop}");
+            let mut desk = Desk { engine, scenes };
+            drop(search);
+            desk.engine.apps.wait();
+            std::thread::sleep(Duration::from_millis(100));
+            assert_eq!(*tools.0.pressed.lock().unwrap(), 0, "{stop}: it began");
+            let shown = desk.shown();
+            assert!(
+                !shown.iter().any(|it| it.starts_with("working")),
+                "{shown:?}"
+            );
+        }
+    }
+
+    /// Whoever hears the answer may already ask whether it still works.
+    #[test]
+    fn an_answer_after_the_first_search_for_apps_is_the_end() {
+        let system = FakeSystem::default();
+        let searching = system.searching.clone();
+        let search = searching.lock().unwrap();
+        let engine = LocalEngine::new(system, FakeTools::default());
+        let (show, scenes) = Show::new();
+        engine.submit(&"open file:///etc/hosts".into(), show);
+        let mut desk = Desk { engine, scenes };
+        drop(search);
+        let first = desk.first();
+        let is_working = desk.engine.is_working();
+        assert!(matches!(first, Scene::Problem { .. }), "{first:?}");
+        assert!(!is_working);
     }
 
     #[test]
@@ -1983,6 +1734,11 @@ pub mod tests {
         vec![press(), AiStep::Done("A new note is open".into())]
     }
 
+    /// For a text that was ordered. openctrl sees none, so it asks once more, and believes the same answer then.
+    fn insists() -> Vec<AiStep> {
+        vec![AiStep::Done("A new note is open".into())]
+    }
+
     #[test]
     fn everything_else_is_a_task_and_the_bar_shows_it_at_once() {
         let tools = FakeTools::saying([new_note()]);
@@ -2064,7 +1820,7 @@ pub mod tests {
     #[test]
     fn a_task_can_go_on_after_a_problem() {
         let tools = FakeTools::saying([vec![press()], vec![AiStep::Done("Done".into())]]);
-        *tools.0.price.lock().unwrap() = 1.0;
+        *tools.0.price.lock().unwrap() = 5.0; // all of the day
         let mut desk = Desk::with(tools.clone(), "make a new note");
         assert!(matches!(desk.next(), Scene::Problem { fix: Some(_), .. }));
         desk.engine.press(Action::Fix);
@@ -2084,7 +1840,7 @@ pub mod tests {
         ];
         for wish in wishes {
             let tools = FakeTools::saying([vec![press()], vec![AiStep::Done("Ready".into())]]);
-            *tools.0.price.lock().unwrap() = 1.0;
+            *tools.0.price.lock().unwrap() = 5.0; // all of the day
             let mut desk = Desk::with(tools.clone(), "make a new note");
             assert!(matches!(desk.next(), Scene::Problem { fix: Some(_), .. }));
             let (show, scenes) = Show::new();
@@ -2100,10 +1856,10 @@ pub mod tests {
     #[test]
     fn other_words_after_a_problem_are_a_new_command() {
         let tools = FakeTools::saying([vec![press()], new_note()]);
-        *tools.0.price.lock().unwrap() = 1.0;
+        *tools.0.price.lock().unwrap() = 5.0; // all of the day
         let mut desk = Desk::with(tools.clone(), "make a new note");
         assert!(matches!(desk.next(), Scene::Problem { .. }));
-        *tools.0.price.lock().unwrap() = 0.0;
+        tools.begins_a_new_day();
         desk.then("continue with the second page");
         desk.answer();
         assert!(told(&tools, 1).contains("What I want now: continue with the second page"));
@@ -2122,7 +1878,7 @@ pub mod tests {
     #[test]
     fn a_stop_or_a_no_begins_nothing() {
         let tools = FakeTools::saying([vec![press()], new_note()]);
-        *tools.0.price.lock().unwrap() = 1.0;
+        *tools.0.price.lock().unwrap() = 5.0; // all of the day
         for (text, says) in [
             ("Stop.", "Nothing is running"),
             ("No.", "What should I do instead?"),
@@ -2150,9 +1906,9 @@ pub mod tests {
     #[test]
     fn a_short_answer_to_the_last_words_of_the_ai_goes_to_the_ai() {
         let says = |text: &str| vec![AiStep::Say(text.into())];
-        let tools = FakeTools::saying([says("Shall I save it?"), says("It is not saved")]);
+        let tools = FakeTools::saying([says("Which one is it?"), says("It is not saved")]);
         let mut desk = Desk::with(tools.clone(), "make a new note");
-        assert_eq!(desk.answer(), "Shall I save it?");
+        assert_eq!(desk.answer(), "Which one is it?");
         assert!(desk.engine.asked_back());
         desk.then("No.");
         assert_eq!(desk.answer(), "It is not saved");
@@ -2300,12 +2056,10 @@ pub mod tests {
             self.scenes = scenes;
         }
 
-        /// What the question "Write this, or do it?" is about.
-        fn asks_about(&mut self) -> String {
-            match self.next() {
-                Scene::Question { title, about, .. } if title == "Write this, or do it?" => about,
-                other => panic!("{other:?}"),
-            }
+        /// What the bar says once the next sentence of a text is written.
+        fn writes(&mut self, words: &str) {
+            self.hears(words);
+            assert_eq!(self.answer(), "Typed it", "{words}");
         }
     }
 
@@ -2319,9 +2073,6 @@ pub mod tests {
 
     const MAIL: &str = "Type: Hi Sam, the old contract is wrong.";
     const NEXT: &str = "Delete the old version and send me the new one.";
-    const WRITE: Action = Action::Choose(0);
-    const DO: Action = Action::Choose(1);
-    const NEITHER: Action = Action::Choose(2);
 
     fn says(words: &str) -> Vec<AiStep> {
         vec![AiStep::Say(words.into())]
@@ -2481,8 +2232,8 @@ pub mod tests {
         // This can be the next sentence for Sam.
         for no in ["No, I can't come today", "Don't wait for me"] {
             let (mut desk, tools) = while_it_opens(&["type hello", no]);
-            assert_eq!(desk.asks_about(), no);
-            assert_eq!(text(&tools), "hello");
+            assert_eq!(desk.answer(), "Typed it", "{no}");
+            assert_eq!(text(&tools), format!("hello {no}"));
         }
 
         let tools = FakeTools::default();
@@ -2491,8 +2242,8 @@ pub mod tests {
         let mut desk = Desk::with(tools.clone(), "type hello");
         desk.hears("No, I can't come today");
         drop(held);
-        assert_eq!(desk.asks_about(), "No, I can't come today");
-        assert_eq!(text(&tools), "hello");
+        assert_eq!(desk.answer(), "Typed it");
+        assert_eq!(text(&tools), "hello No, I can't come today");
 
         // The keys that are being pressed.
         let tools = FakeTools::saying([says("All right.")]);
@@ -2732,7 +2483,6 @@ pub mod tests {
     fn a_correction_is_no_part_of_the_text() {
         let corrects = |said: &[&str]| {
             let (mut desk, tools) = dictates("type Hi Sam", vec![says("Ready.")]);
-            *tools.0.no_questions.lock().unwrap() = true;
             for words in said {
                 desk.hears(words);
                 desk.next();
@@ -2745,7 +2495,6 @@ pub mod tests {
         corrects(&["Not Sam, Kim."]);
         // "This" would be another window by now.
         let (mut desk, tools) = dictates("type Hi Sam", vec![says("Ready.")]);
-        *tools.0.no_questions.lock().unwrap() = true;
         *tools.0.in_front.lock().unwrap() = Some(InFront { pid: 9, window: 4 });
         desk.engine.is_used(true);
         eventually(|| lock(&desk.engine.task).said_to.is_some());
@@ -2758,14 +2507,9 @@ pub mod tests {
         assert!(told.contains("What I want now: wrong\nKim"), "{told}");
 
         let (mut desk, tools) = dictates("type Hi Sam", vec![]);
-        *tools.0.no_questions.lock().unwrap() = true;
         desk.hears("Not today, but tomorrow.");
         desk.next();
         assert_eq!(text(&tools), "Hi Sam Not today, but tomorrow.");
-        // Whoever wants questions decides it themselves.
-        let (mut desk, _) = dictates("type Hi Sam", vec![]);
-        desk.hears("Not Sam, Kim.");
-        assert_eq!(desk.asks_about(), "Not Sam, Kim.");
     }
 
     #[test]
@@ -2865,27 +2609,30 @@ pub mod tests {
         eventually(|| *tools.0.forgotten.lock().unwrap() == ["make a new note"]);
     }
 
-    /// They chose that nobody asks them. A text can be taken back, and what was deleted cannot.
+    /// People breathe between two sentences. The second one is for Sam, and no order to delete something. Nobody is asked about it in
+    /// either mode: a text can be taken back.
     #[test]
-    fn whoever_wants_no_questions_is_not_asked_whether_it_is_a_text() {
-        let (mut desk, tools) = dictates(MAIL, vec![vec![AiStep::Say("Paris.".into())]]);
-        *tools.0.no_questions.lock().unwrap() = true;
-        desk.hears(NEXT);
-        assert_eq!(desk.answer(), "Typed it");
-        assert!(text(&tools).ends_with(NEXT), "{}", text(&tools));
-        let before = text(&tools);
-        desk.hears("What is the capital of France?");
-        assert_eq!(desk.answer(), "Paris");
-        assert_eq!(text(&tools), before);
+    fn what_follows_a_text_is_written_or_done_without_a_question() {
+        for yolo in [true, false] {
+            let (mut desk, tools) = dictates(MAIL, vec![vec![AiStep::Say("Paris.".into())]]);
+            *tools.0.no_questions.lock().unwrap() = yolo;
+            desk.writes(NEXT);
+            desk.writes("See you on Monday.");
+            assert_eq!(asked(&tools), 0, "the AI is not even asked");
+            let all = format!("Hi Sam, the old contract is wrong. {NEXT} See you on Monday.");
+            assert_eq!(text(&tools), all);
+            desk.hears("What is the capital of France?");
+            assert_eq!(desk.answer(), "Paris");
+            assert_eq!(text(&tools), all);
+        }
     }
 
     /// Only the AI can see whether that is one sentence for Sam or a text and what to do with it.
     #[test]
-    fn a_text_that_goes_on_with_an_order_goes_to_the_ai_if_nobody_may_be_asked() {
+    fn a_text_that_goes_on_with_an_order_goes_to_the_ai() {
         let sends = "type I am ten minutes late and send it to Sam";
         let answer = || vec![AiStep::Say("Sent.".into())];
         let (mut desk, tools) = dictates(MAIL, vec![answer(), answer()]);
-        *tools.0.no_questions.lock().unwrap() = true;
         let before = text(&tools);
         desk.hears(sends);
         assert_eq!(desk.answer(), "Sent");
@@ -2893,7 +2640,6 @@ pub mod tests {
         assert_eq!(text(&tools), before);
 
         let (mut desk, tools) = dictates(MAIL, vec![]);
-        *tools.0.no_questions.lock().unwrap() = true;
         *tools.0.no_ai.lock().unwrap() = true;
         desk.hears(sends);
         assert_eq!(desk.answer(), "Typed it", "nobody could do the rest");
@@ -2902,77 +2648,9 @@ pub mod tests {
             "type we meet at the station and go together",
         ] {
             let (mut desk, tools) = dictates(MAIL, vec![answer()]);
-            *tools.0.no_questions.lock().unwrap() = true;
             desk.hears(said);
             assert_eq!(desk.answer(), "Typed it", "{said}");
             assert_eq!(asked(&tools), 0, "{said}");
-        }
-    }
-
-    /// People breathe between two sentences. The second one is for Sam, and no order to delete something.
-    #[test]
-    fn what_follows_a_text_is_written_or_done_as_the_person_says() {
-        let (mut desk, tools) = dictates(MAIL, vec![]);
-        desk.hears(NEXT);
-        assert_eq!(desk.asks_about(), NEXT);
-        assert_eq!(asked(&tools), 0, "the AI is not even asked");
-        desk.engine.press(WRITE);
-        assert_eq!(desk.answer(), "Typed it");
-        let both = format!("Hi Sam, the old contract is wrong. {NEXT}");
-        assert_eq!(text(&tools), both);
-        desk.hears("See you on Monday.");
-        assert_eq!(desk.asks_about(), "See you on Monday.", "it goes on");
-        desk.engine.press(NEITHER);
-        assert_eq!(desk.answer(), "Nothing more was done");
-        assert_eq!((text(&tools), asked(&tools), pressed(&tools)), (both, 0, 0));
-
-        let (mut desk, tools) = dictates(MAIL, vec![new_note(), new_note()]);
-        desk.hears("Make a new note");
-        desk.asks_about();
-        desk.engine.press(DO);
-        assert_eq!(desk.answer(), "A new note is open");
-        assert!(told(&tools, 0).contains("Make a new note"));
-        desk.hears("And another one");
-        assert_eq!(desk.answer(), "A new note is open", "the text is over");
-        assert_eq!(text(&tools), "Hi Sam, the old contract is wrong.");
-    }
-
-    /// Whoever goes on speaking has not seen the question, and none of their sentences may get lost.
-    #[test]
-    fn two_more_sentences_are_asked_about_together() {
-        let (mut desk, tools) = dictates(MAIL, vec![]);
-        desk.hears("Delete the old version.");
-        desk.asks_about();
-        desk.hears("I need the new one.");
-        assert_eq!(
-            desk.asks_about(),
-            "Delete the old version.\nI need the new one."
-        );
-        desk.engine.press(WRITE);
-        assert_eq!(desk.answer(), "Typed it");
-        let all = "Hi Sam, the old contract is wrong. Delete the old version. I need the new one.";
-        assert_eq!(text(&tools), all, "a new line could send it");
-
-        let (mut desk, tools) = dictates(MAIL, vec![new_note()]);
-        desk.hears("Make a new note");
-        desk.asks_about();
-        desk.hears("with the date of today");
-        desk.asks_about();
-        desk.engine.press(DO);
-        desk.answer();
-        assert!(told(&tools, 0).contains("Make a new note\nwith the date of today"));
-
-        // Whoever says stop, or something clear, has given up the sentence before.
-        for clear in ["stop", "mute", "copy", "select the word old"] {
-            let (mut desk, _) = dictates(MAIL, vec![]);
-            desk.hears("Delete the old version.");
-            desk.asks_about();
-            if !desk.engine.add(&Wish::spoken(clear, None)) {
-                desk.hears(clear);
-            }
-            desk.answer();
-            desk.hears("I need the new one.");
-            assert_eq!(desk.asks_about(), "I need the new one.", "{clear}");
         }
     }
 
@@ -2980,183 +2658,17 @@ pub mod tests {
     #[test]
     fn writing_asks_no_other_app_for_its_windows() {
         let (mut desk, tools) = dictates(MAIL, vec![]);
-        desk.hears("Delete the old version.");
-        desk.asks_about();
+        desk.writes(NEXT);
         desk.hears("New paragraph.");
         assert_eq!(desk.answer(), "New paragraph");
-        desk.hears("Type the new one is right and send it back.");
-        desk.asks_about();
+        desk.writes("Type the new one is right and send it back.");
         assert_eq!(*tools.0.looked_around.lock().unwrap(), 0);
-    }
-
-    /// Nobody who goes on writing has given up what still waits for an answer.
-    #[test]
-    fn sentences_that_wait_are_written_before_the_text_goes_on() {
-        const ALL: &str =
-            "Hi Sam, the old contract is wrong. Delete the old version. I need the new one.";
-        for (said, answer, now) in [
-            ("New paragraph.", "New paragraph", format!("{ALL}\n\n")),
-            ("new line", "New line", format!("{ALL}\n")),
-            ("Type Bye.", "Typed it", format!("{ALL} Bye")),
-            // The word is still on the card.
-            (
-                "replace version with copy",
-                "Changed it",
-                ALL.replace("version", "copy"),
-            ),
-            (
-                "insert a comma after wrong",
-                "Changed it",
-                ALL.replace("wrong.", "wrong,"),
-            ),
-            (
-                "delete the word new",
-                "Took it out",
-                ALL.replace(" new", ""),
-            ),
-            // One of the two is said once more, with the word that makes it a text.
-            ("Type I need the new one.", "Typed it", {
-                ALL.trim_end_matches('.').into()
-            }),
-            (
-                "Type delete the old version. I need the new one.",
-                "Typed it",
-                { ALL.replace("Delete", "delete") },
-            ),
-        ] {
-            let (mut desk, tools) = dictates(MAIL, vec![]);
-            desk.hears("Delete the old version.");
-            desk.asks_about();
-            desk.hears("I need the new one.");
-            desk.asks_about();
-            desk.hears(said);
-            assert_eq!(desk.answer(), answer, "{said}");
-            assert_eq!(text(&tools), now, "{said}");
-            assert_eq!(asked(&tools), 0, "{said}");
-        }
-        // It is about nothing in the text, so it can be the next sentence.
-        let (mut desk, tools) = dictates(MAIL, vec![]);
-        desk.hears("Delete the old version.");
-        desk.asks_about();
-        desk.hears("Replace the battery with a new one.");
-        let both = "Delete the old version.\nReplace the battery with a new one.";
-        assert_eq!(desk.asks_about(), both);
-        assert_eq!(text(&tools), "Hi Sam, the old contract is wrong.");
-        // The AI has to think of the text, and what was said before it is not lost.
-        let (mut desk, tools) = dictates(MAIL, vec![new_note()]);
-        desk.hears("Delete the old version.");
-        desk.asks_about();
-        desk.hears("Type my address");
-        desk.answer();
-        let all = "Hi Sam, the old contract is wrong. Delete the old version.";
-        assert_eq!((text(&tools).as_str(), asked(&tools)), (all, 1));
-    }
-
-    /// The person has gone elsewhere, and there it may not belong.
-    #[test]
-    fn sentences_that_wait_are_asked_about_again_if_their_text_is_not_there() {
-        let elsewhere = |replies| {
-            let (mut desk, tools) = dictates(MAIL, replies);
-            desk.hears("Delete the old version.");
-            desk.asks_about();
-            *tools.0.text.lock().unwrap() = Some("Dear Kim".into());
-            desk.hears("new line");
-            assert_eq!(desk.asks_about(), "Delete the old version.");
-            assert_eq!(text(&tools), "Dear Kim");
-            (desk, tools)
-        };
-        let (mut desk, tools) = elsewhere(vec![]);
-        desk.engine.press(NEITHER);
-        assert_eq!(desk.answer(), "New line");
-        assert_eq!(text(&tools), "Dear Kim\n");
-
-        // They went back to it before they answered.
-        let (mut desk, tools) = elsewhere(vec![]);
-        *tools.0.text.lock().unwrap() = Some("Hi Sam, the old contract is wrong.".into());
-        desk.engine.press(WRITE);
-        assert_eq!(desk.answer(), "New line");
-        let all = "Hi Sam, the old contract is wrong. Delete the old version.\n";
-        assert_eq!(text(&tools), all);
-
-        let (mut desk, tools) = elsewhere(vec![]);
-        desk.engine.press(WRITE);
-        let Scene::Answer {
-            title, text: shown, ..
-        } = desk.next()
-        else {
-            panic!("no answer")
-        };
-        assert_eq!(title, "The text from before is not there any more");
-        assert!(shown.contains("Delete the old version."), "{shown}");
-        assert_eq!(text(&tools), "Dear Kim");
-
-        let (mut desk, tools) = elsewhere(vec![new_note()]);
-        desk.engine.press(DO);
-        assert_eq!(desk.answer(), "A new note is open");
-        assert!(told(&tools, 0).contains("Delete the old version.\nnew line"));
-
-        let (mut desk, tools) = elsewhere(vec![]);
-        desk.hears("new line");
-        assert_eq!(
-            desk.asks_about(),
-            "Delete the old version.",
-            "no answer yet"
-        );
-        assert_eq!(text(&tools), "Dear Kim");
-    }
-
-    /// Without that, Sam gets the message without the last sentence.
-    #[test]
-    fn nothing_is_sent_while_a_sentence_still_waits() {
-        for said in ["Send it.", "press enter", "click send"] {
-            let waits = |replies| {
-                let (mut desk, tools) = dictates(MAIL, replies);
-                desk.hears("I need the new one.");
-                desk.asks_about();
-                desk.hears(said);
-                assert_eq!(desk.asks_about(), "I need the new one.", "{said}");
-                assert_eq!((pressed(&tools), asked(&tools)), (0, 0), "{said}");
-                (desk, tools)
-            };
-            let (mut desk, tools) = waits(vec![new_note()]);
-            desk.engine.press(WRITE);
-            desk.next();
-            let all = "Hi Sam, the old contract is wrong. I need the new one.";
-            assert!(text(&tools).starts_with(all), "{said}");
-            let (mut desk, tools) = waits(vec![new_note()]);
-            desk.engine.press(NEITHER);
-            desk.next();
-            assert!(!text(&tools).contains("new one"), "{said}");
-        }
-    }
-
-    /// "That" is what the card shows, and it is not in the text yet.
-    #[test]
-    fn whoever_takes_back_a_sentence_that_waits_loses_nothing_else() {
-        for said in ["Scratch that.", "delete that", "remove that"] {
-            let (mut desk, tools) = dictates(MAIL, vec![]);
-            desk.hears("Delete the cold version.");
-            desk.asks_about();
-            desk.hears(said);
-            assert_eq!(desk.answer(), "Left out", "{said}");
-            assert_eq!(text(&tools), "Hi Sam, the old contract is wrong.", "{said}");
-            desk.hears("I need the new one.");
-            assert_eq!(desk.asks_about(), "I need the new one.", "{said}");
-            desk.engine.press(NEITHER);
-            desk.answer();
-            desk.hears(said);
-            assert_eq!(desk.answer(), "Took it out", "{said}");
-            assert_eq!(text(&tools), "", "{said}");
-        }
     }
 
     #[test]
     fn signs_and_lines_in_the_next_sentence_are_written_as_such() {
         let (mut desk, tools) = dictates(MAIL, vec![]);
-        desk.hears("New paragraph. I need the new one comma please. Full stop.");
-        desk.asks_about();
-        desk.engine.press(WRITE);
-        assert_eq!(desk.answer(), "Typed it");
+        desk.writes("New paragraph. I need the new one comma please. Full stop.");
         let all = "Hi Sam, the old contract is wrong.\n\nI need the new one, please.";
         assert_eq!(text(&tools), all);
         desk.hears("new line");
@@ -3168,60 +2680,33 @@ pub mod tests {
         let (mut desk, tools) = dictates("type Hello", vec![]);
         desk.hears("Type Dear Sam and Kim comma.");
         desk.answer();
-        desk.hears("Thank you for the plan.");
-        desk.asks_about();
-        desk.engine.press(WRITE);
-        desk.answer();
+        desk.writes("Thank you for the plan.");
         let all = "Hello Dear Sam and Kim, Thank you for the plan.";
         assert_eq!(text(&tools), all);
     }
 
-    /// With or without a text before it.
+    /// With or without a text before it. What could also be an order stays text.
     #[test]
-    fn where_a_text_ends_is_asked_if_it_can_be_both() {
+    fn a_text_ends_with_the_sentence() {
         const SAID: &str = "Type I will sign it and send it back.";
         const TEXT: &str = "I will sign it and send it back";
-        let begins = |there: &str, replies| {
-            let tools = FakeTools::saying(replies);
+        for (there, now) in [
+            ("", TEXT.to_owned()),
+            ("Hi Sam. ", format!("Hi Sam. {TEXT}")),
+        ] {
+            let tools = FakeTools::saying([]);
             *tools.0.text.lock().unwrap() = Some(there.into());
             let mut desk = Desk::with(tools.clone(), "mute");
             desk.answer();
-            desk.hears(SAID);
-            assert_eq!(desk.asks_about(), TEXT);
-            assert_eq!((text(&tools).as_str(), asked(&tools)), (there, 0));
-            (desk, tools)
-        };
-        let (mut desk, tools) = begins("", vec![]);
-        desk.engine.press(WRITE);
-        assert_eq!(desk.answer(), "Typed it");
-        assert_eq!(text(&tools), TEXT);
-
-        let (mut desk, tools) = begins("", vec![new_note()]);
-        desk.engine.press(DO);
-        assert_eq!(desk.answer(), "A new note is open");
-        assert!(told(&tools, 0).contains(SAID));
-        assert_eq!(text(&tools), "");
-
-        let (mut desk, tools) = begins("Hi Sam. ", vec![]);
-        desk.engine.press(NEITHER);
-        assert_eq!(desk.answer(), "Nothing more was done");
-        assert_eq!(text(&tools), "Hi Sam. ");
-
-        // Whoever goes on speaking loses nothing.
-        let (mut desk, tools) = begins("Hi Sam. ", vec![]);
-        desk.hears("See you on Monday.");
-        let both = format!("{TEXT}\nSee you on Monday.");
-        assert_eq!(desk.asks_about(), both);
-        desk.engine.press(WRITE);
-        assert_eq!(desk.answer(), "Typed it");
-        let both = format!("Hi Sam. {TEXT} See you on Monday.");
-        assert_eq!(text(&tools), both);
-        desk.hears("Scratch that.");
-        assert_eq!(desk.answer(), "Took it out");
-        assert_eq!(text(&tools), "Hi Sam.");
-
+            desk.writes(SAID);
+            assert_eq!((text(&tools), asked(&tools)), (now, 0));
+            desk.writes("See you on Monday.");
+            desk.hears("Scratch that.");
+            assert_eq!(desk.answer(), "Took it out");
+            assert!(text(&tools).contains(TEXT), "{}", text(&tools));
+        }
         // Without a field there is nothing to write into.
-        let tools = FakeTools::saying([new_note()]);
+        let tools = FakeTools::saying([new_note(), insists()]);
         let mut desk = Desk::with(tools, "mute");
         desk.answer();
         desk.hears(SAID);
@@ -3230,7 +2715,7 @@ pub mod tests {
 
     #[test]
     fn a_text_is_not_over_because_the_ai_wrote_a_part_of_it() {
-        let (mut desk, tools) = dictates(MAIL, vec![new_note(), new_note()]);
+        let (mut desk, tools) = dictates(MAIL, vec![new_note(), insists(), new_note()]);
         desk.hears("Type my address");
         desk.answer();
         tools
@@ -3241,30 +2726,25 @@ pub mod tests {
             .as_mut()
             .unwrap()
             .push_str(" 5 Main Street. ");
-        desk.hears(NEXT);
-        assert_eq!(desk.asks_about(), NEXT);
-        desk.engine.press(NEITHER);
-        desk.answer();
-        desk.hears("Type Bye");
-        desk.answer();
+        desk.writes(NEXT);
         desk.hears("Scratch that.");
         assert_eq!(desk.answer(), "Took it out");
         // Only the AI knows what it has written last.
         desk.hears("Scratch that.");
         assert_eq!(desk.answer(), "A new note is open");
         let all = "Hi Sam, the old contract is wrong. 5 Main Street.";
-        assert_eq!((text(&tools).as_str(), asked(&tools)), (all, 2));
+        assert_eq!((text(&tools).as_str(), asked(&tools)), (all, 3));
     }
 
     #[test]
     fn whoever_takes_back_what_the_ai_wrote_loses_nothing_from_before() {
-        let (mut desk, tools) = dictates(MAIL, vec![new_note(), new_note()]);
+        let (mut desk, tools) = dictates(MAIL, vec![new_note(), insists(), new_note()]);
         desk.hears("Type my address");
         desk.answer();
         desk.hears("Scratch that.");
         assert_eq!(desk.answer(), "A new note is open");
         let mail = "Hi Sam, the old contract is wrong.";
-        assert_eq!((text(&tools).as_str(), asked(&tools)), (mail, 2));
+        assert_eq!((text(&tools).as_str(), asked(&tools)), (mail, 3));
     }
 
     #[test]
@@ -3272,10 +2752,7 @@ pub mod tests {
         const THANKS: &str = "Thank you so much.";
         let (mut desk, tools) = dictates(MAIL, vec![]);
         assert!(desk.engine.has_typed());
-        desk.hears(THANKS);
-        assert_eq!(desk.asks_about(), THANKS);
-        desk.engine.press(WRITE);
-        assert_eq!(desk.answer(), "Typed it");
+        desk.writes(THANKS);
         let all = "Hi Sam, the old contract is wrong. Thank you so much.";
         assert_eq!(text(&tools), all);
         // It is sent.
@@ -3333,10 +2810,7 @@ pub mod tests {
         desk.engine.is_used(true);
         later(&desk);
         desk.engine.is_used(false);
-        desk.hears(NEXT);
-        assert_eq!(desk.asks_about(), NEXT);
-        desk.engine.press(NEITHER);
-        desk.answer();
+        desk.writes(NEXT);
         later(&desk);
         later(&desk);
         assert!(!desk.engine.has_typed());
@@ -3348,23 +2822,20 @@ pub mod tests {
         for (first, next, all) in [
             (
                 "Type I am late today.",
-                "Start without me.",
-                "I am late today. Start without me.",
+                "Begin without me.",
+                "I am late today. Begin without me.",
             ),
             (
                 "Type I am late today",
-                "Start without me.",
-                "I am late today Start without me.",
+                "Begin without me.",
+                "I am late today Begin without me.",
             ),
-            ("Type मैं कल आऊँगा।", "शुरू करो", "मैं कल आऊँगा। शुरू करो"),
+            ("Type मैं कल आऊँगा।", "बाद में मिलते हैं", "मैं कल आऊँगा। बाद में मिलते हैं"),
             ("Type Sam.", "Miller", "Sam Miller"),
             ("Type 98 76 54.", "32 10", "98 76 54 32 10"),
         ] {
             let (mut desk, tools) = dictates(first, vec![]);
-            desk.hears(next);
-            desk.asks_about();
-            desk.engine.press(WRITE);
-            assert_eq!(desk.answer(), "Typed it");
+            desk.writes(next);
             assert_eq!(text(&tools), all);
         }
     }
@@ -3377,9 +2848,8 @@ pub mod tests {
         assert_eq!(text(&tools), "See you at five Bring the tickets");
     }
 
-    /// Asked every time, nobody would like to dictate.
     #[test]
-    fn what_is_certainly_no_text_is_done_without_that_question() {
+    fn what_is_certainly_no_text_is_done() {
         let is_done = |desk: &mut Desk, wish: Wish| {
             let (show, scenes) = Show::new();
             desk.engine.submit(&wish, show);
@@ -3392,7 +2862,7 @@ pub mod tests {
             "Type a reply to Sam",
             "भेजो",
         ] {
-            let (mut desk, _) = dictates(MAIL, vec![new_note()]);
+            let (mut desk, _) = dictates(MAIL, vec![new_note(), insists()]);
             let english = (words == "भेजो").then_some("Send it.");
             is_done(&mut desk, Wish::spoken(words, english));
         }
@@ -3417,7 +2887,7 @@ pub mod tests {
 
     #[test]
     fn a_dictated_text_is_corrected_by_voice() {
-        let (mut desk, tools) = dictates(MAIL, vec![]);
+        let (mut desk, tools) = dictates(MAIL, vec![new_note()]);
         for (words, answer, now) in [
             (
                 "Replace old with new.",
@@ -3447,20 +2917,14 @@ pub mod tests {
             );
         }
         // The sentence that is the last one again gets its own dot back.
-        desk.hears("Start without me.");
-        desk.asks_about();
-        desk.engine.press(WRITE);
-        desk.answer();
-        let both = "Hi Sam, the contract is wrong. Start without me.";
+        desk.writes("Begin without me.");
+        let both = "Hi Sam, the contract is wrong. Begin without me.";
         assert_eq!(text(&tools), both);
-        // There is no battery in the text, so it can be the next sentence.
-        let next = "Replace the battery with a new one.";
-        desk.hears(next);
-        assert_eq!(desk.asks_about(), next);
-        desk.engine.press(WRITE);
-        desk.answer();
-        assert!(text(&tools).ends_with(next));
         assert_eq!(asked(&tools), 0);
+        // There is no battery in the text, so the AI finds out what is meant.
+        desk.hears("Replace the battery with a new one.");
+        desk.answer();
+        assert_eq!((text(&tools).as_str(), asked(&tools)), (both, 1));
     }
 
     /// Written into the letter, "Delete the word maybe" would go out with it.
@@ -3469,36 +2933,18 @@ pub mod tests {
         for said in ["Delete the word maybe.", "Capitalize Kim."] {
             let done = vec![AiStep::Say("I changed it.".into())];
             let (mut desk, tools) = dictates(MAIL, vec![done]);
-            *tools.0.no_questions.lock().unwrap() = true;
             let before = text(&tools);
             desk.hears(said);
             assert_eq!(desk.answer(), "I changed it", "{said}");
             assert_eq!(text(&tools), before, "{said}");
 
             let (mut desk, tools) = dictates(MAIL, vec![]);
-            *tools.0.no_questions.lock().unwrap() = true;
             *tools.0.no_ai.lock().unwrap() = true;
             desk.hears(said);
             let why = desk.answer();
             assert!(why.contains("I do not find these words"), "{said}: {why}");
             assert_eq!(text(&tools), before, "{said}");
         }
-    }
-
-    /// The field can be gone when the answer comes, and then something else has the caret.
-    #[test]
-    fn a_text_that_was_agreed_to_goes_nowhere_else() {
-        let (mut desk, tools) = dictates(MAIL, vec![]);
-        desk.hears(NEXT);
-        desk.asks_about();
-        *tools.0.text.lock().unwrap() = Some("Password for Sam".into());
-        desk.engine.press(WRITE);
-        let Scene::Answer { title, it, .. } = desk.next() else {
-            panic!("no answer")
-        };
-        assert_eq!(title, "The text from before is not there any more");
-        assert_eq!(it, It::Hint);
-        assert_eq!(text(&tools), "Password for Sam");
     }
 
     #[test]
@@ -3511,8 +2957,8 @@ pub mod tests {
         desk.scenes = scenes;
         assert_eq!(desk.answer(), "I only caught a translation of that");
         assert_eq!((text(&tools).as_str(), asked(&tools)), ("मैं कल आऊँगा", 0));
-        desk.hears("मैं टिकट लाऊँगा");
-        assert_eq!(desk.asks_about(), "मैं टिकट लाऊँगा");
+        desk.writes("मैं टिकट लाऊँगा");
+        assert_eq!(text(&tools), "मैं कल आऊँगा मैं टिकट लाऊँगा");
     }
 
     fn pressed(tools: &FakeTools) -> usize {
@@ -3740,11 +3186,45 @@ pub mod tests {
             says("Unmute it.", Some(vec![])),
             "Do you mean your call or the sound?"
         );
-        for words in ["unmute me", "mute myself", "mute my mic"] {
+        for words in [
+            "unmute me",
+            "mute myself",
+            "mute my mic",
+            "I'm in a meeting, mute",
+            "call aa raha hai mute karo",
+            "turn off mute",
+            "mute off karo",
+        ] {
             assert_eq!(says(words, call()), "Do you mean your call or the sound?");
         }
-        assert_eq!(says("mute the sound", call()), "The sound is off");
+        for words in ["mute the sound", "mute the computer completely"] {
+            assert_eq!(says(words, call()), "The sound is off");
+        }
+        assert_eq!(says("I'm in a meeting, mute", None), "The sound is off");
         assert_eq!(says("louder", call()), "Louder");
+    }
+
+    /// The sound of the computer, or the microphones of the others. Only whoever looks at the window can tell.
+    #[test]
+    fn mute_all_is_for_the_ai_in_a_call() {
+        let says = |words: &str, call: Option<Vec<String>>, no_ai: bool| {
+            let tools = FakeTools::saying([vec![AiStep::Say("I pressed Mute all.".into())]]);
+            *tools.0.call.lock().unwrap() = call;
+            *tools.0.no_ai.lock().unwrap() = no_ai;
+            Desk::with(tools, words).next()
+        };
+        let call = || Some(vec!["com.example.call".to_string()]);
+        for words in ["mute all", "Mute everything.", "unmute everything"] {
+            for no_ai in [false, true] {
+                let end = says(words, call(), no_ai);
+                assert!(
+                    !format!("{end:?}").contains("The sound is"),
+                    "{words}: {end:?}"
+                );
+            }
+        }
+        let end = says("mute all", None, false);
+        assert!(format!("{end:?}").contains("The sound is off"), "{end:?}");
     }
 
     /// To look for the file costs half a minute, and openctrl knows where it is.
@@ -4066,12 +3546,12 @@ pub mod tests {
     #[test]
     fn a_command_that_went_on_counts_once() {
         let tools = FakeTools::saying([vec![press()], new_note(), new_note()]);
-        *tools.0.price.lock().unwrap() = 1.0;
+        *tools.0.price.lock().unwrap() = 5.0; // all of the day
         let mut desk = Desk::with(tools.clone(), "make a new note");
         assert!(matches!(desk.next(), Scene::Problem { fix: Some(_), .. }));
-        *tools.0.price.lock().unwrap() = 0.0;
         desk.engine.press(Action::Fix);
         desk.answer();
+        tools.begins_a_new_day();
         desk.then("one more");
         desk.answer();
         let told = tools.0.told.lock().unwrap().last().unwrap().clone();
@@ -4289,11 +3769,11 @@ pub mod tests {
         assert_eq!(desk.answer(), PERHAPS_DONE);
         assert_eq!(text(&tools), written);
         // The next morning nobody means that any more.
-        assert!(lock(&desk.engine.task).is_done_perhaps());
+        assert!(lock(&desk.engine.task).is_not_repeated().is_some());
         for before in &mut lock(&desk.engine.task).before {
             before.since -= Duration::from_secs(9 * 60 * 60);
         }
-        assert!(!lock(&desk.engine.task).is_done_perhaps());
+        assert!(lock(&desk.engine.task).is_not_repeated().is_none());
 
         // The fault may have come after the step.
         let tools = FakeTools::default();

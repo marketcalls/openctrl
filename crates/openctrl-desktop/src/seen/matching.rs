@@ -2,6 +2,7 @@
 
 use super::around::{self, Said};
 use super::clock::is_the_same_but_for_clocks;
+use super::page::overlap;
 use super::terminal;
 use super::tree::{Node, above, control, everything, takes_text};
 use super::words::Part;
@@ -336,7 +337,7 @@ fn is_the_same_but_for_the_texts(judged: &Target, now: &Target, passed: Duration
         && is_unchanged(&judged.pressed_by_key, &now.pressed_by_key)
         && judged.complete == now.complete
         && judged.certain == now.certain
-        && judged.fields == now.fields
+        && (judged.fields == now.fields || goes_on(judged, now) && only_it_goes_on(judged, now))
         && judged.inner_pages == now.inner_pages
         && judged.selected == now.selected
         && judged.menu_item == now.menu_item
@@ -361,13 +362,34 @@ fn goes_on(judged: &Target, now: &Target) -> bool {
         return false;
     };
     let text = |it: &Control| it.value.clone().unwrap_or_default();
+    // Every new line moves its text up, far beyond the window. What is seen of it stays where it is.
+    let seen = |target: &Target, it: &Control| {
+        let window = target.window.as_ref().map(|it| it.place);
+        let seen = window.and_then(|window| overlap(it.place, window));
+        seen.unwrap_or(it.place)
+    };
+    let scrolls = is_same_place(seen(judged, a), seen(now, b));
     let like = Control {
         value: a.value.clone(),
+        place: if scrolls { a.place } else { b.place },
         ..b.clone()
     };
     terminal::is_in(judged)
         && is_unchanged(&judged.control, &Some(like))
         && is_at_the_same(&judged.app.id, &text(a), &text(b))
+}
+
+/// What the program writes also stands among the texts of all fields. Nothing else may have changed there.
+fn only_it_goes_on(judged: &Target, now: &Target) -> bool {
+    let is_it = |name: &str| judged.control.as_ref().is_some_and(|it| it.name == name);
+    let mut both = judged.fields.iter().zip(&now.fields);
+    judged.fields.len() == now.fields.len()
+        && both.all(|(a, b)| {
+            a == b
+                || a.name == b.name
+                    && is_it(&a.name)
+                    && is_at_the_same(&judged.app.id, &a.content, &b.content)
+        })
 }
 
 fn is_unchanged(judged: &Option<Control>, now: &Option<Control>) -> bool {
@@ -457,6 +479,13 @@ mod tests {
         super::still_counts(seen(judged, start), seen(now, later))
     }
 
+    fn field(name: &str, content: &str) -> Field {
+        Field {
+            name: name.into(),
+            content: content.into(),
+        }
+    }
+
     fn named(nodes: &[Node], name: &str, count: usize) -> Control {
         let mut all = (0..nodes.len()).filter(|&it| nodes[it].name == name);
         control(nodes, all.nth(count).unwrap(), ControlId(1))
@@ -477,10 +506,12 @@ mod tests {
                 window: Some(Window {
                     app,
                     title: title.into(),
+                    place: WINDOW,
                     ..Window::default()
                 }),
                 control: Some(control),
                 around: vec![title.into()],
+                fields: vec![field("shell", text), field("Find", "error")],
                 ..Target::default()
             }
         };
@@ -494,8 +525,44 @@ mod tests {
         let mut moved = after.clone();
         moved.control.as_mut().unwrap().place.y += 300.0;
         assert!(!still_counts(&before, &moved));
+        let mut other = after.clone();
+        other.fields[1].content = "warning".into();
+        assert!(!still_counts(&before, &other));
         let page = |text| shell(notes, text, "Plans");
         assert!(!still_counts(&page("one"), &page("two")));
+    }
+
+    /// Many lines at once: first they are only longer than the window, and a moment later it shows their end.
+    #[test]
+    fn a_terminal_that_scrolls_to_its_end_is_the_same() {
+        let id = "com.apple.Terminal";
+        let shell = |y: f32, height: f32| {
+            let nodes = tree("group\n  area shell =done");
+            let mut control = control(&nodes, 1, ControlId(1));
+            (control.place.y, control.place.height) = (y, height);
+            let app = Running {
+                id: id.into(),
+                ..Running::default()
+            };
+            Target {
+                app: app.clone(),
+                window: Some(Window {
+                    app,
+                    place: WINDOW,
+                    ..Window::default()
+                }),
+                control: Some(control),
+                ..Target::default()
+            }
+        };
+        let before = shell(-360.0, 90_000.0);
+        assert!(still_counts(&before, &shell(-89_500.0, 90_000.0)));
+        // Another part of a window that is divided.
+        assert!(!still_counts(&before, &shell(-89_800.0, 90_000.0)));
+        let mut page = (before, shell(-89_500.0, 90_000.0));
+        page.0.app.id = "com.apple.TextEdit".into();
+        page.1.app.id = "com.apple.TextEdit".into();
+        assert!(!still_counts(&page.0, &page.1));
     }
 
     #[test]

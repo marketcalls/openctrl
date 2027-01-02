@@ -12,6 +12,7 @@ use super::tests::{Folder, Quick};
 use super::{Event, engine, forget_tasks};
 use crate::ending::Problem;
 use crate::job::{Service, Tools};
+use crate::slides::Slides;
 use openctrl_bench::browse::Site;
 use openctrl_bench::openctrl::Openctrl;
 use openctrl_bench::pretend::Pretend;
@@ -20,18 +21,24 @@ use openctrl_bench::runner::{Fault, Heard, Kind, Limits, Run, Runner, Subject, V
 use openctrl_bench::task::Task;
 use openctrl_bench::tasks::TASKS;
 use openctrl_bench::world::World;
+use openctrl_core::AboutDeciding;
 use openctrl_core::action::Action;
-use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Thought, Usage};
+use openctrl_core::ai::{Ai, AiTrouble, DecisionModel, Reply, Request, Step, Thought, Usage};
+use openctrl_core::decisions::Deciding;
 use openctrl_core::hearing::Hears;
+use openctrl_core::insert::Loan;
 use openctrl_core::learned::Task as Saved;
+use openctrl_core::preset::Presets;
 use openctrl_core::projects::Workshop;
-use openctrl_core::safety::{Approved, Rules};
+use openctrl_core::safety::{Approved, Rules, Told};
 use openctrl_core::screen::{
     Control, ControlId, Desktop, Field, Look, Role, Running, Settled, Signal, Target, Trouble,
     Window, WindowId,
 };
-use openctrl_core::task::{Budget, Report};
-use openctrl_ui::{Engine, Events, Show};
+use openctrl_core::taking::{NotTaken, Take, Taken};
+use openctrl_core::task::{Budget, Hands, Outcome, Report};
+use openctrl_core::{AboutMode, Mode};
+use openctrl_ui::{Engine, Events, Films, Pictures, Show};
 use std::any::Any;
 use std::collections::VecDeque;
 use std::env;
@@ -226,6 +233,7 @@ fn the_program_that_the_runner_starts() {
         Quick,
         stage,
         &settings,
+        None,
         move |event: &Event| events.send_more(event.name(), &event.more()),
         BufReader::new(stdin()),
     );
@@ -504,6 +512,10 @@ impl Tools for Stage {
         None
     }
 
+    fn slides(&self) -> Option<Arc<Slides>> {
+        None
+    }
+
     fn hears(&self) -> Option<Box<dyn Hears>> {
         None
     }
@@ -512,7 +524,7 @@ impl Tools for Stage {
         openctrl_desktop::Press::Person // nobody else is there
     }
 
-    fn watch(&self, _: &Signal) -> Result<Box<dyn Any>, Problem> {
+    fn watch(&self, _: &Signal) -> Result<Box<dyn Any + Send>, Problem> {
         Ok(Box::new(()))
     }
 
@@ -555,12 +567,36 @@ impl Tools for Stage {
         None
     }
 
+    fn decides(&self) -> Deciding {
+        Deciding::default()
+    }
+
+    fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
+        None
+    }
+
+    fn news_of_decisions(&self, _: bool) -> Option<String> {
+        None
+    }
+
+    fn may_mean(&self, _: AboutDeciding) -> bool {
+        false
+    }
+
+    fn decide(&self, _: AboutDeciding, _: &Signal) -> Result<Outcome, Problem> {
+        Ok(Outcome::Done(String::new()))
+    }
+
     fn think(&self, _: Option<Thought>) -> Result<String, Problem> {
         Ok(String::new())
     }
 
     fn which_ai(&self) -> String {
         String::new()
+    }
+
+    fn mode(&self, _: AboutMode) -> Result<Mode, Problem> {
+        Ok(Mode::default())
     }
 
     fn think_with(&self, _: &str) -> Result<String, Problem> {
@@ -576,6 +612,34 @@ impl Tools for Stage {
     }
 
     fn spent(&self, _: f64) {}
+
+    fn pictures(&self) -> Arc<dyn Pictures> {
+        panic!("no task of the benchmark is about the library")
+    }
+
+    fn films(&self) -> Arc<dyn Films> {
+        panic!("no task of the benchmark is about a video")
+    }
+
+    fn take(&self, _: &Take, _: &Told, _: &Rules, _: &mut Hands) -> Result<Taken, NotTaken> {
+        panic!("no task of the benchmark takes a picture")
+    }
+
+    fn presets(&self) -> Presets {
+        Presets::default()
+    }
+
+    fn keep_presets(&self, _: Presets) -> Result<(), Problem> {
+        panic!("these are the presets of the person")
+    }
+
+    fn lend(&self, _: &[u8]) -> Result<Box<dyn Loan>, String> {
+        panic!("no task of the benchmark has a picture")
+    }
+
+    fn lend_file(&self, _: &Path) -> Result<Box<dyn Loan>, String> {
+        panic!("no task of the benchmark has a video")
+    }
 
     fn learned(&self, _: &str) -> Option<Saved> {
         panic!("these are the tasks of the person")

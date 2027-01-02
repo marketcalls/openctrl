@@ -2,20 +2,27 @@
 //! only, and only if all the words fit.
 
 use crate::action::{Action, Dial, Direction, Position};
+use crate::address::Address;
 use crate::answer::only_number;
 use crate::command::App;
 use crate::folder::{self, Folder};
-use crate::safety::{Question, Told, Unasked, Verdict};
-use crate::screen::{Control, Look, Role, Target, Trouble};
+use crate::safety::{Question, Told, Unasked, Verdict, asked_anyway};
+use crate::screen::{Control, Desktop, Look, Role, Target, Trouble};
 use crate::spoken::plain_words;
 use crate::task::{Consent, Hands, Outcome, can_commit, read_after_question, written_for};
 use crate::touch::HOW_TO_ANSWER;
+use std::ops::ControlFlow;
 use std::time::Duration;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Local {
     Adjust(Dial),
+    /// Whoever carries it out looks first whether something plays, see [`Playing`].
+    Playing(Playing),
     Open(Folder),
+    /// A page that does something by being opened, such as signing out. So it goes through the rules like a button. All others are opened by
+    /// the system at once.
+    Visit(Address),
     /// The window in front.
     Arrange(Position),
     /// The two windows that were used last.
@@ -27,6 +34,13 @@ pub enum Local {
     End(App),
     /// Of one window, and nothing else on the screen. Without an app, of the one in front.
     Photograph(Option<App>),
+}
+
+/// What shall become of a song or a film. One key does both, so it is only right if it is not so yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Playing {
+    Stops,
+    GoesOn,
 }
 
 /// Why there is nothing to do, in words for the person.
@@ -48,7 +62,9 @@ impl Local {
             .map(|window| window.id);
         Ok(match self {
             Local::Adjust(dial) => vec![Action::Adjust(*dial)],
+            Local::Playing(_) => vec![Action::Adjust(Dial::PlayOrPause)],
             Local::Open(folder) => vec![Action::OpenFolder(*folder)],
+            Local::Visit(address) => vec![Action::OpenUrl(address.clone())],
             Local::Close(app) => vec![Action::CloseApp(app.name.clone())],
             Local::End(app) => vec![Action::EndApp(app.name.clone())],
             Local::Photograph(Some(app)) => vec![Action::Photograph(app.name.clone(), None)],
@@ -87,7 +103,12 @@ impl Local {
     pub fn needs_look(&self) -> bool {
         !matches!(
             self,
-            Local::Adjust(_) | Local::Close(_) | Local::End(_) | Local::Photograph(Some(_))
+            Local::Adjust(_)
+                | Local::Playing(_)
+                | Local::Visit(_)
+                | Local::Close(_)
+                | Local::End(_)
+                | Local::Photograph(Some(_))
         )
     }
 
@@ -144,6 +165,7 @@ impl Local {
         match self {
             Local::Close(app) => return format!("Closed {}", app.name),
             Local::End(app) => return format!("Ended {}", app.name),
+            Local::Visit(address) => return format!("Opened {}", address.host()),
             Local::Adjust(dial) => match dial {
                 Dial::Volume(percent) => return format!("The volume is at {percent} percent"),
                 Dial::Brightness(percent) => {
@@ -163,6 +185,9 @@ impl Local {
                 Dial::Screenshot => "The screenshot is saved",
                 Dial::OpenScreenshot => "The screenshot is open",
             },
+            // Nobody knows what came of it.
+            Local::Playing(Playing::Stops) => "Pressed pause",
+            Local::Playing(Playing::GoesOn) => "Pressed play",
             Local::Open(Folder::Trash) => "The trash is open",
             Local::Open(_) => "The folder is open",
             Local::Photograph(_) => "The screenshot is saved",
@@ -197,49 +222,69 @@ pub(crate) fn step(
     hands: &mut Hands,
 ) -> Result<Option<String>, Outcome> {
     loop {
-        let target = hands.desktop.find(action, look).map_err(stuck)?;
-        let verdict = (hands.judge)(action, &target, told);
-        let enters = enters(action, &target, &verdict);
-        let approved = match verdict {
-            Verdict::Go(approved) => approved,
-            Verdict::Never(why) => return Err(Outcome::Said(why)),
-            Verdict::Ask(question)
-                if hands.person.wants_no_questions()
-                    && let Some(answer) = question.unasked(told) =>
-            {
-                match answer {
-                    Unasked::Goes => question.person_said_yes(),
-                    Unasked::LeftOut(why) => return Err(Outcome::Said(why)),
-                }
-            }
-            Verdict::Ask(question)
-                if hands.person.allows(&question, false, hands.signal) == Consent::Yes =>
-            {
-                if !still_asks(&question, action, &target, look, told, hands)? {
-                    return Err(Outcome::Said(CHANGED.into()));
-                }
-                question.person_said_yes()
-            }
-            Verdict::Ask(_) if hands.signal.check() == Err(Trouble::Stopped) => {
-                return Err(Outcome::Stopped);
-            }
-            Verdict::Ask(_) => return Err(Outcome::Refused),
-        };
-        let done = hands.desktop.act(approved, hands.signal);
-        // Whatever comes of it, a second time would be one too many.
-        let is_done = matches!(done, Ok(_) | Err(Trouble::Unclear));
-        hands.did |= can_commit(action) && is_done;
-        hands.entered |= enters && is_done;
-        match done {
-            Ok(place) => return Ok(place),
-            // Nothing was sent yet, so this is no second time.
-            Err(Trouble::Paused) => {
-                let desktop = &mut *hands.desktop;
-                let left = &mut || desktop.person_left();
-                hands.person.wait_until_back(hands.signal, left);
-            }
-            Err(trouble) => return Err(stuck(trouble)),
+        let done = once(action, look, told, hands, |_| Ok(()))?;
+        if let ControlFlow::Break(place) = done {
+            return Ok(place);
         }
+    }
+}
+
+/// One try of it. If the person said "wait" before anything was sent, this waits for them, and then it can begin anew. `still` is
+/// asked directly before the input, after everything that takes a while, and can call it off.
+pub(crate) fn once(
+    action: &Action,
+    look: &Look,
+    told: &Told,
+    hands: &mut Hands,
+    still: impl FnOnce(&mut dyn Desktop) -> Result<(), Outcome>,
+) -> Result<ControlFlow<Option<String>>, Outcome> {
+    let target = hands.desktop.find(action, look).map_err(stuck)?;
+    let asks = !hands.person.wants_no_questions();
+    let mut verdict = (hands.judge)(action, &target, told);
+    let enters = enters(action, &target, &verdict);
+    let mut nobody_said = None;
+    if asks && can_commit(action) && matches!(verdict, Verdict::Go(_)) {
+        let judge = |told: &Told| (hands.judge)(action, &target, told);
+        if let Some(question) = asked_anyway(judge, told) {
+            verdict = Verdict::Ask(question);
+            nobody_said = Some(told.without_the_order());
+        }
+    }
+    let approved = match verdict {
+        Verdict::Go(approved) => approved,
+        Verdict::Never(why) => return Err(Outcome::Said(why)),
+        Verdict::Ask(question) => match question.settled(asks, told) {
+            Some(Unasked::Goes) => question.person_said_yes(),
+            Some(Unasked::LeftOut(why)) => return Err(Outcome::Said(why)),
+            None => match hands.person.allows(&question, false, hands.signal) {
+                Consent::Yes => {
+                    let told = nobody_said.as_ref().unwrap_or(told);
+                    if !still_asks(&question, action, &target, look, told, hands)? {
+                        return Err(Outcome::Said(CHANGED.into()));
+                    }
+                    question.person_said_yes()
+                }
+                _ if hands.signal.check() == Err(Trouble::Stopped) => return Err(Outcome::Stopped),
+                _ => return Err(Outcome::Refused),
+            },
+        },
+    };
+    still(&mut *hands.desktop)?;
+    let done = hands.desktop.act(approved, hands.signal);
+    // Whatever comes of it, a second time would be one too many.
+    let is_done = matches!(done, Ok(_) | Err(Trouble::Unclear));
+    hands.did |= can_commit(action) && is_done;
+    hands.entered |= enters && is_done;
+    match done {
+        Ok(place) => Ok(ControlFlow::Break(place)),
+        // Nothing was sent yet, so a new try is no second time.
+        Err(Trouble::Paused) => {
+            let desktop = &mut *hands.desktop;
+            let left = &mut || desktop.person_left();
+            hands.person.wait_until_back(hands.signal, None, left);
+            Ok(ControlFlow::Continue(()))
+        }
+        Err(trouble) => Err(stuck(trouble)),
     }
 }
 
@@ -363,14 +408,20 @@ pub fn says_it_is_brighter(text: &str) -> bool {
 
 /// "Scroll down a bit" and "louder again" are one more step, because there is only one size of them.
 pub fn without_amount<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
-    const AMOUNTS: [&[&str]; 10] = [
+    const AMOUNTS: [&[&str]; 16] = [
         &["a", "little", "bit", "more"],
         &["a", "little", "bit"],
         &["a", "little", "more"],
         &["a", "bit", "more"],
         &["a", "little"],
         &["a", "bit"],
+        &["a", "tiny", "bit"],
+        &["a", "tad"],
+        &["little", "bit", "more"],
+        &["little", "bit"],
+        &["slightly"],
         &["some", "more"],
+        &["one", "more", "time"],
         &["once", "more"],
         &["more"],
         &["again"],
@@ -796,7 +847,7 @@ mod tests {
     use crate::scene::Scene;
     use crate::screen::{Desktop, Running, Settled, Signal, Target, Window, WindowId};
     use crate::task::{End, Person};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     /// Two windows, and what happened.
     #[derive(Default)]
@@ -887,7 +938,7 @@ mod tests {
             signal.resume();
         }
 
-        fn wait_until_back(&mut self, signal: &Signal, left: &mut dyn FnMut()) {
+        fn wait_until_back(&mut self, signal: &Signal, _: Option<Instant>, left: &mut dyn FnMut()) {
             left();
             self.wait_for_resume(signal);
         }
@@ -912,6 +963,7 @@ mod tests {
             person: &mut Someone::default(),
             judge: &|action, target, _| fake::go(action, target),
             signal: &Signal::default(),
+            presenter: None,
             did: false,
             entered: false,
         };
@@ -942,6 +994,7 @@ mod tests {
                 person: &mut Someone::default(),
                 judge: &|action, target, _| fake::go(action, target),
                 signal: &Signal::default(),
+                presenter: None,
                 did: false,
                 entered: false,
             };
@@ -958,6 +1011,16 @@ mod tests {
         person: &mut Someone,
         judge: &dyn Fn(&Action, &Target, &Told) -> Verdict,
     ) -> Outcome {
+        carry_out_this(&read(text).unwrap(), text, desk, person, judge)
+    }
+
+    fn carry_out_this(
+        local: &Local,
+        text: &str,
+        desk: &mut Desk,
+        person: &mut Someone,
+        judge: &dyn Fn(&Action, &Target, &Told) -> Verdict,
+    ) -> Outcome {
         let told = Told {
             words: Some(text.into()),
             ..Told::default()
@@ -967,10 +1030,11 @@ mod tests {
             person,
             judge,
             signal: &Signal::default(),
+            presenter: None,
             did: false,
             entered: false,
         };
-        read(text).unwrap().carry_out(&told, &mut hands)
+        local.carry_out(&told, &mut hands)
     }
 
     fn go(action: &Action, target: &Target, told: &Told) -> Verdict {
@@ -1082,7 +1146,8 @@ mod tests {
         let outcome = carry_out("mute", &mut desk, &mut person, &never);
         assert_eq!(outcome, Outcome::Said("You hid this app.".into()));
 
-        let ask = |action: &Action, target: &Target, _: &Told| fake::ask(action, target, "Sure?");
+        let ask =
+            |action: &Action, target: &Target, _: &Told| fake::ask(action, target, "Delete it?");
         assert_eq!(
             carry_out("mute", &mut desk, &mut person, &ask),
             Outcome::Refused
@@ -1092,6 +1157,39 @@ mod tests {
         let outcome = carry_out("mute", &mut desk, &mut person, &ask);
         assert!(matches!(outcome, Outcome::Done(_)));
         assert_eq!((desk.did.len(), person.asked), (1, 2));
+    }
+
+    /// The order is what the question is about. Whoever gave it says yes once.
+    #[test]
+    fn safe_mode_asks_about_what_was_ordered_and_only_if_it_is_sensitive() {
+        for (title, asked) in [("Delete it?", 1), ("Sure?", 0)] {
+            let judge = |action: &Action, target: &Target, told: &Told| match &told.words {
+                Some(words) if words.contains("quit") => fake::go(action, target),
+                _ => fake::ask(action, target, title),
+            };
+            for wants_no_questions in [false, true] {
+                let mut desk = Desk::default();
+                let mut person = Someone {
+                    yes: true,
+                    wants_no_questions,
+                    ..Someone::default()
+                };
+                let notes = App {
+                    name: "Notes".into(),
+                    path: "/Apps/Notes.app".into(),
+                };
+                let outcome = carry_out_this(
+                    &Local::End(notes),
+                    "force quit the notes",
+                    &mut desk,
+                    &mut person,
+                    &judge,
+                );
+                assert!(matches!(outcome, Outcome::Done(_)), "{outcome:?}");
+                let expected = if wants_no_questions { 0 } else { asked };
+                assert_eq!((desk.did.len(), person.asked), (1, expected), "{title}");
+            }
+        }
     }
 
     #[test]
@@ -1130,7 +1228,7 @@ mod tests {
     }
 
     #[test]
-    fn waits_while_the_person_has_the_mouse_and_never_repeats_what_may_have_worked() {
+    fn waits_while_the_person_speaks_and_never_repeats_what_may_have_worked() {
         let (mut desk, mut person) = (Desk::default(), Someone::default());
         desk.troubles = vec![Trouble::Paused];
         let outcome = carry_out("mute", &mut desk, &mut person, &go);

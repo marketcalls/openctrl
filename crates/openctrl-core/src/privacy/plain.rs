@@ -87,7 +87,8 @@ const ZEROS: [u32; 18] = [
     0x0de6, 0x0e50, 0x0ed0, 0x0f20, 0x1040, 0x17e0,
 ];
 
-fn digit(c: char) -> Option<char> {
+/// "4" for "४". Nothing for any other sign, and for the usual digits themselves.
+pub(crate) fn digit(c: char) -> Option<char> {
     let code = c as u32;
     let value = match code {
         // Bold, double-struck and other digits from mathematics.

@@ -18,7 +18,8 @@ pub enum Press {
     Unknown,
 }
 
-/// Who pressed a key or a mouse button last. Known only while a task runs.
+/// Who pressed a key or a mouse button last. Known only while somebody watches: while a task runs, while openctrl types what somebody
+/// dictates, and between two calls of a coding agent.
 ///
 /// If both did within a second, it was the program. The person may just be typing something else while a program answers.
 pub fn last_press() -> Press {
@@ -27,11 +28,37 @@ pub fn last_press() -> Press {
 
 #[derive(Default)]
 struct Presses {
+    #[cfg(any(target_os = "macos", target_os = "windows", test))]
+    watching: Watchers,
     person: Option<Instant>,
     program: Option<Instant>,
 }
 
+/// How many watch at the same time. What is known goes only when the last one ends.
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+#[derive(Default)]
+pub(crate) struct Watchers(usize);
+
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+impl Watchers {
+    pub(crate) fn one_more(&mut self) {
+        self.0 += 1;
+    }
+
+    /// Whether nobody is left.
+    pub(crate) fn one_less(&mut self) -> bool {
+        self.0 = self.0.saturating_sub(1);
+        !self.is_there()
+    }
+
+    pub(crate) fn is_there(&self) -> bool {
+        self.0 > 0
+    }
+}
+
 static PRESSES: Mutex<Presses> = Mutex::new(Presses {
+    #[cfg(any(target_os = "macos", target_os = "windows", test))]
+    watching: Watchers(0),
     person: None,
     program: None,
 });
@@ -63,10 +90,15 @@ impl Presses {
 
 /// While this lives, somebody notes every press.
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
-pub(crate) struct Watching;
+pub(crate) struct Watching(());
 
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 impl Watching {
+    pub(crate) fn begin() -> Watching {
+        presses().watching.one_more();
+        Watching(())
+    }
+
     pub(crate) fn note(&self, press: Press) {
         presses().note(press, Instant::now());
     }
@@ -76,7 +108,10 @@ impl Watching {
 impl Drop for Watching {
     /// From now on nobody would see what a program does.
     fn drop(&mut self) {
-        *presses() = Presses::default();
+        let mut presses = presses();
+        if presses.watching.one_less() {
+            *presses = Presses::default();
+        }
     }
 }
 
@@ -125,10 +160,12 @@ mod tests {
 
     #[test]
     fn nobody_knows_who_pressed_once_the_watching_is_over() {
-        let watching = Watching;
+        let (watching, another) = (Watching::begin(), Watching::begin());
         watching.note(Press::Person);
         assert_eq!(last_press(), Press::Person);
         drop(watching);
+        assert_eq!(last_press(), Press::Person, "the other one goes on");
+        drop(another);
         assert_eq!(last_press(), Press::Unknown);
     }
 }

@@ -1,41 +1,50 @@
 //! From turn to turn: look, ask the AI and let its steps run while they arrive.
 
 mod ending;
+mod looking;
+mod picking;
 
+use self::picking::{FirstOf, Picking};
+use super::alive::When;
+use super::back::Away;
 use super::earlier;
 use super::memory::{Key, Last, Rest};
 use super::no_questions;
 use super::page::{self, CONTROLS, Hidden, Seen};
 use super::picture;
 use super::plain::plain;
+use super::questions;
+use super::rounds::ANOTHER_WAY;
 use super::sketching::Stands;
+use super::step::Page;
 use super::visit::Limit;
 use super::words;
-use super::{Hands, Outcome, Report, SoFar, Worker};
+use super::{Budget, Outcome, Report, SoFar, Worker};
 use crate::Wish;
 use crate::action::{Action, Dial};
 use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Until, Usage};
 use crate::indian::language;
 use crate::learned::Expected;
+use crate::leftover::only_names_a_step;
 use crate::local;
 use crate::privacy::{Masked, MaskedPicture};
-use crate::safety::{Gave, Verdict, asks_for_the_system, orders_to_pay, place_of};
+use crate::safety::{
+    Gave, Told, Verdict, Wanted, asks_for_the_system, orders_to_pay, orders_to_pay_again, place_of,
+};
 use crate::scene::{self, Scene, State};
 use crate::screen::{
     Control, ControlId, Desktop, Look, Place, Running, Settled, Target, Trouble, Window, WindowId,
     Word,
 };
+use crate::slides::Kept;
 use crate::spoken::joined;
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 
-/// Then the person decides whether it goes on.
-const TURNS: u32 = 30;
-/// For a person who wants no questions. Somewhere it has to end, because not every provider says what it costs.
-const TURNS_WITHOUT_QUESTIONS: u32 = 120;
-
-/// So many turns in a row may change nothing.
-const IDLE: u32 = 3;
+/// There is no highest number of turns, because a long job is not wrong. What ends a task by itself is that it gets nowhere: so many
+/// turns in a row led only to where it was before. One in which nothing changed at all counts twice. After half of them, the AI hears
+/// that it needs another way.
+const LOST: u32 = 12;
 /// So many replies in a row may be of no use.
 const USELESS: u32 = 3;
 const ENDLESS: &str = "You thought for so long without sending a step that your reply was ended. Think less, and send the next step \
@@ -51,8 +60,6 @@ pub(super) struct Run<'w, 'a> {
     /// For this task until now, and by this connection until now, also for other tasks.
     paid_before: Usage,
     used_before: Usage,
-    /// The number of turns at which the person is asked.
-    until: u32,
     /// What the AI was shown. Its numbers count until the next turn.
     pub(super) shown: Seen,
     /// The picture that came with it.
@@ -64,7 +71,7 @@ pub(super) struct Run<'w, 'a> {
     pub(super) began: Instant,
     /// What the next step has to reach, if a saved task does it.
     pub(super) expected: Option<Expected>,
-    /// The person had the mouse or was asked something since the last look of a saved task.
+    /// openctrl waited for the person or asked them something since the last look of a saved task.
     pub(super) waited: bool,
     /// The window whose page did not tell its address in time.
     gave_up_on: Option<WindowId>,
@@ -73,6 +80,8 @@ pub(super) struct Run<'w, 'a> {
     pub(super) stands: Stands,
     /// The keys come one after the other, and the bar shows all of them as one step.
     pub(super) types_a_sum: bool,
+    pub(super) away: Away,
+    pub(super) picking: Picking,
 }
 
 /// What came so far of the reply that is just arriving.
@@ -116,45 +125,60 @@ pub(super) struct Heard {
 pub(super) const CONTINUE: ControlFlow<()> = ControlFlow::Continue(());
 pub(super) const BREAK: ControlFlow<()> = ControlFlow::Break(());
 
-/// So long openctrl waits in all for the answer to one request. Then only the person knows whether it is worth it.
-const PATIENCE: Duration = Duration::from_secs(60);
+/// So long openctrl waits in all for the answer to one request, because often nobody is there who could say "go on". Then only the
+/// person knows whether it is worth it.
+const PATIENCE: Duration = Duration::from_mins(10);
+/// Of that, so long for tries that reached the service. Each of them can cost money, also if nothing comes back.
+const PATIENCE_PAID: Duration = Duration::from_mins(4);
+/// The longest pause without internet. Such a try costs nothing, and the line can be back at any moment.
+const PAUSE_OFFLINE: u64 = 16;
+/// The same while the service itself is in trouble. Whoever asks too often only makes that worse.
+const PAUSE: u64 = 60;
 /// How often to ask again whether the computer is locked.
 const STILL_LOCKED: Duration = Duration::from_secs(1);
-/// A browser that was just asked for its controls has told the address of its page within some seconds.
-const PAGE_COMES: Duration = Duration::from_millis(300);
-const MOST_LOOKS_FOR_A_PAGE: u32 = 10;
 
 /// The pauses between the tries of one request.
 #[derive(Default)]
 pub(super) struct Waits {
-    tries: u32,
+    offline: Tries,
+    /// Somebody can be reached, but there is no answer.
+    online: Tries,
+}
+
+#[derive(Default)]
+struct Tries {
+    count: u32,
     so_far: Duration,
+    /// Of that, what the tries themselves needed.
+    asking: Duration,
 }
 
 impl Waits {
     /// Each one is longer than the one before, and never shorter than the service asks. Nothing if it would take too long.
     /// `took` is what the last try needed. The first one does not count, so that a service that says nothing gets another.
     pub(super) fn next(&mut self, trouble: &AiTrouble, took: Duration) -> Option<Duration> {
-        let longer = Duration::from_secs(1 << self.tries.min(4));
+        let (tries, longest) = match trouble {
+            AiTrouble::NoInternet => (&mut self.offline, PAUSE_OFFLINE),
+            _ => (&mut self.online, PAUSE),
+        };
+        let longer = Duration::from_secs((1 << tries.count.min(6)).min(longest));
         let pause = trouble.waits()?.max(longer);
-        if self.tries > 0 {
-            self.so_far += took;
+        if tries.count > 0 {
+            tries.so_far += took;
+            tries.asking += took;
         }
-        self.tries += 1;
-        self.so_far += pause;
-        (self.so_far <= PATIENCE).then_some(pause)
+        tries.count += 1;
+        tries.so_far += pause;
+        (tries.so_far <= PATIENCE && tries.asking < PATIENCE_PAID).then_some(pause)
     }
 }
 
 /// Whether the person can let it go on after that.
 fn goes_on(outcome: &Outcome) -> bool {
-    matches!(
-        outcome,
-        Outcome::TooLong | Outcome::TooExpensive | Outcome::AiFailed(_)
-    )
+    matches!(outcome, Outcome::TooExpensive | Outcome::AiFailed(_))
 }
 
-fn is_about_windows(action: &Action) -> bool {
+pub(super) fn is_about_windows(action: &Action) -> bool {
     matches!(
         action,
         Action::OpenApp(_)
@@ -166,6 +190,22 @@ fn is_about_windows(action: &Action) -> bool {
             | Action::Menu(_)
             | Action::Adjust(Dial::OpenScreenshot)
     )
+}
+
+/// "Now also write a poem below it", but not "make it longer"
+fn orders_another_text(added: &Wish) -> bool {
+    let told = Told {
+        words: Some(added.words.clone()),
+        english: added.english.clone(),
+        ..Told::default()
+    };
+    told.wanted() != Wanted::Nothing && !told.is_about_an_earlier_text()
+}
+
+/// By the AI and by the decision model, as far as it is known.
+fn used(worker: &Worker) -> Usage {
+    let decisions = worker.decisions.as_ref().map(|it| it.used());
+    worker.ai.used() + decisions.unwrap_or_default()
 }
 
 /// For the AI. The rules tell it what each of them is for.
@@ -203,6 +243,8 @@ fn what_waits(next: &[String]) -> Option<String> {
 
 impl<'w, 'a> Run<'w, 'a> {
     pub(super) fn new(worker: &'w mut Worker<'a>, mut memory: Rest) -> Run<'w, 'a> {
+        // Something was done for the order, and its notes are for the AI.
+        let has_begun = memory.turns > 0 || !memory.notes.is_empty();
         if memory.talk.is_empty()
             && let Some(words) = &memory.told.words
         {
@@ -219,16 +261,14 @@ impl<'w, 'a> Run<'w, 'a> {
         // The person wants it to go on.
         memory.idle = 0;
         memory.useless = 0;
-        let turns = match worker.person.wants_no_questions() {
-            true => TURNS_WITHOUT_QUESTIONS,
-            false => TURNS,
-        };
-        let (paid_before, used_before) = (memory.usage, worker.ai.used());
+        memory.rounds.brings_news(memory.turns);
+        let (paid_before, used_before) = (memory.usage, used(worker));
+        let picking = Picking::new(worker, has_begun);
+        let has_words = matches!(memory.talk.last(), Some(Turn::Person(_)));
         Run {
             paid_before,
             used_before,
             worker,
-            until: memory.turns + turns,
             memory,
             shown: Seen::default(),
             picture: None,
@@ -242,23 +282,14 @@ impl<'w, 'a> Run<'w, 'a> {
             limit: None,
             stands: Stands::default(),
             types_a_sum: false,
+            away: Away::after_words(has_words),
+            picking,
         }
     }
 
     /// Counted anew each time, because the provider tells the last numbers of a reply only after it.
     fn count(&mut self) {
-        let (paid, before, now) = (self.paid_before, self.used_before, self.worker.ai.used());
-        let dollars = now
-            .dollars
-            .map(|it| (it - before.dollars.unwrap_or_default()).max(0.0));
-        let sum = paid.dollars.unwrap_or_default() + dollars.unwrap_or_default();
-        self.memory.usage = Usage {
-            sent_tokens: paid.sent_tokens + now.sent_tokens.saturating_sub(before.sent_tokens),
-            known_tokens: paid.known_tokens + now.known_tokens.saturating_sub(before.known_tokens),
-            received_tokens: paid.received_tokens
-                + now.received_tokens.saturating_sub(before.received_tokens),
-            dollars: paid.dollars.or(dollars).map(|_| sum),
-        };
+        self.memory.usage = self.paid_before + used(self.worker).since(self.used_before);
     }
 
     pub(super) fn work(mut self) -> Report {
@@ -288,11 +319,21 @@ impl<'w, 'a> Run<'w, 'a> {
         if self.memory.masker.hid_something() {
             self.memory.record.spoil();
         }
+        let (outcome, where_it_is) = self.with_what_it_wrote(outcome);
         self.count();
+        self.memory.bring_back_the_draft();
         let goes_on = goes_on(&outcome);
-        let found_out = Some(self.memory.said.join("\n"))
-            .filter(|text| !text.is_empty() && outcome != Outcome::Stopped);
+        let said = match outcome {
+            Outcome::Stopped => Vec::new(),
+            _ => self.memory.said.clone(),
+        };
+        let found_out: Vec<_> = said.into_iter().chain(where_it_is).collect();
+        let found_out = Some(found_out.join("\n")).filter(|text| !text.is_empty());
         let was = self.memory.what_was_there();
+        let tried = match outcome {
+            Outcome::Stuck(_) => std::mem::take(&mut self.memory.tried),
+            _ => Vec::new(),
+        };
         let masker = &self.memory.masker;
         let for_later = match outcome {
             Outcome::Done(_) | Outcome::Said(_) => self.memory.for_later.clone(),
@@ -302,17 +343,20 @@ impl<'w, 'a> Run<'w, 'a> {
         Report {
             read_in: self.memory.told.read_in.clone(),
             painted: self.memory.painted.clone(),
+            ended_in: self.memory.ended_in.clone(),
             about: self.about.filter(|_| matches!(outcome, Outcome::Said(_))),
             so_far: SoFar {
                 did: self.memory.did(),
                 for_good: self.memory.for_good.clone(),
                 was,
                 found_out,
+                tried,
             },
             outcome,
             for_later,
             must_be_read: self.memory.must_be_read,
             turns: self.memory.turns,
+            decided: self.picking.decided(self.worker),
             usage: self.memory.usage,
             record: self.memory.record.clone(),
             rest: goes_on.then_some(self.memory),
@@ -321,11 +365,16 @@ impl<'w, 'a> Run<'w, 'a> {
 
     /// An error is the end of the task, also a good one.
     fn turn(&mut self) -> Result<(), Outcome> {
-        let mut seen = self.look_for_ai()?;
+        let mut seen = self.look_at_its_window()?;
         self.hear_added();
         self.check_progress(&seen)?;
+        let notes = self.memory.notes.len();
         let opened = self.tell_what_is_open(&seen);
         self.look_who_came_up(&seen, opened);
+        let is_clear = self.memory.notes.len() == notes;
+        if self.picks(&seen, is_clear)? {
+            return Ok(());
+        }
         self.tell(&seen);
         if self.picture.is_none() {
             seen.look.picture = None;
@@ -333,6 +382,9 @@ impl<'w, 'a> Run<'w, 'a> {
         self.shown = seen.clone();
         self.memory.see(seen);
         self.memory.unfinished = None; // now it sees that itself
+        if self.shown.hidden.is_none() {
+            self.memory.pages.extend(Page::of(&self.shown.look));
+        }
         self.ask()
     }
 
@@ -414,16 +466,18 @@ impl<'w, 'a> Run<'w, 'a> {
         });
     }
 
-    /// Stops the task when it stands still.
+    /// Stops the task when it stands still or goes round in circles, and only after the AI has heard that it needs another way.
     fn check_progress(&mut self, seen: &Seen) -> Result<(), Outcome> {
+        let is_theirs = self.is_theirs(seen);
         let memory = &mut self.memory;
         let before = memory.before.replace(seen.clone());
         let painted = std::mem::take(&mut memory.touched);
-        let is_same = |before: &Seen| before.same(seen, &painted);
+        memory.rounds.sees(seen, When::BeforeTheAiThinks);
+        let is_same = |before: &Seen| memory.rounds.same(before, seen, &painted);
         let changed = before.as_ref().is_none_or(|before| !is_same(before));
         let late = match memory.last {
             Last::Unchanged | Last::Repainted => !is_same(&memory.newest),
-            Last::Unseen => changed && seen.hidden.is_none(),
+            Last::Unseen => changed && seen.hidden.is_none() && !is_theirs,
             _ => false,
         };
         if late {
@@ -432,24 +486,38 @@ impl<'w, 'a> Run<'w, 'a> {
         }
         let learned = std::mem::take(&mut memory.learned);
         // A photo that was turned, or a move of the other side.
-        let repainted = || before.is_some_and(|before| seen.is_repainted(&before));
-        memory.idle = if changed || learned || repainted() {
-            0
-        } else {
-            memory.idle + 1
+        let repainted = before.is_some_and(|before| seen.is_repainted(&before));
+        memory.idle = match changed || learned || repainted {
+            true => 0,
+            false => memory.idle + 1,
         };
-        let in_a_circle = std::mem::take(&mut memory.rounds.in_a_circle);
+        if learned || repainted || late || (changed && !memory.rounds.knows(seen)) {
+            memory.rounds.brings_news(memory.turns);
+        }
+        let round = memory.rounds.without_news(memory.turns);
+        if memory.idle == 0 && round == 0 {
+            memory.tried.clear();
+        }
+        let lost = round.max(2 * memory.idle);
+        let in_a_circle = std::mem::take(&mut memory.rounds.in_a_circle) || lost >= LOST / 2;
         let stumbled = memory.last == Last::Failed
             || memory.idle > 0
             || memory.useless > 0
             || memory.doubted
             || in_a_circle;
         memory.troubles += u32::from(stumbled);
-        if memory.idle < IDLE {
-            return Ok(());
+        let why = match memory.idle > 0 {
+            true => "Nothing changed on the screen any more.",
+            false => "I kept coming back to the same place.",
+        };
+        if lost >= LOST {
+            let why = || Trouble::Failed(why.into());
+            return Err(Outcome::Stuck(seen.in_the_way().unwrap_or_else(why)));
         }
-        let still = || Trouble::Failed("Nothing changed on the screen any more.".into());
-        Err(Outcome::Stuck(seen.in_the_way().unwrap_or_else(still)))
+        if lost == LOST / 2 {
+            self.note(ANOTHER_WAY.into());
+        }
+        Ok(())
     }
 
     /// Words that the person added are words of the request from now on, also for the safety rules.
@@ -472,6 +540,8 @@ impl<'w, 'a> Run<'w, 'a> {
             memory.known.append(&mut memory.shown);
             memory.unanswered.clear(); // they are there again
             memory.asks_again = false;
+            memory.answers.may_be_different();
+            self.away.has_spoken = true;
         }
         let mut turns = Vec::new();
         for wish in &added {
@@ -493,8 +563,19 @@ impl<'w, 'a> Run<'w, 'a> {
                 words: words.clone(),
                 is_answer: false,
             });
-            if orders_to_pay(wish.in_english()) {
-                memory.unasked.clear();
+            if orders_another_text(wish) {
+                memory.drafts.begin_anew();
+                memory.shelf.gives_way(wish);
+                memory.wished = false;
+            }
+            // To openctrl itself, "pay the electricity bill" is an order that it carries out. Beside an agent, which may have paid
+            // another bill, it is only a word about it.
+            let pays = match memory.told.words {
+                Some(_) => orders_to_pay(wish.in_english()),
+                None => orders_to_pay_again(wish.in_english()),
+            };
+            if pays {
+                memory.deeds.clear();
                 memory.paid.clear();
             }
             let told = &mut memory.told;
@@ -512,19 +593,27 @@ impl<'w, 'a> Run<'w, 'a> {
         turns
     }
 
+    /// Somebody wrote what stands in the window in front, and mostly nobody knows who.
+    /// `slides` are those of openctrl that stand there.
+    pub(super) fn has_read_in(&mut self, look: &Look, slides: Option<&Kept>) {
+        let place = place_of(&look.front, look.window.as_ref());
+        match slides.is_some_and(|kept| self.has_read_slides(kept)) {
+            true => self.memory.told.has_read_none_of_others(place),
+            false => self.memory.told.has_read(place),
+        }
+    }
+
     /// Adds what happened and what is on the screen to the conversation.
     pub(super) fn tell(&mut self, seen: &Seen) {
+        let slides = self.own_slides(&seen.look);
         let described = page::describe(seen, &mut self.memory.masker);
         let about_picture = self.cover(seen);
-        let memory = &mut self.memory;
-        let words = memory.told.words.as_deref().unwrap_or_default();
+        let words = self.memory.told.words.as_deref().unwrap_or_default();
         // Nobody can say who wrote or painted what is in a picture.
         if self.picture.is_some() || page::foreign(&seen.look, words) {
-            let look = &seen.look;
-            memory
-                .told
-                .has_read(place_of(&look.front, look.window.as_ref()));
+            self.has_read_in(&seen.look, slides.as_ref());
         }
+        let memory = &mut self.memory;
         let brief = memory.brief();
         let mut text = String::new();
         // Again if a task goes on the next day.
@@ -536,7 +625,7 @@ impl<'w, 'a> Run<'w, 'a> {
         }
         if !memory.notes.is_empty() {
             text += &format!("What happened:\n- {}\n\n", memory.notes.join("\n- "));
-            memory.notes.clear();
+            memory.report = std::mem::take(&mut memory.notes);
         }
         text += &described;
         if let Some(about) = about_picture {
@@ -547,16 +636,19 @@ impl<'w, 'a> Run<'w, 'a> {
     }
 
     fn ask(&mut self) -> Result<(), Outcome> {
+        self.hears_of_slides();
         let asks = !self.worker.person.wants_no_questions();
+        let presents = self.worker.presenter.is_some();
         let mut request = Request {
-            rules: Some(Masked::fixed(self.worker.computer.rules(asks))),
+            rules: Some(Masked::fixed(self.worker.computer.rules(asks, presents))),
             turns: self.memory.talk.clone(),
             picture: self.picture.clone(),
             kept: self.memory.kept.clone().filter(|_| self.worker.ai.sees()),
             thought: (self.worker.computer.thinks).unwrap_or_else(|| self.memory.thought()),
             hears: self.worker.hears.is_some(),
+            presents,
         };
-        let mut tried = false;
+        let mut broke_off = false;
         let mut waits = Waits::default();
         let mut is_first = true;
         loop {
@@ -568,9 +660,11 @@ impl<'w, 'a> Run<'w, 'a> {
             self.may_ask()?;
             self.memory.turns += 1;
             self.reply = Heard::default();
-            let (ai, signal) = (self.worker.ai, self.worker.signal);
             let sent_at = Instant::now();
-            let result = ai.ask(&request, signal, &mut |step| self.hear(step));
+            let result = match self.asks_for_steps(&request) {
+                FirstOf::Ai(result) => result,
+                FirstOf::Decisions(control) => return self.presses(control).map(|_| ()),
+            };
             let took = sent_at.elapsed();
             if let Some(outcome) = self.reply.end.take() {
                 return Err(outcome);
@@ -616,37 +710,45 @@ impl<'w, 'a> Run<'w, 'a> {
                     return Ok(());
                 }
                 _ if trouble.is_final() => return Err(Outcome::AiFailed(trouble)),
-                _ if trouble.waits().is_some() => {
+                // The same request would do things twice. With what it did, the next one is another.
+                AiTrouble::BrokenReply | AiTrouble::Stopped if ran => return Ok(()),
+                // It ended because the person spoke.
+                AiTrouble::Stopped => {}
+                // Mostly that was an accident, and the next one is whole.
+                AiTrouble::BrokenReply if !std::mem::replace(&mut broke_off, true) => {}
+                _ => {
                     let Some(pause) = waits.next(&trouble, took) else {
                         return Err(Outcome::AiFailed(trouble));
                     };
-                    self.until += 1; // nobody has worked on it
+                    self.memory.rounds.does_not_count(); // nobody has worked on it
                     self.wait(words::waiting(&trouble, pause), pause);
                     if ran {
                         return Ok(());
                     }
                 }
-                // From here on, the same request would do things twice.
-                _ if ran => return Ok(()),
-                // It ended because the person took the mouse.
-                AiTrouble::Stopped => {}
-                _ if tried => return Err(Outcome::AiFailed(trouble)),
-                _ => tried = true,
             }
         }
     }
 
-    /// The bar says why nothing happens. Whoever presses Stop does not have to wait for the end of it.
+    /// Whoever presses Stop does not have to wait for the end of it.
     fn wait(&mut self, why: String, time: Duration) {
+        self.meanwhile(why, |run| {
+            run.worker.person.waits(time, run.worker.signal);
+        });
+    }
+
+    /// The bar says why nothing happens as long as this takes.
+    pub(super) fn meanwhile<T>(&mut self, why: String, what: impl FnOnce(&mut Self) -> T) -> T {
         let steps = &mut self.memory.progress.steps;
         steps.push(scene::Step {
             text: why,
             state: State::Now,
         });
         self.show();
-        self.worker.person.waits(time, self.worker.signal);
+        let done = what(self);
         self.memory.progress.steps.pop();
         self.show();
+        done
     }
 
     /// A moment at a time, because nothing tells when the person is back.
@@ -658,14 +760,26 @@ impl<'w, 'a> Run<'w, 'a> {
     fn may_ask(&mut self) -> Result<(), Outcome> {
         self.count();
         let budget = self.worker.budget;
-        let spent = self.memory.usage.dollars.unwrap_or_default();
-        if spent >= budget.per_command || budget.spent_today + spent >= budget.per_day {
+        let today = self.spent_today();
+        if !self.has_money_left() {
             return Err(Outcome::TooExpensive);
         }
-        if self.memory.turns >= self.until {
-            return Err(Outcome::TooLong);
+        let is_new = budget.spent_today < Budget::WORTH_TELLING && !self.memory.told_the_cost;
+        if budget.per_day.is_infinite() && is_new && today >= Budget::WORTH_TELLING {
+            self.memory.told_the_cost = true;
+            self.memory.progress.said = Some(words::expensive_day());
+            self.show();
         }
         Ok(())
+    }
+
+    /// As of the last count.
+    fn spent_today(&self) -> f64 {
+        self.worker.budget.spent_today + self.memory.usage.dollars.unwrap_or_default()
+    }
+
+    fn has_money_left(&self) -> bool {
+        self.spent_today() < self.worker.budget.per_day
     }
 
     /// Runs one step as soon as it has arrived.
@@ -687,11 +801,18 @@ impl<'w, 'a> Run<'w, 'a> {
             self.note(super::step::NOTHING_AFTER.into());
             return Ok(BREAK);
         }
+        if let Step::Say(text) | Step::Point(_, text) | Step::Ask(text, _) | Step::Done(text) =
+            &step
+            && only_names_a_step(self.memory.request(), text)
+        {
+            self.note(ONLY_A_PIECE.into());
+            return Ok(CONTINUE);
+        }
         let ended_with_answer = std::mem::take(&mut self.reply.ends_with_answer);
         if ended_with_answer
             && matches!(
                 step,
-                Step::Do(_) | Step::Project(_) | Step::Ask(..) | Step::Done(_)
+                Step::Do(_) | Step::Project(_) | Step::Slides(_) | Step::Ask(..) | Step::Done(_)
             )
             && let Some(said) = self.reply.said.pop()
         {
@@ -706,6 +827,7 @@ impl<'w, 'a> Run<'w, 'a> {
                 Err(why) => self.note(why.into()),
             },
             Step::Project(work) => return self.work_on(work),
+            Step::Slides(order) => return self.present(order),
             Step::Look => self.look_closer(),
             Step::Keep => return Ok(self.keep_picture()),
             Step::ReadOn(about) => {
@@ -770,7 +892,8 @@ impl<'w, 'a> Run<'w, 'a> {
         self.worker.person.show(Scene::Working(progress));
     }
 
-    /// Waits while the person has the mouse or speaks, and gives back whether they did. The end if they pressed Stop.
+    /// Waits while the person speaks, after their "wait" and while the system hides the keys, and gives back whether it did. The end if
+    /// they pressed Stop.
     pub(super) fn hold(&mut self) -> Result<bool, Outcome> {
         let mut paused = false;
         loop {
@@ -784,9 +907,15 @@ impl<'w, 'a> Run<'w, 'a> {
                 Err(Trouble::Paused) => {
                     let progress = self.memory.progress.clone();
                     self.worker.person.show(Scene::Paused(progress));
-                    let desktop = &mut *self.worker.desktop;
+                    let (desktop, signal) = (&mut *self.worker.desktop, self.worker.signal);
+                    // A coding agent gives up at some time, and would never hear what was in the way.
+                    let end = self.limit.filter(|_| signal.waits_for_keys());
+                    let end = end.map(|limit| limit.end);
                     let left = &mut || desktop.person_left();
-                    self.worker.person.wait_until_back(self.worker.signal, left);
+                    self.worker.person.wait_until_back(signal, end, left);
+                    if signal.waits_for_keys() && end.is_some_and(|end| Instant::now() >= end) {
+                        return Err(Outcome::Stuck(Trouble::Failed(KEYS_HIDDEN.into())));
+                    }
                     paused = true;
                     self.waited = true;
                 }
@@ -794,203 +923,11 @@ impl<'w, 'a> Run<'w, 'a> {
             }
         }
     }
-
-    pub(super) fn settle(&mut self) -> Result<Settled, Outcome> {
-        self.hold()?;
-        for _ in 0..SETTLES {
-            let settled = self.worker.desktop.settle(SETTLE);
-            self.hold()?;
-            if settled == Settled::Quiet {
-                return Ok(settled);
-            }
-        }
-        Ok(Settled::StillMoving)
-    }
-
-    pub(super) fn look(&mut self, picture: bool) -> Result<Seen, Outcome> {
-        self.read(|desktop| desktop.look(picture))
-    }
-
-    /// After a step. Asking all apps for their windows takes time, and the AI gets a new list with its next request. So this is
-    /// the list from before, unless the step may have changed it.
-    pub(super) fn look_after(&mut self, action: &Action) -> Result<Seen, Outcome> {
-        // What an app paints is in no list.
-        let picture = self.picture.is_some();
-        // A saved task may go on in any of these windows, and no AI looks again.
-        if self.expected.is_some() || is_about_windows(action) {
-            return self.look(picture);
-        }
-        let mut seen = self.read(|desktop| desktop.look_at_front(picture))?;
-        if matches!(
-            seen.hidden,
-            Some(Hidden::Unreadable(_) | Hidden::OutOfReach(_))
-        ) {
-            return Ok(seen);
-        }
-        let before = &self.memory.newest;
-        let front = |seen: &Seen| seen.look.window.as_ref().map(|window| window.id);
-        seen.look.others.clone_from(&before.look.others);
-        // "Nothing changed" would be wrong if a window has opened behind this one, and the AI would do it once more.
-        let is_known = front(&seen).is_some() && front(&seen) == front(before);
-        if is_known && !seen.same_after(before, action, &self.memory.touched) {
-            return Ok(seen);
-        }
-        self.look(picture)
-    }
-
-    fn read(
-        &mut self,
-        look: impl Fn(&mut dyn Desktop) -> Result<Look, Trouble>,
-    ) -> Result<Seen, Outcome> {
-        let mut tried = false;
-        let mut looks = 0;
-        loop {
-            self.hold()?;
-            match look(&mut *self.worker.desktop) {
-                Ok(look) if self.waits_for_its_page(&look, &mut looks) => {}
-                // A person left it open. See `local::without_menu`.
-                Ok(look) if !look.menu.is_empty() && !tried => {
-                    tried = true;
-                    self.close_menu(&look)?;
-                }
-                Ok(look) => return Ok(self.without_private(look)),
-                Err(Trouble::Paused) => {}
-                Err(Trouble::Locked) => self.wait_while_locked(),
-                Err(Trouble::Stopped) => return Err(Outcome::Stopped),
-                Err(trouble @ Trouble::NotPermitted(_)) => return Err(Outcome::Stuck(trouble)),
-                Err(Trouble::OutOfReach(why)) => {
-                    return Ok(Seen {
-                        hidden: Some(Hidden::OutOfReach(why)),
-                        ..Seen::default()
-                    });
-                }
-                Err(trouble) if tried => {
-                    return Ok(Seen {
-                        hidden: Some(Hidden::Unreadable(trouble)),
-                        ..Seen::default()
-                    });
-                }
-                Err(_) => {
-                    tried = true;
-                    self.settle()?;
-                }
-            }
-        }
-    }
-
-    /// Waits a moment if the page in front has not told its address yet. Each window gets this time only once, or a page that
-    /// never tells it would hold up every step.
-    fn waits_for_its_page(&mut self, look: &Look, looks: &mut u32) -> bool {
-        let window = look.window.as_ref().filter(|it| has_no_address(it));
-        let late = window.map(|it| it.id);
-        if late.is_none() || late == self.gave_up_on {
-            return false;
-        }
-        if *looks == MOST_LOOKS_FOR_A_PAGE {
-            self.gave_up_on = late;
-            return false;
-        }
-        *looks += 1;
-        self.wait(words::PAGE_IS_LATE.into(), PAGE_COMES);
-        true
-    }
-
-    fn close_menu(&mut self, look: &Look) -> Result<(), Outcome> {
-        let mut hands = Hands {
-            desktop: &mut *self.worker.desktop,
-            person: &mut *self.worker.person,
-            judge: self.worker.judge,
-            signal: self.worker.signal,
-            did: false,
-            entered: false,
-        };
-        let close = Action::ShowMenu(vec![]);
-        match local::step(&close, look, &self.memory.told, &mut hands) {
-            Err(Outcome::Stopped) => Err(Outcome::Stopped),
-            // Then the next steps fail and say why.
-            _ => self.settle().map(|_| ()),
-        }
-    }
-
-    /// Nothing of a window that is out of reach for openctrl gets any further than here.
-    fn without_private(&self, mut look: Look) -> Seen {
-        let front = self.private(&look.front, look.window.as_ref());
-        let is_of_the_system = asks_for_the_system(&look.front.id);
-        let is_without_address = look.window.as_ref().is_some_and(has_no_address);
-        look.menu.clear();
-        look.others
-            .retain(|w| self.private(&w.app, Some(w)).is_none());
-        if front.is_some() {
-            // Whoever stands on a closed page of the system settings can still leave it.
-            let window = look.window.as_ref().filter(|w| w.address.is_none());
-            look.controls
-                .retain(|c| window.is_some() && self.leads_out(&look.front, window, c));
-            look = Look {
-                number: look.number,
-                window: window
-                    .filter(|_| !look.controls.is_empty())
-                    .map(|w| Window {
-                        title: String::new(),
-                        address: None,
-                        ..w.clone()
-                    }),
-                controls: look.controls,
-                others: look.others,
-                ..Look::default()
-            };
-        }
-        if look.controls.len() > CONTROLS {
-            // Scrolling an open menu changes nothing in the list, so there it would never see the rest.
-            match look.controls.iter().filter(|it| it.in_menu).count() > CONTROLS {
-                true => look.controls.retain(|it| it.in_menu),
-                false => look.controls.truncate(CONTROLS),
-            }
-            look.cut = true;
-        }
-        Seen {
-            look,
-            hidden: front.map(|why| match is_of_the_system {
-                true => Hidden::Asks(why),
-                false if is_without_address => Hidden::NoAddress,
-                false => Hidden::Private(why),
-            }),
-            at: Some(Instant::now()),
-        }
-    }
-
-    fn leads_out(&self, app: &Running, window: Option<&Window>, control: &Control) -> bool {
-        let target = Target {
-            app: app.clone(),
-            window: window.cloned(),
-            control: Some(control.clone()),
-            ..Target::default()
-        };
-        let verdict = (self.worker.judge)(&Action::Press(control.id), &target, &self.memory.told);
-        matches!(verdict, Verdict::Go(_))
-    }
-
-    /// If the rules would not even let openctrl go to this window, the AI must not see it either.
-    pub(super) fn private(&self, app: &Running, window: Option<&Window>) -> Option<String> {
-        if window.is_some_and(has_no_address) {
-            return Some(words::NO_ADDRESS.into());
-        }
-        let action = Action::FocusWindow(window.map(|w| w.id).unwrap_or_default());
-        let target = Target {
-            app: app.clone(),
-            window: window.cloned(),
-            ..Target::default()
-        };
-        match (self.worker.judge)(&action, &target, &self.memory.told) {
-            Verdict::Never(why) => Some(why),
-            Verdict::Go(_) | Verdict::Ask(_) => None,
-        }
-    }
 }
 
-/// A browser whose page can be any.
-fn has_no_address(window: &Window) -> bool {
-    matches!(window.address, Some(Err(_)))
-}
-
+pub(super) const KEYS_HIDDEN: &str = "The person is typing a password, or an app keeps the keyboard for itself. Until that is over, they \
+    could not stop openctrl with Esc, so nothing more was done in this call. Try it again in a moment, and tell them if it does not end.";
+const ONLY_A_PIECE: &str = "What you wrote for the person was only a piece of a step, so they did not get it. Send the steps that are \
+    missing. If nothing is missing, answer them or end with done, in words of their language.";
 const NOT_ASKED: &str =
     "Your question was not asked, because the person has just added something. Read it first.";

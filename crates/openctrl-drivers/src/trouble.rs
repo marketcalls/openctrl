@@ -21,7 +21,9 @@ const A_PAUSE: Duration = Duration::from_secs(5);
 const A_LONG_PAUSE: Duration = Duration::from_secs(15);
 const MOST_LETTERS: usize = 300;
 
-const TOO_LONG: &str = "Your reply was too long, so its end was cut off. Send fewer steps in one reply, and go on in the next one.";
+const TOO_LONG: &str = "Your reply was too long, so its end was cut off. Send fewer steps in one reply, and go on in the next one. \
+    If a single text was too long, divide it: type only its next part, a few hundred words, and send the one after it in the next \
+    reply.";
 const EMPTY: &str = "Your reply was empty. If everything that the person asked for is done, answer with done. If not, send the \
     next steps.";
 const NO_STEPS: &str = "You called do_steps without any steps, so nothing ran. Send the steps with it, or answer the person in \

@@ -235,7 +235,7 @@ fn nobody_is_asked_what_they_have_just_said() {
     ];
     let mut stage = stage(page(), replies);
     stage.person.adds = [vec![], vec!["Sam Miller, I mean".into()]].into();
-    assert_eq!(stage.play("write to Sam").outcome, done_with("Written."));
+    assert_eq!(stage.play("call Sam").outcome, done_with("Written."));
     assert!(stage.person.questions.is_empty());
     let told = stage.told_ai(1);
     contains(&told, "PERSON Sam Miller, I mean");
@@ -540,7 +540,7 @@ fn done_waits_for_a_look_while_the_form_is_still_there() {
 /// The page is still loading, and nobody knows what it will say.
 #[test]
 fn done_waits_for_a_look_while_the_page_is_still_loading() {
-    let play = |name| {
+    let play = |request, name| {
         let things = vec![
             button("Confirm", Effect::Add("One moment")),
             button("Next", Effect::Add("Two")),
@@ -551,12 +551,14 @@ fn done_waits_for_a_look_while_the_page_is_still_loading() {
         ];
         let mut stage = stage(vec![pane(2, "Notes", "Book a table", things)], replies);
         stage.world.borrow_mut().never_quiet = true;
-        let report = stage.play("book it");
+        let report = stage.play(request);
         assert_eq!(report.outcome, done_with("Booked."));
         report.turns
     };
-    assert_eq!(play("Confirm"), 2);
-    assert_eq!(play("Next"), 1, "a film that plays is no reason to doubt");
+    assert_eq!(play("book it", "Confirm"), 2);
+    assert_eq!(play("book it", "Next"), 2);
+    let film = play("show me the next one", "Next");
+    assert_eq!(film, 1, "a film that plays is no reason to doubt");
 }
 
 /// The person asked for two things, and one of them was found out.
@@ -577,6 +579,7 @@ fn an_answer_is_shown_also_if_the_rest_goes_wrong() {
     let nowhere = || press("Nowhere");
     let replies = [
         says([say(meeting), press("Light")]),
+        says([nowhere()]),
         says([nowhere()]),
         says([nowhere()]),
     ];
@@ -613,12 +616,13 @@ fn a_slip_in_every_reply_does_not_end_a_task_that_moves_on() {
         says([press("Next"), done("Ready.")]),
     ];
     let mut stage = stage(page(), replies);
-    assert_eq!(stage.play("all of it").outcome, done_with("Ready."));
+    let words = "all of it, and then go on";
+    assert_eq!(stage.play(words).outcome, done_with("Ready."));
 }
 
 /// Some web editors never show their text to other apps, so typing ends after the first few letters.
 #[test]
-fn what_may_be_there_only_in_part_is_asked_and_told_that_way() {
+fn what_may_be_there_only_in_part_is_told_that_way() {
     let replies = [
         says([types("Body", "a long letter to Sam")]),
         says([done("Written.")]),
@@ -626,8 +630,21 @@ fn what_may_be_there_only_in_part_is_asked_and_told_that_way() {
     let mut stage = stage(page(), replies);
     stage.world.borrow_mut().reports = vec![Trouble::Unclear];
     stage.play("write a letter to Sam");
-    contains(&stage.person.questions[0], "Is all of it there?");
+    assert!(stage.person.questions.is_empty());
     contains(&stage.told_ai(1), "ended after the first part");
+    contains_not(&stage.told_ai(1), "read_text");
+}
+
+/// The list shows only the beginning of it, and an AI that looks there writes the same part once more.
+#[test]
+fn whoever_looks_for_the_end_of_a_long_text_hears_how_to_read_it() {
+    let long = "All night the wind pulled at the door. ".repeat(20).leak();
+    let replies = [says([types("Body", long)]), says([done("Written.")])];
+    let mut stage = stage(page(), replies);
+    stage.world.borrow_mut().reports = vec![Trouble::Unclear];
+    stage.play("write a letter to Sam");
+    contains(&stage.told_ai(1), "ended after the first part");
+    contains(&stage.told_ai(1), "read_text");
 }
 
 /// No window shows what was copied.

@@ -59,8 +59,6 @@ struct Clipboard {
     stays: bool,
     lent: Option<Spring>,
     pasted: Option<Spring>,
-    /// What is to be given back only after a while.
-    later: Option<Lent>,
 }
 
 #[derive(Clone, Default)]
@@ -79,6 +77,8 @@ struct Keys {
     questions: usize,
     asked: usize,
     waiting: VecDeque<Event>,
+    /// The process that got each of them.
+    to: Vec<u32>,
     /// What a field makes of what is typed.
     makes: Option<fn(&str) -> String>,
     /// So many texts or movements from now on, and what happens then.
@@ -145,8 +145,7 @@ impl Fake {
     /// From now on it plays a browser.
     pub fn is_browser(&self) {
         self.is_app("com.example.browser");
-        runs(APP, "/Applications/Browser.app/Contents/MacOS/Browser");
-        playing(APP, |it| it.browser = true);
+        runs_as_browser(APP);
     }
 
     pub fn focus(&self, element: &Element) {
@@ -238,6 +237,11 @@ fn playing(pid: u32, change: impl FnOnce(&mut Playing)) {
 /// The file that this app runs.
 pub fn runs(pid: u32, program: impl Into<PathBuf>) {
     playing(pid, |it| it.program = Some(program.into()));
+}
+
+pub fn runs_as_browser(pid: u32) {
+    runs(pid, "/Applications/Browser.app/Contents/MacOS/Browser");
+    playing(pid, |it| it.browser = true);
 }
 
 pub fn has_ended(pid: u32) {
@@ -437,7 +441,6 @@ pub fn has_copied(words: &str) {
                 stays: false,
                 lent: None,
                 pasted: None,
-                later: None,
             });
         }
     });
@@ -472,9 +475,7 @@ pub fn when_pasted(spring: impl FnOnce() + 'static) {
 
 /// So long that whatever openctrl put off has happened.
 pub fn time_goes_by() {
-    if let Some(lent) = clipboard(|it| it.later.take()) {
-        lent.give_back();
-    }
+    crate::keep::give_back_now();
 }
 
 /// The outer one is nothing outside of a test with a pretend app.
@@ -485,9 +486,14 @@ pub fn lend(words: &str) -> Option<Option<Lent>> {
             "" => Vec::new(),
             text => vec![vec![("text".into(), text.into())]],
         };
-        (there.text, there.times) = (words.into(), there.times + 1);
-        let number = there.times;
-        Some((Lent { old, number }, there.lent.take()))
+        let before = there.times;
+        (there.text, there.times) = (words.into(), before + 1);
+        let lent = Lent {
+            old,
+            before,
+            number: there.times,
+        };
+        Some((lent, there.lent.take()))
     })?;
     Some(lent.map(|(lent, spring)| {
         if let Some(spring) = spring {
@@ -497,23 +503,22 @@ pub fn lend(words: &str) -> Option<Option<Lent>> {
     }))
 }
 
-pub fn give_back(lent: &Lent) -> Option<()> {
+pub fn give_back(lent: &Lent) -> Option<Option<isize>> {
     screen(|it| {
-        let there = it.clipboard.as_mut().filter(|it| it.times == lent.number);
-        if let Some(there) = there {
-            let old = lent.old.first().map(|it| it[0].1.clone());
-            there.text = String::from_utf8(old.unwrap_or_default()).unwrap();
-            there.times += 1;
-        }
+        let there = it.clipboard.as_mut();
+        let there = there.filter(|it| it.times == lent.number)?;
+        let old = lent.old.first().map(|it| it[0].1.clone());
+        there.text = String::from_utf8(old.unwrap_or_default()).unwrap();
+        there.times += 1;
+        Some(there.times)
     })
 }
 
-pub fn give_back_later(lent: Lent) -> Result<(), Lent> {
-    if screen(|_| ()).is_none() {
-        return Err(lent);
-    }
-    clipboard(|it| it.later = Some(lent));
-    Ok(())
+pub fn is_lent(lent: &Lent) -> Option<bool> {
+    screen(|it| {
+        let there = it.clipboard.as_ref();
+        there.is_some_and(|it| it.times == lent.number)
+    })
 }
 
 /// One text less until it happens.
@@ -614,6 +619,13 @@ pub fn running(pid: u32) -> Option<Running> {
 
 pub fn is_called(pid: u32, id: &str) {
     playing(pid, |it| it.id = id.into());
+}
+
+/// The processes that got something from openctrl since the last question.
+pub fn went_to() -> Vec<u32> {
+    let mut to = screen(|it| std::mem::take(&mut it.keys.to)).unwrap_or_default();
+    to.dedup();
+    to
 }
 
 /// The numbers of all apps.
@@ -859,8 +871,11 @@ fn own_text(element: &Element, name: &str) -> Option<String> {
 }
 
 /// Every key first waits until the app takes it.
-pub fn post(event: &Event) -> Option<()> {
-    screen(|it| it.keys.waiting.push_back(event.clone()))?;
+pub fn post(event: &Event, pid: u32) -> Option<()> {
+    screen(|it| {
+        it.keys.waiting.push_back(event.clone());
+        it.keys.to.push(pid);
+    })?;
     if matches!(
         event,
         Event::Drag { .. }

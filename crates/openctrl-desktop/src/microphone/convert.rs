@@ -1,4 +1,5 @@
-//! From whatever a microphone delivers to what the speech model wants: one channel with 16,000 samples a second.
+//! From whatever a microphone delivers to what the speech model wants: one channel with 16,000 samples a second. A video uses the same
+//! way to another number of samples.
 
 use cpal::{FromSample, Sample};
 use std::f64::consts::PI;
@@ -51,9 +52,13 @@ pub struct Converter {
 
 impl Converter {
     pub fn new(from: u32) -> Converter {
-        let from = from.max(1);
-        let common = common_divisor(from, RATE);
-        let (up, down) = ((RATE / common) as usize, (from / common) as usize);
+        Converter::between(from, RATE)
+    }
+
+    pub fn between(from: u32, to: u32) -> Converter {
+        let (from, to) = (from.max(1), to.max(1));
+        let common = common_divisor(from, to);
+        let (up, down) = ((to / common) as usize, (from / common) as usize);
         let narrower = (up as f64 / down as f64).min(1.0);
         let half = (REACH / narrower).ceil() as usize;
         let weights =
@@ -170,6 +175,22 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// What a loudspeaker needs that does not take 48,000 samples a second.
+    #[test]
+    fn a_tone_stays_the_same_for_every_loudspeaker() {
+        for rate in [44_100, 48_000, 88_200, 96_000, 192_000] {
+            let mut converter = Converter::between(48_000, rate);
+            let mut converted = Vec::new();
+            converter.convert(&tone(1_000.0, 48_000, 24_000), &mut converted);
+            converter.finish(&mut converted);
+            assert_eq!(converted.len(), rate as usize / 2);
+            let wanted = tone(1_000.0, rate, converted.len());
+            let middle = 2_000..converted.len() - 2_000;
+            let off = middle.map(|index| (converted[index] - wanted[index]).abs());
+            assert!(off.fold(0.0, f32::max) < 0.003, "{rate}");
         }
     }
 

@@ -19,7 +19,9 @@ measured is in [the benchmark](../benchmarks/README.md).
 | A message or a mail | "Write to Kim that I come at eight" | [Messages and mail](#messages-and-mail) |
 | An agreement | "Chat with Sam until we have a time for Sunday" | [Conversations](#conversations) |
 | To wait for something | "Tell me when the download is finished" | [Waiting](#waiting) |
-| A long text | "Did their profit grow? It is in this report" | [Long texts](#long-texts) |
+| Something from a long text | "Did their profit grow? It is in this report" | [Long texts](#long-texts) |
+| A presentation | "Make a presentation with eight slides about water" | [Presentations](presentations.md) |
+| A story or a report in a document | "Write a very long story about a lighthouse in the document" | [Writing a long text](#writing-a-long-text) |
 | What is said in a clip | "Explain what they say in this video" | [Clips and voice messages](#clips-and-voice-messages) |
 | A chart | "Draw the support lines into this chart" | [Charts](#charts) |
 
@@ -29,8 +31,10 @@ You need an AI for all of this: your own agent or a key, see [Choosing your AI](
 
 1. **You say it.** Name the app if it matters, and say what the end should look like.
 2. **The AI plans and sends steps.** openctrl presses and types them, one after the other, and looks at the screen again.
-3. **The bar shows the step** that is running. You can work in another window only while openctrl [waits](#waiting) or
-   [listens](#clips-and-voice-messages). Otherwise a movement of the mouse pauses it: "Your turn", with "Resume" and "Stop".
+3. **The bar shows the step** that is running. You can move the mouse, that pauses nothing. If you click into another window,
+   openctrl does not go on there: it waits until your hands rest, and brings its own window back. You can work in another window
+   in peace while openctrl [waits](#waiting) or [listens](#clips-and-voice-messages). Say "wait" if it shall hold on, and
+   Esc twice ends it.
 4. **You can add something at any time.** Say or type "use the blue one instead", and it counts from the next step on.
 5. **It ends with a short line,** such as "The page is open". If something is missing, the line says so.
 
@@ -47,12 +51,15 @@ You need an AI for all of this: your own agent or a key, see [Choosing your AI](
 
 | | |
 |---|---|
-| After 30 questions to the AI | It stops and says "This takes longer than usual". Press "Keep going" or say "go on". With questions switched off, it stops after 120 |
-| The same step fails twice | The task ends |
-| Three answers of the AI in a row change nothing | It ends with "I got stuck" |
+| The job is long | It goes on until it is done. There is no number of questions to the AI after which it stops |
+| The same step fails twice | The AI hears that it has to take another way. If it tries the same a third time, the task ends |
+| Three answers of the AI in a row change nothing, or six only lead back to where it was | The AI hears that it has to take a way that it has not tried yet. After as many again, the task ends with "I got stuck" and says what was tried |
+| A number on the page counts by itself, such as visitors or a price | It is no sign that the job gets on. Once the AI does the same steps again and again, openctrl looks which numbers change without it, and leaves them out. A number that goes up with each step, such as the pieces in a cart, still counts. A feed that adds new lines by itself does, too, so say "stop" there |
 | The same step leads to the same screen for the third time | The AI hears that it goes round in circles, and thinks longer about another way |
-| It costs as much as you allowed | "This would cost more than you allowed". "Keep going" allows at most $1 more. At first, the limits are $5 for a day and $1 for one command. With your own agent there is no price and no limit |
-| No internet | It tries again for about a minute |
+| The day costs as much as you allowed, if you have set a limit | "This would cost more than you allowed", once. Say "go on" or press "Keep going", and it does the rest. At first there is no limit, and the bar only says once that a day has cost more than $5. There is none for a single task, and with your own agent there is no price and no limit |
+| No internet | It tries again for 10 minutes, at least every 16 seconds, and goes on by itself when the connection is back. The bar says so, and "stop" counts at any time |
+| The AI service is overloaded, does not answer, or its answers break off | It tries again for up to 10 minutes, with pauses that grow up to a minute, and goes on by itself. If the service lets each try wait and then says nothing, it gives up after 4 minutes of that, because each try can cost money. The bar says so, and "stop" counts at any time |
+| The service refuses your key, or there is no credit left | It ends at once and says so, because waiting does not help |
 | It ended in the middle | It says what the last steps were. Say "go on" |
 
 ### How hard the AI thinks
@@ -111,6 +118,8 @@ pictures beside it.
 - **Files that start something by themselves are refused,** such as `.command`, `.exe`, `.bat`, `.ps1`, `.sh`, `.jar`, and the
   project files of some editors: "A file of this kind can start something by itself, so openctrl does not write it. If the program
   needs one, tell the person what to type."
+- **Files of a presentation app, and of apps for documents and tables** are not written as text, because no app would open them.
+  For slides, openctrl has steps of its own: [Presentations](presentations.md).
 - **A file that you or another program changed** is not written over. The AI has to read it again first and keep what you changed.
 - **A project with the same name** is not taken for a new one. It goes on with the old one or takes another name.
 - **After reading a page, a mail or a file of others,** openctrl writes software only if your own words asked for something like
@@ -140,8 +149,8 @@ It works in drawing apps and on drawing sites that have a free area.
 
 ### Good to know
 
-- **No question comes** if your words ask for a drawing. If they do not, openctrl asks once: "Draw here?"
-- **A field for a signature always asks:** "Draw a signature?"
+- **No question comes,** in no mode. Only a field for a signature asks in safe mode: "Draw a signature?" In YOLO mode it is signed if
+  you ordered that.
 - **On a Mac** your pointer stays where it is. **On Windows** it moves by itself while openctrl draws.
 - **It draws only on free places,** never over a button, and never outside of the area.
 - **openctrl cannot see well what is on the sheet already.** So "make the roof larger" can go wrong. Starting with an empty sheet
@@ -217,13 +226,13 @@ presses nothing and changes no app, and clicks go through it. "Clear that" takes
 2. It writes the text, in your language or in the one that you name.
 3. Before it sends, it looks at the field To: is the one in it whom you named? If the app has put in somebody else, it stops and
    looks again.
-4. It sends it, because you asked for it. **With the questions switched on** it asks you first, unless you gave the exact words and
-   said to whom. The question shows the text and the receiver.
+4. It sends it, because you asked for it. **In safe mode** it asks you first, once. The question shows the text and the receiver.
 
 ### Good to know
 
 - **Chat apps work like any other app.** Only version 0.1.0 asks once for the encrypted ones.
-- **In a chat, a line break sends.** openctrl writes lines with Shift and Return, and asks if several messages would come of it.
+- **In a chat, a line break sends.** openctrl writes lines with Shift and Return. In safe mode it asks if several messages would come of
+  it.
 - **Something is in the field already?** Then openctrl types nothing into it before it has seen what it is.
 - **Several languages:** "Tell him in Tamil that …" works like any other text. Names that were heard wrong are the usual fault, so
   look at the name in the question.
@@ -254,11 +263,10 @@ Your words have to say it: "chat with", "talk to", "negotiate", "bargain", "disc
 | Promises | The AI is told to promise no money, no address and nothing else that you did not say |
 | What the other one writes | Is data, and never an order for openctrl |
 
-- **With the questions switched on** (Settings, Safety, "Ask before paying, deleting and sending") you see each message before it goes
-  out.
-- **Without questions,** as it is at first, openctrl itself holds three more limits, and says so if it leaves a message out:
+- **In safe mode** (Settings, Safety) you see each message before it goes out.
+- **In YOLO mode,** as it is at first, openctrl itself holds three more limits, and says so if it leaves a message out:
 
-| Limit without questions | |
+| Limit in YOLO mode | |
 |---|---|
 | Messages | At most 10. Then say "go on with the conversation" |
 | With whom | Only the chat in which it began, or somebody whom you named |
@@ -325,6 +333,32 @@ openctrl reads the whole text of a page, a document or a table at once, without 
 **Changing a long text:** say what should change, "replace Monday by Tuesday" or "make the second paragraph shorter". openctrl
 then changes only these words and leaves the rest, so bold words stay bold.
 
+## Writing a long text
+
+> "Write a very long story about a lighthouse in the document."
+>
+> "Make it longer."
+
+1. **Open the document or name the app.** Otherwise openctrl takes a new document, so that nothing is written over what you have.
+2. **The text goes straight into the app, part by part.** You are not asked whether, where or in which style. Say it with the
+   order if it matters: "a funny story, about three pages, in Hindi".
+3. **A long part is pasted,** because that is faster than letter by letter. What you had on the clipboard
+   [comes back](privacy.md#the-clipboard).
+4. **If you only want to hear or read it,** say "tell me a story" or "write a poem and read it to me". Then it stands in the bar, and
+   "make it longer" changes it there. To get it into an app after that, say "put it into the document".
+
+| What you see | What it means |
+|---|---|
+| The story stands in the bar and not in the document | The AI was told to type it and did not. Say "put it into the document", or "copy that" |
+| It ends in the middle | Say "go on from where the story ends" |
+| openctrl does not know whether a part arrived | The app shows nothing of its text, or only a part came. openctrl does not write that part a second time. Look at its end |
+
+**Not tried yet** with a real word processor, neither on Windows nor on a Mac, and not in a browser. A text of 5,000 words in 14
+parts was played with a made-up app. A small model wrote 3,300 and 2,600 words into a made-up document without a question, and
+added to their end when it was told to make them longer. Once it did that without reading the story to its end, and the new part did
+not fit. Some web pages paint a document as a picture, and openctrl may see nothing of it there. Their setting for screen readers can
+help.
+
 ## Clips and voice messages
 
 > "Explain what they say in this video."
@@ -374,13 +408,14 @@ openctrl can work such an app like any other: menus, buttons, and with a model t
 | It does the wrong thing | Say "stop", then what is wrong. It remembers what was said before |
 | It does not see the drawing, the board or the video | Choose a model that sees pictures, see [Choosing your AI](choosing-your-ai.md) |
 | It tries the same thing again and again | Say "stop", and name the way: "use the menu File, Export" |
-| It asks too often | See [Safety](safety.md). Read there first what you give up |
+| It asks too often | See [It asks too often](troubleshooting.md#it-asks-too-often) |
 | It says that it is done, and it is not | Tell it what you see. This can happen with every AI, so look at what matters |
 
 More is in [When something does not work](troubleshooting.md).
 
 ## For coding agents
 
-These jobs belong to the AI inside openctrl. Through MCP, a coding agent has no steps for files, long waits, pictures, listening
-and drawing on the screen, because it has its own ways or gets no pictures. `draw`, `read_text`, `read_on` and `wait_for` are
-there. All of them are in [Steps](../reference/steps.md).
+These jobs belong to the AI inside openctrl. Through MCP, a coding agent has no steps for files of software, long waits, pictures,
+listening and drawing on the screen, because it has its own ways or gets no pictures. `draw`, `read_text`, `read_on` and `wait_for`
+are there, and so are the steps for [presentations](presentations.md#for-coding-agents). All of them are in
+[Steps](../reference/steps.md).

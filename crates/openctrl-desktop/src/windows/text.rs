@@ -16,18 +16,28 @@ const LIMIT: Duration = Duration::from_secs(5);
 /// The words of each line, from the top to the bottom. An error if this computer cannot read pictures: then nobody knows what
 /// is in it, which is something else than no words at all.
 pub fn lines(picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
-    let (send, receive) = channel();
     let picture = picture.clone();
+    aside(move || recognize(&picture)).ok_or(Trouble::NoAnswer)?
+}
+
+/// Whether there is a language in which it can. If Windows does not answer, the person hears that at the first picture.
+pub fn can_read() -> bool {
+    aside(|| engine().is_some()).unwrap_or(true)
+}
+
+/// On a thread of the kind that the recognizer needs. Nothing if it takes too long.
+fn aside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (send, receive) = channel();
     thread::spawn(move || {
         // SAFETY: every success is paired with one `CoUninitialize` on the same thread.
         let ready = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        let _ = send.send(recognize(&picture));
+        let _ = send.send(work());
         if ready.is_ok() {
             // SAFETY: nothing of COM is left on this thread.
             unsafe { CoUninitialize() };
         }
     });
-    receive.recv_timeout(LIMIT).map_err(|_| Trouble::NoAnswer)?
+    receive.recv_timeout(LIMIT).ok()
 }
 
 fn recognize(picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
@@ -35,7 +45,9 @@ fn recognize(picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
     let pixels = Pixels::from_png(&picture.png).ok_or_else(broken)?;
     let engine = engine().ok_or_else(|| {
         Trouble::Failed(
-            "Windows has no text recognition for the languages of this computer.".into(),
+            "Windows has no text recognition for the languages of this computer. Add a language with it in the language settings of \
+             Windows."
+                .into(),
         )
     })?;
     let most = OcrEngine::MaxImageDimension().map_or(2600, |it| it as usize);

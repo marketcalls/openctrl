@@ -501,7 +501,7 @@ fn without_a_key_nobody_is_recorded() {
         by: SpeechBy::Sarvam,
         ..settings::Speech::default()
     };
-    let mut keys = FakeStore::default();
+    let keys = FakeStore::default();
     assert!(matches!(
         by_service(&speech, &keys),
         Err(Trouble::Failed(_))

@@ -42,8 +42,11 @@ On a Mac there is no icon in the Dock.
 | Arrange windows | "side by side", "maximize" | No | [Everything you can say](everything-you-can-say.md) |
 | Sound, display and dark mode | "volume 40", "darker", "dark mode" | No | [Everything you can say](everything-you-can-say.md) |
 | Take screenshots | "take a screenshot" | No | [Everything you can say](everything-you-can-say.md) |
+| Take a picture, mark it and hide things in it. Comes with 0.4.0 | "take a picture", "put a red arrow on Save" | No | [Pictures](pictures.md) |
+| Record the screen or your voice, and cut it. Comes with 0.4.0 | "record this window with my voice" | No | [Videos](videos.md) |
 | Tasks with several steps, also across apps | "Reply to the last mail that Thursday works" | Yes | [Everything you can say](everything-you-can-say.md) |
 | Answer questions about what is on the screen | "What does this error mean?" | Yes | [Everything you can say](everything-you-can-say.md) |
+| Make a presentation and change it | "Make a presentation with eight slides about water" | Yes | [Presentations](presentations.md) |
 | Write small programs and pages, draw, wait for something, chat until something is agreed | "Write a small page with a timer" | Yes | [Whole jobs](whole-jobs.md) |
 | Do a task again that worked twice for the same words | The same sentence as before | No | [Saved tasks](saved-tasks.md) |
 | Type what you say into any text field | Hold a key and speak | No | [Speaking](speaking.md) |
@@ -57,7 +60,7 @@ download. A speech service on the internet, Sarvam, is a choice in the settings 
 
 ## What it cannot do yet
 
-- **It waits for its name only if you want that.** "Hey openctrl" opens the bar once you switch on "Listen for its name" under
+- **It waits for its name only if you want that.** "Hey control" opens the bar once you switch on "Listen for its name" under
   "Speech". Until then you open it with keys or with the icon. It has not been tried with many voices yet.
 - **It does not notice by itself which language you speak,** as long as speech is recognized on your computer. You choose one in
   the settings. Only the speech service Sarvam has the choice "Whatever you speak".
@@ -68,10 +71,13 @@ download. A speech service on the internet, Sarvam, is a choice in the settings 
 - **Drawing is limited.** It cannot see well what is on the sheet already.
 - **Of a drawing, a video timeline or a game it has only the picture.** What is inside has no names that openctrl could read.
 - **Hiding openctrl while you share your screen works on Windows only.**
+- **An AI cannot take your pictures or record for you.** The editor, the library and recordings are for you alone. Not even a coding
+  agent gets them. It can only ask for a screenshot of an app.
 
 **Hardly tried yet.** Conversations, writing software, long waits, drawings and video editing are built and tested with made-up
 apps. Few or none of them were tried with a real AI on a real screen before 0.3.0. The same is true for OpenCode, and for most
-services that need a key. Watch openctrl when you use them.
+services that need a key. Watch openctrl when you use them. Pictures and videos are new in 0.4.0, and so far they were tried
+[with little that is real](videos.md).
 
 **Not measured yet.** 0.3.0 came out without the full benchmark, so nobody knows yet how often it does the right thing and how
 long that takes. What was measured, with all failures, is in [Benchmark of 0.3.0](../benchmarks/0.3.0.md). Anyone can run it, see
@@ -91,7 +97,7 @@ are closed. All rules and the exact limits are in [Safety](safety.md).
 
 ## Before you begin: three things to know
 
-1. **It can make mistakes.** Start with things that you can undo. Pressing Esc twice stops it, and moving the mouse pauses it.
+1. **It can make mistakes.** Start with things that you can undo. Pressing Esc twice or saying "stop" stops it, and "wait" holds it.
 2. **It does what you say without asking again,** also if it heard you wrong. What you did not ask for is left out. If you want a
    question before it pays, deletes or sends something, switch that on in the settings, on the page "Safety". In version 0.1.0 it
    is on at first.
@@ -149,6 +155,7 @@ You can use both. The switch for MCP changes nothing about your own AI.
 | know which sentences work, with and without an AI | [Everything you can say](everything-you-can-say.md) |
 | connect an AI, or know what it costs | [Choosing your AI](choosing-your-ai.md) |
 | connect Claude Code, Codex or another app with MCP | [MCP](mcp.md) |
+| let it make a presentation | [Presentations](presentations.md) |
 | let it write, draw, wait or chat | [Whole jobs](whole-jobs.md) |
 | look at what it remembers | [Saved tasks](saved-tasks.md) |
 | know what it asks, refuses and never touches | [Safety](safety.md) |

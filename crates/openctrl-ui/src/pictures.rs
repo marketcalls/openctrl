@@ -2,9 +2,10 @@
 //!
 //!     cargo test -p openctrl-ui pictures -- --ignored
 //!
-//! They land in `target/pictures/`.
+//! They land in `target/pictures/`, or in the folder that `OPENCTRL_PICTURES` names.
 #![allow(clippy::unwrap_used, reason = "a test ends when something is missing")]
 
+mod modes;
 mod sketches;
 
 use crate::bar::Bar;
@@ -60,7 +61,7 @@ fn scenes() -> Vec<(Scene, bool)> {
             step("Write the answer", State::Next),
             step("Add it to the calendar", State::Next),
         ],
-        said: None,
+        ..Progress::default()
     };
     let mut finished = progress.clone();
     for step in &mut finished.steps {
@@ -209,7 +210,7 @@ fn draw(name: &str, accent: Option<Rgba>) {
     let renderer = gpui_platform::current_headless_renderer;
     let mut cx = HeadlessAppContext::with_platform(text, Arc::new(()), renderer);
     let board = |_: &mut Window, cx: &mut gpui::App| cx.new(|_| Board { accent });
-    let window = cx.open_window(size(px(1040.0), px(1500.0)), board).unwrap();
+    let window = cx.open_window(size(px(1040.0), px(1900.0)), board).unwrap();
     cx.run_until_parked();
     save(&mut cx, window.into(), name);
 }
@@ -564,9 +565,10 @@ impl Render for Speaking {
     }
 }
 
-fn save(cx: &mut HeadlessAppContext, window: AnyWindowHandle, name: &str) {
+pub fn save(cx: &mut HeadlessAppContext, window: AnyWindowHandle, name: &str) {
     let picture = cx.capture_screenshot(window).unwrap();
-    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
+    let usual = || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
+    let folder = std::env::var_os("OPENCTRL_PICTURES").map_or_else(usual, PathBuf::from);
     std::fs::create_dir_all(&folder).unwrap();
     picture.save(folder.join(name)).unwrap();
 }
@@ -689,9 +691,14 @@ fn hints() {
                 close,
             };
             let shown = |window: &mut Window, cx: &mut gpui::App| {
-                cx.new(|cx| HintWindow::new(hint, window, cx).with_look(dark))
+                cx.new(|cx| HintWindow::new(hint, window, cx))
             };
             let window = cx.open_window(hint::SIZE, shown).unwrap();
+            // A window without a screen tells once that it is light, and nothing before that lasts.
+            cx.run_until_parked();
+            window
+                .update(&mut cx, |it, _, cx| it.set_look(dark, cx))
+                .unwrap();
             cx.run_until_parked();
             save(&mut cx, window.into(), &format!("hint-{name}-{look}.png"));
         }
@@ -747,6 +754,7 @@ fn settings_pages() {
         ("speech-service-key", View::Page(Page::Speech)),
         ("saved", View::Page(Page::Saved)),
         ("safety", View::Page(Page::Safety)),
+        ("safety-safe", View::Page(Page::Safety)),
         ("privacy", View::Page(Page::Privacy)),
         ("updates", View::Page(Page::Updates)),
         ("permissions", View::Permissions),
@@ -758,10 +766,14 @@ fn settings_pages() {
     ];
     for (look, appearance) in [("light", Appearance::Light), ("dark", Appearance::Dark)] {
         for (name, page) in pages {
+            let second = match name.starts_with("safety") {
+                true => "com.example.album",
+                false => "example.org",
+            };
             let mut home = FakeHome {
                 first: Settings {
                     appearance,
-                    hidden: vec!["com.example.diary".into(), "example.org".into()],
+                    hidden: vec!["com.example.diary".into(), second.into()],
                     ai: name.starts_with("ai").then(|| AiChoice {
                         provider: if name == "ai-search" {
                             "Router"
@@ -772,6 +784,7 @@ fn settings_pages() {
                         address: None,
                         model: "large".into(),
                     }),
+                    asks: name == "safety-safe",
                     agents: name == "mcp",
                     speech: openctrl_core::settings::Speech {
                         sites: vec!["example.com".into()],

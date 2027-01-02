@@ -1,9 +1,15 @@
-//! What a person says about openctrl itself, and what needs no AI: which one it thinks with. They would have to open the settings
-//! for that otherwise, and take the mouse.
+//! What a person says about openctrl itself, and what needs no AI: which one it thinks with, and whether it asks. They would have to
+//! open the settings for that otherwise, and take the mouse.
+
+pub(crate) mod mode;
+
+pub(crate) mod deciding;
 
 use crate::ai::Thought;
 use crate::spoken::{plain_words, usual::sounds_like};
-use crate::{Wish, indian};
+use crate::{Mode, Wish, indian};
+pub use deciding::{AboutDeciding, Source, about_deciding, can_only_be_about_deciding};
+pub use mode::{AboutMode, about_mode, can_only_be_about_mode, speaks_of_a_mode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Itself {
@@ -12,14 +18,24 @@ pub enum Itself {
     WhichAi,
     /// It thinks so long from now on. Nothing means that openctrl decides.
     Think(Option<Thought>),
+    /// With the AI alone or also with a decision model, and where that is.
+    Decide(AboutDeciding),
 }
 
 /// Nothing if the words say more than that, because then they are a task. `ais` are names, each with its place in the list. One can
 /// have several.
 pub fn about_itself(wish: &Wish, ais: &[(&str, usize)]) -> Option<Itself> {
+    // First, because "only" says nothing more behind the name of an AI.
+    if let Some(about) = deciding::about_deciding(wish) {
+        return Some(Itself::Decide(about));
+    }
     let texts = [Some(wish.in_english()), Some(&*wish.words)];
     let mut texts = texts.into_iter().flatten();
     texts.find_map(|text| {
+        if indian::itself::asks_which_ai(text) {
+            return Some(Itself::WhichAi);
+        }
+        let text = indian::itself::without_from_now_on(text);
         // "Codex use pannu".
         let verb_last = || {
             let text = indian::without_do(text)?;
@@ -30,6 +46,29 @@ pub fn about_itself(wish: &Wish, ais: &[(&str, usize)]) -> Option<Itself> {
         };
         read(text, ais).or_else(verb_last)
     })
+}
+
+/// What they have chosen about how openctrl works. "Undo that" right after it is about this, and not about what was made before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Chosen {
+    /// How it decides, or where the decisions come from.
+    Way,
+    Mode(Mode),
+}
+
+pub fn chosen(wish: &Wish) -> Option<Chosen> {
+    if about_deciding(wish).is_some_and(AboutDeciding::is_a_choice) {
+        return Some(Chosen::Way);
+    }
+    match about_mode(wish)? {
+        AboutMode::Set(mode) => Some(Chosen::Mode(mode)),
+        AboutMode::Which | AboutMode::Unclear => None,
+    }
+}
+
+/// How openctrl decides, or whether it asks. No picture, no video and no AI can do anything with these words.
+pub fn is_about_how_it_works(wish: &Wish) -> bool {
+    about_deciding(wish).is_some_and(|about| !about.is_a_guess()) || about_mode(wish).is_some()
 }
 
 const BEFORE: [&str; 13] = [
@@ -234,6 +273,17 @@ mod tests {
                 "{words}"
             );
         }
+        for words in "आज से Codex use करो|ab se Codex use karo|இனிமேல் Codex use பண்ணு|inime Codex use pannu|Ab se Codex use karo."
+            .split('|')
+        {
+            assert_eq!(meant(words), Some(Itself::ThinkWith(1)), "{words}");
+        }
+        for words in "அவன் எந்த AI use பண்ற|எந்த AI நல்லது|यह कौन सा model है|कौन सा phone use करते हो|नीचे कौन सा AI है|\
+                      अब से mail मत भेजो|इनमें से Codex use करो|तुम कौन सा AI use करोगे कल|एंड से Codex use करो|எந்த AI"
+            .split('|')
+        {
+            assert_eq!(meant(words), None, "{words}");
+        }
         let wish = Wish::spoken("கோடெக்ஸ் பயன்படுத்து", Some("Use Codex."));
         assert_eq!(about_itself(&wish, &AIS), Some(Itself::ThinkWith(1)));
     }
@@ -242,6 +292,12 @@ mod tests {
     fn it_can_be_asked_which_one_it_is() {
         for words in "which AI are you using?|What AI do you use?|which model are you using|what model are you|\
                       Which AI is this?|which AI model do you use|what model are you running on|which AI do you think with"
+            .split('|')
+        {
+            assert_eq!(meant(words), Some(Itself::WhichAi), "{words}");
+        }
+        for words in "நீ என்ன AI use பண்ணுற|நீங்க எந்த AI use பண்றீங்க?|nee entha AI use panra|तुम कौन सा AI use करते हो|aap kaunsa AI use kar rahe ho|\
+                      kaunsa model use karte ho|tum kaun sa model ho|మీరు ఏ AI use చేస్తున్నారు|তুমি কোন AI use করছ|ನೀವು ಯಾವ AI use ಮಾಡ್ತೀರ"
             .split('|')
         {
             assert_eq!(meant(words), Some(Itself::WhichAi), "{words}");
@@ -331,7 +387,7 @@ mod tests {
     #[test]
     fn a_question_about_something_else_is_for_the_ai() {
         for words in [
-            "what are you using",
+            "what are you using for it",
             "what is this",
             "which are you",
             "what do you use",

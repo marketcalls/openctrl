@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tries what guards a release, with a key and files that are thrown away afterwards: what has to pass, and above all what has to
 # stop. The job "ready" runs it first. Usage: test-release.sh
-# shellcheck disable=SC2329 # passes and stops call these functions
+# shellcheck disable=SC2329,SC2317 # passes and stops call these functions. The second number is the one of older versions.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 work=$(mktemp -d)
@@ -126,8 +126,11 @@ printf '# Changelog\n\n## 0.0.9 (2026-12-30)\n\n- Before 0.1.0.\n\n## 0.1.01\n' 
 printf '# Changelog\n\n## 0.1.0 (2026-12-31)\n\n## 0.0.9\n\n- Something.\n' > "$work/empty.md"
 ready() {
   env PUBLISH_UNSIGNED="$1" \
-    bash scripts/release-ready.sh "$version" "$work/$2.md" "$work/$3.rs" "$work/${4:-changes}.md"
+    bash scripts/release-ready.sh "$version" "$work/$2.md" "$work/$3.rs" "$work/${4:-changes}.md" \
+    "$work/${5:-orders}.md"
 }
+printf '| Order | What exactly | Held by |\n|---|---|---|\n| No open questions | Never | a test |\n' > "$work/orders.md"
+{ cat "$work/orders.md"; echo '| The mouse | Never | open |'; } > "$work/open.md"
 echo 'const KEY: Option<&str> = None;' > "$work/none.rs"
 passes "a release with everything in place" ready "0.1.0 windows" final ours
 stops "notes that are still a draft" "is marked as not final" ready "0.1.0 windows" draft ours
@@ -135,6 +138,8 @@ stops "notes that are missing" "is missing" ready "0.1.0 windows" nothing ours
 stops "a version that the changelog does not know" "CHANGELOG" ready "0.1.0 windows" final ours old
 stops "a version of which the changelog says nothing" "CHANGELOG" ready "0.1.0 windows" final ours empty
 stops "a changelog that is missing" "CHANGELOG" ready "0.1.0 windows" final ours nothing
+stops "an order of the owner that no test holds" "| The mouse | Never | open |" ready "0.1.0 windows" final ours changes open
+stops "a list of orders that is missing" "is missing" ready "0.1.0 windows" final ours changes nothing
 stops "an app without a public key, before anything is built" "no public key" ready "0.1.0 windows" final none
 stops "a setup without a signature that nobody agreed to" "PUBLISH_UNSIGNED" ready "" final ours
 stops "a yes that was for another version" "PUBLISH_UNSIGNED" ready "0.0.9 windows" final ours

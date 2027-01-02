@@ -36,6 +36,31 @@ fn with_pointer(displays: &[Display], pointer: Point<Pixels>) -> Option<&Display
     has_it.or(displays.first())
 }
 
+/// The number of the display with this place, which is in units of the system.
+pub fn display_at(displays: &[(u64, Display)], at: Point<Pixels>) -> Option<u64> {
+    let (number, _) = displays.iter().find(|(_, it)| it.all.contains(&at))?;
+    Some(*number)
+}
+
+/// The number of the display that a picture was taken from, or the most of it. Pictures count in points, also on Windows: each
+/// display begins where it does in pixels, and is as large as in points.
+pub fn display_of_picture(displays: &[(u64, Display)], picture: &Place) -> Option<u64> {
+    let (left, top) = (picture.x, picture.y);
+    let (right, bottom) = (left + picture.width, top + picture.height);
+    let shared = |display: &Display| {
+        let (corner, size) = (display.all.origin, display.all.size);
+        let (x, y) = (f32::from(corner.x), f32::from(corner.y));
+        let width = f32::from(size.width) / display.scale;
+        let height = f32::from(size.height) / display.scale;
+        let wide = right.min(x + width) - left.max(x);
+        let high = bottom.min(y + height) - top.max(y);
+        wide.max(0.0) * high.max(0.0)
+    };
+    let shared = displays.iter().map(|(number, it)| (*number, shared(it)));
+    let most = shared.max_by(|(_, one), (_, other)| one.total_cmp(other))?;
+    (most.1 > 0.0).then_some(most.0)
+}
+
 /// Where the window belongs when it opens: on the display with the pointer, or else on the first one.
 pub fn open_at(displays: &[Display], pointer: Point<Pixels>, moved: Moved) -> Point<Pixels> {
     let Some(display) = with_pointer(displays, pointer) else {
@@ -49,6 +74,25 @@ pub fn open_at(displays: &[Display], pointer: Point<Pixels>, moved: Moved) -> Po
     });
     let corner = area.origin + from_corner.map(|side| side * display.scale);
     inside(area, corner, in_units(SMALLEST, display.scale))
+}
+
+/// Where a window belongs while a person pulls it, and the scale there: under the pointer, and always whole on the display with the
+/// pointer. Half on a second display with another scale, Windows would make it larger and smaller again and again.
+///
+/// `grip` is where they hold it, in points from its corner, and `size` is in points, too.
+#[cfg(any(target_os = "windows", test))]
+pub fn under_pointer(
+    displays: &[Display],
+    pointer: Point<Pixels>,
+    grip: Point<Pixels>,
+    size: Size<Pixels>,
+) -> Option<(Bounds<Pixels>, f32)> {
+    let display = with_pointer(displays, pointer)?;
+    // Windows counts whole pixels, and half a one too many would already be on the next display.
+    let size = in_units(size, display.scale).map(|side| side.round());
+    let corner = pointer - grip.map(|side| side * display.scale);
+    let corner = inside(display.area, corner.map(|side| side.round()), size);
+    Some((Bounds::new(corner, size), display.scale))
 }
 
 /// Where a person can send the bar.
@@ -87,6 +131,13 @@ pub fn sent(displays: &[Display], corner: Point<Pixels>, edges: &[Edge]) -> (Poi
     }
     let to = inside(area, to, size);
     (to, moved(displays, to))
+}
+
+/// Where it does not cover what is under it: at the top or at the bottom, whichever is further away.
+pub fn away(displays: &[Display], corner: Point<Pixels>) -> Edge {
+    let is_low = display_of(displays, corner)
+        .is_some_and(|it| corner.y > it.area.center().y - SMALLEST.height * it.scale / 2.0);
+    if is_low { Edge::Top } else { Edge::Bottom }
 }
 
 /// Which of several displays the bar goes to.
@@ -380,6 +431,27 @@ pub fn fit(displays: &[Display], corner: Point<Pixels>, size: Size<Pixels>) -> B
     Bounds::new(inside(display.area, corner, size), size)
 }
 
+/// Whether the pointer is over the window of this size whose top left is at `corner`.
+pub fn is_over(
+    displays: &[Display],
+    corner: Point<Pixels>,
+    size: Size<Pixels>,
+    pointer: Point<Pixels>,
+) -> bool {
+    let scale = display_of(displays, corner).map_or(1.0, |display| display.scale);
+    Bounds::new(corner, in_units(size, scale)).contains(&pointer)
+}
+
+/// How a window sets out for `wanted`, on a display with the scale `there`. `now` is the scale that it still counts with.
+///
+/// When it comes to a display with a larger scale, Windows makes it larger, and its top left corner stays. If it were as large as
+/// `wanted` by then, most of it could lie on the last display again, which makes it smaller, and so on without an end. So it
+/// arrives as small as it was, and Windows makes it as large as it has to be.
+#[cfg(any(target_os = "windows", test))]
+pub fn arriving(wanted: Bounds<Pixels>, now: f32, there: f32) -> Bounds<Pixels> {
+    Bounds::new(wanted.origin, in_units(wanted.size, (now / there).min(1.0)))
+}
+
 /// Puts a window at `wanted` once more if it is not there `now`.
 ///
 /// When a window comes to a display with another scale, Windows makes it larger or smaller by itself. But `wanted` counts that
@@ -403,6 +475,8 @@ pub fn moved(displays: &[Display], corner: Point<Pixels>) -> Moved {
 }
 
 /// The display that shows the middle of the bar, or else the nearest one.
+///
+/// At the border to one with a much larger scale, both show it, each in its own size. Then it is the one that the bar begins on.
 fn display_of(displays: &[Display], corner: Point<Pixels>) -> Option<Display> {
     let away = |display: &Display| {
         let middle = Bounds::new(corner, in_units(SMALLEST, display.scale)).center();
@@ -411,7 +485,11 @@ fn display_of(displays: &[Display], corner: Point<Pixels>) -> Option<Display> {
             .min(&display.area.bottom_right());
         f32::from((middle.x - nearest.x).abs() + (middle.y - nearest.y).abs())
     };
-    let nearest = |a: &&Display, b: &&Display| away(a).total_cmp(&away(b));
+    let begins_elsewhere = |display: &Display| !display.area.contains(&corner);
+    let nearest = |a: &&Display, b: &&Display| {
+        let first = away(a).total_cmp(&away(b));
+        first.then(begins_elsewhere(a).cmp(&begins_elsewhere(b)))
+    };
     displays.iter().min_by(nearest).copied()
 }
 
@@ -450,6 +528,37 @@ mod tests {
 
     fn at(x: f32, y: f32) -> Point<Pixels> {
         point(px(x), px(y))
+    }
+
+    /// The second display has two pixels for a point, and begins at its first pixel.
+    #[test]
+    fn a_picture_belongs_to_the_display_that_it_was_taken_from() {
+        let display = |x: f32, width: f32, scale: f32| Display {
+            area: Bounds::new(at(x, 0.0), size(px(width), px(1000.0))),
+            all: Bounds::new(at(x, 0.0), size(px(width), px(1000.0))),
+            scale,
+        };
+        let all = [
+            (7, display(0.0, 1600.0, 1.0)),
+            (9, display(1600.0, 2000.0, 2.0)),
+        ];
+        let of = |x, width| {
+            let picture = Place {
+                x,
+                y: 100.0,
+                width,
+                height: 200.0,
+            };
+            display_of_picture(&all, &picture)
+        };
+        assert_eq!(of(100.0, 300.0), Some(7));
+        assert_eq!(of(1700.0, 300.0), Some(9));
+        assert_eq!(of(1500.0, 300.0), Some(9), "most of it");
+        assert_eq!(of(0.0, 2600.0), Some(7), "all displays in one picture");
+        assert_eq!(of(2600.0, 100.0), None, "it ends at 2600 points");
+        assert_eq!(display_of_picture(&[], &Place::default()), None);
+        assert_eq!(display_at(&all, at(3000.0, 10.0)), Some(9));
+        assert_eq!(display_at(&all, at(3000.0, 2000.0)), None);
     }
 
     /// The second display is to the right of the first and higher up.
@@ -551,6 +660,107 @@ mod tests {
             open_at(&small, at(10.0, 40.0), put),
             at(1000.0 - 433.0, 630.0 - 63.0)
         );
+    }
+
+    #[test]
+    fn a_pulled_bar_stays_where_the_person_holds_it() {
+        let mut displays = displays();
+        displays[1].scale = 1.5;
+        let grip = at(20.0, 30.0);
+        let pulled = |displays: &[Display], pointer| {
+            under_pointer(displays, pointer, grip, SMALLEST).map(|(window, _)| window.origin)
+        };
+        assert_eq!(pulled(&displays, at(700.0, 400.0)), Some(at(680.0, 370.0)));
+        // There everything is larger, also the part of the bar between its corner and the pointer.
+        assert_eq!(
+            pulled(&displays, at(2500.0, 400.0)),
+            Some(at(2470.0, 355.0))
+        );
+        // On a task bar, and for a moment on no display at all.
+        let with_bars = with_bars();
+        let low = pulled(&with_bars, at(700.0, 940.0));
+        assert_eq!(low, Some(at(680.0, 930.0 - 63.0)));
+        assert_eq!(pulled(&[], at(5.0, 5.0)), None);
+    }
+
+    /// Between two displays, Windows would make the window larger and smaller again with every step of the mouse.
+    #[test]
+    fn a_pulled_bar_is_always_whole_on_the_display_with_the_pointer() {
+        let card = size(px(433.0), px(300.0));
+        for scales in [[1.0, 1.0], [1.0, 1.5], [1.5, 1.0], [2.0, 1.25]] {
+            let mut displays = [
+                area(0.0, 0.0, 2000.0, 1200.0),
+                area(2000.0, 0.0, 2000.0, 1200.0),
+            ];
+            displays[0].scale = scales[0];
+            displays[1].scale = scales[1];
+            for grip in [at(15.0, 20.0), at(216.0, 30.0), at(425.0, 290.0)] {
+                for step in 0..400 {
+                    let pointer = at(step as f32 * 10.0, 600.0);
+                    let (shown, scale) = under_pointer(&displays, pointer, grip, card).unwrap();
+                    let here = displays[usize::from(step >= 200)];
+                    assert_eq!(scale, here.scale);
+                    let size = in_units(card, scale).map(|side| side.round());
+                    assert_eq!(shown.size, size, "{scales:?} {step}");
+                    let last = shown.bottom_right().min(&here.area.bottom_right());
+                    let first = shown.origin.max(&here.area.origin);
+                    let whole = (first, last) == (shown.origin, shown.bottom_right());
+                    assert!(whole, "{scales:?} {step}: {shown:?}");
+                }
+            }
+        }
+    }
+
+    /// The system names its first display first, wherever it lies. At its border, the middle of the bar is on both displays: on
+    /// this one with its small scale, and on the large one with the large scale.
+    #[test]
+    fn a_bar_at_the_border_stays_on_its_display_if_the_next_one_is_much_larger() {
+        let card = size(px(433.0), px(300.0));
+        for scale in [2.0, 2.25, 2.5, 3.0] {
+            for [first, second] in [
+                [
+                    area(0.0, 0.0, 2000.0, 1200.0),
+                    area(-2000.0, 0.0, 2000.0, 1200.0),
+                ],
+                [
+                    area(0.0, 0.0, 2000.0, 1200.0),
+                    area(0.0, -1200.0, 2000.0, 1200.0),
+                ],
+            ] {
+                let displays = [Display { scale, ..first }, second];
+                let last = second.area.bottom_right();
+                for grip in [at(15.0, 20.0), at(216.0, 30.0), at(425.0, 290.0)] {
+                    for before in 1..300 {
+                        let before = px(before as f32);
+                        let pointer = point(last.x - before, last.y - before);
+                        let (pulled, _) = under_pointer(&displays, pointer, grip, card).unwrap();
+                        // The overlay leaves it where it was pulled to.
+                        let shown = fit(&displays, pulled.origin, card);
+                        assert_eq!(shown, pulled, "{scale} {before:?}");
+                        assert_eq!(shown.size, card, "{scale} {before:?}");
+                        assert!(
+                            shown.right() <= last.x && shown.bottom() <= last.y,
+                            "{shown:?}"
+                        );
+                    }
+                }
+                let there = second.area.center();
+                let (corner, _) = sent(&displays, there, &[Edge::Bottom, Edge::Right]);
+                assert_eq!(fit(&displays, corner, card).size, card, "{scale}, by voice");
+            }
+        }
+    }
+
+    #[test]
+    fn out_of_the_way_is_the_edge_further_away() {
+        let displays = displays();
+        let first = open_at(&displays, at(10.0, 40.0), None);
+        assert_eq!(away(&displays, first), Edge::Bottom);
+        let low = sent(&displays, first, &[Edge::Bottom]).0;
+        assert_eq!(away(&displays, low), Edge::Top);
+        let high = sent(&displays, low, &[Edge::Top]).0;
+        assert_eq!(away(&displays, high), Edge::Bottom);
+        assert_eq!(away(&[], first), Edge::Bottom);
     }
 
     #[test]
@@ -773,6 +983,22 @@ mod tests {
         assert_eq!(window.origin, at(100.0, 30.0));
     }
 
+    #[test]
+    fn the_pointer_is_over_all_of_the_bar_and_not_only_over_the_part_that_counts_in_points() {
+        let mut displays = displays();
+        displays[1].scale = 1.5;
+        let card = size(px(433.0), px(200.0));
+        let over = |corner, pointer| is_over(&displays, corner, card, pointer);
+        let (first, second) = (at(100.0, 100.0), at(2000.0, 100.0));
+        assert!(over(first, at(530.0, 290.0)) && !over(first, at(540.0, 290.0)));
+        assert!(over(second, at(2640.0, 110.0)), "at its right edge");
+        assert!(over(second, at(2010.0, 390.0)), "at its lower edge");
+        assert!(!over(second, at(2660.0, 110.0)) && !over(second, at(1990.0, 110.0)));
+        // On a Mac, a person can leave it half beside the display.
+        let beside = at(-200.0, 100.0);
+        assert!(over(beside, at(220.0, 110.0)) && !over(beside, at(300.0, 110.0)));
+    }
+
     /// Like one on Windows.
     struct Shown {
         displays: [Display; 2],
@@ -834,6 +1060,31 @@ mod tests {
             assert_eq!(shown.placed.get(), placed, "it is there already");
         }
         put_right(Bounds::default(), None, |_| panic!("the window is gone"));
+    }
+
+    /// The other way round it is easy: there the corner is at the edge between them, and the bar grows away from it.
+    #[test]
+    fn a_window_that_comes_to_much_larger_text_from_the_right_does_not_go_back_and_forth() {
+        for larger in [1.25, 1.5, 2.0, 2.25, 2.5, 3.0] {
+            let shown = Shown::new([larger, 1.0]);
+            shown.scale.set(1.0);
+            let (pointer, grip) = (at(1499.0, 400.0), at(216.0, 30.0));
+            let (wanted, _) = under_pointer(&shown.displays, pointer, grip, SMALLEST).unwrap();
+            assert_eq!(wanted.right(), px(1500.0), "at the edge between them");
+            shown.put(arriving(wanted, shown.scale.get(), larger));
+            shown.hear_of_the_scale();
+            assert_eq!(shown.scale.get(), larger);
+            let here = shown.displays[0].area;
+            assert!(here.contains(&shown.window.get().center()), "{larger}");
+            shown.put_right(wanted);
+            shown.hear_of_the_scale();
+            assert_eq!(shown.window.get(), wanted.map(|side| side.round()));
+            assert_eq!(shown.scale.get(), larger);
+        }
+        // Where nothing gets larger, it goes there at once.
+        let wanted = Bounds::new(at(5.0, 5.0), SMALLEST);
+        assert_eq!(arriving(wanted, 1.0, 1.0), wanted);
+        assert_eq!(arriving(wanted, 2.5, 1.0), wanted);
     }
 
     #[test]

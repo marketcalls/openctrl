@@ -1,7 +1,6 @@
 //! Carries out what was approved. Whatever it sends goes to the control that was judged, or nowhere.
 
 use super::ax::{Element, Failed, Value, sure};
-use super::clipboard;
 use super::dates;
 use super::files::FILE_MANAGER;
 use super::find::{Aim, Found, is_inside, switched_off, unknown_keyboard};
@@ -15,7 +14,7 @@ use super::read::{LONGEST_READ, Limits, MOST_READ, READ, place, read};
 use super::selected::{in_list, selected_in};
 use super::system::{self, is_front, running};
 use super::tree::{self, takes_text};
-use super::typed::{NOT_SELECTED, ONLY_IN_FIELDS, holds, is_code};
+use super::typed::{NOT_SELECTED, ONLY_IN_FIELDS, has_arrived, holds, in_one_piece, is_code};
 use super::watch::{Watch, listen};
 use super::window::is_window;
 use super::{
@@ -24,6 +23,9 @@ use super::{
 };
 use crate::apps;
 use crate::closing::{ASKS, ASKS_BEHIND, ENDS, still_open};
+use crate::hands::until_they_pause;
+use crate::keep::{before_keys, lend_words};
+use crate::screenshot::Whose;
 use crate::seen::focus::no_focus;
 use crate::seen::number::{is_between, number_in};
 use crate::seen::places::{in_full_screen, no_other_display, stays};
@@ -40,7 +42,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 /// An app that is slow, such as an editor on a page, pastes a long text in this time.
-const PASTES: Duration = Duration::from_secs(2);
+pub(super) const PASTES: Duration = Duration::from_secs(2);
 /// How long to wait for a sign that something has worked.
 pub(super) const SIGN: Duration = Duration::from_millis(800);
 /// How long an app may be busy with what it was sent.
@@ -57,7 +59,7 @@ const REACH: f32 = 24.0;
 pub(super) type Done = Result<Option<String>, Trouble>;
 
 impl Mac {
-    pub(super) fn carry_out(&mut self, found: &Found, signal: &Signal) -> Done {
+    pub(super) fn carry_out(&mut self, found: &Found, whose: Whose, signal: &Signal) -> Done {
         match &found.action {
             Action::OpenApp(_) => self.open_app(found, signal),
             Action::OpenUrl(address) => {
@@ -84,13 +86,15 @@ impl Mac {
                 };
                 arrange(found, beside, *position, signal)
             }
-            Action::Adjust(dial) => dials::turn(*dial, signal),
+            Action::Adjust(dial) => {
+                dials::turn(*dial, whose, || self.screenshot(whose, signal), signal)
+            }
             Action::Photograph(..) => {
                 let place = found.window.as_ref().map(place_of);
                 if place == Some(Place::default()) {
                     return Err(Trouble::Gone);
                 }
-                dials::photograph(found.target.app.pid, place, signal).map(Some)
+                dials::photograph(found.target.app.pid, place, whose, signal).map(Some)
             }
             Action::Menu(_) => {
                 found.has_same_focus()?;
@@ -101,8 +105,9 @@ impl Mac {
             Action::WaitFor(words, limit) => self.wait_for(found, words, *limit, signal),
             Action::ClickAt { x, y, how } => self.click_at(found, (*x, *y), *how, signal),
             Action::DragAt { from, to } => {
-                self.looks_the_same(found, &[*from, *to])?;
-                drag_between(found, *from, *to, signal)
+                let ends = [*from, *to];
+                let is_the_same = || self.looks_the_same(found, &ends).map(|()| (*from, *to));
+                drag_between(found, is_the_same, signal)
             }
             Action::Press(_) => press(found, signal),
             Action::Also(_) => more::add(found, signal),
@@ -266,6 +271,7 @@ pub(super) fn give_way(found: &Found, signal: &Signal) -> Result<(), Trouble> {
     if !is_sent || matches!(found.action, Action::ReadText(_)) || !system::is_kept_behind(pid) {
         return Ok(());
     }
+    until_they_pause(signal)?;
     signal.check()?;
     let _ = found.app.set("AXFrontmost", &Value::Flag(true));
     if wait_until(SIGN * 2, || is_front(pid) || signal.check().is_err()) {
@@ -415,15 +421,23 @@ impl Found {
         Err(Trouble::Failed(why.into()))
     }
 
-    /// The process that shows the control, which gets the keys. For a dialog to open a file it is not the app itself.
-    fn key_pid(&self) -> u32 {
+    /// The process that the control belongs to, as far as the system says.
+    fn owner_pid(&self) -> u32 {
         let owner = self.element.as_ref().and_then(Element::pid);
         owner.unwrap_or(self.target.app.pid)
     }
 
     /// The process that has to take in what is sent to the control.
     pub(super) fn owner(&self) -> Element {
-        Element::app(self.key_pid())
+        Element::app(self.owner_pid())
+    }
+
+    /// The process that gets the keys. For a window to open or save a file it is not the app itself.
+    fn key_pid(&self) -> u32 {
+        let is_dialog = self.target.window.as_ref().is_some_and(|it| it.dialog);
+        let focus = is_dialog.then(|| self.app.one("AXFocusedUIElement"));
+        let panel = focus.flatten().and_then(|it| system::panel_with(&it));
+        panel.unwrap_or_else(|| self.owner_pid())
     }
 
     fn send_key(
@@ -433,8 +447,10 @@ impl Found {
         watch: Option<&Watch>,
         signal: &Signal,
     ) -> Result<(), Trouble> {
+        let wait = |limit| hears(watch, limit);
+        forget(wait);
         self.post_key(&[input], anywhere, signal)?;
-        settle(|limit| hears(watch, limit));
+        settle(wait);
         Ok(())
     }
 
@@ -453,22 +469,26 @@ impl Found {
         signal: &Signal,
     ) -> Result<(), Trouble> {
         let has_lines = self.control()?.role == Role::TextArea;
-        if has_lines
-            && is_code(text)
-            && let Some(sent) = self.paste(text, signal)
+        // A terminal takes a text with line breaks over the clipboard in its own way.
+        let is_fit = has_lines && (is_code(text) || !terminal::is_in(&self.target));
+        if let Some((body, keys)) = in_one_piece(text).filter(|_| is_fit)
+            && let Some(sent) = self.paste(body, signal)
         {
-            return sent;
+            sent?;
+            let behind = self.send_text(&pieces(keys), false, 0, watch, signal);
+            return behind.map_err(|trouble| half_done(true, trouble));
         }
         self.send_text(&pieces(text), false, replaced, watch, signal)
     }
 
-    /// In one piece, because an editor adds brackets and spaces to what comes letter by letter. Nothing if it has to be typed
-    /// all the same.
+    /// In one piece, see [`in_one_piece`]. Nothing if it has to be typed all the same.
     fn paste(&self, text: &str, signal: &Signal) -> Option<Result<(), Trouble>> {
         let (code, needs_shift) = code("v", &layout::current()?)?;
         let element = self.element().ok()?;
         let before = content(element).ok()?;
-        let lent = clipboard::lend(&plain(text))?;
+        let selected = element.get("AXSelectedTextRange").ok();
+        let stays = without_selected(before.as_deref().unwrap_or_default(), selected);
+        let lent = lend_words(&plain(text))?;
         let keys = input::Held {
             main: true,
             shift: needs_shift,
@@ -482,8 +502,16 @@ impl Found {
             }
             return Some(Err(trouble));
         }
-        let is_there = || content(element).is_ok_and(|now| now != before);
-        if wait_until(PASTES, is_there) {
+        let is_there = || {
+            let now = content(element).ok().filter(|now| *now != before);
+            now.is_some_and(|now| has_arrived(text, &stays, &now.unwrap_or_default()))
+        };
+        let mut has_arrived = false;
+        wait_until(PASTES, || {
+            has_arrived = is_there();
+            has_arrived || signal.check() == Err(Trouble::Stopped)
+        });
+        if has_arrived {
             lent.give_back();
             return Some(Ok(()));
         }
@@ -518,8 +546,7 @@ impl Found {
                     _ => None,
                 };
                 let wait = |limit| hears(watch, limit);
-                // What changed until now says nothing about the key that comes next.
-                (0..20).find(|_| !wait(Duration::ZERO));
+                forget(wait);
                 self.post_key(&typing(std::slice::from_ref(piece)), false, signal)?;
                 match (piece, before) {
                     // It writes its lines anew, so only that something has come says anything.
@@ -545,6 +572,11 @@ impl Found {
         }
         Ok(())
     }
+}
+
+/// What changed until now says nothing about the key that comes next. An app that never stops talking is not listened to without end.
+fn forget(wait: impl Fn(Duration) -> bool) {
+    (0..20).find(|_| !wait(Duration::ZERO));
 }
 
 /// Until the app says that something has changed, and at most this long.
@@ -648,7 +680,7 @@ fn close_app(found: &Found, signal: &Signal) -> Done {
     }
     let has_ended = || system::started(pid) != started;
     let asks = || question(&found.app).is_some_and(|it| before.as_ref() != Some(&it));
-    // The person may take the mouse meanwhile, to answer a question. Nothing more is sent, so only Stop counts.
+    // The person may speak meanwhile, to answer a question. Nothing more is sent, so only Stop counts.
     let is_stopped = || signal.check() == Err(Trouble::Stopped);
     wait_until(CLOSES, || has_ended() || asks() || is_stopped());
     if has_ended() {
@@ -1320,6 +1352,7 @@ fn press_keys(found: &Found, keys: &Keys, watch: Option<&Watch>, signal: &Signal
     } else {
         found.take_focus_at_end(true, signal)?;
     }
+    before_keys(keys);
     // A list may select something when it gets the focus. Nobody has judged that.
     if found.selected_now(focus(&found.app)?.as_ref())? != found.target.selected {
         return Err(Trouble::Gone);

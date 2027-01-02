@@ -1,10 +1,10 @@
 //! Listens without a key being held, sentence by sentence, for as long as the person wants. Only for the bar.
 
 use super::aside::{Around, Besides, LONGEST};
-use super::{
-    Body, Change, Heard, Listening, Lost, MOST, Moment, Recognizer, STEP, kept, lost, no_sound,
-    rescued, rests, tells_the_bar, tells_what_follows_the_name,
-};
+use super::filming::{self, Spoken};
+use super::sentence::{Caught, First, Sentence};
+use super::unheard::{Losses, hears_only_a_few};
+use super::{Body, Change, Lost, MOST, Microphone, Moment, STEP, kept, lost, no_sound, rests};
 use openctrl_core::Wish;
 use openctrl_core::early::pause_after;
 use openctrl_core::sentence::{Part, Sentences};
@@ -12,13 +12,12 @@ use openctrl_desktop::microphone::{Event, Trouble};
 use openctrl_speech::SAMPLES_A_SECOND;
 use openctrl_ui::Open;
 use std::any::Any;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
-use std::time::Duration;
+use std::ops::ControlFlow;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
+use std::time::{Duration, Instant};
 
 /// As long as nobody has said a word that was understood.
 const PAUSE: Duration = Duration::from_millis(900);
-/// So many in a row, and the next one would be lost as well.
-const MOST_LOST: u32 = 3;
 /// Samples. What still plays after that is a film, also if it was quiet in between.
 const SHORT_SOUND: usize = 2 * SAMPLES_A_SECOND;
 /// Samples without a word, until it asks whether anybody is still there.
@@ -32,6 +31,8 @@ const PAUSE_AFTER_CALL: usize = SAMPLES_A_SECOND / 2;
 /// Samples without a word that counts, until the display may go dark and the computer lock itself. Whoever has left does not want
 /// to find it open, and music can play for hours.
 const LEFT: usize = 5 * QUIET;
+/// From its name to the command, if somebody says them as two sentences.
+const FOLLOWS: Duration = Duration::from_secs(6);
 /// Windows gives the same answer while it asks whether a program may change the computer.
 const LOCKED: &str = if cfg!(target_os = "windows") {
     "Windows is locked or asks you something."
@@ -81,10 +82,6 @@ pub fn listen_on<B: Body>(
 }
 
 /// Why it ended, if the person has to know that.
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/plans/code-quality.md"
-)]
 fn attend<B: Body>(
     body: &mut B,
     changes: &Receiver<Change>,
@@ -100,224 +97,363 @@ fn attend<B: Body>(
         Ok(microphone) => microphone,
         Err(trouble) => return reason(no_sound(&trouble)),
     };
-    let mut has_name = microphone.begins_with_name();
-    let mut awake = Awake::new(body);
-    let mut sentences = Sentences::default();
-    let mut now = Now::Nothing;
-    let mut open = Open::default();
-    let mut shown = None;
-    let (mut quiet, mut since_call) = (0, 0);
-    let mut around = Around::default();
-    let mut lost_in_a_row = 0;
-    let mut lost_beside = 0;
+    let mut attends = Attends::new(body, changes, show, &*microphone);
     loop {
-        if is_over(changes) {
-            return None;
-        }
-        if body.is_locked() {
-            now.drop_words(show);
-            return Some(LOCKED.into());
-        }
-        let samples = match microphone.next(STEP) {
-            Some(Event::Sound { samples, level }) => {
-                open.muted &= !microphone.hears();
-                open.level = if sentences.speaks() { level } else { 0.0 };
-                samples
-            }
-            Some(Event::OnlySilence) => {
-                open.muted = true;
-                Vec::new()
-            }
-            Some(Event::Ended(trouble)) => {
-                let why = reason(no_sound(&trouble));
-                let words = match now {
-                    Now::Sentence(sentence) if sentence.besides.is_none() => sentence.now.words,
-                    _ => return why,
-                };
-                if words.is_empty() {
-                    return why;
-                }
-                show(kept(
-                    words,
-                    "The microphone was disconnected while you spoke.",
-                ));
-                return why;
-            }
-            None => {
-                let passed = STEP.as_millis() as usize * SAMPLES_A_SECOND / 1000;
-                quiet += passed;
-                since_call += passed;
-                awake.passes(passed);
-                Vec::new()
-            }
-        };
-        quiet += samples.len();
-        since_call += samples.len();
-        awake.passes(samples.len());
-        around.hear(&samples);
-        let parts = sentences.hear(&samples, now.pause());
-        // The pause is longer than the time between two looks, so there is always one after the last word.
-        let begins = parts.iter().any(|part| matches!(part, Part::Begins(_)));
-        if begins || around.is_due(sentences.speaks(), &open) {
-            around.look(body, &mut open);
-            if let Some(besides) = around.besides
-                && !now.goes_on_beside(besides)
-                && now.is_beside(besides, body, show)
-            {
-                shown = None;
-            }
-        }
-        let was_called = body.was_called();
-        // Nobody can be heard, so nobody was silent.
-        if (open.plays || open.taken) && !was_called {
-            quiet = 0;
-        }
-        if body.works() {
-            since_call = 0;
-        }
-        for part in parts {
-            match (part, &mut now) {
-                (Part::Begins(sound), Now::Nothing) if let Some(besides) = around.besides => {
-                    has_name = false;
-                    now = Now::Beside(sound, besides);
-                }
-                (Part::Begins(sound), Now::Nothing) => match Sentence::begin(
-                    body,
-                    match std::mem::take(&mut has_name) {
-                        true => tells_what_follows_the_name,
-                        false => tells_the_bar,
-                    },
-                ) {
-                    Ok(mut sentence) => {
-                        sentence.recognizer.hear(&sound);
-                        sentence.began_in_silence = around.was_silent();
-                        now = Now::Sentence(sentence);
-                    }
-                    Err(why) => return ended_by(why, body.works()),
-                },
-                (Part::GoesOn(sound), Now::Sentence(sentence)) => {
-                    sentence.recognizer.hear(&sound);
-                    sentence.length += sound.len();
-                }
-                (Part::GoesOn(sound), Now::Beside(heard, _)) => heard.extend(sound),
-                (Part::Ends, Now::Beside(sound, besides)) => {
-                    if *besides == Besides::Plays || body.works() {
-                        let caught = Sentence::beside(sound, *besides, body, changes, show)?;
-                        match came_of(caught, &mut lost_beside, &mut open) {
-                            Ok(true) => awake.hears_a_word(body),
-                            Ok(false) => {}
-                            Err(why) => return ended_by(why, body.works()),
-                        }
-                    }
-                    now = Now::Nothing;
-                }
-                (Part::Ends, Now::Sentence(sentence)) if let Some(besides) = sentence.besides => {
-                    let caught = sentence.end_beside(besides, changes, show)?;
-                    match came_of(caught, &mut lost_beside, &mut open) {
-                        Ok(true) => awake.hears_a_word(body),
-                        Ok(false) => {}
-                        Err(why) => return ended_by(why, body.works()),
-                    }
-                    now = Now::Nothing;
-                }
-                (Part::Ends, Now::Sentence(sentence)) => {
-                    match sentence.end(changes)? {
-                        Caught::Lost(why) => {
-                            lost_in_a_row += 1;
-                            sentence.rescues_words(why, show);
-                            if !may_go_on(why, lost_in_a_row, body.works()) {
-                                return ended_by(why, body.works());
-                            }
-                            open.lost = !sentence.has_words();
-                        }
-                        caught => {
-                            if matches!(caught, Caught::Words) {
-                                quiet = 0;
-                                awake.hears_a_word(body);
-                            }
-                            sentence.is_over(show);
-                            (open.lost, lost_in_a_row) = (false, 0);
-                        }
-                    }
-                    now = Now::Nothing;
-                    shown = None;
-                }
-                (Part::Ends, _) => now = Now::Nothing,
-                _ => {}
-            }
-        }
-        now.forget_what_is_long();
-        let is_too_long = matches!(&now, Now::Sentence(sentence) if sentence.length > MOST);
-        if let Now::Sentence(sentence) = &mut now {
-            sentence.now.level = open.level;
-            if sentences.quiet_for().is_zero() {
-                sentence.finished = None;
-            }
-            let without_news = sentence.length - sentence.new_since;
-            sentence.now.rests =
-                rests(sentences.quiet_for(), without_news) && sentence.finished != Some(false);
-            match sentence.catch_up() {
-                Caught::Nothing => {}
-                Caught::Words => {
-                    quiet = 0;
-                    if sentence.besides.is_none() {
-                        awake.hears_a_word(body);
-                    }
-                }
-                Caught::Lost(why) if sentence.besides.is_some() => {
-                    if let Err(why) = came_of(Caught::Lost(why), &mut lost_beside, &mut open) {
-                        return ended_by(why, body.works());
-                    }
-                    now = Now::Ignored;
-                }
-                Caught::Lost(why) => {
-                    lost_in_a_row += 1;
-                    sentence.rescues_words(why, show);
-                    if !may_go_on(why, lost_in_a_row, body.works()) {
-                        return ended_by(why, body.works());
-                    }
-                    open.lost = !sentence.has_words();
-                    now = Now::Ignored; // the rest of it
-                }
-            }
-        }
-        if let Now::Sentence(sentence) = &mut now {
-            if is_too_long && !sentence.has_words() {
-                // It is only loud here, and the next sentence begins anew.
-                sentences.end();
-                now = Now::Nothing;
-            } else if is_too_long {
-                let words = std::mem::take(&mut sentence.now.words);
-                show(kept(words, TOO_LONG));
-                return Some(TOO_LONG.into());
-            } else {
-                sentence.show(show);
-            }
-        }
-        let has_words = matches!(&now, Now::Sentence(sentence) if sentence.shown.is_some());
-        if !has_words && (microphone.hears() || open.muted) && shown != Some(open) {
-            show(Moment::Open(open));
-            shown = Some(open);
-        }
-        let most = match was_called {
-            true if since_call >= LONG_AFTER_CALL => PAUSE_AFTER_CALL,
-            true => QUIET_AFTER_CALL,
-            false => QUIET,
-        };
-        if quiet >= most && !matches!(now, Now::Sentence(_)) {
-            quiet = 0;
-            show(Moment::Quiet);
+        if let ControlFlow::Break(why) = attends.goes_on(&mut *microphone) {
+            return why;
         }
     }
 }
 
-/// Whether the next sentence has a chance. While something runs, the person must be able to stop it with a word.
-fn may_go_on(why: Lost, in_a_row: u32, works: bool) -> bool {
-    may_pass(why) && (in_a_row < MOST_LOST || works)
+/// Whether it goes on, or why it ends, as for [`attend`].
+type Flow<T = ()> = ControlFlow<Option<String>, T>;
+
+/// One time of listening, for as long as the microphone is on.
+struct Attends<'a, B> {
+    body: &'a mut B,
+    changes: &'a Receiver<Change>,
+    show: &'a mut dyn FnMut(Moment),
+    /// What the microphone knows of the first sentence.
+    has_name: bool,
+    beside_player: bool,
+    awake: Awake,
+    sentences: Sentences,
+    now: Now,
+    open: Open,
+    shown: Option<Open>,
+    /// Samples since the last word, and since something was at work.
+    quiet: usize,
+    since_call: usize,
+    /// When the last sound was heard, and not when it got here.
+    until: Instant,
+    around: Around,
+    losses: Losses,
+    /// They said the name then, and nothing else.
+    called: Option<Spoken>,
 }
 
-fn may_pass(why: Lost) -> bool {
-    matches!(why, Lost::Offline | Lost::NoAnswer | Lost::Crashed)
+impl<'a, B: Body> Attends<'a, B> {
+    fn new(
+        body: &'a mut B,
+        changes: &'a Receiver<Change>,
+        show: &'a mut dyn FnMut(Moment),
+        microphone: &dyn Microphone,
+    ) -> Attends<'a, B> {
+        let open = Open {
+            lost: hears_only_a_few(body),
+            ..Open::default()
+        };
+        Attends {
+            has_name: microphone.begins_with_name(),
+            beside_player: microphone.begins_beside_player(),
+            awake: Awake::new(body),
+            body,
+            changes,
+            show,
+            sentences: Sentences::default(),
+            now: Now::Nothing,
+            open,
+            shown: None,
+            quiet: 0,
+            since_call: 0,
+            until: Instant::now(),
+            around: Around::default(),
+            losses: Losses::default(),
+            called: None,
+        }
+    }
+
+    /// The next bit of sound, and all that comes of it.
+    fn goes_on(&mut self, microphone: &mut dyn Microphone) -> Flow {
+        if is_over(self.changes) {
+            return ControlFlow::Break(None);
+        }
+        if self.body.is_locked() {
+            self.now.drop_words(self.show);
+            return ControlFlow::Break(Some(LOCKED.into()));
+        }
+        let samples = self.next_sound(microphone)?;
+        self.passes(samples.len());
+        self.around.hear(&samples);
+        let parts = self.sentences.hear(&samples, self.now.pause());
+        self.looks_around(&parts);
+        if let Now::Sentence(sentence) = &mut self.now
+            && sentence.is_recorded_by_now(self.body, self.show)
+        {
+            self.shown = None;
+        }
+        let was_called = self.body.was_called();
+        // Nobody can be heard, so nobody was silent.
+        if self.around.besides.is_some() && !was_called {
+            self.quiet = 0;
+        }
+        if self.body.works() {
+            self.since_call = 0;
+        }
+        for part in parts {
+            self.takes(part)?;
+        }
+        self.now.forget_what_is_long();
+        let is_too_long = matches!(&self.now, Now::Sentence(sentence) if sentence.length > MOST);
+        self.catches_up()?;
+        self.shows(is_too_long, microphone.hears())?;
+        self.tells_who_recognizes();
+        self.asks_after_silence(was_called);
+        ControlFlow::Continue(())
+    }
+
+    fn next_sound(&mut self, microphone: &mut dyn Microphone) -> Flow<Vec<f32>> {
+        ControlFlow::Continue(match microphone.next(STEP) {
+            Some(Event::Sound {
+                samples,
+                level,
+                until,
+            }) => {
+                self.until = until;
+                self.open.muted &= !microphone.hears();
+                self.open.level = if self.sentences.speaks() { level } else { 0.0 };
+                samples
+            }
+            Some(Event::OnlySilence) => {
+                self.open.muted = true;
+                Vec::new()
+            }
+            Some(Event::Ended(trouble)) => {
+                std::mem::replace(&mut self.now, Now::Nothing).ends_unplugged(self.show);
+                return ControlFlow::Break(reason(no_sound(&trouble)));
+            }
+            None => {
+                self.passes(STEP.as_millis() as usize * SAMPLES_A_SECOND / 1000);
+                Vec::new()
+            }
+        })
+    }
+
+    fn passes(&mut self, samples: usize) {
+        self.quiet += samples;
+        self.since_call += samples;
+        self.awake.passes(samples);
+    }
+
+    fn looks_around(&mut self, parts: &[Part]) {
+        // The pause is longer than the time between two looks, so there is always one after the last word.
+        let begins = parts.iter().any(|part| matches!(part, Part::Begins { .. }));
+        if !begins && !self.around.is_due(self.sentences.speaks()) {
+            return;
+        }
+        self.around.look(self.body, &mut self.open);
+        if let Some(besides) = self.around.besides
+            && !self.now.goes_on_beside(besides)
+            && self.now.is_beside(besides, self.body, self.show)
+        {
+            self.shown = None;
+        }
+    }
+
+    fn takes(&mut self, part: Part) -> Flow {
+        match (part, &mut self.now) {
+            (Part::Begins { sound, ago }, Now::Nothing) => return self.begins(sound, ago),
+            (Part::GoesOn(sound), Now::Sentence(sentence)) => {
+                sentence.hears(&sound);
+                sentence.length += sound.len();
+            }
+            (Part::GoesOn(sound), Now::Beside(heard, ..)) => heard.extend(sound),
+            (Part::Ends { ago }, _) => return self.ends(ago),
+            _ => {}
+        }
+        ControlFlow::Continue(())
+    }
+
+    /// Somebody begins to speak.
+    fn begins(&mut self, sound: Vec<f32>, ago: usize) -> Flow {
+        let spoken = Spoken::since(self.until, ago);
+        if let Some(besides) = self.around.besides
+            && (besides != Besides::Own || records(self.body))
+        {
+            (self.has_name, self.beside_player) = (false, false);
+            self.now = Now::Beside(sound, besides, spoken);
+            return ControlFlow::Continue(());
+        }
+        let first = First {
+            has_name: std::mem::take(&mut self.has_name),
+            follows_name: self
+                .called
+                .take()
+                .is_some_and(|name| spoken.follows(name, FOLLOWS)),
+            beside_player: std::mem::take(&mut self.beside_player)
+                || self.around.besides == Some(Besides::Own),
+        };
+        let mut sentence = match Sentence::begin(self.body, first, spoken) {
+            Ok(sentence) => sentence,
+            Err(why) => return ControlFlow::Break(ended_by(why, self.body.works())),
+        };
+        sentence.makes_silent(self.show);
+        sentence.hears(&sound);
+        sentence.began_in_silence = self.around.was_silent();
+        self.now = Now::Sentence(Box::new(sentence));
+        ControlFlow::Continue(())
+    }
+
+    /// They are quiet for long enough.
+    fn ends(&mut self, ago: usize) -> Flow {
+        let until = self.until;
+        match std::mem::replace(&mut self.now, Now::Nothing) {
+            Now::Beside(sound, besides, mut spoken) => {
+                spoken.ends(until, ago);
+                if besides == Besides::Call && !self.body.works() && !records(self.body) {
+                    return ControlFlow::Continue(());
+                }
+                let beside = (besides, spoken);
+                let (losses, body) = (&mut self.losses, &mut *self.body);
+                let caught =
+                    Sentence::beside(&sound, beside, losses, body, self.changes, self.show);
+                self.caught_beside(caught)
+            }
+            Now::Sentence(mut sentence) => {
+                sentence.spoken.ends(until, ago);
+                let (losses, body) = (&mut self.losses, &mut *self.body);
+                match sentence.besides {
+                    Some(besides) => {
+                        let caught =
+                            sentence.ends_beside(besides, losses, body, self.changes, self.show);
+                        self.caught_beside(caught)
+                    }
+                    None => {
+                        let caught = sentence.ends(losses, body, self.changes, self.show);
+                        self.caught(&mut sentence, caught)
+                    }
+                }
+            }
+            Now::Nothing | Now::Ignored => ControlFlow::Continue(()),
+        }
+    }
+
+    /// Nothing if the person has closed the bar meanwhile.
+    fn caught_beside(&mut self, caught: Option<Caught>) -> Flow {
+        let Some(caught) = caught else {
+            return ControlFlow::Break(None);
+        };
+        match self.losses.beside(&caught, &mut self.open.lost) {
+            Ok(counts) => {
+                self.open.lost = self.open.lost.or_else(|| hears_only_a_few(self.body));
+                self.awake.hears_a_word_if(counts, self.body);
+            }
+            Err(why) => return ControlFlow::Break(ended_by(why, self.body.works())),
+        }
+        ControlFlow::Continue(())
+    }
+
+    /// The same for a sentence that nothing else can have said.
+    fn caught(&mut self, sentence: &mut Sentence, caught: Option<Caught>) -> Flow {
+        let Some(caught) = caught else {
+            return ControlFlow::Break(None);
+        };
+        self.shown = None;
+        if let Caught::Lost(why) = caught {
+            let has_rescued = sentence.rescues_words(why, self.show);
+            return self.loses(why, has_rescued);
+        }
+        let has_words = matches!(caught, Caught::Words | Caught::Told);
+        self.awake.hears_a_word_if(has_words, self.body);
+        if has_words {
+            self.quiet = 0;
+        }
+        self.called = sentence.is_only_the_name().then_some(sentence.spoken);
+        sentence.is_over(self.body, self.show);
+        self.losses.none();
+        self.open.lost = hears_only_a_few(self.body);
+        ControlFlow::Continue(())
+    }
+
+    fn loses(&mut self, why: Lost, has_rescued: bool) -> Flow {
+        self.open.lost = self.losses.add(why, has_rescued);
+        match self.losses.may_go_on(why, self.body.works()) {
+            true => ControlFlow::Continue(()),
+            false => ControlFlow::Break(ended_by(why, self.body.works())),
+        }
+    }
+
+    /// Takes what was recognized of the sentence so far.
+    fn catches_up(&mut self) -> Flow {
+        let Now::Sentence(sentence) = &mut self.now else {
+            return ControlFlow::Continue(());
+        };
+        sentence.now.level = self.open.level;
+        if self.sentences.quiet_for().is_zero() {
+            sentence.finished = None;
+        }
+        let without_news = sentence.length - sentence.new_since;
+        sentence.now.rests =
+            rests(self.sentences.quiet_for(), without_news) && sentence.finished != Some(false);
+        match sentence.catch_up(self.body) {
+            Caught::Nothing => {}
+            Caught::Words | Caught::Told => {
+                self.quiet = 0;
+                let counts = sentence.besides.is_none();
+                self.awake.hears_a_word_if(counts, self.body);
+            }
+            // This computer may make something of it, but only of all of it.
+            Caught::Lost(_) if self.body.service().is_some() => {}
+            caught @ Caught::Lost(_) if sentence.besides.is_some() => {
+                self.now = Now::Ignored;
+                return self.caught_beside(Some(caught));
+            }
+            Caught::Lost(why) => {
+                let has_rescued = sentence.rescues_words(why, self.show);
+                self.now = Now::Ignored; // the rest of it
+                return self.loses(why, has_rescued);
+            }
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn shows(&mut self, is_too_long: bool, hears: bool) -> Flow {
+        if is_too_long {
+            let (until, sentences) = (self.until, &mut self.sentences);
+            if self.now.is_too_long(until, sentences, self.show) {
+                return ControlFlow::Break(Some(TOO_LONG.into()));
+            }
+        } else if let Now::Sentence(sentence) = &mut self.now {
+            sentence.show(self.show);
+        }
+        let has_words = matches!(&self.now, Now::Sentence(sentence) if sentence.shown.is_some());
+        if !has_words && (hears || self.open.muted) && self.shown != Some(self.open) {
+            (self.show)(Moment::Open(self.open));
+            self.shown = Some(self.open);
+        }
+        ControlFlow::Continue(())
+    }
+
+    /// Once, and never in the middle of a sentence. That one is understood, so nobody has to know it at once.
+    fn tells_who_recognizes(&mut self) {
+        if matches!(self.now, Now::Sentence(_)) {
+            return;
+        }
+        let why = self
+            .body
+            .service()
+            .and_then(|it| it.tells(|| self.body.knows_here()));
+        if let Some(why) = why {
+            (self.show)(Moment::Instead(why));
+        }
+    }
+
+    fn asks_after_silence(&mut self, was_called: bool) {
+        let most = match was_called {
+            true if self.since_call >= LONG_AFTER_CALL => PAUSE_AFTER_CALL,
+            true => QUIET_AFTER_CALL,
+            false => QUIET,
+        };
+        if self.quiet >= most && !matches!(self.now, Now::Sentence(_)) {
+            self.quiet = 0;
+            (self.show)(Moment::Quiet);
+        }
+    }
+}
+
+/// Whether a recording hears the person right now.
+fn records(body: &impl Body) -> bool {
+    body.recording().is_some_and(|film| filming::runs(&film))
 }
 
 fn ended_by(why: Lost, works: bool) -> Option<String> {
@@ -326,19 +462,6 @@ fn ended_by(why: Lost, works: bool) -> Option<String> {
         true => format!("{why} {NOBODY_HEARS}"),
         false => why,
     })
-}
-
-/// Whether it counts what somebody said beside sound. What got lost was most likely the film, but if that goes on, "stop" would
-/// get lost as well. Why it has to end, if nothing can change that.
-fn came_of(caught: Caught, in_a_row: &mut u32, open: &mut Open) -> Result<bool, Lost> {
-    let is_lost = match caught {
-        Caught::Lost(why) if !may_pass(why) => return Err(why),
-        Caught::Lost(_) => true,
-        Caught::Nothing | Caught::Words => false,
-    };
-    *in_a_row = if is_lost { *in_a_row + 1 } else { 0 };
-    open.lost = *in_a_row >= MOST_LOST;
-    Ok(matches!(caught, Caught::Words))
 }
 
 /// Keeps the display on, but only as long as somebody seems to be there.
@@ -363,18 +486,20 @@ impl Awake {
         }
     }
 
-    fn hears_a_word(&mut self, body: &mut impl Body) {
-        self.since = 0;
-        self.held.get_or_insert_with(|| body.stay_awake());
+    fn hears_a_word_if(&mut self, counts: bool, body: &mut impl Body) {
+        if counts {
+            self.since = 0;
+            self.held.get_or_insert_with(|| body.stay_awake());
+        }
     }
 }
 
 enum Now {
     /// Nobody speaks.
     Nothing,
-    Sentence(Sentence),
+    Sentence(Box<Sentence>),
     /// Someone speaks, but it may be a film or meant for somebody else. It is recognized only if it turns out to be short.
-    Beside(Vec<f32>, Besides),
+    Beside(Vec<f32>, Besides, Spoken),
     /// Too long for that, or nobody could recognize how it began.
     Ignored,
 }
@@ -392,6 +517,10 @@ impl Now {
     /// Whether this may only be a short sound, such as that of a new message, and the person goes on speaking.
     fn goes_on_beside(&mut self, besides: Besides) -> bool {
         match self {
+            // The microphone leaves out what the player says, and what began beside it is no command anyway.
+            Now::Sentence(sentence) if besides == Besides::Own || sentence.beside_player => {
+                besides != Besides::Call
+            }
             Now::Sentence(sentence) if besides == Besides::Plays && sentence.besides.is_none() => {
                 // What plays from the first word on is most likely what is heard.
                 sentence.began_in_silence &= sentence.length >= SAMPLES_A_SECOND;
@@ -411,12 +540,15 @@ impl Now {
     ) -> bool {
         let had_words = self.drop_words(show);
         match self {
-            Now::Beside(_, before) => *before = before.with(besides),
+            Now::Beside(_, before, _) => *before = before.with(besides),
             Now::Sentence(sentence) => {
                 sentence.besides = Some(sentence.besides.map_or(besides, |it| it.with(besides)));
-                // A service must not get what is said in a call.
-                if besides == Besides::Call && !body.works() {
-                    *self = Now::Ignored;
+                if besides == Besides::Call {
+                    sentence.beside_player = false; // they turned to somebody else, and no video may disturb that
+                    // A service must not get what is said in a call, or only for a task, see `beside`.
+                    if !body.at_work().task {
+                        *self = Now::Ignored;
+                    }
                 }
             }
             _ => {}
@@ -436,9 +568,48 @@ impl Now {
         had_words
     }
 
+    /// The sentence has become longer than anybody needs for a command. Whether that ends the listening.
+    fn is_too_long(
+        &mut self,
+        until: Instant,
+        sentences: &mut Sentences,
+        show: &mut dyn FnMut(Moment),
+    ) -> bool {
+        let Now::Sentence(sentence) = self else {
+            return false;
+        };
+        if sentence.recorded.is_some() || sentence.beside_player {
+            if let Some(recorded) = &sentence.recorded {
+                recorded.goes_on(until);
+            }
+            sentence.is_nothing_for_player(show);
+            *self = Now::Ignored; // they explain something in their video, or talk to somebody, and go on with that
+        } else if !sentence.has_words() {
+            // It is only loud here, and the next sentence begins anew.
+            sentences.end();
+            *self = Now::Nothing;
+        } else {
+            let words = std::mem::take(&mut sentence.now.words);
+            show(kept(words, TOO_LONG));
+            return true;
+        }
+        false
+    }
+
+    /// The microphone is gone. What they had said for the bar until then is not lost.
+    fn ends_unplugged(self, show: &mut dyn FnMut(Moment)) {
+        if let Now::Sentence(sentence) = self
+            && sentence.is_for_the_bar()
+            && !sentence.now.words.is_empty()
+        {
+            let why = "The microphone was disconnected while you spoke.";
+            show(kept(sentence.now.words, why));
+        }
+    }
+
     fn forget_what_is_long(&mut self) {
         let length = match self {
-            Now::Beside(sound, _) => sound.len(),
+            Now::Beside(sound, ..) => sound.len(),
             Now::Sentence(sentence) if sentence.besides.is_some() => sentence.length,
             _ => 0,
         };
@@ -448,178 +619,7 @@ impl Now {
     }
 }
 
-struct Sentence {
-    recognizer: Box<dyn Recognizer>,
-    heard: Receiver<Heard>,
-    now: Listening,
-    english: Option<String>,
-    translated_from: Option<String>,
-    /// Nothing before the first word. A running task stops for words, but not for a door.
-    shown: Option<Listening>,
-    length: usize,
-    /// The length it had when the last new word came.
-    new_since: usize,
-    /// What the voice sounded like in this pause.
-    finished: Option<bool>,
-    /// Nothing had played for a while, nor in the first moment.
-    began_in_silence: bool,
-    /// The length it had when something was first found to play.
-    first_sound: Option<usize>,
-    /// Since it began, a film or a call has begun too.
-    besides: Option<Besides>,
-}
-
-enum Caught {
-    Nothing,
-    Words,
-    Lost(Lost),
-}
-
-/// Where the words come from, to where they go.
-type Tells = fn(Vec<String>, Sender<Heard>) -> Box<dyn FnMut(Heard) + Send>;
-
-impl Sentence {
-    fn begin(body: &mut impl Body, tells: Tells) -> Result<Sentence, Lost> {
-        let (tell, heard) = channel();
-        let recognizer = body.recognize(tells(body.usual_sites(), tell));
-        Ok(Sentence {
-            recognizer: recognizer.ok_or(Lost::CannotLoad)?,
-            heard,
-            now: Listening::default(),
-            english: None,
-            translated_from: None,
-            shown: None,
-            length: 0,
-            new_since: 0,
-            finished: None,
-            began_in_silence: false,
-            first_sound: None,
-            besides: None,
-        })
-    }
-
-    /// One that was over before anybody recognized it. Words only if they count, and nothing if the person closed the bar
-    /// meanwhile.
-    fn beside(
-        sound: &[f32],
-        besides: Besides,
-        body: &mut impl Body,
-        changes: &Receiver<Change>,
-        show: &mut dyn FnMut(Moment),
-    ) -> Option<Caught> {
-        let mut sentence = match Sentence::begin(body, tells_the_bar) {
-            Ok(sentence) => sentence,
-            Err(why) => return Some(Caught::Lost(why)),
-        };
-        sentence.recognizer.hear(sound);
-        sentence.end_beside(besides, changes, show)
-    }
-
-    fn end_beside(
-        &mut self,
-        besides: Besides,
-        changes: &Receiver<Change>,
-        show: &mut dyn FnMut(Moment),
-    ) -> Option<Caught> {
-        if let Caught::Lost(why) = self.end(changes)? {
-            return Some(Caught::Lost(why));
-        }
-        Some(match besides.counts(&self.wish()) {
-            Some(aside) => {
-                show(Moment::Aside(aside));
-                Caught::Words
-            }
-            None => Caught::Nothing,
-        })
-    }
-
-    /// Takes the words that were recognized meanwhile.
-    fn catch_up(&mut self) -> Caught {
-        let mut caught = Caught::Nothing;
-        while let Ok(heard) = self.heard.try_recv() {
-            match heard {
-                Heard::Ready => {}
-                Heard::Pause { finished } => self.finished = Some(finished),
-                Heard::English(text) => self.english = Some(text),
-                Heard::Translated(language) => self.translated_from = Some(language),
-                Heard::SoFar(words) | Heard::Final(words) => {
-                    if self.now.words != words {
-                        self.new_since = self.length;
-                    }
-                    self.now.words = words;
-                    caught = Caught::Words;
-                }
-                Heard::Lost(why) => return Caught::Lost(why),
-            }
-        }
-        caught
-    }
-
-    fn show(&mut self, show: &mut dyn FnMut(Moment)) {
-        if self.besides.is_some() {
-            return;
-        }
-        if !self.now.words.trim().is_empty() && self.shown.as_ref() != Some(&self.now) {
-            show(Moment::Listening(self.now.clone()));
-            self.shown = Some(self.now.clone());
-        }
-    }
-
-    /// Nothing if the person closed the bar meanwhile. The recognizer has its own limits, so an answer always comes.
-    fn end(&mut self, changes: &Receiver<Change>) -> Option<Caught> {
-        self.recognizer.finish();
-        loop {
-            if is_over(changes) {
-                return None;
-            }
-            match self.heard.recv_timeout(STEP) {
-                Ok(Heard::Final(words)) => {
-                    self.now.words = words;
-                    let is_empty = !self.has_words() && self.shown.is_none();
-                    return Some(if is_empty {
-                        Caught::Nothing
-                    } else {
-                        Caught::Words
-                    });
-                }
-                Ok(Heard::SoFar(words)) => self.now.words = words,
-                Ok(Heard::English(text)) => self.english = Some(text),
-                Ok(Heard::Translated(language)) => self.translated_from = Some(language),
-                Ok(Heard::Ready | Heard::Pause { .. }) | Err(RecvTimeoutError::Timeout) => {}
-                Ok(Heard::Lost(why)) => return Some(Caught::Lost(why)),
-                Err(RecvTimeoutError::Disconnected) => return Some(Caught::Lost(Lost::Crashed)),
-            }
-        }
-    }
-
-    fn is_over(&mut self, show: &mut dyn FnMut(Moment)) {
-        let wish = self.wish();
-        self.now.words.clone_from(&wish.words);
-        self.now.rests = false; // nothing is to begin early any more
-        self.show(show);
-        if self.shown.is_some() {
-            show(Moment::Over(wish));
-        }
-    }
-
-    /// The person does not have to say them again.
-    fn rescues_words(&self, why: Lost, show: &mut dyn FnMut(Moment)) {
-        if self.has_words() {
-            show(rescued(self.now.words.clone(), why));
-        }
-    }
-
-    fn wish(&self) -> Wish {
-        let wish = Wish::spoken(&self.now.words, self.english.as_deref());
-        wish.translated_from(self.translated_from.clone())
-    }
-
-    fn has_words(&self) -> bool {
-        !self.now.words.trim().is_empty()
-    }
-}
-
-fn is_over(changes: &Receiver<Change>) -> bool {
+pub(super) fn is_over(changes: &Receiver<Change>) -> bool {
     matches!(
         changes.try_recv(),
         Ok(Change::Cancel(_) | Change::End(_)) | Err(TryRecvError::Disconnected)
@@ -646,12 +646,19 @@ fn reason(problem: Moment) -> Option<String> {
 mod tests {
     use super::super::tests::{Next, World, asked, over, so_far};
     use super::*;
+    use crate::films::tests::Running;
+    use openctrl_core::answer::ByVoice;
     use openctrl_core::hold::Cancel;
+    use openctrl_core::{Choice, Weight};
     use openctrl_speech::{Heard, Lost};
-    use openctrl_ui::{Aside, Open};
+    use openctrl_ui::{Aside, Asks, NoService, NotDone, Open, RunningFilm, Unheard};
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::sync::Arc;
     use std::sync::mpsc::channel;
 
     const STOP: Next = Next::Key(Change::Cancel(Cancel::OtherKey));
+    const OFFLINE: Unheard = Unheard::Service(NoService::Unreachable);
 
     /// So many tenths of a second.
     fn room(tenths: usize) -> impl Iterator<Item = Next> {
@@ -680,7 +687,7 @@ mod tests {
         for mut moment in shown {
             match &mut moment {
                 Moment::Open(now) => now.level = 0.0,
-                Moment::Listening(now) => now.level = 0.0,
+                Moment::Listening(now) => (now.level, now.began) = (0.0, None),
                 _ => {}
             }
             if told.last() != Some(&moment) || moment == Moment::Quiet {
@@ -729,6 +736,331 @@ mod tests {
             _ => None,
         });
         asides.collect()
+    }
+
+    /// What is shown, and what the recorder heard.
+    fn filmed(words: &'static str, has_name: bool) -> (Vec<Moment>, Vec<String>) {
+        let film = Arc::new(Running::with_my_voice());
+        let mut world = world(room(5).chain(sentence(words)).chain([STOP]));
+        world.final_words = words;
+        world.begins_with_name = has_name;
+        world.recording = Some(film.clone());
+        let (shown, _) = run(world);
+        (shown, film.told())
+    }
+
+    #[test]
+    fn what_is_said_in_a_video_is_never_shown_and_no_command() {
+        for words in ["now we delete all of them", "open the calculator"] {
+            let (shown, told) = filmed(words, false);
+            let words = |it: &&Moment| matches!(it, Moment::Listening(_) | Moment::Over(_));
+            assert_eq!(shown.iter().find(words), None);
+            assert!(told.is_empty(), "{told:?}");
+        }
+    }
+
+    #[test]
+    fn the_recording_hears_its_own_words() {
+        for (words, heard) in [
+            ("wait", "Pause"),
+            ("go on", "GoOn"),
+            ("remember this place", "Mark"),
+            ("stop recording", "Stop"),
+        ] {
+            let (shown, told) = filmed(words, false);
+            assert!(commands(&shown).is_empty() && asides(&shown).is_empty());
+            assert_eq!(told, [heard]);
+        }
+    }
+
+    /// If a service listens, it says what the words mean.
+    #[test]
+    fn the_recording_hears_what_was_translated() {
+        for begins in [None, Some(Next::Plays(true))] {
+            let film = Arc::new(Running::with_my_voice());
+            let words = "రికార్డింగ్ ఆపండి";
+            let next = begins.into_iter().chain(room(25)).chain(sentence(words));
+            let mut world = world(next.chain([STOP]));
+            (world.final_words, world.final_english) = (words, Some("Stop recording."));
+            world.recording = Some(film.clone());
+            let (shown, _) = run(world);
+            assert!(commands(&shown).is_empty());
+            assert_eq!(film.told(), ["Stop"]);
+        }
+    }
+
+    /// The bar ends what runs besides, if anything does.
+    #[test]
+    fn stop_alone_reaches_the_bar_as_well() {
+        let (shown, told) = filmed("stop", false);
+        assert_eq!(told, ["Stop"]);
+        assert!(asides(&shown) == [&Aside::Stop] && commands(&shown).is_empty());
+    }
+
+    #[test]
+    fn a_command_with_the_name_is_carried_out_and_not_in_the_video() {
+        // Another model may have heard the name, and it wakes openctrl.
+        for has_name in [false, true] {
+            let (shown, told) = filmed("openctrl, open the calculator", has_name);
+            assert_eq!(commands(&shown), ["open the calculator"]);
+            assert_eq!(told, ["openctrl was meant"]);
+        }
+    }
+
+    /// What becomes of two sentences, the first of which is only the name. `quiet` tenths of a second lie between them. The bar was open, or
+    /// it opens because of the name.
+    fn after_the_name(quiet: usize, has_name: bool) -> (Vec<String>, Vec<String>) {
+        let film = Arc::new(Running::with_my_voice());
+        let words = Rc::new(Cell::new("openctrl"));
+        let next_words = words.clone();
+        let next = room(5)
+            .chain(sentence("openctrl"))
+            .chain([Next::Does(Box::new(move || {
+                next_words.set("open the calculator")
+            }))]);
+        let next = next
+            .chain(room(quiet))
+            .chain(sentence("open the calculator"));
+        let mut world = world(next.chain([STOP]));
+        world.says = Some(words);
+        world.begins_with_name = has_name;
+        world.recording = Some(film.clone());
+        let (shown, _) = run(world);
+        let commands = commands(&shown).into_iter().map(String::from);
+        (commands.collect(), film.told())
+    }
+
+    /// Most people say its name, and wait for a moment.
+    #[test]
+    fn what_follows_the_name_is_for_openctrl_too() {
+        let meant = "openctrl was meant";
+        for has_name in [false, true] {
+            let (commands, told) = after_the_name(10, has_name);
+            assert_eq!(commands, ["open the calculator"]);
+            assert_eq!(told, [meant, meant], "both are cut out");
+            let (commands, told) = after_the_name(100, has_name);
+            assert!(commands.is_empty(), "by then they explain something");
+            assert_eq!(told, [meant]);
+        }
+    }
+
+    /// They began to speak a moment before the recorder was there.
+    #[test]
+    fn whoever_begins_too_early_has_their_sentence_in_the_video() {
+        let says = |words: &'static str| {
+            let film = Arc::new(Running::with_my_voice());
+            let (later, begins) = (Rc::default(), film.clone());
+            let mut world = world([]);
+            world.begins_later = Rc::clone(&later);
+            let begins = move || *later.borrow_mut() = Some(begins as Arc<dyn RunningFilm>);
+            let next = room(5).chain(voice(3)).chain([so_far(words)]);
+            let next = next.chain(voice(1)).chain([Next::Does(Box::new(begins))]);
+            let next = next.chain(voice(3)).chain(room(13)).chain([STOP]);
+            *world.next.borrow_mut() = next.collect();
+            world.final_words = words;
+            let (shown, _) = run(world);
+            let commands = commands(&shown).into_iter().map(String::from);
+            (commands.collect::<Vec<_>>(), film.told())
+        };
+        let (commands, told) = says("so today we delete all of them");
+        assert_eq!(commands, [""], "the words on the screen go away");
+        assert!(told.is_empty());
+        let (commands, told) = says("openctrl, open the calculator");
+        assert_eq!(commands, ["", "open the calculator"]);
+        assert_eq!(told, ["openctrl was meant"]);
+        assert_eq!(says("stop").1, ["Stop"]);
+    }
+
+    /// Whoever explains something in a video may not pause for minutes.
+    #[test]
+    fn a_long_sentence_in_a_video_does_not_end_the_listening() {
+        let film = Arc::new(Running::with_my_voice());
+        let long = MOST / 1600 + 50;
+        let next = room(5).chain(voice(5)).chain([so_far("and this here")]);
+        let next = next.chain(voice(long)).chain(room(20));
+        let mut world = world(next.chain(sentence("stop recording")).chain([STOP]));
+        world.recording = Some(film.clone());
+        world.final_words = "stop recording";
+        let (shown, _) = run(world);
+        assert!(commands(&shown).is_empty(), "{shown:?}");
+        assert_eq!(film.told(), ["Stop"]);
+    }
+
+    /// What is shown after a recording has ended by itself, if nobody speaks for so many tenths of a second and then says this. The
+    /// recording was heard until the end of the sentence before.
+    fn after_it_ended(words: &'static str, quiet: usize) -> Vec<Moment> {
+        let film = Arc::new(Running::with_my_voice());
+        let (ends, at) = (film.clone(), Instant::now());
+        let ends = move || {
+            ends.told();
+            ends.ends_by_itself(at + Duration::from_secs(2));
+        };
+        let first = room(5).chain(sentence(words));
+        let next = first.chain([Next::Does(Box::new(ends))]);
+        let next = next.chain(room(quiet)).chain(sentence(words));
+        let mut world = world(next.chain([STOP]));
+        world.goes_on = at;
+        world.final_words = words;
+        world.recording = Some(film.clone());
+        let (shown, _) = run(world);
+        assert!(film.told().is_empty(), "nothing records any more");
+        shown
+    }
+
+    /// Nobody has told them yet, and so they go on explaining. Nothing of that may be deleted for them.
+    #[test]
+    fn after_a_recording_that_ended_by_itself_the_next_sentence_is_no_command() {
+        let is_over = Aside::NotDone(NotDone::RecordingIsOver);
+        for words in ["now we delete all of them", "open the calculator"] {
+            let shown = after_it_ended(words, 10);
+            let words = |it: &&Moment| matches!(it, Moment::Listening(_) | Moment::Over(_));
+            assert_eq!(shown.iter().find(words), None);
+            assert!(asides(&shown) == [&is_over], "{shown:?}");
+        }
+    }
+
+    #[test]
+    fn whoever_knows_that_it_is_over_is_understood_as_always() {
+        for (words, quiet, wanted) in [
+            ("open it", 10, "open it"),
+            ("openctrl, open the mail", 10, "open the mail"),
+            ("open the mail", 250, "open the mail"),
+        ] {
+            let shown = after_it_ended(words, quiet);
+            assert_eq!(commands(&shown).last(), Some(&wanted), "{shown:?}");
+        }
+    }
+
+    /// The bar has to know when they began, and not when the first word was recognized.
+    #[test]
+    fn a_sentence_begins_with_its_first_sound() {
+        let world = world(room(5).chain(sentence("cut here")).chain([STOP]));
+        let begin = world.goes_on + Duration::from_millis(400); // with the first letters, before the voice is loud
+        let (shown, _) = world.run_hands_free();
+        let mut began: Vec<_> = shown
+            .iter()
+            .filter_map(|moment| match moment {
+                Moment::Listening(now) => now.began,
+                _ => None,
+            })
+            .collect();
+        began.dedup();
+        assert_eq!(began.len(), 1, "one sentence has one beginning");
+        assert!(is_close(began[0], begin), "{:?}", began[0] - begin);
+    }
+
+    fn is_close(one: Instant, other: Instant) -> bool {
+        let apart = one.max(other) - one.min(other);
+        apart < Duration::from_millis(50)
+    }
+
+    /// Everything else stays in the video, so a sentence is cut out by the time at which it was heard. The words may come much later, as
+    /// here, where all sound has waited for a minute.
+    #[test]
+    fn the_recorder_hears_exactly_when_a_sentence_was_said() {
+        for besides in [None, Some(Next::Plays(true))] {
+            let film = Arc::new(Running::with_my_voice());
+            let beside = besides.into_iter().chain(room(25));
+            let next = beside.chain(sentence("openctrl, turn it down"));
+            let mut world = world(next.chain(room(10)).chain([STOP]));
+            world.goes_on -= Duration::from_secs(60);
+            world.final_words = "openctrl, turn it down";
+            world.recording = Some(film.clone());
+            let begin = world.goes_on + Duration::from_millis(2_500);
+            run(world);
+            assert_eq!(film.told(), ["openctrl was meant"]);
+            let (from, to) = film.times.lock().unwrap()[0];
+            assert!(is_close(from, begin - Duration::from_millis(100)));
+            assert!(is_close(to, begin + Duration::from_millis(650)));
+        }
+    }
+
+    /// Nobody begins with a name when they answer a question, or say "never mind".
+    #[test]
+    fn a_task_beside_a_recording_hears_what_can_only_be_for_it() {
+        let hears = |words: &'static str| {
+            let film = Arc::new(Running::with_my_voice());
+            let next = room(25).chain(sentence(words)).chain(room(20));
+            let mut world = world(next.chain([STOP]));
+            world.final_words = words;
+            world.recording = Some(film.clone());
+            (world.works, world.other_works) = (true, true);
+            let choice = |label: &str| Choice {
+                label: label.into(),
+                weight: Weight::Quiet,
+            };
+            world.asks = Some(Asks {
+                choices: vec![choice("Mara Berg"), choice("Mara Roth")],
+                by_voice: ByVoice::Plainly,
+            });
+            let (shown, _) = run(world);
+            let asides: Vec<_> = asides(&shown).into_iter().cloned().collect();
+            (commands(&shown).len(), asides, film.told())
+        };
+        let (answers, asides, told) = hears("the second one");
+        assert!(answers == 1 && asides.is_empty());
+        assert_eq!(told, ["openctrl was meant"], "it is cut out of the video");
+        let (commands, asides, told) = hears("never mind");
+        let end = Wish::spoken("never mind", None);
+        assert!(commands == 0 && asides == [Aside::NeverMind(end)]);
+        assert_eq!(told, ["openctrl was meant"], "and the recording goes on");
+        let (commands, asides, told) = hears("and now the third one");
+        assert!(commands == 0 && asides.is_empty() && told.is_empty());
+    }
+
+    /// The music may have said it, or they said it to somebody in the call. Whoever meant it has to read why nothing comes.
+    #[test]
+    fn a_command_beside_sound_that_is_not_done_says_why() {
+        for why in [NotDone::BesideSound, NotDone::InACall] {
+            for (words, wanted) in [
+                ("openctrl, open the calculator", vec![Aside::NotDone(why)]),
+                ("openctrl", vec![]),
+                ("and now the calculator", vec![]),
+            ] {
+                let film = Arc::new(Running::with_my_voice());
+                let begins = match why {
+                    NotDone::InACall => Next::Call(true),
+                    _ => Next::Plays(true),
+                };
+                let next = [begins].into_iter().chain(room(25)).chain(sentence(words));
+                let mut world = world(next.chain(room(10)).chain([STOP]));
+                world.final_words = words;
+                world.recording = Some(film.clone());
+                let (shown, _) = run(world);
+                let told: Vec<_> = asides(&shown).into_iter().cloned().collect();
+                assert!(told == wanted, "{words}: {told:?}");
+                assert!(commands(&shown).is_empty());
+            }
+        }
+    }
+
+    /// A film may say all of that. "Stop" has to work, and throws nothing away.
+    #[test]
+    fn beside_sound_less_counts_for_a_recording() {
+        let beside = |begins, words: &'static str| {
+            let film = Arc::new(Running::with_my_voice());
+            let next = [begins].into_iter().chain(room(25)).chain(sentence(words));
+            let mut world = world(next.chain(room(10)).chain([STOP]));
+            world.final_words = words;
+            world.recording = Some(film.clone());
+            world.other_works = true;
+            let (shown, did) = run(world);
+            assert!(commands(&shown).is_empty(), "{shown:?}");
+            let only_here = count(&did, "only here") > 0;
+            (film.told(), asides(&shown).len(), only_here)
+        };
+        let plays = |words| beside(Next::Plays(true), words);
+        assert_eq!(plays("wait"), (vec!["Pause".into()], 0, false));
+        assert_eq!(plays("stop"), (vec!["Stop".into()], 1, false));
+        for words in ["go on", "throw it away", "louder"] {
+            assert_eq!(plays(words), (vec![], 0, false), "{words}");
+        }
+        let called = (vec!["openctrl was meant".into()], 1, false);
+        assert_eq!(plays("openctrl, turn up the volume"), called);
+        // And no service gets what is said in a call.
+        let call = |words| beside(Next::Call(true), words);
+        assert_eq!(call("stop"), (vec!["Stop".into()], 1, true));
+        assert_eq!(call("wait"), (vec![], 0, true));
     }
 
     fn quiets(shown: &[Moment]) -> usize {
@@ -1358,13 +1690,13 @@ mod tests {
             sound.chain(room(13))
         };
         let (shown, _) = run(world(lost().chain([STOP])));
-        assert_eq!(shown, [open(), unheard(), closed("")]);
+        assert_eq!(shown, [open(), unheard(OFFLINE), closed("")]);
         let (shown, _) = run(world(lost().chain(sentence("see you")).chain([STOP])));
         assert_eq!(shown[shown.len() - 2], open(), "it is over: {shown:?}");
         // It does not go away by itself.
         let (shown, _) = run(world(lost().chain(lost()).chain(lost())));
         let why = "I can’t reach Sarvam. Please check your internet connection.";
-        assert_eq!(shown, [open(), unheard(), closed(why)]);
+        assert_eq!(shown, [open(), unheard(OFFLINE), closed(why)]);
     }
 
     /// Something loud, and what comes of it.
@@ -1401,7 +1733,11 @@ mod tests {
         };
         for why in [Lost::Offline, Lost::NoAnswer, Lost::Crashed] {
             let shown = at_work(lost(why, 5), true);
-            assert_eq!(shown, [open(), unheard(), closed("")]);
+            let says = match why {
+                Lost::Offline => OFFLINE,
+                _ => Unheard::Words,
+            };
+            assert_eq!(shown, [open(), unheard(says), closed("")]);
         }
         for why in [Lost::CannotLoad, Lost::KeyRefused, Lost::NoCredit] {
             let ends = |works| match at_work(lost(why, 1), works).pop() {
@@ -1431,7 +1767,7 @@ mod tests {
                 let shown = at_work(next, true);
                 assert_eq!(shown.last(), Some(&closed("")), "it goes on listening");
                 match &shown[shown.len() - 2] {
-                    Moment::Open(open) => open.lost,
+                    Moment::Open(open) => open.lost.is_some(),
                     shown => panic!("{shown:?}"),
                 }
             };
@@ -1481,9 +1817,9 @@ mod tests {
         assert!(matches!(shown.last(), Some(Moment::Closed { why, .. }) if !why.is_empty()));
     }
 
-    fn unheard() -> Moment {
+    fn unheard(why: Unheard) -> Moment {
         Moment::Open(Open {
-            lost: true,
+            lost: Some(why),
             ..Open::default()
         })
     }

@@ -217,6 +217,15 @@ fn keeps_something(line: &Value) -> bool {
     }
 }
 
+/// It has read the settings of the person just before this. So what it refuses here are the ones from openctrl.
+fn does_not_know_the_settings(line: &Value) -> bool {
+    let words = line["error"]["message"].as_str().unwrap_or_default();
+    line["id"] == THREAD && words.starts_with("failed to load configuration")
+}
+
+const TOO_OLD: &str = "This Codex does not know a setting that openctrl needs to keep you safe. It is probably too old: type \
+                       “codex update” in a terminal. Or choose another AI in the settings.";
+
 fn keeps_its_tools() -> Heard {
     Heard::Trouble(AiTrouble::WrongChoice(AgentKind::Codex.keeps_its_tools()))
 }
@@ -227,6 +236,9 @@ pub(super) fn hear(line: &Value) -> Heard {
         return match line["error"].as_object() {
             // The end of a reply that was over by itself.
             Some(_) if line["id"] == ENOUGH => Heard::Nothing,
+            Some(_) if does_not_know_the_settings(line) => {
+                Heard::Trouble(AiTrouble::WrongChoice(TOO_OLD.into()))
+            }
             Some(_) => Heard::Trouble(trouble(&line["error"])),
             None if keeps_something(line) => keeps_its_tools(),
             None if line["id"] == ACCOUNT => match has_a_plan(&line["result"]) {

@@ -54,7 +54,10 @@ fn with_and(text: &str) -> Option<String> {
 fn read_letters(text: &str) -> Name {
     let mut name = Name::default();
     let mut plain = String::new();
-    let visible: Vec<_> = text.chars().filter(|&c| !is_invisible(c)).collect();
+    let visible = text
+        .chars()
+        .filter(|&c| !is_invisible(c) && !is_dot_below(c));
+    let visible: Vec<_> = visible.map(without_dot_below).collect();
     for (at, &c) in visible.iter().enumerate() {
         let inside = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric());
         let within = at > 0 && inside(visible.get(at - 1)) && inside(visible.get(at + 1));
@@ -145,6 +148,41 @@ pub(super) fn is_invisible(c: char) -> bool {
         | '\u{300}'..='\u{36f}' | '\u{483}'..='\u{489}' | '\u{1ab0}'..='\u{1aff}'
         | '\u{1dc0}'..='\u{1dff}' | '\u{20d0}'..='\u{20ff}' | '\u{fe20}'..='\u{fe2f}')
         || (c.is_control() && !c.is_whitespace())
+}
+
+/// The dot below a letter of an Indian script. Half of those who write "\u{916}\u{93c}\u{930}\u{940}\u{926}\u{947}\u{902}" (buy) leave it out.
+fn is_dot_below(c: char) -> bool {
+    matches!(
+        c,
+        '\u{93c}' | '\u{9bc}' | '\u{a3c}' | '\u{abc}' | '\u{b3c}' | '\u{cbc}'
+    )
+}
+
+/// The same where the letter and its dot are one sign. The two marks for a vowel through the nose stand for each other, too.
+fn without_dot_below(c: char) -> char {
+    match c {
+        '\u{901}' => '\u{902}',
+        '\u{958}' => '\u{915}',
+        '\u{959}' => '\u{916}',
+        '\u{95a}' => '\u{917}',
+        '\u{95b}' => '\u{91c}',
+        '\u{95c}' => '\u{921}',
+        '\u{95d}' => '\u{922}',
+        '\u{95e}' => '\u{92b}',
+        '\u{95f}' => '\u{92f}',
+        '\u{9dc}' => '\u{9a1}',
+        '\u{9dd}' => '\u{9a2}',
+        '\u{9df}' => '\u{9af}',
+        '\u{a33}' => '\u{a32}',
+        '\u{a36}' => '\u{a38}',
+        '\u{a59}' => '\u{a16}',
+        '\u{a5a}' => '\u{a17}',
+        '\u{a5b}' => '\u{a1c}',
+        '\u{a5e}' => '\u{a2b}',
+        '\u{b5c}' => '\u{b21}',
+        '\u{b5d}' => '\u{b22}',
+        c => c,
+    }
 }
 
 /// Letters in circles and squares do not count as letters elsewhere.
@@ -297,6 +335,24 @@ mod tests {
 
     fn words(text: &str) -> String {
         read(text).pieces.join(" ")
+    }
+
+    #[test]
+    fn a_dot_below_an_indian_letter_makes_no_difference() {
+        for (with, without) in [
+            (
+                "\u{916}\u{93c}\u{930}\u{940}\u{926}\u{947}\u{902}",
+                "\u{916}\u{930}\u{940}\u{926}\u{947}\u{902}",
+            ),
+            (
+                "\u{959}\u{930}\u{940}\u{926}\u{947}\u{902}",
+                "\u{916}\u{930}\u{940}\u{926}\u{947}\u{902}",
+            ),
+            ("\u{9dc}", "\u{9a1}"),
+            ("\u{939}\u{93e}\u{901}", "\u{939}\u{93e}\u{902}"),
+        ] {
+            assert_eq!(read(with).words, read(without).words, "{with}");
+        }
     }
 
     #[test]

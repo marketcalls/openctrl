@@ -6,25 +6,24 @@
 
 use super::input::marker;
 use super::notice::{Event, Held, Seen, TEST_KEY, press};
-use super::post::pointer;
+use super::person::reached;
 use super::system::count_in_pixels;
+use crate::person::{self, Watched};
 use crate::press::Watching;
+use openctrl_core::escape::EscapeTwice;
 use openctrl_core::screen::Signal;
-use openctrl_core::takeover::Takeover;
 use std::cell::RefCell;
 use std::fmt;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
-use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromPoint};
+use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::StationsAndDesktops::{
     CloseDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS, OpenInputDesktop,
 };
 use windows::Win32::System::Threading::{
     GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
 };
-use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
 };
@@ -33,8 +32,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     LLKHF_LOWER_IL_INJECTED, LLMHF_INJECTED, LLMHF_LOWER_IL_INJECTED, MSG, MSLLHOOKSTRUCT,
     PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, SetWindowsHookExW,
     UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_QUIT, WM_RBUTTONDOWN,
-    WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WM_XBUTTONDOWN, WM_XBUTTONUP,
+    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WM_XBUTTONDOWN,
+    WM_XBUTTONUP,
 };
 
 /// How often the watcher puts itself back.
@@ -74,10 +74,12 @@ pub struct StopWatch {
 struct Watcher {
     seen: Sender<()>,
     since: Instant,
-    /// Only while a task runs.
-    takeover: Option<Takeover>,
-    /// The same.
+    /// Only while a task or a recording runs.
+    escape: Option<EscapeTwice>,
+    /// Only for a task.
     presses: Option<Watching>,
+    /// The same.
+    hands: Option<person::Watching>,
     held: Held,
 }
 
@@ -89,20 +91,25 @@ thread_local! {
 impl StopWatch {
     /// Only to prove that the system passes keys on.
     pub fn start() -> Result<StopWatch, StopError> {
-        StopWatch::begin(None)
+        StopWatch::begin(Watched::Nobody)
     }
 
-    /// Stops the task when the person presses Escape twice, and pauses it when they take the mouse.
+    /// Stops the task when the person presses Escape twice, and notes when their hands are at the mouse or the keyboard.
     pub fn for_task(signal: Signal) -> Result<StopWatch, StopError> {
-        StopWatch::begin(Some(signal))
+        StopWatch::begin(Watched::Task(signal))
     }
 
-    fn begin(task: Option<Signal>) -> Result<StopWatch, StopError> {
+    /// Ends the recording when the person presses Escape twice. Nothing else of what they do is noted.
+    pub fn for_recording(signal: Signal) -> Result<StopWatch, StopError> {
+        StopWatch::begin(Watched::Recording(signal))
+    }
+
+    fn begin(watched: Watched) -> Result<StopWatch, StopError> {
         let (send_seen, seen) = channel();
         let (send_started, started) = channel();
         let thread = thread::Builder::new()
             .name("stop".into())
-            .spawn(move || watch(send_seen, &send_started, task))
+            .spawn(move || watch(send_seen, &send_started, &watched))
             .map_err(|_| StopError)?;
         let number = started.recv().ok().flatten().ok_or(StopError)?;
         Ok(StopWatch {
@@ -149,14 +156,15 @@ fn proof(
     }
 }
 
-fn watch(seen: Sender<()>, started: &Sender<Option<u32>>, task: Option<Signal>) {
+fn watch(seen: Sender<()>, started: &Sender<Option<u32>>, watched: &Watched) {
     count_in_pixels();
-    let is_task = task.is_some();
+    let notes_hands = watched.notes_hands();
     WATCHER.set(Some(Watcher {
         seen,
         since: Instant::now(),
-        takeover: task.map(|signal| Takeover::new(signal, Duration::ZERO)),
-        presses: is_task.then_some(Watching),
+        escape: watched.signal().map(EscapeTwice::new),
+        presses: notes_hands.then(Watching::begin),
+        hands: notes_hands.then(person::Watching::begin),
         held: Held::default(),
     }));
     let mut message = MSG::default();
@@ -166,7 +174,7 @@ fn watch(seen: Sender<()>, started: &Sender<Option<u32>>, task: Option<Signal>) 
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
         GetCurrentThreadId()
     };
-    let Some(mut hooks) = Hooks::set(is_task) else {
+    let Some(mut hooks) = Hooks::set(notes_hands) else {
         let _ = started.send(None);
         return;
     };
@@ -179,7 +187,7 @@ fn watch(seen: Sender<()>, started: &Sender<Option<u32>>, task: Option<Signal>) 
     while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
         if message.message == WM_TIMER {
             // The new one first, so that there is always one. What both see counts once, because the key is held already.
-            hooks = Hooks::set(is_task).unwrap_or(hooks);
+            hooks = Hooks::set(notes_hands).unwrap_or(hooks);
         }
     }
     drop(hooks);
@@ -235,10 +243,12 @@ unsafe extern "system" fn on_mouse(code: i32, message: WPARAM, event: LPARAM) ->
     if code == HC_ACTION as i32 {
         // SAFETY: with this code Windows passes the place of an event that lives during this call.
         let mouse = unsafe { &*(event.0 as *const MSLLHOOKSTRUCT) };
+        let pixel = (mouse.pt.x, mouse.pt.y);
         let event = match message.0 as u32 {
-            WM_MOUSEMOVE => Event::Moved(way_to(mouse.pt)),
-            WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONDOWN
-            | WM_MBUTTONUP | WM_XBUTTONDOWN | WM_XBUTTONUP => Event::Button,
+            WM_MOUSEMOVE => Event::Moved(pixel),
+            WM_MOUSEWHEEL | WM_MOUSEHWHEEL => Event::Turned,
+            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN | WM_LBUTTONUP
+            | WM_RBUTTONUP | WM_MBUTTONUP | WM_XBUTTONUP => Event::Button(pixel),
             _ => Event::Other,
         };
         let made = mouse.flags & (LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED);
@@ -248,42 +258,36 @@ unsafe extern "system" fn on_mouse(code: i32, message: WPARAM, event: LPARAM) ->
     unsafe { CallNextHookEx(None, code, message, event) }
 }
 
-/// From where the pointer still is, in points.
-fn way_to(point: POINT) -> f32 {
-    let Some((x, y)) = pointer() else { return 0.0 };
-    let pixels = x.abs_diff(point.x) + y.abs_diff(point.y);
-    let (mut dots, mut other) = (0, 0);
-    // SAFETY: both are valid places for the answer.
-    let known = unsafe {
-        let display = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
-        GetDpiForMonitor(display, MDT_EFFECTIVE_DPI, &mut dots, &mut other)
-    };
-    let factor = if known.is_ok() && dots > 0 {
-        dots as f32 / 96.0
-    } else {
-        1.0
-    };
-    pixels as f32 / factor
-}
-
-/// `made` is whether Windows says that a program made it. No program can take that back.
+/// Only Escape does something to the task. Whoever uses the mouse goes on, and so does openctrl.
+///
+/// `made` is whether Windows says that a program made it. No program can take that back. For the question who has pressed something,
+/// that counts. What the hands of the person do can come from such a program as well, such as one that controls this computer from afar.
 fn tell(event: &Event, marked: usize, made: bool) {
     WATCHER.with_borrow_mut(|watcher| {
         let Some(watcher) = watcher else { return };
         let now = watcher.since.elapsed();
-        let seen = watcher.held.read(event, marked == marker(), now);
+        let ours = marked == marker();
+        let seen = watcher.held.read(event, ours, now);
         if let Some(presses) = &watcher.presses
             && let Some(press) = press(event, &seen, made)
         {
             presses.note(press);
         }
-        match (seen, &mut watcher.takeover) {
-            (Seen::Test, _) => {
+        if let Some(hands) = watcher.hands.as_ref().filter(|_| !ours)
+            && let Some(hand) = watcher.held.hand(event, reached)
+        {
+            hands.sees(hand);
+        }
+        match seen {
+            Seen::Test => {
                 let _ = watcher.seen.send(());
             }
-            (Seen::Key { escape }, Some(takeover)) => takeover.key(escape, now),
-            (Seen::Mouse(way), Some(takeover)) => takeover.mouse(way, now),
-            _ => {}
+            Seen::Key { escape } => {
+                if let Some(twice) = &mut watcher.escape {
+                    twice.key(escape, now);
+                }
+            }
+            Seen::Nothing => {}
         }
     });
 }
@@ -323,6 +327,7 @@ fn secure_input() -> bool {
 #[cfg(test)]
 pub mod tests {
     use super::super::input::key;
+    use super::super::on_screen::Bench;
     use super::super::post::post;
     use super::*;
     use crate::{Press, last_press};
@@ -401,6 +406,35 @@ pub mod tests {
         assert_eq!(signal.check(), Ok(()));
     }
 
+    /// The owner decided it on 2027-01-01: whoever moves the mouse wants openctrl to go on. Nothing is sent here.
+    #[test]
+    fn no_movement_of_the_mouse_pauses_or_ends_a_task() {
+        let signal = Signal::default();
+        WATCHER.set(Some(Watcher {
+            seen: channel().0,
+            since: Instant::now(),
+            escape: Some(EscapeTwice::new(signal.clone())),
+            // The notes are for all tests at once, so this one leaves them alone.
+            presses: None,
+            hands: None,
+            held: Held::default(),
+        }));
+        for _ in 0..600 {
+            tell(&Event::Moved((3, 4)), 0, false);
+            tell(&Event::Turned, 0, false);
+            tell(&Event::Button((3, 4)), 0, false);
+            assert_eq!(signal.check(), Ok(()));
+        }
+        // Escape still counts after all of that.
+        for _ in 0..2 {
+            tell(&Event::Down(VK_ESCAPE.0.into()), 0, false);
+            tell(&Event::Moved((5, 6)), 0, false);
+            tell(&Event::Up(VK_ESCAPE.0.into()), 0, false);
+        }
+        assert_eq!(signal.check(), Err(Trouble::Stopped));
+        WATCHER.set(None);
+    }
+
     /// What a device presses cannot be tried here, only what a program does. See `notice` for the difference.
     #[test]
     #[ignore = "sends keys and clicks, so only while nobody uses the computer"]
@@ -419,7 +453,6 @@ pub mod tests {
                 becomes(Press::Program)
             })
         };
-        // The middle button does nothing on an empty place, and little anywhere else.
         let click = || {
             for flags in [MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP] {
                 let event = INPUT {
@@ -438,15 +471,20 @@ pub mod tests {
         let watch = StopWatch::for_task(Signal::default()).unwrap();
         assert_eq!(watch.prove(Duration::from_secs(1)), StopProof::Works);
         assert_eq!(last_press(), Press::Unknown, "the proof is no press");
-        let ways: [&dyn Fn(); 3] = [
-            &press_escape_as_a_person,
-            &|| post(&key(VK_ESCAPE.0)).unwrap(),
-            &click,
-        ];
+        let ways: [&dyn Fn(); 2] = [&press_escape_as_a_person, &|| {
+            post(&key(VK_ESCAPE.0)).unwrap()
+        }];
         for way in ways {
             assert!(is_noticed(way));
             assert!(becomes(Press::Unknown), "it is forgotten soon");
         }
+        let mut bench = Bench::new();
+        bench.point_at_nothing();
+        assert!(becomes(Press::Unknown), "only the click counts");
+        assert!(is_noticed(&click));
+        bench.expect("up middle");
+        assert!(becomes(Press::Unknown), "it is forgotten soon");
+        drop(bench);
         assert!(is_noticed(&press_escape_as_a_person));
         drop(watch);
         assert_eq!(last_press(), Press::Unknown);

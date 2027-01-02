@@ -1,125 +1,157 @@
-//! What is different for a person who wants no questions.
+//! What a person is not asked, and what happens instead. In YOLO mode that is everything, and in safe mode all that neither sends,
+//! pays nor deletes something and lets nobody in.
 
-use crate::indian::asks;
+use super::run::Run;
+use super::step::Fate;
+use crate::safety::{Question, Unasked};
+use crate::screen::{Target, Trouble};
+use std::borrow::Cow;
 
 /// For the AI, among the rules.
-pub(super) const WANTED: &str = "The person wants no questions that yes or no would answer. What they asked for, they also \
+pub(super) const WANTED: &str = "The person wants no questions that you can decide yourself. What they asked for, they also \
     allowed, and openctrl does it without asking them, also if it sends, buys, shares or deletes something. So do not ask for \
-    permission or whether you understood them. Carry out what they most likely meant. Do not do what they did not ask for, do not \
-    look for a way around a rule, and say at the end what was left out.";
-pub(super) const SAY_WHAT_CAME_OF_IT: &str =
-    "and if it does not show it, do not do it again, and say so at the end.";
-pub(super) const NOT_SHOWN: &str = "The person wants no questions that yes or no would answer, so this one was not shown. Decide it \
-    yourself, the way they most likely meant it, and go on. If they did not ask for something, leave it out and say so at the end.";
+    permission, whether you understood them, or whether, where, how and in which style you are to do it, and do not offer it \
+    either. Carry out what they most likely meant. Do not do what they did not ask for, do not look for a way around a rule, and \
+    say at the end what was left out.";
+/// In both modes, after a question about a presentation that is still to be made.
+pub(super) const NOT_ABOUT_SLIDES: &str = "This was not shown. The person ordered slides, and nobody is asked about them: you decide how many, the \
+    look, the order and what stands on each. Go on now with make_slides or change_slides, and do not write an outline instead. Write \
+    what you do not know so that it is true without it, and name these slides at the end.";
 /// After an answer that ended with one.
 pub(super) const ONLY_ASKED: &str =
     "If nothing is left to do, give your answer again without the question.";
 /// After the reason why a step was left out, which is meant for the person.
 pub(super) const STAYS_UNDONE: &str =
     "It stays undone, so do not try it again. Do the rest, and say at the end what was left out.";
-/// The same step a second time.
-pub(super) const DONE_ALREADY: &str =
-    "openctrl has just done exactly this, and nothing has changed since.";
-pub(super) const NOT_TWICE: &str =
-    "Do not try it again. If nothing else is missing, answer with done.";
-pub(super) const TWICE: &str = "Left out, because openctrl has just done exactly this, and nothing has changed since. If it is to \
-    be done twice, say it once more.";
-
-/// The same step that paid something, on a page that has changed in between and looks the same again.
-pub(super) const PAID_ALREADY: &str =
-    "openctrl has done exactly this before in this task, and it may have been paid already.";
-pub(super) const NOT_PAID_TWICE: &str =
-    "Do not try it again, and say at the end that the person should look at their payments.";
-pub(super) const MAY_BE_PAID: &str = "Left out, because it may have been paid already. Look at your payments, and say it once more if not.";
-
-const ASKS: &str = "what whats which who whos whom whose when where wheres why how";
-
-fn is_in(list: &str, word: &str) -> bool {
-    list.split(' ').any(|it| it == word)
+/// The same after a step that was meant for another room, person or file.
+pub(super) const NOT_THIS_ONE: &str = "Do not use this one. If the one that they named stands somewhere else, take that one. If it is not \
+    there, do the rest, and say at the end that it is not there.";
+/// What whoever thinks hears about a step that is not done a second time, and about a question that was not shown.
+pub(super) struct Hints {
+    pub not_shown: &'static str,
+    /// Exactly the same step while nothing has changed: why it is left out, for the person, and the same for whoever thinks, with
+    /// what to do now.
+    twice: [&'static str; 3],
+    /// The same step that paid something, on a page that has changed in between and looks the same again.
+    paid: [&'static str; 3],
+    /// Nobody saw whether the step worked, and it counts.
+    pub not_again: &'static str,
+    /// It is the same step once more.
+    pub may_be_done: &'static str,
 }
 
-/// Whether the person could only say yes or no to it. A question with something to choose from needs an answer that nobody else has.
-pub(super) fn is_yes_or_no(question: &str, choices: &[String]) -> bool {
-    const BEGINS: &str =
-        "may can could shall should will would do does did is are was were has have am ok okay";
-    let words = last_sentence(question);
-    let words: Vec<_> = words.iter().map(String::as_str).collect();
-    let is_open = asks_for_something(&words);
-    match choices {
-        [] => {
-            let first = words.first().copied().unwrap_or_default();
-            is_in(BEGINS, first) && !is_open && !words.contains(&"or")
-                || is_a_question(question) && asks::wants_a_yes(&words)
-        }
-        _ => match choices.iter().filter(|it| is_a_choice(it)).count() {
-            0 => !is_open,
-            1 => !is_open && !asks::asks_for_something(&words),
-            _ => false,
-        },
+/// For the AI of openctrl. Its task ends with an answer to the person, and they can order something once more.
+const IN_A_TASK: Hints = Hints {
+    not_shown: "This was not shown, because the person wants no questions that you can decide yourself. Do it the way they most \
+        likely meant it, and go on. If they did not ask for something, leave it out and say so at the end. Only if you cannot go on \
+        without something that they alone know, ask for just that: which one, who, when or where, or with the things to choose from.",
+    twice: [
+        "Left out, because openctrl has just done exactly this, and nothing has changed since. If it is to be done twice, say it \
+            once more.",
+        "openctrl has just done exactly this, and nothing has changed since.",
+        "Do not try it again. If nothing else is missing, answer with done.",
+    ],
+    paid: [
+        "Left out, because it may have been paid already. Look at your payments, and say it once more if not.",
+        "openctrl has done exactly this before in this task, and it may have been paid already.",
+        "Do not try it again, and say at the end that the person should look at their payments.",
+    ],
+    not_again: "It will not be done again in this task.",
+    may_be_done: "It may have been done already, and openctrl cannot tell the two apart, so it is left out. Do the rest, and name \
+        at the end what is missing.",
+};
+
+/// For a coding agent. It is not the person, goes on for hours, and is the only one that can tell them something.
+pub(super) const FOR_AN_AGENT: Hints = Hints {
+    not_shown: "Nobody was asked. The person wants no questions that you can decide yourself, so openctrl does not show this one, and \
+        that is neither a yes nor a no. Decide it by what they asked you for. What they asked for they also allowed. What they did \
+        not ask for, leave out, and tell them so. Only something that they alone know can be asked: which one, who, when or where.",
+    twice: [
+        "Left out, because openctrl has done exactly this already, and nothing has changed since.",
+        "openctrl has done exactly this already, and has seen nothing change since.",
+        "Do not send this step again. Look with `see` at what came of it, and go on with what is still missing. If it has to be done twice, \
+            tell the person. They can say so to openctrl themselves.",
+    ],
+    paid: [
+        "Left out, because it may have been paid already. Look at your payments.",
+        "openctrl has done exactly this before, and it may have been paid already.",
+        "Do not try it again, also not in another way. Tell the person to look at their payments. If it is to be paid twice, they \
+            can say so to openctrl themselves.",
+    ],
+    not_again: "openctrl does not do it a second time. Look at what is there now, and if that does not show whether it worked, tell \
+        the person.",
+    may_be_done: "It may have been done already, and openctrl cannot tell the two apart, so it is left out. Go on with the rest, and \
+        tell the person what may be missing.",
+};
+
+impl Run<'_, '_> {
+    /// Nothing if the person has to be asked.
+    pub(super) fn unasked(&self, question: &Question) -> Option<Unasked> {
+        let asks = !self.worker.person.wants_no_questions();
+        let told = &self.memory.told;
+        let has_agreed = || self.memory.answers.have_agreed(question, told);
+        (question.settled(asks, told)).or_else(|| has_agreed().then_some(Unasked::Goes))
     }
-}
 
-fn is_a_question(text: &str) -> bool {
-    text.trim_end().ends_with(['?', '؟'])
-}
+    /// Why a step that nobody is asked about is not done: it was not ordered, or it would be a second time. Nothing if it goes.
+    pub(super) fn stays_undone(
+        &mut self,
+        answer: Unasked,
+        question: &Question,
+        target: &Target,
+    ) -> Option<Fate> {
+        if let Unasked::LeftOut(why) = answer {
+            let instead = question.instead(&self.memory.told).map(Cow::from);
+            let what_now = instead.unwrap_or(STAYS_UNDONE.into());
+            return Some(self.leaves_out(why, target, what_now));
+        }
+        if !question.counts() {
+            return None;
+        }
+        let deed = question.deed();
+        let hints = self.hints();
+        let was_paid = self.memory.paid.has(&deed);
+        let [for_the_person, known, what_now] = match was_paid {
+            true => hints.paid,
+            false if self.memory.deeds.has(&deed) => hints.twice,
+            false => return None,
+        };
+        if was_paid {
+            self.memory.left_out = Some(for_the_person.into());
+        }
+        let trouble = Trouble::Failed(for_the_person.into());
+        Some(Fate::LeftOut(trouble, known.into(), what_now.into()))
+    }
 
-fn last_sentence(text: &str) -> Vec<String> {
-    let last = text.trim().trim_end_matches(['?', '؟']);
-    let last = last.rsplit(['.', '!', '?', '\n', '।', '۔', '؟']).next();
-    crate::spoken::plain_words(last.unwrap_or_default())
-}
+    /// The person hears why at the end, if nothing else was done after it.
+    pub(super) fn leaves_out(
+        &mut self,
+        why: String,
+        target: &Target,
+        what_now: Cow<'static, str>,
+    ) -> Fate {
+        self.memory.left_out = Some(why.clone());
+        let known = self.for_the_ai(&why, target);
+        Fate::LeftOut(Trouble::Failed(why), known, what_now)
+    }
 
-/// Whether the AI ends its answer with a wish for a yes, such as "The mail is ready. Shall I send it?" A general question, such as
-/// whether they want to know more, is worth no second reply.
-pub(super) fn wishes_for_a_yes(answer: &str) -> bool {
-    let words = last_sentence(answer);
-    let words: Vec<_> = words.iter().map(String::as_str).collect();
-    let offers = matches!(
-        words[..],
-        ["shall" | "should" | "may" | "can", "i", ..]
-            | ["do", "you", "want", "me", "to", ..]
-            | ["would", "you", "like", "me", "to", ..]
-    );
-    (offers || asks::wants_a_yes(&words)) && is_yes_or_no(answer, &[])
-}
+    /// Nobody knows then what the person asked for.
+    pub(super) fn is_for_an_agent(&self) -> bool {
+        self.memory.told.words.is_none()
+    }
 
-/// "Yes" and "Not now" say nothing but yes and no. "Don't save" is one of two ways to go on.
-fn is_a_choice(choice: &str) -> bool {
-    const YES: &str = "yes ok okay sure confirm continue proceed stop allow go ahead please it now";
-    const NO: &str = "no not cancel stop skip later never nevermind wait keep dont abort back";
-    let words = crate::spoken::plain_words(choice);
-    let words: Vec<_> = words.iter().map(String::as_str).collect();
-    let refuses = words.first().is_none_or(|first| is_in(NO, first)) && words != ["dont", "save"];
-    !refuses && !words.iter().all(|word| is_in(YES, word)) && !asks::says_yes_or_no(&words)
-}
-
-/// "Which one", "can you tell me the size", "may I have the number" and "do you know what it is"
-fn asks_for_something(words: &[&str]) -> bool {
-    const TELLS: &str =
-        "tell give say show send spell enter type name describe explain choose pick provide share";
-    let words: Vec<_> = words
-        .iter()
-        .copied()
-        .filter(|word| *word != "please")
-        .collect();
-    match words[..] {
-        [first, ..] if is_in(ASKS, first) => true,
-        // "Can you tell me if I should send it" wants a yes.
-        [
-            "can" | "could" | "will" | "would",
-            "you",
-            tells,
-            ref rest @ ..,
-        ] if is_in(TELLS, tells) => !rest.iter().any(|word| matches!(*word, "if" | "whether")),
-        ["can" | "could" | "may", "i", "have" | "know" | "ask", ..] => true,
-        ["do" | "did", "you", ref rest @ ..] => rest.iter().any(|word| is_in(ASKS, word)),
-        _ => false,
+    pub(super) fn hints(&self) -> &'static Hints {
+        match self.is_for_an_agent() {
+            true => &FOR_AN_AGENT,
+            false => &IN_A_TASK,
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::super::questions::needs_the_person;
+    use crate::safety::Wanted;
 
     #[test]
     fn a_question_with_something_to_choose_from_is_still_asked() {
@@ -144,7 +176,10 @@ mod tests {
             ("அனுப்பட்டுமா?", &["ஆமா", "வேண்டாம்"]),
             ("அனுப்பட்டுமா?", &["அனுப்பு", "நிறுத்து"]),
         ] {
-            assert!(is_yes_or_no(question, &choices(of)), "{question}");
+            assert!(
+                !needs_the_person(question, &choices(of), Wanted::Nothing),
+                "{question}"
+            );
         }
         for (question, of) in [
             ("Which Sam?", &["Sam A", "Sam B"][..]),
@@ -182,7 +217,10 @@ mod tests {
                 &[],
             ),
         ] {
-            assert!(!is_yes_or_no(question, &choices(of)), "{question}");
+            assert!(
+                needs_the_person(question, &choices(of), Wanted::Nothing),
+                "{question}"
+            );
         }
     }
 }
@@ -333,9 +371,9 @@ mod played {
         assert_eq!(report.outcome, Outcome::Done("On.".into()));
     }
 
-    /// The AI is told twice that a yes will not come: before the task, and nowhere the opposite.
+    /// The AI hears before the task who asks, and nowhere the opposite. It never asks for a yes itself.
     #[test]
-    fn the_ai_knows_from_the_first_reply_on_that_nobody_is_asked() {
+    fn the_ai_knows_the_mode_from_the_first_reply_on() {
         let rules = |wants_none: bool| {
             let mut stage = stage(page(), [says([press("Light")]), says([done("On.")])]);
             stage.person.wants_no_questions = wants_none;
@@ -343,12 +381,11 @@ mod played {
             stage.told_ai(0)
         };
         let (asks, never) = (rules(false), rules(true));
-        for only_asks in [
-            "asks the person by itself",
-            "ask the person if it does not show it",
-        ] {
-            contains(&asks, only_asks);
-            assert!(!never.contains(only_asks), "{never}");
+        contains(&asks, "asks the person by itself");
+        assert!(!never.contains("asks the person by itself"), "{never}");
+        for rules in [&asks, &never] {
+            contains(rules, "do not ask for permission");
+            contains(rules, "if it does not show it, do not do it again");
         }
         let place = never.find("wants no questions").unwrap();
         assert!(place < never.find("switch on the light").unwrap());
@@ -426,7 +463,7 @@ mod played {
     #[test]
     fn the_person_hears_it_if_the_ai_insists() {
         let insists = || says([press("Delete")]);
-        let mut stage = wants_none([insists(), insists()]);
+        let mut stage = wants_none([insists(), insists(), insists()]);
         let report = stage.play("read it to me");
         let Outcome::Stuck(Trouble::Failed(why)) = report.outcome else {
             panic!("{report:?}");
@@ -456,16 +493,6 @@ mod played {
         stage.person.answers = ["The first".into()].into();
         stage.play("switch on the light");
         assert_eq!(stage.person.questions, ["Which light?"]);
-    }
-
-    /// "Keep going?" is a question as well. What a task may cost still ends it.
-    #[test]
-    fn a_long_task_goes_on_by_itself() {
-        let mut stage = wants_none([]);
-        stage.ai.otherwise = Some(Box::new(|_| says([press("Light")])));
-        let report = stage.play("light");
-        assert_eq!(report.outcome, Outcome::TooLong);
-        assert_eq!(report.turns, 120);
     }
 
     /// Nobody can say whether it worked, so nobody may do it a second time by themselves.

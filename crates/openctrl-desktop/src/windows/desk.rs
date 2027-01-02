@@ -20,11 +20,12 @@ use super::typed::History;
 use super::uia::{ABOVE_US, ANSWER, Element, Failed, Uia, number};
 use super::watch::{Watch, listen};
 use super::window::{Windows, popups};
-use crate::seen::reading;
+use crate::screenshot::Whose;
 use crate::seen::terminal;
+use crate::seen::{look, reading};
 use openctrl_core::App;
 use openctrl_core::action::Action;
-use openctrl_core::safety::{Approved, is_terminal};
+use openctrl_core::safety::{Approved, Rules, is_terminal};
 use openctrl_core::screen::{
     Control, ControlId, Look, Place, Running, Settled, Signal, Target, Trouble, Window, WindowId,
 };
@@ -81,6 +82,8 @@ pub struct Desk {
     pub confirmed: Option<(Element, NextKey)>,
     /// Tests see and touch no other app than this one.
     pub only: Option<u32>,
+    /// What they hide is in no picture of the whole screen.
+    pub rules: Rules,
 }
 
 /// What belongs to a look but is of no use to anybody else.
@@ -142,7 +145,21 @@ impl Desk {
             typed: History::default(),
             confirmed: None,
             only,
+            rules: Rules::default(),
         })
+    }
+
+    /// For the next call of a coding agent. What leads from a number back to the screen stays, and everything else is found anew.
+    pub fn ends_the_call(&mut self) {
+        self.windows = std::mem::take(&mut self.windows).only_numbers();
+        for look in &mut self.kept {
+            look.pixels = None; // nobody points at a picture of an earlier call
+        }
+        self.found = None;
+        self.watch = None;
+        self.deed = Deed::default();
+        self.apps.clear();
+        self.awake.clear();
     }
 
     /// The window in front that does not belong to openctrl.
@@ -327,7 +344,7 @@ impl Desk {
             .map(|(index, _)| read.elements[*index].clone());
         let elements = elements.zip(notes).collect();
         self.typed.note(&read.elements, &read.nodes);
-        self.number += 1;
+        self.number = look::next();
         let shot = shot.and_then(picture::Coming::wait);
         let focus = front
             .focus
@@ -346,6 +363,8 @@ impl Desk {
                 ..front.window.clone()
             }),
             others,
+            // All windows are in the list, and one that came too late says itself that nobody knows its page.
+            silent_browsers: Vec::new(),
             controls: chosen.into_iter().map(|(_, control)| control).collect(),
             cut: cut || read.cut,
             selection: focus.and_then(selection),
@@ -481,7 +500,7 @@ impl Desk {
         }
         let before = self.watch.as_ref().map(|it| it.listen(Duration::ZERO));
         self.deed.begin(Instant::now(), before.unwrap_or_default());
-        let done = self.carry_out(&now, signal);
+        let done = self.carry_out(&now, Whose::from(approved), signal);
         // Whatever came of it, the mouse and the keyboard have to work for the person.
         let _ = now.window.map(uncover);
         let role = now.target.control.as_ref().map(|it| it.role);

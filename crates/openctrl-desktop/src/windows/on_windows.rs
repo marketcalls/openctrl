@@ -12,7 +12,7 @@ use super::act::bring;
 use super::files::{self, Which};
 use super::on_screen::approve;
 use super::system::{self, FRAME, class, count_in_pixels};
-use super::{Windows, apps, names, window};
+use super::{Windows, apps, names, opens, window};
 use openctrl_core::action::{Action, Direction, Keys, Position};
 use openctrl_core::folder::Folder as Place;
 use openctrl_core::screen::{
@@ -620,7 +620,7 @@ const INNER: &str = "<!doctype html><html lang=en><title>Payment</title><form ar
 
 /// Opens a browser of its own, one that nobody has asked anything before.
 pub(super) fn browse(folder: &Folder, page: &Path) -> (Opened, Program) {
-    let key = format!("{PROGRAMS}\\{}", system::chosen_browser().id);
+    let key = format!("{PROGRAMS}\\{}", opens::chosen_browser().id);
     let known = |hive| system::value(hive, &key, "");
     let browser = [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER]
         .into_iter()
@@ -979,10 +979,7 @@ fn a_page_that_a_person_opens_comes_to_the_front() {
     assert_ne!(front, behind.0);
     let opened = Opened(front, limit);
     let program = system::program(system::app_of(opened.0)).unwrap();
-    assert_eq!(names::program_id(&program), system::chosen_browser().id);
+    assert_eq!(names::program_id(&program), opens::chosen_browser().id);
     let browser = apps::browser(&apps::installed()).unwrap();
-    assert_eq!(
-        apps::id(&browser.path).unwrap(),
-        system::chosen_browser().id
-    );
+    assert_eq!(apps::id(&browser.path).unwrap(), opens::chosen_browser().id);
 }

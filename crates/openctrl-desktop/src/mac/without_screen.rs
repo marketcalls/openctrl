@@ -13,6 +13,7 @@ use std::rc::Rc;
 
 mod apps;
 mod browser;
+mod calls;
 mod clipboard;
 mod drawing;
 mod focus;
@@ -20,6 +21,7 @@ mod menus;
 mod more;
 mod pointer;
 mod rows;
+mod screenshots;
 mod waiting;
 mod windows;
 
@@ -1502,7 +1504,9 @@ fn wait_while(desk: &mut Desk, words: &str, limit: Duration, then: impl FnOnce(&
     let found = desk.mac.search(&wait, aim).unwrap();
     then(desk);
     let start = Instant::now();
-    let done = desk.mac.carry_out(&found, &Signal::default());
+    let done = desk
+        .mac
+        .carry_out(&found, Whose::Person, &Signal::default());
     assert!(start.elapsed() < limit + Duration::from_secs(1));
     match done {
         Ok(None) => true,

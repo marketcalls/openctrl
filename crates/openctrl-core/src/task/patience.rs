@@ -85,11 +85,13 @@ fn a_gap_in_the_connection_costs_no_task_and_the_pauses_grow() {
 
 #[test]
 fn nobody_waits_for_ever() {
-    for (trouble, least) in [
-        (AiTrouble::NoInternet, 5),
-        (AiTrouble::Unreachable("Is it running?".into()), 5),
-        (needs(8), 3),
-        (needs(90), 0),
+    for (trouble, least, longest) in [
+        (AiTrouble::NoInternet, 35, 600),
+        (AiTrouble::Unreachable("Is it running?".into()), 12, 600),
+        (AiTrouble::BrokenReply, 12, 600),
+        (needs(8), 12, 600),
+        (needs(90), 6, 600),
+        (needs(3600), 0, 0),
     ] {
         let mut stage = stage(page(), []);
         let always = trouble.clone();
@@ -99,8 +101,76 @@ fn nobody_waits_for_ever() {
         assert!(report.rest.is_some(), "it can go on");
         let waits = &stage.person.waits;
         assert!(waits.len() >= least, "{trouble:?}: {waits:?}");
-        assert!(waits.iter().sum::<Duration>() <= seconds(60), "{waits:?}");
+        let in_all = waits.iter().sum::<Duration>();
+        assert!(in_all <= seconds(longest), "{waits:?}");
     }
+}
+
+/// A request that gets nowhere costs nothing, and nobody should have to say "go on" when the connection is back.
+#[test]
+fn a_connection_that_is_gone_for_minutes_does_not_end_a_task() {
+    let mut stage = stage(page(), []);
+    let count = std::cell::Cell::new(0);
+    stage.ai.otherwise = Some(Box::new(move |_| {
+        count.set(count.get() + 1);
+        match count.get() {
+            ..=20 => fails(AiTrouble::NoInternet),
+            // The line is there again, and the service needs a moment more.
+            21..=23 => fails(AiTrouble::Unreachable("Is it running?".into())),
+            _ => light_on(),
+        }
+    }));
+    assert_eq!(stage.play("light").outcome, done_with("It is on."));
+    let waits = &stage.person.waits;
+    assert!(waits.iter().sum::<Duration>() > seconds(240), "{waits:?}");
+    assert!(waits.iter().all(|it| *it <= seconds(16)), "{waits:?}");
+    assert_eq!(waits[20..], [1, 2, 4].map(seconds));
+}
+
+/// Nobody is at the computer, and the service is overloaded for some minutes or sends only half of what it has to say.
+#[test]
+fn a_short_trouble_of_the_service_does_not_end_a_task() {
+    let silent = || AiTrouble::Unreachable("Is it running?".into());
+    for (trouble, words) in [
+        (silent(), "Your AI service does not answer"),
+        (needs(5), "Your AI service needs"),
+        (AiTrouble::BrokenReply, "The reply of your AI broke off"),
+    ] {
+        let mut stage = stage(page(), []);
+        let (count, now) = (std::cell::Cell::new(0), trouble.clone());
+        stage.ai.otherwise = Some(Box::new(move |_| {
+            count.set(count.get() + 1);
+            match count.get() {
+                ..=8 => fails(now.clone()),
+                _ => light_on(),
+            }
+        }));
+        let report = stage.play("light");
+        assert_eq!(report.outcome, done_with("It is on."), "{trouble:?}");
+        assert_eq!(report.so_far.did, ["Pressing Light"]);
+        let waits = &stage.person.waits;
+        let in_all = waits.iter().sum::<Duration>();
+        assert!(in_all > seconds(120), "{trouble:?}: {waits:?}");
+        assert!(waits.is_sorted(), "{trouble:?}: {waits:?}");
+        assert!(waits.iter().all(|it| *it <= seconds(60)), "{waits:?}");
+        let shown = shown(&stage);
+        let said = shown.iter().filter(|it| it.starts_with(words)).count();
+        assert!(said >= 7, "{trouble:?}: {shown:?}");
+    }
+}
+
+/// What it already did stands on the screen. Only the question is asked again, and a new one.
+#[test]
+fn what_was_sent_before_a_reply_broke_off_is_not_sent_again() {
+    let chat = vec![field("Message", "hi"), button("Send", Effect::Switch)];
+    let half = fails_after([press("Send")], AiTrouble::BrokenReply);
+    let lost = || fails(AiTrouble::BrokenReply);
+    let replies = [half, lost(), lost(), says([done("Sent.")])];
+    let mut stage = stage(vec![pane(2, "Chat", "Kim", chat)], replies);
+    let report = stage.play("send Kim hi");
+    assert_eq!(report.outcome, done_with("Sent."));
+    assert_eq!(report.so_far.did, ["Pressing Send"]);
+    assert_eq!(stage.person.waits, [seconds(1)], "one is tried at once");
 }
 
 /// The bar has shown that it heard them, and "try again" goes on from here.
@@ -114,7 +184,7 @@ fn what_they_say_while_the_service_is_silent_is_not_lost() {
 
     // It gives up, and later the person says "try again".
     let costs = AiTrouble::TooLong("Too many words.".into());
-    for trouble in [needs(90), AiTrouble::KeyRefused, costs] {
+    for trouble in [needs(3600), AiTrouble::KeyRefused, costs] {
         let mut stage = self::stage(page(), [fails(trouble.clone()), light_on()]);
         stage.person.adds = [vec![], vec!["and leave the text alone".into()]].into();
         let report = stage.play("light");
@@ -126,11 +196,11 @@ fn what_they_say_while_the_service_is_silent_is_not_lost() {
     }
 }
 
-/// Each try can cost money, also if nothing comes back.
+/// Each try can cost money, also if nothing comes back. So the longer one takes, the fewer there are.
 #[test]
-fn a_service_that_says_nothing_gets_one_more_try() {
+fn a_service_that_lets_each_try_wait_gets_fewer() {
     let silent = AiTrouble::Unreachable("Is it running?".into());
-    for (took, tries) in [(0, 6), (3, 5), (20, 3), (60, 1), (300, 1)] {
+    for (took, tries) in [(0, 14), (3, 14), (20, 11), (60, 4), (120, 2), (300, 1)] {
         let mut waits = Waits::default();
         let more = std::iter::from_fn(|| waits.next(&silent, seconds(took)));
         assert_eq!(more.count(), tries, "{took}");
@@ -171,7 +241,7 @@ fn a_model_that_comes_to_no_end_is_asked_once_more() {
     assert_eq!(stage.play("light").outcome, done_with("It is on."));
 }
 
-/// Or a bad connection would soon look like a task that takes too long.
+/// Or a bad connection would soon look like a task that gets nowhere.
 #[test]
 fn a_try_that_reached_nobody_does_not_count_as_a_turn() {
     let mut stage = stage(page(), []);
@@ -179,7 +249,7 @@ fn a_try_that_reached_nobody_does_not_count_as_a_turn() {
     stage.ai.otherwise = Some(Box::new(move |_| {
         count.set(count.get() + 1);
         match count.get() {
-            90.. => says([done("Enough.")]),
+            24.. => says([done("Enough.")]),
             it if it % 3 == 0 => says([press("Light")]),
             _ => fails(AiTrouble::NoInternet),
         }
@@ -236,7 +306,7 @@ const TOO_LONG: &str = "This task has become too long for this model.";
 
 /// Twelve replies, each of which reads the same long text and turns the light.
 fn long_task(reads_at_most: usize) -> Stage {
-    let long = "These words fill the page. ".repeat(150);
+    let long = "These words fill the page. ".repeat(250);
     let mut things = vec![button("Light", Effect::Switch)];
     things.push(field("Body", &long));
     let mut stage = stage(vec![pane(2, "Notes", "First", things)], []);

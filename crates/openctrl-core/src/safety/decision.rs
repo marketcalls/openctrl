@@ -1,5 +1,6 @@
 //! What a rule found.
 
+use super::Sensitive;
 use super::meaning::Kind;
 use super::unasked::{Act, Needs};
 
@@ -17,8 +18,6 @@ pub(super) struct Asked {
     pub yes: String,
     pub no: String,
     pub danger: bool,
-    /// Nothing comes of a yes that the person could not have asked for in the same breath.
-    pub harmless: bool,
     /// The name of the one thing that would be deleted.
     pub deletes: Option<String>,
     /// Without a question, the request has to answer for these.
@@ -40,12 +39,30 @@ impl Decision {
     }
 }
 
+impl Decision {
+    /// What stands beside it counts only if nothing was found in the thing itself.
+    pub fn and_beside(self, other: impl FnOnce() -> Decision) -> Decision {
+        match self {
+            Decision::Ask(Asked {
+                needs:
+                    Needs {
+                        ref acts,
+                        counts_as,
+                        only_opens,
+                        ..
+                    },
+                ..
+            }) if !acts.is_empty() || counts_as.is_some() || only_opens => self,
+            _ => self.and(other),
+        }
+    }
+}
+
 impl Asked {
     /// One yes answers both, so both are told. The more dangerous one leads. Otherwise it is the second, because the rules judge
     /// first where something happens and then what.
     fn with(self, second: Asked) -> Asked {
         let danger = self.danger || second.danger;
-        let harmless = self.harmless && second.harmless;
         let (leads, follows) = if self.danger && !second.danger {
             (self, second)
         } else {
@@ -53,16 +70,21 @@ impl Asked {
         };
         let mut about = leads.about;
         if follows.title != leads.title {
-            for part in [follows.title, follows.about] {
-                if !part.trim().is_empty() {
-                    about = format!("{about}\n{part}").trim().into();
-                }
+            // A list of ten files is told once.
+            let told: Vec<_> = about.lines().map(str::to_owned).collect();
+            let is_new = |line: &&str| !line.trim().is_empty() && !told.iter().any(|it| it == line);
+            for line in follows
+                .title
+                .lines()
+                .chain(follows.about.lines())
+                .filter(is_new)
+            {
+                about = format!("{about}\n{line}").trim().into();
             }
         }
         Asked {
             about,
             danger,
-            harmless,
             needs: leads.needs.with(follows.needs),
             ..leads
         }
@@ -72,17 +94,6 @@ impl Asked {
 /// A question about something with a name that a person can see.
 pub(super) fn ask(title: String, about: String, verb: &str, danger: bool) -> Decision {
     ask_by_name(title, about, verb, verb, danger)
-}
-
-/// The same decision about something that the person could as well have asked for.
-pub(super) fn harmless(decision: Decision) -> Decision {
-    match decision {
-        Decision::Ask(asked) => Decision::Ask(Asked {
-            harmless: true,
-            ..asked
-        }),
-        other => other,
-    }
 }
 
 /// The same decision about something that needs an order of the person.
@@ -121,7 +132,23 @@ pub(super) fn is_no_message(decision: Decision) -> Decision {
 
 /// The same question, but nobody has to order it.
 pub(super) fn orders_nothing(decision: Decision) -> Decision {
-    needs(decision, |needs| needs.acts.clear())
+    needs(decision, |needs| {
+        needs.acts.clear();
+        needs.only_opens = true;
+    })
+}
+
+/// The same decision about something that safe mode asks about, whatever it is called.
+pub(super) fn counts_as(kind: Sensitive, decision: Decision) -> Decision {
+    needs(decision, |needs| needs.counts_as = Some(kind))
+}
+
+/// A question that there is only in safe mode, about something that nobody has to order.
+pub(super) fn only_in_safe_mode(kind: Sensitive, decision: Decision) -> Decision {
+    needs(decision, |needs| {
+        needs.counts_as = Some(kind);
+        needs.is_only_for_safe_mode = true;
+    })
 }
 
 pub(super) fn needs(mut decision: Decision, change: impl FnOnce(&mut Needs)) -> Decision {

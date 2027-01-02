@@ -4,7 +4,7 @@
 use super::memory::{Key, Rest};
 use super::page;
 use super::run::{Run, SETTLE};
-use super::{Outcome, Report, SoFar, Worker, words};
+use super::{Decided, Outcome, Report, SoFar, Worker, words};
 use crate::action::Action;
 use crate::ai::{Step, Usage};
 use crate::learned::Expected;
@@ -37,7 +37,7 @@ impl<'w, 'a> Replay<'w, 'a> {
     }
 
     pub(crate) fn look(&mut self) -> Result<(), Outcome> {
-        let seen = self.run.look(false)?;
+        let seen = self.run.look_again()?;
         self.run.waited = false;
         self.run.memory.see(seen);
         Ok(())
@@ -133,15 +133,18 @@ impl<'w, 'a> Replay<'w, 'a> {
                 did,
                 for_good: self.run.memory.for_good,
                 found_out: None,
+                tried: Vec::new(),
             },
             // Whatever else was the reason, the person hears that Stop worked.
             outcome: if stopped { Outcome::Stopped } else { outcome },
             for_later: None,
             about: None,
             painted: self.run.memory.painted,
+            ended_in: self.run.memory.ended_in,
             read_in: self.run.memory.told.read_in,
             must_be_read: false,
             turns: 0,
+            decided: Decided::default(),
             usage: Usage::default(),
             rest: None,
             record,

@@ -17,7 +17,9 @@ use crate::screen::{Below, Picture, Place};
 use find::{Found, Kind, Known};
 use placeholder::Lookalike;
 use plain::Plain;
+pub(crate) use plain::digit;
 use reader::Reader;
+use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
@@ -46,6 +48,27 @@ impl Masked {
 impl fmt::Debug for Masked {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "Masked({} bytes)", self.0.len())
+    }
+}
+
+/// Something private that stands in what openctrl keeps, such as a presentation. What it is, only the words of the person said, and the
+/// next task does not know them. So whoever keeps it gives it to the next [`Masker`].
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Private {
+    kind: Kind,
+    value: String,
+}
+
+impl Private {
+    pub(crate) fn stands_in(&self, text: &str) -> bool {
+        text.contains(&self.value)
+    }
+}
+
+/// Without the value, because this can end up in a log.
+impl fmt::Debug for Private {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "Private({})", self.kind.name())
     }
 }
 
@@ -229,7 +252,8 @@ impl Masker {
     /// In a field of its own, an ID or the number of an account loses its spaces. People say such a number in groups, and pages
     /// want it in one piece.
     pub fn fill_in(&self, text: &str) -> Option<String> {
-        self.filled(text, |hidden, own, is_alone| {
+        let own = |hidden: &Hidden| self.own(hidden);
+        self.filled(text, own, |hidden, own, is_alone| {
             let in_one = is_alone && matches!(hidden, Kind::Id | Kind::Account);
             match in_one {
                 true => own.split_whitespace().collect(),
@@ -238,17 +262,57 @@ impl Masker {
         })
     }
 
+    /// The same for a text that goes back to where `there` stands. What was there before may stay there, whoever wrote it.
+    pub fn fill_in_again(&self, text: &str, there: &str) -> Option<String> {
+        let own = |hidden: &Hidden| {
+            let was_there = || {
+                there
+                    .contains(&hidden.written)
+                    .then(|| hidden.written.clone())
+            };
+            self.own(hidden).or_else(was_there)
+        };
+        self.filled(text, own, |_, own, _| own)
+    }
+
     /// The same for a field that did not take all of it: numbers without spaces and dashes. A password stays as it is.
     pub fn fill_in_shorter(&self, text: &str) -> Option<String> {
         let is_gap = |it: char| it.is_whitespace() || it == '-';
-        self.filled(text, |kind, own, _| match kind {
+        let own = |hidden: &Hidden| self.own(hidden);
+        self.filled(text, own, |kind, own, _| match kind {
             Kind::Card | Kind::Code | Kind::Id | Kind::Account => own.replace(is_gap, ""),
             Kind::Password | Kind::Key | Kind::Text => own,
         })
     }
 
-    /// `write` gets each value, and whether nothing else stands in the text.
-    fn filled(&self, text: &str, write: impl Fn(Kind, String, bool) -> String) -> Option<String> {
+    /// What is hidden behind the placeholders in this text, for whoever keeps the text with the values in it.
+    pub(crate) fn private_in(&self, text: &str) -> Vec<Private> {
+        let all = placeholder::all(text, &self.mark.0).into_iter();
+        let hidden = all.filter_map(|it| self.hidden.get(it.number?.1.checked_sub(1)?));
+        hidden
+            .map(|it| Private {
+                kind: it.kind,
+                value: self.own(it).unwrap_or_else(|| it.written.clone()),
+            })
+            .collect()
+    }
+
+    /// From now on it is hidden wherever it stands, also alone and if it is a common word. Nothing of it is ever typed for that.
+    pub(crate) fn knows(&mut self, all: &[Private]) {
+        for private in all {
+            let seen = Plain::new(&private.value);
+            self.known.learn(private.kind, seen.text(), true);
+        }
+        self.known.get_ready();
+    }
+
+    /// `own` gives the value, if it may be filled in. `write` gets each of them, and whether nothing else stands in the text.
+    fn filled(
+        &self,
+        text: &str,
+        own: impl Fn(&Hidden) -> Option<String>,
+        write: impl Fn(Kind, String, bool) -> String,
+    ) -> Option<String> {
         let mut filled = String::with_capacity(text.len());
         let mut others = String::with_capacity(text.len());
         let mut end = 0;
@@ -261,7 +325,7 @@ impl Masker {
             let between = &text[end..place.start];
             filled.push_str(between);
             let is_alone = text.trim() == &text[place.clone()];
-            filled.push_str(&write(kind, self.own(hidden)?, is_alone));
+            filled.push_str(&write(kind, own(hidden)?, is_alone));
             others.push_str(between);
             others.push(' ');
             end = place.end;

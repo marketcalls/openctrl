@@ -137,6 +137,21 @@ pub fn is_app_window(window: &Traits) -> bool {
         && (window.is_app || !(window.has_owner || window.is_tool || window.never_active))
 }
 
+/// Whether the title of a window names this file, which comes without its ending. "Water (2)" is another file than "Water".
+pub fn says_file(title: &str, file: &str) -> bool {
+    let is_number = |after: &str| {
+        let number = after.strip_prefix(" (");
+        number.is_some_and(|it| it.starts_with(|sign: char| sign.is_ascii_digit()))
+    };
+    !file.is_empty()
+        && title.match_indices(file).any(|(at, _)| {
+            let (before, after) = (&title[..at], &title[at + file.len()..]);
+            let is_whole = !before.ends_with(char::is_alphanumeric)
+                && !after.starts_with(char::is_alphanumeric);
+            is_whole && !is_number(after)
+        })
+}
+
 /// The same, also on another virtual desktop. An app from the store that a person has closed looks almost like that, and has no
 /// window any more.
 pub fn is_app_window_anywhere(window: &Traits) -> bool {
@@ -168,6 +183,25 @@ pub fn is_part_of_system(class: &str) -> bool {
     matches!(
         class,
         "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+    )
+}
+
+/// What Windows shows in the place of a window whose app does not answer any more: a copy of how it looked last. It belongs to Windows,
+/// and nobody says whose window it stands for, see
+/// <https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-ishungappwindow>.
+pub fn is_stand_in(class: &str) -> bool {
+    class == "Ghost"
+}
+
+/// The task bar with its small pictures, and what shows all windows side by side. A click there goes to another window.
+pub fn lists_windows(class: &str) -> bool {
+    matches!(
+        class,
+        "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "TaskListThumbnailWnd"
+            | "MultitaskingViewFrame"
+            | "XamlExplorerHostIslandWindow"
     )
 }
 
@@ -256,6 +290,30 @@ mod tests {
         assert!(is_called("Save As…", "save as"));
         assert!(!is_called("Save As…", "Save"));
         assert!(!is_called("", ""));
+    }
+
+    /// Otherwise the wrong presentation would come to the front as soon as two of them are open.
+    #[test]
+    fn a_window_names_its_file_and_no_other_one() {
+        for title in [
+            "Water - Example Deck",
+            "Water.pptx - Example Deck",
+            "Example Deck - [Water.pptx]",
+            "Water",
+        ] {
+            assert!(says_file(title, "Water"), "{title}");
+        }
+        for title in [
+            "Water (2).pptx - Example Deck",
+            "Waterfall",
+            "Example Deck",
+            "",
+        ] {
+            assert!(!says_file(title, "Water"), "{title}");
+        }
+        assert!(says_file("Water (2) - Example Deck", "Water (2)"));
+        assert!(!says_file("Example Deck", ""));
+        assert!(says_file("जल प्रदूषण.pptx", "जल प्रदूषण"));
     }
 
     /// Code editors draw their menus themselves and write the keys behind the name.
@@ -414,6 +472,17 @@ mod tests {
         assert!(is_app_window(&window("Notes")));
         for class in ["Progman", "WorkerW", "Shell_TrayWnd"] {
             assert!(!is_app_window(&window(class)), "{class}");
+        }
+    }
+
+    #[test]
+    fn a_click_into_the_task_bar_goes_to_another_window() {
+        for class in ["Shell_TrayWnd", "MultitaskingViewFrame"] {
+            assert!(lists_windows(class), "{class}");
+        }
+        // The desktop is one itself.
+        for class in ["Progman", "WorkerW", MENU, "Notes", ""] {
+            assert!(!lists_windows(class), "{class}");
         }
     }
 

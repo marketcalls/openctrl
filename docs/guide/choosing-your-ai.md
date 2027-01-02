@@ -83,6 +83,8 @@ safety rules. So openctrl starts it with its own tools switched off, and checks 
 
 - If the agent does not switch its tools off, openctrl does not use it: "{name} does not switch its own tools off here, so openctrl
   can’t keep you safe with it. Update {name}, or choose another AI in the settings."
+- Codex has to be version 0.163.0 or newer. An older one does not know every setting that keeps its tools off, and openctrl asks you
+  to update it.
 - It works in an empty folder of openctrl, not in one of your projects.
 - For Antigravity and OpenCode, openctrl opens its tool at `http://127.0.0.1` on a random port. It is open while the agent works,
   and up to 2 minutes longer, because openctrl keeps a started agent ready for your next sentence. It needs a random password that
@@ -341,16 +343,86 @@ the next higher one if there is none below.
 The settings say: "This AI doesn’t let openctrl choose how long it thinks." By voice the answer is: "Kept, but {name} doesn’t let me
 choose the effort".
 
+## Who decides
+
+Your AI can decide everything alone. Or a small, quick model helps it, which only picks the button that is pressed. In our test, clicks
+that are only described began much sooner with it. It needs a key, and each of its answers costs a little.
+
+| Group | Way | What happens |
+|---|---|---|
+| **AI only,** the standard | AI only | Your AI decides everything. It knows that openctrl waits and checks by itself, so it is asked less often |
+| | AI only, as before | As in version 0.3. Your AI is asked more often |
+| **AI + Decisions,** recommended | Decisions first | The quick model picks each press. Your AI gets what is unsure, and everything that is more than a press |
+| | AI and decisions together | Both begin at the same moment. The first sure answer counts. You pay for both |
+| | Sort first | The quick model says who gets the order, and then that one does it |
+
+It works with every AI, also with your own agent. The quick model never presses what sends, pays, deletes, buys, accepts or signs in,
+and no button whose name openctrl does not know. Your AI does that, as always.
+
+**It helps only in windows that are in English.** You can speak any language. But openctrl knows what the buttons of an app do only if
+they have English names, so elsewhere your AI decides alone, as quickly as without a key.
+
+**Where the decisions come from:**
+
+| Source | Key of | Works without your choice |
+|---|---|---|
+| Gemini | Google | First |
+| Gemini over OpenRouter | OpenRouter | Second |
+| OpenAI | OpenAI | Third |
+| OpenAI over OpenRouter | OpenRouter | Fourth |
+| Jev over OpenRouter | OpenRouter | Fifth |
+
+- **Which one is best?** In our test on a pretend computer, a click that was only described began within a second in 48 of 54 tries with
+  Gemini and in 22 of 36 with Jev. OpenAI's model was hardly ever sure enough, in 0 of 9, so your AI did nearly everything as
+  always. In the real app it is not measured yet.
+- **One key for both.** If you have entered a key of Google, OpenAI or OpenRouter for your AI, it is used for the decisions, too. You
+  need no second one.
+- **The sign-in of your agent is no key.** Codex and Antigravity do not bring one for OpenAI or Google.
+- **Without your choice** openctrl takes the first one with a key. If that one stops working, the next one takes its place, and after
+  the last one your AI decides alone. If you chose a source, only that one is asked.
+- **If it is slow or does not work,** your AI does the order as always. openctrl waits for a decision one second at most, and tells you once
+  what is wrong: [Messages](../reference/messages.md#if-the-decisions-do-not-come).
+- **What it costs** counts for the limit of the day. Once that is reached, your AI decides alone until the next day.
+- **What goes out for it:** your order and the names of the buttons, covered as always, and no picture. See
+  [Privacy](privacy.md#what-the-decisions-get).
+
+**By voice,** from start to end:
+
+1. "Decisions first". openctrl keeps that, and says which keys fit if there is none.
+2. Open the page of the service, and copy a key there. "Click copy" does it, if the page has such a button.
+3. "Use the key I copied". openctrl reads the clipboard only now. It tries the key with one tiny question of its own words, keeps it
+   in the key store of your system, and takes it off the clipboard. The key is never shown or read out. This also works while a task
+   is writing or inserting a picture: openctrl waits until the app has that, and the key does not come back later.
+4. "What are you using?" tells what is on.
+
+Also: "use AI only", "turn off the decisions", "take the decisions from Jev", "forget my Google key", and "undo that" right after a choice.
+All sentences: [Commands](../reference/commands.md#who-decides). You can say them while a task runs, too, with "use" and the whole
+name. It goes on as it began, and what you chose counts from the next order on. They also work with a picture or a video in front, while
+you choose an area, and while openctrl records.
+
+- openctrl looks first whose key it is, and sends it only there. If it cannot tell, it asks you to say the company.
+- Windows can keep a history of the clipboard, and so do some apps. The key may still be there. Delete it there.
+- A good key without credit is kept, if you had none of that company. Add credit, and say "decisions first".
+- A Mac may ask you whether openctrl may paste from another app. Only you can answer that.
+
+Tried with a real key until now: the three sources over OpenRouter, in a test of its own. Google and OpenAI directly were only tried
+with a pretend service, and a real clipboard was not tried yet.
+
 ## A limit for each day
 
-The row "Daily limit": $1.00, $2.00, $5.00, $10.00, $20.00, $50.00 or "No limit". At first it is $5.00. In `settings.json` it is
-`daily_limit`, in cents: `500`, and `null` for no limit.
+The row "Daily limit": $1.00, $2.00, $5.00, $10.00, $20.00, $50.00 or "No limit". At first there is none, because no work
+shall stop for a limit that nobody has set. In `settings.json` it is `daily_limit`, in cents: `1000`, and `null` for no limit.
 
-- Below it stands how much was used: "$0.42 used today. openctrl asks before going over." Or, without a limit: "$0.42 used today.
-  openctrl does not ask."
-- When the day is over the limit, the card says: "This would cost more than you allowed" and "If you say “go on”, it is $1.00 more
-  at most." Say "go on" or press "Keep going".
-- There is a second limit: one command never costs more than $1.00 without asking. It cannot be changed in the settings.
+- Below it stands how much was used: "$0.42 used today. openctrl tells you before going over." Or, without a limit: "$0.42 used
+  today. There is no limit. openctrl tells you once it is more than $5.00."
+- Without a limit, the bar says once a day, and while it goes on: "Today has cost more than $5.00 so far. I go on. You can set a limit for a
+  day in the settings."
+- **After an update to 0.4.0** you have no limit if yours was $5.00. Every older version had that from the start, and its file does not say
+  whether you wanted it. Choose it once more if you do. Any other limit stays.
+- When the day is over the limit, the card says: "This would cost more than you allowed" and "Your limit for a day is $5.00. If you
+  say “go on”, I do the rest and do not stop for it again." Say "go on" or press "Keep going". That counts for this one task. The
+  next one of the day stops once as well.
+- There is no limit for a single task. So a long one can use up the whole day. Set the limit as high as a day may cost you.
 - openctrl looks before each request. So the last request of a day can go a little over.
 - The day is the one of your computer's clock. The sum is in the file `spent-today.json`.
 - The sum comes from the published prices, or from the service itself, if it tells. Until a service tells, openctrl estimates: 3
@@ -361,10 +433,10 @@ The row "Daily limit": $1.00, $2.00, $5.00, $10.00, $20.00, $50.00 or "No limit"
 
 - **Claude Code, Codex and Antigravity.** The settings say: "The plan that you have with this AI pays, so there is no price here and
   no limit to hold. When the plan has reached its own limit, openctrl says so."
-- **A service whose price is unknown.** The settings say: "openctrl does not know what this AI costs, so it can’t ask before a day
-  gets expensive. Please look at your account with the service." Nothing is counted, so the limit never applies.
-- **OpenCode.** The settings say: "This AI tells what it costs only when it has finished. openctrl counts that and asks before the
-  next request, but a day can get more expensive than you allowed." Do not rely on it.
+- **A service whose price is unknown.** The settings say: "openctrl does not know what this AI costs, so it can’t tell you before a
+  day gets expensive. Please look at your account with the service." Nothing is counted, so the limit never applies.
+- **OpenCode.** The settings say: "This AI tells what it costs only when it has finished. openctrl counts that and tells you before
+  the next request, but a day can get more expensive than you allowed." Do not rely on it.
 
 ### What an early start costs
 
@@ -428,7 +500,7 @@ openctrl never changes to another AI by itself.
 | "Your AI service has a problem" | Read what the service says below it, and try again |
 | "This needs an AI" | None is chosen yet |
 
-If the trouble can pass, openctrl first tries again by itself for up to a minute. It repeats only the question to the AI, never a
+If the trouble can pass, openctrl first tries again by itself for up to ten minutes. It repeats only the question to the AI, never a
 step in your apps. All cards and their words: [Messages](../reference/messages.md).
 
 ## Without any AI
@@ -445,7 +517,7 @@ Everything else shows "This needs an AI". The list of what works by itself is in
 
 ## For the technically minded
 
-- Settings: `ai`, `ais_before`, `thinks` and `daily_limit` in `settings.json`, see
+- Settings: `ai`, `ais_before`, `thinks`, `decides`, `decisions_from` and `daily_limit` in `settings.json`, see
   [The settings file](../reference/settings-file.md). The key is never in there.
 
   ```json
@@ -453,12 +525,13 @@ Everything else shows "This needs an AI". The list of what works by itself is in
     "ai": { "provider": "Anthropic", "model": "claude-sonnet-5-6" },
     "ais_before": [{ "provider": "Claude Code", "model": "sonnet" }],
     "thinks": null,
-    "daily_limit": 500
+    "daily_limit": 1000
   }
   ```
 
   A service with an address has it, too:
   `{ "provider": "ai.example.com", "address": "https://ai.example.com/v1", "model": "small" }`.
 - Code: `crates/openctrl-drivers/src/own_agent/` for the agents, `provider.rs` for the short list, `listed.rs` for the long one,
-  `level.rs` for the effort, `crates/openctrl/src/services.rs` for connecting.
+  `level.rs` for the effort, `crates/openctrl/src/services.rs` for connecting. For the decisions: `decisions.rs` in the same crate for
+  the services, `crates/openctrl/src/decisions.rs` for the keys, the sources and what you hear if one does not work.
 - To add a service or an agent: [Extending openctrl](../developers/extending.md).

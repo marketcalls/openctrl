@@ -72,6 +72,25 @@ fn a_short_answer_keeps_what_explains_it() {
     assert_eq!(outcome, Outcome::Said("Yes.\nThe shop is open.".into()));
 }
 
+/// A weak AI sometimes sends only a word like this. Nobody wants to hear it, and nothing has been done.
+#[test]
+fn the_name_of_a_step_said_twice_is_no_answer() {
+    for piece in [say as fn(&str) -> Cue, done] {
+        let replies = [
+            says([piece("check check")]),
+            says([press("Light"), done("On.")]),
+        ];
+        let mut stage = stage(page(), replies);
+        let report = stage.play("switch on the light");
+        assert_eq!(report.outcome, Outcome::Done("On.".into()));
+        let told = stage.told_ai(1);
+        assert!(told.contains("only a piece of a step"), "{told}");
+    }
+    let mut stage = stage(page(), [says([say("check check")])]);
+    let report = stage.play("say check check");
+    assert_eq!(report.outcome, Outcome::Said("check check".into()));
+}
+
 /// An AI that gets no answer likes to ask the same in other words. The person did not want to answer it the first time.
 #[test]
 fn nobody_is_asked_again_and_again() {
@@ -111,13 +130,13 @@ fn after_an_answer_there_may_be_another_question() {
         page(),
         [
             says([ask("Which light?")]),
-            says([ask("How bright?")]),
+            says([ask("In which room?")]),
             says([press("Light"), done("On.")]),
         ],
     );
-    stage.person.answers = ["The first".into(), "Half".into()].into();
+    stage.person.answers = ["The first".into(), "The hall".into()].into();
     stage.play("switch on the light");
-    assert_eq!(stage.person.questions, ["Which light?", "How bright?"]);
+    assert_eq!(stage.person.questions, ["Which light?", "In which room?"]);
 }
 
 /// They are there again, and only did not want to answer that one.
@@ -127,14 +146,14 @@ fn whoever_speaks_again_can_be_asked_again() {
         page(),
         [
             says([ask("Which light?")]),
-            says([press("Light"), ask("How bright?")]),
-            says([ask("How bright?")]),
+            says([press("Light"), ask("In which room?")]),
+            says([ask("In which room?")]),
             says([done("On.")]),
         ],
     );
-    stage.person.adds = [vec![], vec![], vec!["and not too bright".into()]].into();
+    stage.person.adds = [vec![], vec![], vec!["and be quick".into()]].into();
     stage.play("switch on the light");
-    assert_eq!(stage.person.questions, ["Which light?", "How bright?"]);
+    assert_eq!(stage.person.questions, ["Which light?", "In which room?"]);
 }
 
 #[test]

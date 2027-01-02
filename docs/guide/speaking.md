@@ -1,7 +1,7 @@
 # Speaking
 
 **In short:** open the bar with Option + Space (Mac) or Alt + Space (Windows) and talk. A pause starts what you said, and "stop"
-ends it. You need no click. With "Listen for its name" switched on you need no key either: say "Hey openctrl". If you would rather
+ends it. You need no click. With "Listen for its name" switched on you need no key either: say "Hey control". If you would rather
 hold a key, hold the same keys while you speak. A second key writes what you say into any text field. Your voice stays on your
 computer, unless you choose the speech service Sarvam in the settings.
 
@@ -72,18 +72,25 @@ What you can say: [Everything you can say](everything-you-can-say.md).
 | The display | Stays on while openctrl listens, until 5 minutes have passed without a word that counts |
 
 - openctrl listens **only while the bar shows it,** or while you hold a key. If the bar is closed, the microphone is off, unless
-  you switched on [its name](#its-name).
+  you switched on [its name](#its-name) or a recording runs.
+- **While a [recording](videos.md#while-it-records) runs,** openctrl listens also with the bar closed, for its name and for "stop
+  recording", "pause the recording" and "go on recording". Nobody has to open the bar only to end it. Your own computer recognizes
+  that, also with Sarvam, and forgets everything else. Without your voice in the video it does not listen with the bar closed if
+  "Listen while the bar is open" and "Listen for its name" are off, if the microphone was never allowed, or if your only
+  microphone is a Bluetooth headset that you did not choose in the settings.
+- The bar opens and listens by itself in one case: you stopped a coding agent, want no questions, and it calls again. Then openctrl
+  asks [whether it may go on](mcp.md#after-a-stop). The microphone goes off again with that question.
 - It does not listen while the computer is locked. If the microphone is pulled out, it waits up to 5 minutes for it to come back.
 - To find your voice, openctrl takes the quietest moment of the last 3 seconds as the noise of the room. A voice is what is 10
   decibels louder.
 
 ## Its name
 
-Say "Hey openctrl", and the bar opens and listens. So you need no key at all.
+Say "Hey control", and the bar opens and listens. So you need no key at all.
 
 1. Open the settings, go to "Speech", and switch on "Listen for its name". It is off at first.
-2. Say "Hey openctrl", or only "openctrl". The bar opens.
-3. Go on in the same breath: "Hey openctrl, open the browser". Or wait until the bar is there.
+2. Say "Hey control". The bar opens. "Hey openctrl" works as well, said as "hey open control".
+3. Go on in the same breath: "Hey control, open the browser". Or wait until the bar is there.
 
 | | |
 |---|---|
@@ -92,10 +99,10 @@ Say "Hey openctrl", and the bar opens and listens. So you need no key at all.
 | How long the bar then listens | Until nobody has said a word for 10 seconds. After about two minutes, the next pause ends it. While a task runs, it goes on |
 | To speak for longer | Say the name again, or open the bar with its keys. With the keys the usual times count, see [above](#hands-free) |
 | If the bar opens and does nothing | It heard the name, but could not tell where your command began, so it did nothing. Say the command again, without the name |
-| If the bar is open already | You need no name. If you say it all the same, it is left out: "Hey openctrl, stop" is "stop" |
+| If the bar is open already | You need no name. If you say it all the same, it is left out: "Hey control, stop" is "stop" |
 | If "Listen while the bar is open" is off | The bar listens anyway when you called it by its name |
 | During a task | The bar listens, so that you can say "stop" |
-| What it does not take for its name | "Open control panel", "open control center", "open control sheet" and the like |
+| What it does not take for its name | "Control" without a greeting, "control C", "control panel", "control room", "open control center" and the like |
 
 **What this means for you**
 
@@ -103,7 +110,8 @@ Say "Hey openctrl", and the bar opens and listens. So you need no key at all.
 - **Only this computer looks for the name,** also if you chose Sarvam. What is said without the name is forgotten when the sentence
   is over, and nothing is written down. The sentence with the name goes the usual way: with Sarvam, it goes there.
 - **The microphone goes off** while the computer is locked, while the display is dark, and while another app records, such as in a
-  call. A Mac tells openctrl about other apps only from macOS 14.2 on. Its own screen recorder and movie player do not count.
+  call. While openctrl records a video, only the lock turns it off. A Mac tells openctrl about other apps only from macOS 14.2 on.
+  Its own screen recorder and movie player do not count.
 - **Something that only sounds like the name can open the bar.** That is why it leaves so soon. Until then it takes what it hears
   for commands, as always when it is open.
 - **A Bluetooth headset** plays worse as long as its microphone is on. If it is the only microphone, openctrl does not wait for its
@@ -111,7 +119,7 @@ Say "Hey openctrl", and the bar opens and listens. So you need no key at all.
 - **Everybody in the room can call it.** After that, the same rules hold as always.
 - **What your computer plays gives no orders.** A video that says the name can open the bar, but openctrl drops the sentence that
   came with it, and then hears only the few words that count [while sound plays](#while-music-a-film-or-a-call-runs). So with
-  music on, "Hey openctrl" opens the bar, and "pause" is the next thing to say. A film on another device cannot be told from a
+  music on, "Hey control" opens the bar, and "pause" is the next thing to say. A film on another device cannot be told from a
   person.
 - **It needs a little power.** In silence only the loudness is looked at. While somebody speaks, a second program with about 100 MB
   of memory looks for the name. It ends after a minute of silence.
@@ -129,7 +137,7 @@ openctrl waits a different time, depending on what you have said so far:
 |---|---|
 | Something that cannot be the end, such as "open the calculator and", "send a message to", "type", "um" | 2 seconds |
 | A whole command for sound, light, colors, music, windows, scrolling, a screenshot of the screen, "show numbers" or "show grid", or an address | 0.45 seconds |
-| At least 4 words for the AI in which nothing is sent, paid, deleted or submitted | 0.6 seconds |
+| At least 4 words for the AI in which nothing is sent, paid, deleted or submitted, or a command that only zooms | 0.6 seconds |
 | Everything else, such as "open mail", "click Save" or "send it" | 0.9 seconds |
 
 **The sense for the end of a sentence.** A small model on your computer hears from the sound of your voice whether you are
@@ -159,9 +167,12 @@ What does no harm starts before you have finished:
 | Thinking | At a short rest in your sentence, the words so far go to your AI, and it prepares its first steps | Pressing, typing, sending |
 
 - Early answers are used only if you really said the same words in the end, and if the screen still shows the same.
+- It works in every language with spaces between the words. If your service for speech translates your sentence, the translation comes
+  only at the end: openctrl checks each step with it before anything is pressed.
 - **This can cost something.** For each sentence, up to two of these early requests can be thrown away, and you pay them like any
   other.
-- It happens from 3 words on, and not while a task runs or openctrl asks something.
+- It happens from 3 words on, and not while a task runs or openctrl asks something. Your AI is not asked early either about what openctrl
+  does alone, such as "take my report picture", "move the bar down" or "stop recording and save it".
 
 How this works inside: [Speed](../developers/speed.md).
 
@@ -224,7 +235,8 @@ yet."
 | "The field where you began to speak is not there any more." | The page or the window changed |
 | "What is around the field changed while you spoke." | It may be another chat in the same field |
 | "Something else came to the front." | Another window |
-| "You stopped it." / "You took the mouse." | Esc twice, or you moved the mouse |
+| "You stopped it." | Esc twice, or "Stop" |
+| "The system hides your keys right now, so Esc could not stop it." | On a Mac, while a password is being typed somewhere |
 | "Some of the words may be there already." | Look before you paste them |
 | "openctrl cannot tell whether the words arrived." | The same |
 | "Two minutes are the most for one time." | Copy them, and go on with the next part |
@@ -243,7 +255,7 @@ While a task runs, it waits as soon as you speak, and then:
 
 - **Esc twice within 0.6 seconds** stops, also if openctrl does not hear you. On a Mac this needs the permission "Notice Esc and the
   mouse". On Windows it does not work while a window that runs as administrator is in front.
-- Answering a question: "yes", "no", or the number on the card, such as "yes 47". See
+- Answering a question: "yes", "no", and while something plays the number on the card, such as "yes 47". See
   [Yes, no and numbers](everything-you-can-say.md#yes-no-and-numbers).
 - Correcting a text that was typed: "replace five with six", "scratch that". See
   [Correct what you wrote](everything-you-can-say.md#correct-what-you-wrote).
@@ -264,6 +276,8 @@ within 4 seconds:
   moment. Or hold ... while you speak."
 - In a call: "Another app uses the microphone, so I don’t listen. Hold ... while you speak."
 - A film of the screen made with the tools of the system is no call, and neither are the live captions of Windows.
+- **While openctrl records your voice for a video,** what you say is for the video, and only a few words count. That comes with
+  0.4.0, see [While it records](videos.md#while-it-records).
 - **Hold the keys, and everything counts,** also with music and in a call.
 - A short sound, such as that of a new message, does not cut your sentence off. For that, it has to be shorter than 2 seconds,
   nothing played in the 5 seconds before, and you have to have spoken for a second already.
@@ -287,7 +301,9 @@ notice by itself which language you speak if the speech is understood on your co
 - Your language only decides how your words are understood. **Commands without an AI are in English,** and a few in Indian
   languages. In other languages, everything goes to your AI. The settings say so: "Short commands without AI work in English
   only."
-- For Hindi, Marathi, Bengali, Gujarati and Punjabi, "open, close and stop" work without an AI as well.
+- For Hindi, Marathi, Bengali, Gujarati and Punjabi, "open, close and stop" and [everyday
+  orders](everything-you-can-say.md#in-an-indian-language) such as "louder" or "scroll down" work without an AI as well. They are
+  also known in Tamil, Telugu, Kannada and Malayalam, but nobody has tried them there with the speech of this computer yet.
 - Indian languages mixed with English are heard better by the speech service.
 
 How well each language is understood is not part of the [benchmark](../benchmarks/README.md) yet.
@@ -343,10 +359,29 @@ them. What you dictate is written in your own words, not in the translation.
 |---|---|
 | "Sarvam does not take this key." | Copy it once more |
 | "The credit of this account is used up." | Buy more on its website |
+| "Sarvam gets too many requests from this account at the moment. Please try again in a minute." | Wait a minute |
 | "openctrl can’t reach Sarvam. Please check your internet connection." | It needs the internet |
 | "Sarvam has a problem at the moment. Please try again." | Wait a little |
 
-openctrl never changes by itself between the service and your computer. If the service cannot be reached, it says so.
+### If Sarvam does not work
+
+Your internet is gone, Sarvam does not take your key any more, your credit is used up, it gets too many requests, or it has a fault.
+In all of these cases, openctrl goes on listening with your computer. You do not have to say anything again: your computer gets what
+you have just said, too.
+
+| | If your computer knows the language that you speak | If it does not |
+|---|---|---|
+| Commands | All of them | "Stop", "wait", "pause", "go on", "never mind", "stop recording" and a yes with the number on the card, all of them in English. If nothing runs, also short commands in English that need no AI, such as "open the calculator", "scroll down" or "open your settings" |
+| Dictation | As always | Nothing is typed, because it would be wrong. The words that Sarvam had understood before are kept for you to copy |
+| What the bar says | Once, why, and what you can do about it | The same, for as long as it lasts |
+
+- English, Spanish, Italian and Portuguese come with openctrl. For Hindi, Tamil and the other languages, load the model once: choose
+  "This computer" and your language in Settings, Speech, click "Download", and then choose Sarvam again. Your computer takes the
+  language that you chose for Sarvam, or else the one that you spoke last.
+- Your computer makes more mistakes than Sarvam if you mix a language with English.
+- openctrl tries Sarvam again by itself: with your next sentence after a minute, or after five minutes if the key or the credit was
+  the reason. If you enter another key, it is used with your next sentence. Nothing is sent while you say nothing.
+- If your system asks whether openctrl may use the key, your computer listens until you have answered.
 
 ## What leaves the computer
 
@@ -359,8 +394,11 @@ openctrl never changes by itself between the service and your computer. If the s
 
 - openctrl can cover keys and card numbers in a text, but not in a voice. By default Sarvam keeps your voice for 30 days and
   trains its AI with it. You can turn that off in your account there.
-- In a call, nothing is understood or sent while no task runs. While one runs, openctrl listens for "stop", and with the speech
-  service, short sayings that your microphone picks up then go there.
+- In a call, nothing is understood or sent while openctrl does nothing. While a task runs, it listens for "stop", and with the
+  speech service, short sayings that your microphone picks up then go there. While you only record a video, it listens for "stop"
+  as well, but what it hears then is understood on your computer and never sent.
+- **If Sarvam does not work, you can still stop openctrl with your voice,** whatever the reason is. Your computer then recognizes the
+  words itself, see [above](#if-sarvam-does-not-work), and your voice does not leave it.
 - Speech on this computer costs nothing and works without the internet.
 - openctrl writes no log file with your words. Only [tasks that it remembers](saved-tasks.md) are stored with the words that you
   used.
@@ -415,7 +453,7 @@ It opens:      openkettle.in
 | "On this computer" | "Ready, also without the internet. It came with openctrl." | Loads or deletes what understands your language |
 | "A larger model" | Not loaded | See [above](#a-larger-model) |
 | "Listen while the bar is open" | On | Hands-free. Shown as soon as speech is ready |
-| "Listen for its name" | Off | "Hey openctrl" opens the bar, see [above](#its-name) |
+| "Listen for its name" | Off | "Hey control" opens the bar, see [above](#its-name) |
 | "Give a command" | Option + Space / Alt + Space | Shows the keys to hold |
 | "Start when you let go" | On | Off: your words wait in the bar for Return |
 | "Speak into any text field" | Right Command / Right Ctrl | The key for dictation, or "Off" |
@@ -438,10 +476,14 @@ While you hold a key, you see a title and a sentence below it. Hands-free, the b
 | "I can’t recognize any words right now, not even “stop”." | To stop, press Esc twice |
 | "I can’t understand speech yet" / "I have to load something once for the language that you chose." | Settings, Speech, "Download" |
 | "I can’t understand speech yet" / "I don’t know the language of your system. Please choose another one." | Settings, Speech, "Language" |
-| "I can’t understand speech yet" / "You chose Sarvam, and I have no key for it yet. Please enter it." | Enter it, or choose "This computer" |
+| "I can’t understand speech yet" or "I could not understand you" / "You chose Sarvam, and I have no key for it yet. Please enter it." | Enter it, or choose "This computer" |
+| "I could not understand you" / "Your computer does not give me your key for Sarvam. Allow it when it asks." | Answer the question of your system |
+| "... Until it works again, this computer understands you by itself. ..." | Sarvam does not work, and everything goes on, see [above](#if-sarvam-does-not-work) |
+| "... Until it works again, I only hear words like “stop”, “wait” and “go on”, and short orders in English. ..." | The same, but your computer does not know your language |
 | "I could not understand you" / "There may be too little memory free. ..." | Close something large, or delete the larger model |
 | "I could not understand you" / "This computer is too busy at the moment. Please try again." | Wait a moment |
 | "I could not understand you" / "Your credit at Sarvam is used up. You can buy more on its website." | Or choose "This computer" |
+| "I could not understand you" / "Sarvam gets too many requests from your account at the moment. Please try again in a minute." | Or choose "This computer" |
 | "Please say that again" / "I was still busy with your last words, so I did not hear you." | You pressed the key again too soon |
 | "I don’t listen here" / "A password is being typed somewhere." | Hold the key again when the password is entered |
 | "I did not see you let go of the key." | Your words are kept, but not started or typed. In the bar, press Return. In the bubble, press "Copy" |

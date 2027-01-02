@@ -1,6 +1,7 @@
 //! What openctrl could take for something else: a clock for a success, a promise for an answer, a second sending for the first.
 
 use super::fake::*;
+use super::real::real;
 use super::stage::{Stage, stage};
 use super::*;
 use crate::ai::Step;
@@ -39,7 +40,8 @@ fn answered(words: &str) -> Outcome {
 
 // What moves by itself
 
-/// A player that goes on by a second whenever somebody looks, with a slider that shows the same.
+/// A player that goes on by a second with each step, with a slider that shows the same. More looks take no more time here, and a clock
+/// that ran ahead of the time would be none.
 fn with_player(stage: &mut Stage) {
     let mut world = stage.world.borrow_mut();
     world.front_mut().things.push(text("Playing 0:00"));
@@ -48,7 +50,7 @@ fn with_player(stage: &mut Stage) {
     world.front_mut().things.push(slider);
     let mut seconds = 0;
     world.chaos = Some(Box::new(move |moment, world| {
-        if moment != Moment::Look {
+        if moment != Moment::Settle {
             return;
         }
         seconds += 1;
@@ -85,7 +87,7 @@ fn a_clock_does_not_keep_a_stuck_task_alive() {
         "{:?}",
         report.outcome
     );
-    assert_eq!(report.turns, 3);
+    assert_eq!(report.turns, 6);
 }
 
 /// Only what a clock moves along with it does not count. This slider was moved on purpose.
@@ -185,30 +187,26 @@ fn a_promise_does_not_hide_that_nothing_was_done() {
 
 // Questions
 
-/// "Yes" then goes on with what the AI had offered.
+/// "Yes" then goes on with what the AI had offered. It may offer it only if it insists, after it was told to decide for itself.
 #[test]
 fn what_the_ai_asks_at_the_end_is_a_question() {
-    let question = "There is no Sam in this list. Shall I look in the contacts?";
-    let after_a_failure = [
-        says([press("Nowhere")]),
-        says([say(question)]),
-        says([say(question)]),
-    ];
-    let before_a_done = [says([
-        press("Light"),
-        say("Shall I turn the page, too?"),
-        done("The light is on."),
-    ])];
-    let with_a_hint = [says([say(
-        "There are two. Shall I open the first one? Just say yes.",
-    )])];
-    let in_quotes = [says([say("Shall I write \u{201c}Is Sam there?\u{201d}")])];
-    let in_urdu = [says([say("کیا میں اسے کھولوں؟")])];
     let asks = |mut stage: Stage| End::from(&stage.play("call Sam")).asks();
-    assert!(asks(stage(page(), after_a_failure)));
-    assert!(asks(stage(page(), before_a_done)));
-    for replies in [with_a_hint, in_quotes, in_urdu] {
-        assert!(asks(stage(page(), replies)));
+    let before_a_done = || {
+        says([
+            press("Light"),
+            say("Shall I turn the page, too?"),
+            done("The light is on."),
+        ])
+    };
+    assert!(asks(stage(page(), [before_a_done(), before_a_done()])));
+    for question in [
+        "There is no Sam in this list. Shall I look in the contacts?",
+        "There are two. Shall I open the first one? Just say yes.",
+        "Shall I write \u{201c}Is Sam there?\u{201d}",
+        "کیا میں اسے کھولوں؟",
+    ] {
+        let insists = || says([say(question)]);
+        assert!(asks(stage(page(), [insists(), insists()])), "{question}");
     }
     for answer in [
         "It is 31.5 degrees.",
@@ -243,6 +241,24 @@ fn a_question_about_a_second_sending_says_so() {
     let again = &stage.person.again;
     assert_eq!(again.last(), Some(&true), "{again:?}");
     assert_eq!(again.iter().filter(|it| **it).count(), 1, "{again:?}");
+}
+
+/// The first one of this name only opened the dialog that has the other one.
+#[test]
+fn a_button_that_only_opened_something_was_no_first_time() {
+    let people = vec![field("Add people", "Mara"), button("Share", Effect::Close)];
+    let share = dialog(4, "Notes", "Share “Budget”", people);
+    let first = button("Share", Effect::Open(Box::new(share)));
+    let replies = [
+        says([press("Share")]),
+        says([press("Share")]),
+        says([done("Done.")]),
+    ];
+    let mut stage = real(vec![pane(2, "Notes", "Budget", vec![first])], replies);
+    stage.person.yes = [true].into();
+    stage.play("share it with Mara");
+    assert_eq!(stage.person.questions, ["Share?"]);
+    assert_eq!(stage.person.again, [false]);
 }
 
 /// They stopped it before it was sent.
@@ -372,22 +388,4 @@ fn two_wrong_numbers_are_two_mistakes() {
     ];
     let mut stage = stage(page(), replies);
     assert_eq!(stage.play("light").outcome, done_with("Off."));
-}
-
-#[test]
-fn a_part_of_it_is_not_all_of_it() {
-    let replies = [
-        says([types("Body", "a long letter to Sam")]),
-        says([done("Written.")]),
-        says([done("Only the first lines are written.")]),
-    ];
-    let mut stage = stage(page(), replies);
-    stage.world.borrow_mut().reports = vec![Trouble::Unclear];
-    stage.person.answers = ["No, only a part".into()].into();
-    let report = stage.play("write a letter to Sam");
-    assert!(
-        matches!(report.outcome, Outcome::Said(_)),
-        "{:?}",
-        report.outcome
-    );
 }

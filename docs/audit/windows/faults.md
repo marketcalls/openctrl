@@ -26,6 +26,9 @@ page](README.md). Paths begin at `crates/`, only `third-party/` lies beside it. 
 | [17](#17-large-web-apps-may-be-too-slow) | Large web apps may be called too slow | Both proved |  | [x] On a page of our own, not yet by voice |
 | [18](#18-a-coding-agent-inside-wsl-is-not-found) | A coding agent inside WSL is not found | Proved |  | [ ] Said in the settings, and new folders are found, to try in the app |
 | [19](#19-smaller-ones) | Smaller ones | To try |  | [ ] |
+| [20](#20-a-long-story-is-written-and-then-openctrl-asks-whether-to-paste-it) | A long story is written, and then openctrl asks whether to paste it | Questions proved, which one it was is not known | Yes | [ ] Repaired, to try in the app |
+| [21](#21-a-hand-at-the-mouse-stops-the-work) | A hand at the mouse stops the work | Proved | Yes | [ ] Repaired, to try in the app |
+| [22](#22-the-bar-cannot-be-pulled-with-the-mouse) | The bar cannot be pulled with the mouse | Cause proved | Yes, in 0.3.0 | [ ] Repaired, to try in the app |
 
 Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may be the cause of 3.
 
@@ -319,6 +322,119 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
 - A program that registered itself for web links counts as a browser, and a browser without a readable address is refused
   (`openctrl-desktop/src/windows/system.rs:646`).
 
+### 20. A long story is written, and then openctrl asks whether to paste it
+
+- **What happens:** the owner asked for a very long story in a word processor, with 0.3.0. The AI wrote it, and then a card asked
+  whether it may be pasted. They want no such question.
+- **Why:** not known for certain, because nobody has the words of the card. Three ways lead to one:
+  1. With the questions off, openctrl looked at the first word of a question of the AI. "Shall I paste it?" was held back. "Paste it
+     into the document?", "Ready to paste it?" and "How would you like to proceed?" came through. Tests show that.
+  2. "Ask before paying, deleting and sending" is still on from 0.1.0.
+  3. A coding agent worked over MCP. In 0.3.0 openctrl asked "Paste into …?" for it.
+- **What else would have stopped the story** (proved by reading and with made-up apps):
+  - After 2,000 letters, each further part looked as if nothing had changed. The task ended after three of them.
+  - Every line break was a press of Return, and the letters came one after the other.
+  - In a document of more than about 20,000 letters, openctrl did not see that a pasted text had arrived.
+  - After a press of Return in a long document, "done" was no end: the AI heard that a form is still there. A small model wrote a new
+    part four times because of that, until the play was cut off.
+- **Repair:** `openctrl-core/src/task/questions.rs` shows only what the person alone knows. `task/drafts.rs` notices a story that
+  stands only in the answer, and an answer before anything was typed. `in_one_piece` in `openctrl-desktop/src/seen/typed.rs` pastes
+  long texts, and `arrival` in `windows/act/keyboard.rs` looks whether their end is there. Return in a text of several lines sends
+  nothing, except in a chat and in a terminal (`only_breaks_a_line` in `task/drafts.rs`).
+- **Tried on a Mac with a small model and a made-up document:** "write a very long story about a lighthouse in the document" gave
+  3,300 words in 10 parts and, the second time, 2,600 words in 7 parts. "Make it longer" was played three times. It added to the end
+  each time. One of them never ended and showed the fault with Return, and after the repair it ended at once. No question came up.
+  That shows what the AI does, and nothing about typing on Windows.
+- **Try it**, with the word processor of Windows and with one in a browser. First look in Settings, Safety, whether "Ask before
+  paying, deleting and sending" is off. Write down the words of every card that comes up.
+  1. Empty document, "write a very long story about a lighthouse in the document". No card, and the story stands in the document, in
+     the right order, with line breaks and quotation marks.
+  2. "Make it longer." The new part stands behind the old one, and nothing is gone or there twice.
+  3. A document with a line of your own and the caret at its beginning, and another window in front. "Write a long story about a
+     lighthouse behind it." Your line is still there, before the story.
+  4. Copy a word before it, and paste after it. It is still that word.
+  5. Say "stop" in the middle. At most the part that is being pasted still arrives.
+  6. The same in Hindi or Tamil, by voice.
+  7. "Tell me a story about a lighthouse." It stands in the bar, and nothing is typed. Then "make it longer": the longer one stands in
+     the bar as well, and the document is as it was.
+  8. Ask for 10,000 words. Above 20,000 letters openctrl looks at what stands before the caret.
+  9. In an app that does not say where the keyboard is, openctrl types one line in each step and pastes nothing. See how far a story
+     gets there.
+  10. In a chat app, with yourself as the other one: "write to me that I am late, and tell me what is in my calendar today". One message
+      goes out, the calendar stands in the bar, and nothing of it in the chat.
+- **On the server first:** `a_long_story_is_pasted_part_by_part` in `windows/on_screen.rs` needs a screen and has never run.
+
+### 21. A hand at the mouse stops the work
+
+- **What happens:** the person moves the mouse while openctrl works. The bar says "Your turn", and nothing goes on until somebody
+  presses "Resume".
+- **Why:** it was built that way on both systems. A movement of more than 24 points counted as taking over. On 2027-01-01 the owner
+  decided that openctrl has to go on.
+- **Repair:** nothing that the person does with the mouse changes the task (`openctrl-desktop/src/windows/stop.rs`). Each press and
+  each turn of the wheel carries its own place in the same event (`windows/input.rs`, `windows/post.rs`). Before everything that
+  needs the real pointer, openctrl waits until no button is held and the mouse was still for 0.3 seconds, 2 seconds at most for one
+  step (`openctrl-desktop/src/hands.rs`). If the person lets go of the button in the middle of a drag, openctrl ends it there and
+  says that it does not know what came of it. If the person goes to another window, openctrl sends nothing to it. It waits until
+  their hands rest and hold nothing down, brings its own window back and does the step that was not done
+  (`openctrl-core/src/task/back.rs`). If they pressed something in its own window, it looks again before it writes or sends
+  (`openctrl-core/src/task/beside.rs`).
+- **What the computers said on 2027-01-02:** a mouse and a pen moved every 3 thousandths of a second, and nobody waited for them.
+  On Windows 10 (server 2022), 17 of 8,188 presses landed beside their place, up to 49 pixels away. Twice one of them must have hit
+  another window, which then lay over this one and got all the presses after it. On Windows 11 (server 2025) it was none of 9,180. We
+  had suspected the watcher of the stop keys, and that was wrong: it happened also when nobody watched the mouse. Now Windows holds
+  the pointer at the place of the press for that moment (`Pinned` in `windows/post.rs`). With that it was none of 5,940 on each of
+  them. The test `every_press_lands_at_its_place_while_the_mouse_moves` asks for it 1,000 times.
+- **Try it:** say "write a letter to the landlord about the heating" with an empty document in front, and move the mouse in circles
+  all the time. The text has to arrive complete, and the bar must not say "Your turn". Then the same with "draw a house" in a
+  drawing app: openctrl waits for your hand for 2 seconds before the first line, and not again before the others. Move the mouse
+  also in the middle of a line, and look how far it bends. Move a file to another folder by voice, and click in the middle of it:
+  openctrl must not say that it is done if the file is somewhere else. While openctrl clicks in a picture, go to "Stop" in the bar
+  with the mouse: the pointer may not jump away under your hand. At last press Esc twice while the mouse moves: it has to stop at
+  once.
+- **Try it with a second window:** begin the same letter and click into a chat app while the AI thinks, and once more while
+  openctrl types. Nothing of the letter may stand in the chat. The bar says "Waiting until you are done there", the document comes
+  back to the front after about a second, and the letter ends up complete and only once. Do the same with Alt + Tab, with the
+  Windows key and a number, with the button in the task bar, with its small picture, and with a window in the view of all windows.
+  Then write in the chat for 15 seconds without a pause: the window must not be taken from you. Write again and hold down Backspace
+  for 3 seconds: the document may come back only after you let go. Click into the chat each time the document comes back: after the
+  third time within one step, the AI says what is going on or tries something else, and nothing is stuck.
+- **Try it with what was only thought about:** go to the other window with a finger, with a pen, with the keyboard on the screen and
+  through a program that controls this computer from afar. If openctrl does not come back then, the AI hears that something else came
+  to the front, and nothing may be typed into the other window. A private window, such as a password manager, stays in front on
+  purpose.
+- **How sure:** written and checked on a Mac. The tests with a real pointer are in `windows/on_screen/hands.rs`. Not tried on
+  Windows yet.
+
+### 22. The bar cannot be pulled with the mouse
+
+- **What happens:** the person takes hold of the bar at its edge, and it stays where it is. On a Mac it goes along.
+- **Why:** openctrl asks GPUI to let the system move the window (`start_window_move`). GPUI 0.3.0 has that for macOS and Linux only.
+  On Windows the call does nothing and says nothing. The other windows are not affected: Windows moves them itself. Where openctrl
+  draws the title bar, as in the windows for pictures and videos, it tells Windows which part that is (`openctrl-ui/src/window_bar.rs`).
+- **Repair:** on Windows, openctrl moves the bar itself as long as the button is held, and the sign of a recording in the same way.
+  `openctrl-ui/src/panel/carry.rs` asks Windows a hundred times a second where the mouse is and whether its button is still down, and
+  `under_pointer` in `openctrl-ui/src/place.rs` says where the window belongs. It is always whole on the display with the pointer. The
+  question is asked beside the thread of the windows. So if openctrl is busy for a moment, the window still ends where it was let go.
+- **Repaired with it, found in the code:** after a finished task, the bar stays while the pointer is over it. But openctrl compared
+  pixels with points, so at 150 percent only the left and upper two thirds of it counted. And a bar that somebody holds stays, too.
+- **Not known, and only a computer with Windows can tell:**
+  - Whether the bar follows smoothly while another app is in front, also a fast mouse that has left it, a finger and a pen. Windows is
+    asked about the button and not the window, so nothing has to reach the bar for that.
+  - What Windows does at the border to a display with more than twice the scale, to the left or above. By the code, the bar could get
+    larger and smaller there without an end. So it now arrives small, and Windows makes it larger (`arriving` in `place.rs`). On a Mac,
+    only a model of it was tried.
+- **Try it:**
+  1. With another app in front, pull the bar very fast and let go far away from it. Do it on Windows 10 and 11.
+  2. Pull it at its left and right edge, slowly and fast, while you type, while a task works, and with a long answer open. Hide it and
+     open it again: it is where you left it.
+  3. Take it to a second display with another scale and back: 100 percent on the right, and 150, 200, 225 and 250 percent on the left.
+     Then the same with one display above the other, and with the 100 percent on the left. Leave the bar at the border between them.
+  4. Hold the card of a finished task at its right edge for ten seconds, and once over the task bar. It stays. Let go and take the
+     mouse away: it leaves.
+  5. Pull it with a finger and with a pen. Press the right button for a moment while you pull.
+  6. Buttons, suggestions and the text do what they did before, also if the hand shakes a little.
+  7. Type a few words, pull the bar or click right above or below the words, and type on: nothing is selected or replaced.
+
 ## Never tried on Windows
 
 These have no known fault, but no test and no note shows that they work there. Go through them once and make a row of whatever fails:
@@ -328,6 +444,8 @@ These have no known fault, but no test and no note shows that they work there. G
 - The own agents as the AI of openctrl: every measurement comes from a Mac
 - The packed speech model: how fast it is and how much memory it takes. Also the name "Hey openctrl"
 - Asking what is said in a clip that plays
+- "Move this window to the other screen". openctrl presses the keys that Windows has for it, and the only test there is for a computer
+  with one display. Try an ordinary window, a maximized one, and two displays with another scale
 - The update from 0.1.0 to 0.2.0 inside the app, and the installer on a computer that people use
 - Work while the display is off
 - `openctrl --help` in a terminal
@@ -339,7 +457,6 @@ These are not faults of Windows. Their code is shared, so a repair changes the M
 - While something plays, only short words such as "stop", "louder" and "next" count, and one from a song can count as well.
 - With loud music that has no pause, "stop the music" is not heard. For that, openctrl would have to take the sound of the
   computer out of the recording.
-- An install that began with 0.1.0 keeps the switch that asks before sending.
 - Code editors add something to what is typed. Code of several lines is therefore pasted, but one line of a comment with Return behind
   it is typed. Before other code, the editor then makes that a comment, too, and openctrl reports it as done
   (`openctrl-desktop/src/seen/typed.rs`, `is_code`).

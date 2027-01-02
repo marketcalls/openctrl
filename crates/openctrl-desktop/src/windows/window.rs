@@ -7,7 +7,7 @@ use super::names::{self, DIALOG, is_popup};
 use super::page;
 use super::pages::{self, Inside};
 use super::read::{Limits, Reading, Roots, is_busy, read};
-use super::system::{self, Programs};
+use super::system::{self, Browsers, Programs};
 use super::uia::{ANSWER, Element, Uia, flag};
 use super::watch::listen;
 use crate::seen::places::side;
@@ -33,7 +33,7 @@ pub struct Windows {
     /// Windows gives the number of a closed window to a new one, but hardly one of the same thread.
     known: Vec<(HWND, (u32, u32), WindowId)>,
     last: u64,
-    browsers: Option<Vec<String>>,
+    browsers: Browsers,
     /// The browsers behind others that have had the time to get their pages ready.
     asked: Vec<u32>,
     pub programs: Programs,
@@ -73,6 +73,16 @@ impl Windows {
         self.known.retain(|it| it.0 != window);
         self.known.push((window, from, id));
         id
+    }
+
+    /// For the next call of a coding agent, which can come hours later: nothing but the numbers. The person may have installed a browser
+    /// since then.
+    pub fn only_numbers(self) -> Windows {
+        Windows {
+            known: self.known,
+            last: self.last,
+            ..Windows::default()
+        }
     }
 
     /// Nothing if it is closed.
@@ -145,15 +155,13 @@ impl Windows {
     }
 
     pub fn is_browser(&mut self, pid: u32) -> bool {
-        let browsers = self.browsers.get_or_insert_with(system::browsers);
-        let program = system::program(pid).map(|it| names::program_id(&it));
-        program.is_some_and(|it| browsers.contains(&it))
+        self.browsers.has(pid)
     }
 
     /// From now on the program that runs in this process is the only browser.
     #[cfg(test)]
     pub fn take_for_browser(&mut self, pid: u32) {
-        self.browsers = system::program(pid).map(|it| vec![names::program_id(&it)]);
+        self.browsers = Browsers::only(pid);
     }
 
     /// All others on this desktop, from the front to the back, and then the minimized ones. `only` is for tests, which must not

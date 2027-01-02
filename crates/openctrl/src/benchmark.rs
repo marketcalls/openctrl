@@ -4,10 +4,17 @@
 
 mod costs;
 mod event;
-#[cfg(feature = "benchmark")]
+mod hearing;
+// The tests are compiled with it, although they never start it. Otherwise no usual check would notice a mistake in it.
+#[cfg_attr(
+    not(feature = "benchmark"),
+    expect(dead_code, reason = "only a build for the benchmark starts it")
+)]
 mod run;
+mod stopwatch;
 #[cfg(test)]
 mod tests;
+mod way;
 #[cfg(all(test, target_os = "macos"))]
 mod whole;
 
@@ -16,25 +23,34 @@ use crate::engine::{LocalEngine, System, Then};
 use crate::home;
 use crate::job::{Service, Tools};
 use crate::learned::Learned;
+use crate::slides::Slides;
 use costs::Counted;
 pub use event::Event;
 use event::{Tell, outcome};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::executor::block_on;
-use openctrl_core::ai::Thought;
+use openctrl_core::ai::{DecisionModel, Thought};
+use openctrl_core::decisions::{Deciding, DecidingWith, DecisionsFrom};
+use openctrl_core::hands::{FOR_THEIR_HANDS, PersonDid};
 use openctrl_core::hearing::Hears;
+use openctrl_core::insert::Loan;
 use openctrl_core::learned::Task;
+use openctrl_core::preset::Presets;
 use openctrl_core::projects::Workshop;
-use openctrl_core::safety::{Approved, Rules};
+use openctrl_core::safety::{Approved, Rules, Told};
 use openctrl_core::screen::{
-    ControlId, Desktop, InFront, Look, Picture, Running, Settled, Signal, Target, Trouble,
+    ControlId, Desktop, InFront, Left, Look, Picture, Running, Settled, Signal, Target, Trouble,
     WindowId, Word,
 };
 use openctrl_core::settings::{AiChoice, Settings};
-use openctrl_core::task::{Budget, Outcome, Report};
-use openctrl_core::{Action, Address, App, Choice, Fix, Part, Scene, Way, Weight, Wish, action};
-use openctrl_ui::{Engine, Show, Suggestion};
+use openctrl_core::taking::{NotTaken, Take, Taken};
+use openctrl_core::task::{Budget, Decided, Hands, Outcome, Report};
+use openctrl_core::{
+    AboutDeciding, AboutMode, Action, Address, App, Choice, Fix, Mode, Part, Scene, Way, Weight,
+    Wish, action,
+};
+use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Films, Finished, Pictures, Show, Suggestion};
 #[cfg(feature = "benchmark")]
 pub use run::run;
 use serde_json::Value;
@@ -44,24 +60,30 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
+use stopwatch::{Mark, Stopwatch};
+use way::{Timed, Wanted, with_wanted_way};
 
 /// The engine as always, with the benchmark in the place of the person. `tell` gets the events, and `input` is what the program
-/// says. The settings are in the folder.
+/// says. The settings are in the folder. The AI decides alone if nobody wanted another way, whatever the person chose: whoever
+/// compares two results wants them to have been made in the same way.
 pub fn engine<S: System, T: Tools>(
     system: S,
     tools: T,
     folder: &Path,
+    wanted: Option<Wanted>,
     tell: impl Fn(&Event) + Send + Sync + 'static,
     input: impl BufRead + Send + 'static,
 ) -> Watched<LocalEngine<Opens<S>>> {
     let observer = Arc::new(Observer {
         tell: Arc::new(tell),
         now: Mutex::default(),
+        watch: Arc::default(),
     });
     let tools = Measured {
         tools,
         folder: folder.into(),
         learned: own_tasks(folder),
+        decides: wanted.unwrap_or_default().way,
         observer: observer.clone(),
     };
     let system = Opens {
@@ -87,6 +109,12 @@ pub fn wanted_ai() -> Option<String> {
     std::env::var("OPENCTRL_BENCH_AI").ok()
 }
 
+/// For this run, and nothing of it is saved. `run` has looked at the words before anything began.
+pub fn as_wanted(settings: Settings) -> Settings {
+    let way = way::wanted().ok().flatten();
+    with_wanted_way(with_wanted_ai(settings, wanted_ai()), way)
+}
+
 pub fn with_wanted_ai(mut settings: Settings, wanted: Option<String>) -> Settings {
     let wanted = wanted.as_deref().and_then(|wanted| wanted.split_once('/'));
     if let Some((provider, model)) = wanted {
@@ -107,6 +135,7 @@ pub fn forget_tasks(folder: &Path) -> io::Result<()> {
 struct Observer {
     tell: Tell,
     now: Mutex<Now>,
+    watch: Arc<Stopwatch>,
 }
 
 #[derive(Default)]
@@ -137,7 +166,8 @@ impl Observer {
         self.now.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn begins(&self) {
+    fn begins(&self, spoken: bool) {
+        self.watch.order(spoken, Instant::now());
         let mut now = self.now();
         *now = Now {
             questions: now.questions,
@@ -145,11 +175,18 @@ impl Observer {
         };
     }
 
+    /// Directly before anything is done on the screen.
+    fn acts(&self) {
+        self.watch.mark(Mark::Acts, Instant::now());
+        (self.tell)(&Event::Acted);
+    }
+
     /// Whatever is shown next, the question before it is over.
     fn sees(&self, scene: &Scene) {
         let mut now = self.now();
         now.asked = None;
         let event = match scene {
+            Scene::Working(progress) if FOR_THEIR_HANDS.contains(&progress.now()) => Event::Paused,
             Scene::Working(_) | Scene::Sketch(_) => return,
             Scene::Paused(_) => Event::Paused,
             Scene::Question { choices, .. } => {
@@ -161,6 +198,8 @@ impl Observer {
             }
             Scene::Answer { .. }
             | Scene::Numbers(_)
+            | Scene::Studio(_)
+            | Scene::Offer { .. }
             | Scene::Done { .. }
             | Scene::Problem { .. } => {
                 let end = now.ended.take();
@@ -169,6 +208,7 @@ impl Observer {
                     outcome: end.outcome,
                     from_memory: end.from_memory,
                     ago: end.at.elapsed(),
+                    first: self.watch.first_step(),
                 }
             }
         };
@@ -241,6 +281,11 @@ pub struct Watched<E> {
 }
 
 impl<E: Engine + Send + Sync + 'static> Watched<E> {
+    /// For whatever else belongs to an order, such as its words.
+    fn stopwatch(&self) -> Arc<Stopwatch> {
+        self.observer.watch.clone()
+    }
+
     /// Hears the program on a thread of its own, until it says nothing more.
     fn listen(&self, input: impl BufRead + Send + 'static) {
         let (engine, observer) = (self.engine.clone(), self.observer.clone());
@@ -270,7 +315,7 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
     }
 
     fn submit(&self, wish: &Wish, show: Show) {
-        self.observer.begins();
+        self.observer.begins(wish.spoken);
         let (inside, mut scenes) = Show::new();
         self.engine.submit(wish, inside);
         // The bar shows at once what is there already, so that must not wait for the thread.
@@ -297,8 +342,17 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
         self.engine.press(action);
     }
 
+    fn choose_aloud(&self, choice: usize) {
+        self.observer.person_pressed(Action::Choose(choice));
+        self.engine.choose_aloud(choice);
+    }
+
     fn wait(&self) -> bool {
         self.engine.wait()
+    }
+
+    fn answers_between(&self, wish: &Wish) -> bool {
+        self.engine.answers_between(wish)
     }
 
     fn add(&self, wish: &Wish) -> bool {
@@ -312,6 +366,14 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
 
     fn is_used(&self, used: bool) {
         self.engine.is_used(used);
+    }
+
+    fn hears(&self, words: &str, rests: bool) {
+        self.engine.hears(words, rests);
+    }
+
+    fn has_agent(&self) -> bool {
+        self.engine.has_agent()
     }
 
     fn is_unfinished(&self) -> bool {
@@ -337,6 +399,32 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
     fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {
         self.engine.visits()
     }
+
+    // The next five are no tasks of the benchmark.
+
+    fn take(&self, take: &Take, more: &str, show: Show) {
+        self.engine.take(take, more, show);
+    }
+
+    fn insert(&self, picture: &Finished, show: Show) {
+        self.engine.insert(picture, show);
+    }
+
+    fn send(&self, wish: &Wish, picture: &Finished, show: Show) {
+        self.engine.send(wish, picture, show);
+    }
+
+    fn orders(&self, asked: &AskedOfEditor, show: Show) {
+        self.engine.orders(asked, show);
+    }
+
+    fn video(&self, about: AboutVideo, show: Show) {
+        self.engine.video(about, show);
+    }
+
+    fn beside(&self, wish: &Wish, show: Show) -> bool {
+        self.engine.beside(wish, show)
+    }
 }
 
 /// The system as always, with a word before something opens.
@@ -355,12 +443,12 @@ impl<S: System> System for Opens<S> {
     }
 
     fn open_app(&self, app: &App, then: Then) {
-        (self.observer.tell)(&Event::Acted);
+        self.observer.acts();
         self.system.open_app(app, then);
     }
 
     fn open_address(&self, address: &Address, then: Then) {
-        (self.observer.tell)(&Event::Acted);
+        self.observer.acts();
         self.system.open_address(address, then);
     }
 
@@ -375,6 +463,10 @@ impl<S: System> System for Opens<S> {
     fn used_ais(&self) -> Vec<String> {
         self.system.used_ais()
     }
+
+    fn language(&self) -> Option<String> {
+        self.system.language()
+    }
 }
 
 /// What a task needs, as always, except that it is told what happens and that the saved tasks are others.
@@ -383,13 +475,14 @@ struct Measured<T> {
     /// With the person's settings.
     folder: PathBuf,
     learned: Learned,
+    decides: Deciding,
     observer: Arc<Observer>,
 }
 
 impl<T: Tools> Measured<T> {
     /// Nothing if they cannot be read. Then nothing may be done from memory either, because nobody knows what is hidden.
     fn settings(&self) -> Option<Settings> {
-        Some(with_wanted_ai(home::look(&self.folder)?, wanted_ai()))
+        Some(as_wanted(home::look(&self.folder)?))
     }
 
     fn learns(&self) -> bool {
@@ -402,6 +495,10 @@ impl<T: Tools> Tools for Measured<T> {
         self.tools.workshop()
     }
 
+    fn slides(&self) -> Option<Arc<Slides>> {
+        self.tools.slides()
+    }
+
     fn hears(&self) -> Option<Box<dyn Hears>> {
         self.tools.hears()
     }
@@ -410,7 +507,7 @@ impl<T: Tools> Tools for Measured<T> {
         self.tools.last_press()
     }
 
-    fn watch(&self, signal: &Signal) -> Result<Box<dyn Any>, Problem> {
+    fn watch(&self, signal: &Signal) -> Result<Box<dyn Any + Send>, Problem> {
         self.tools.watch(signal)
     }
 
@@ -418,7 +515,8 @@ impl<T: Tools> Tools for Measured<T> {
         let ai = self.tools.ai()?;
         let model = self.settings().and_then(|settings| settings.ai);
         let model = model.map(|choice| choice.model).unwrap_or_default();
-        let counted = |ai| Arc::new(Counted::new(ai, model, self.observer.tell.clone()));
+        let (tell, watch) = (self.observer.tell.clone(), self.observer.watch.clone());
+        let counted = |ai| Arc::new(Counted::new(ai, model, tell, watch));
         Ok(ai.map(|ai| counted(ai) as Service))
     }
 
@@ -428,8 +526,8 @@ impl<T: Tools> Tools for Measured<T> {
 
     fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {
         let desktop = self.tools.desktop()?;
-        let tell = self.observer.tell.clone();
-        Ok(Box::new(Acting { desktop, tell }))
+        let observer = self.observer.clone();
+        Ok(Box::new(Acting { desktop, observer }))
     }
 
     fn rules(&self) -> Result<Rules, Problem> {
@@ -470,6 +568,39 @@ impl<T: Tools> Tools for Measured<T> {
         None
     }
 
+    fn decides(&self) -> Deciding {
+        self.decides
+    }
+
+    fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
+        // The person may have chosen another way than the one that is measured.
+        if self.decides.group() == DecidingWith::AiOnly {
+            return None;
+        }
+        let (model, watch) = (self.tools.decisions()?, self.observer.watch.clone());
+        Some(Arc::new(Timed { model, watch }))
+    }
+
+    fn decided(&self, from: Option<DecisionsFrom>, decided: &Decided) {
+        (self.observer.tell)(&Event::Decided {
+            way: self.decides,
+            from,
+            decided: decided.clone(),
+        });
+    }
+
+    fn news_of_decisions(&self, has_room: bool) -> Option<String> {
+        self.tools.news_of_decisions(has_room)
+    }
+
+    fn may_mean(&self, _: AboutDeciding) -> bool {
+        false
+    }
+
+    fn decide(&self, _: AboutDeciding, _: &Signal) -> Result<Outcome, Problem> {
+        Ok(Outcome::Done(String::new()))
+    }
+
     fn think(&self, _: Option<Thought>) -> Result<String, Problem> {
         Ok(String::new())
     }
@@ -478,12 +609,50 @@ impl<T: Tools> Tools for Measured<T> {
         self.tools.which_ai()
     }
 
+    fn mode(&self, about: AboutMode) -> Result<Mode, Problem> {
+        self.tools.mode(about)
+    }
+
     fn think_with(&self, name: &str) -> Result<String, Problem> {
         self.tools.think_with(name)
     }
 
     fn spent(&self, dollars: f64) {
         self.tools.spent(dollars);
+    }
+
+    fn films(&self) -> Arc<dyn Films> {
+        self.tools.films()
+    }
+
+    fn pictures(&self) -> Arc<dyn Pictures> {
+        self.tools.pictures()
+    }
+
+    fn take(
+        &self,
+        take: &Take,
+        told: &Told,
+        rules: &Rules,
+        hands: &mut Hands,
+    ) -> Result<Taken, NotTaken> {
+        self.tools.take(take, told, rules, hands)
+    }
+
+    fn presets(&self) -> Presets {
+        self.tools.presets()
+    }
+
+    fn keep_presets(&self, presets: Presets) -> Result<(), Problem> {
+        self.tools.keep_presets(presets)
+    }
+
+    fn lend(&self, png: &[u8]) -> Result<Box<dyn Loan>, String> {
+        self.tools.lend(png)
+    }
+
+    fn lend_file(&self, file: &Path) -> Result<Box<dyn Loan>, String> {
+        self.tools.lend_file(file)
     }
 
     fn learned(&self, words: &str) -> Option<Task> {
@@ -513,7 +682,21 @@ impl<T: Tools> Tools for Measured<T> {
 /// The desktop as always, with a word before it does something.
 struct Acting {
     desktop: Box<dyn Desktop>,
-    tell: Tell,
+    observer: Arc<Observer>,
+}
+
+impl Acting {
+    /// How long the words took that openctrl is to wait for. A stop ends the wait as well, and then it was not in vain.
+    fn waited(&self, begin: Instant, result: &Result<Option<String>, Trouble>) {
+        let is_over = matches!(
+            result,
+            Err(Trouble::Stopped | Trouble::Paused | Trouble::Locked)
+        );
+        (self.observer.tell)(&Event::Waited {
+            time: begin.elapsed(),
+            in_vain: result.is_err() && !is_over,
+        });
+    }
 }
 
 impl Desktop for Acting {
@@ -525,11 +708,21 @@ impl Desktop for Acting {
         self.desktop.in_front()
     }
 
+    fn person_did(&mut self) -> PersonDid {
+        self.desktop.person_did()
+    }
+
+    fn person_clicked_here(&mut self) -> Option<Instant> {
+        self.desktop.person_clicked_here()
+    }
+
     fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
+        self.observer.watch.mark(Mark::Looks, Instant::now());
         self.desktop.look(picture)
     }
 
     fn look_at_front(&mut self, picture: bool) -> Result<Look, Trouble> {
+        self.observer.watch.mark(Mark::Looks, Instant::now());
         self.desktop.look_at_front(picture)
     }
 
@@ -539,10 +732,16 @@ impl Desktop for Acting {
 
     fn act(&mut self, approved: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
         use action::Action::{ReadText, WaitFor};
-        if !matches!(approved.action(), ReadText(_) | WaitFor(..)) {
-            (self.tell)(&Event::Acted);
+        let waits = matches!(approved.action(), WaitFor(..));
+        if !waits && !matches!(approved.action(), ReadText(_)) {
+            self.observer.acts();
         }
-        self.desktop.act(approved, signal)
+        let begin = Instant::now();
+        let result = self.desktop.act(approved, signal);
+        if waits {
+            self.waited(begin, &result);
+        }
+        result
     }
 
     fn words(&mut self, picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
@@ -559,6 +758,14 @@ impl Desktop for Acting {
 
     fn person_left(&mut self) {
         self.desktop.person_left();
+    }
+
+    fn leaves(&mut self) -> Option<Left> {
+        self.desktop.leaves()
+    }
+
+    fn goes_on_with(&mut self, left: Left) {
+        self.desktop.goes_on_with(left);
     }
 
     fn settle(&mut self, limit: Duration) -> Settled {

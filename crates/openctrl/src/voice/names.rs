@@ -25,6 +25,10 @@ impl Names {
         }
     }
 
+    pub fn apps(&self) -> Vec<App> {
+        lock(&self.found).clone()
+    }
+
     /// What was found last. If that was long ago, it looks again for the next time.
     pub fn now(&mut self, sites: &[String]) -> Vec<String> {
         // Before the next look begins, because that one can be done at once.

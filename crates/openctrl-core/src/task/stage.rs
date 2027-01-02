@@ -5,14 +5,18 @@ use super::listen::tests::Ears;
 use super::software::Shop;
 use super::{Budget, Computer, Hands, Report, Worker};
 use crate::action::Action;
+use crate::ai::DecisionModel;
 use crate::hearing::Hears;
 use crate::learned::{Played, Player, Task};
 use crate::projects::Workshop;
 use crate::safety::Told;
 use crate::scene::Scene;
 use crate::screen::{Place, Target};
+use crate::slides::Presenter;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Instant;
 
 pub struct Stage {
     pub world: Shared,
@@ -22,6 +26,9 @@ pub struct Stage {
     pub computer: Computer,
     pub workshop: Option<Shop>,
     pub ears: Option<Ears>,
+    pub presenter: Option<Rc<dyn Presenter>>,
+    /// Which way it is used stands in `computer.decides`.
+    pub decisions: Option<Arc<FakeDecisions>>,
     /// To find a random world again.
     pub seed: u64,
 }
@@ -37,10 +44,12 @@ pub fn stage<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
         pictures: RefCell::default(),
         kept: RefCell::default(),
         hears: RefCell::default(),
+        presents: RefCell::default(),
         sees: Cell::new(false),
         refuses_pictures: Cell::new(false),
         does_not_listen: Cell::new(false),
         hears_stop: Cell::new(false),
+        thinks_until_stopped: Cell::new(false),
         used: Cell::default(),
         reads_at_most: Cell::new(usize::MAX),
     };
@@ -60,6 +69,7 @@ pub fn stage<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
         choices: Vec::new(),
         waits: Vec::new(),
         wants_no_questions: false,
+        then_wants_none: false,
         leaves: false,
     };
     Stage {
@@ -70,6 +80,8 @@ pub fn stage<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
         computer: Computer::default(),
         workshop: None,
         ears: None,
+        presenter: None,
+        decisions: None,
         seed: 0,
     }
 }
@@ -86,6 +98,7 @@ impl Stage {
 
     pub fn with(&mut self, run: impl FnOnce(&mut Worker) -> Report) -> Report {
         self.world.borrow_mut().no_questions = self.person.wants_no_questions;
+        self.world.borrow_mut().decisions = self.decisions.clone();
         let signal = self.world.borrow().signal.clone();
         let verdict = |action: &Action, target: &Target, told: &Told| {
             self.world.borrow_mut().now(Moment::Judge);
@@ -117,6 +130,8 @@ impl Stage {
             computer: self.computer.clone(),
             workshop: self.workshop.as_ref().map(|it| it as &dyn Workshop),
             hears: self.ears.as_ref().map(|it| it as &dyn Hears),
+            presenter: self.presenter.as_deref(),
+            decisions: (self.decisions.clone()).map(|it| it as Arc<dyn DecisionModel>),
         });
         assert_eq!(self.world.borrow().wrong, [""; 0], "world {}", self.seed);
         report
@@ -147,9 +162,17 @@ impl Stage {
     }
 
     pub fn hands<T>(&mut self, run: impl FnOnce(&mut Hands) -> T) -> T {
+        {
+            let mut world = self.world.borrow_mut();
+            world.no_questions = self.person.wants_no_questions;
+            world.is_for_an_agent = true;
+        }
         let signal = self.world.borrow().signal.clone();
-        let front = self.world.borrow().panes.last().map(|pane| pane.window.id);
-        self.world.borrow_mut().meant = front;
+        if self.world.borrow().meant.is_none() {
+            let front = self.world.borrow().panes.last().map(|pane| pane.window.id);
+            self.world.borrow_mut().meant = front;
+            self.world.borrow_mut().meant_at = Some(Instant::now());
+        }
         let verdict = |action: &Action, target: &Target, told: &Told| {
             self.world.borrow().judge(action, target, told)
         };
@@ -158,10 +181,15 @@ impl Stage {
             person: &mut self.person,
             judge: &verdict,
             signal: &signal,
+            presenter: self.presenter.as_deref(),
             did: false,
             entered: false,
         });
-        assert_eq!(self.world.borrow().wrong, [""; 0]);
+        let mut world = self.world.borrow_mut();
+        assert_eq!(world.wrong, [""; 0]);
+        // For its next call, an agent knows only what it was shown in this one.
+        world.means_the_newest_look();
+        drop(world);
         given
     }
 

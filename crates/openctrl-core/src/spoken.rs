@@ -7,6 +7,7 @@ pub(crate) mod usual;
 pub use names::names_to_hear;
 pub use usual::with_usual_sites;
 
+use crate::answer::one_number;
 use crate::indian;
 use std::ops::Range;
 
@@ -83,6 +84,12 @@ pub fn is_unfinished(spoken: &str) -> bool {
         "not" => before
             .last()
             .is_none_or(|it| ["do", "does", "should", "must", "but", "and"].contains(it)),
+        // "8 plus". A plan and a model can also be called so: "upgrade to plus".
+        "plus" | "minus" | "+" | "divided" | "multiplied" => {
+            let is_number =
+                |it: &&str| it.starts_with(char::is_numeric) || one_number(it).is_some();
+            before.last().is_some_and(is_number)
+        }
         word if NEEDS_MORE.contains(&word) => before.last().is_none_or(|it| COMMAND.contains(it)),
         word if PLEASE.contains(&word) => before.is_empty() || is_begun(before),
         word => UNFINISHED.contains(&word) || is_begun(words) || indian::goes_on(word),
@@ -136,8 +143,14 @@ fn is_name(word: &str) -> bool {
     word.chars().all(|c| c.is_alphanumeric() || c == '-')
 }
 
+/// Its first `words`. Whoever tells at length what they want says first what it is, and nobody has to read a whole book for that.
+pub fn begin_of(text: &str, words: usize) -> &str {
+    let mut spaces = text.match_indices(char::is_whitespace);
+    spaces.nth(words).map_or(text, |(end, _)| &text[..end])
+}
+
 /// Without signs and capital letters. What an apostrophe joins stays one word.
-pub(crate) fn plain_words(text: &str) -> Vec<String> {
+pub fn plain_words(text: &str) -> Vec<String> {
     let text = text.replace(APOSTROPHES, "").to_lowercase();
     text.split(is_between_words)
         .filter(|word| !word.is_empty())
@@ -214,11 +227,13 @@ mod tests {
             switch off the light and turn|zoom in on|put this on|Chrome open பண்ணிட்டு|Chrome open pannitu|Chrome खोलकर|\
             Sam को|sam ko|Sam-க்கு|Samக்கு|मुझे|उसके बाद|लेकिन|ஆனா|அப்பறம்|तो|Chrome में|Chrome खोल के|\
             open www dot example dot|Open example dot com slash|Don't|Don\u{2019}t.|do not|Write Sam a mail, but don't|\
+            what is 8 plus|2,450 divided|Eight minus|\
             Write it, but please do not|never|Buy it without|Delete all of them except|open it unless";
         const ENDS: &str = "Turn it on.|turn the light on|switch it on|Undo that.|delete that|send that|Log in.|sign in|\
             log me in|zoom in|what is that|What does it say|read what they say|thank you|Thank you.|how are you|\
             Is the shop open|Calculator open|press enter|click search|Open the calculator, please.|open calculator now|\
-            open calculator also|Yes.|No.|Okay.|Next.|Go.|stop this|Chrome खोल दो|Chrome திற|example dot in|\
+            open calculator also|upgrade to plus|what is 8 plus 3|\
+            Yes.|No.|Okay.|Next.|Go.|stop this|Chrome खोल दो|Chrome திற|example dot in|\
             open example dot to|Can you open the calculator|what can I type|Why not?|of course not|I hope not|never mind";
         for words in WAITS.split('|') {
             assert!(is_unfinished(words), "{words}");
@@ -259,13 +274,29 @@ mod tests {
             "Chrome खोलो।",
             "வணக்கம் type பண்ணு",
             // These end like "to Ravi" in their language.
+            "திரைல என்ன இருக்கு?",
+            "screen-la enna irukku",
+            "இந்த mail-ஐ நீக்கு",
+            "ஒரு புது குறிப்பை உருவாக்கு",
+            "இதை நாலால் பெருக்கு",
             "కిందికి",
             "ಕೆಳಗೆ",
             "चला",
             "ખોલને",
             "show my PAN",
+            // So do these orders in Tamil: "make", "delete", "shorten", "enlarge", "explain".
+            "நீர் மாசுபாடு பற்றி எட்டு ஸ்லைடு கொண்ட ஒரு பிபிடி உருவாக்கு",
+            "இந்த பத்தியை நீக்கு.",
+            "அதை சுருக்கு",
+            "தலைப்பை பெரிதாக்கு",
+            "இதை விளக்கு",
+            "oru presentation uruvakku",
         ] {
             assert!(!is_unfinished(words), "{words}");
+        }
+        for name in ["ரவிக்கு", "சீதாக்கு", "அம்மாக்கு"]
+        {
+            assert!(is_unfinished(name), "{name}");
         }
     }
 

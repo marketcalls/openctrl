@@ -1,4 +1,4 @@
-use crate::menu_bar::{MenuChoice, MenuChoices};
+use crate::menu_bar::{ForVideo, MenuChoice, MenuChoices};
 use crate::shortcut;
 use futures::channel::mpsc::unbounded;
 use openctrl_core::settings::Keys;
@@ -12,6 +12,8 @@ pub struct MenuBar(Option<Shown>);
 struct Shown {
     _icon: TrayIcon,
     open: MenuItem,
+    video: MenuItem,
+    for_video: ForVideo,
 }
 
 impl MenuBar {
@@ -35,12 +37,24 @@ impl MenuBar {
             shown.open.set_text(format!("Open openctrl\t{keys}"));
         }
     }
+
+    /// The item that begins a video ends it while one runs.
+    pub fn show_recording(&self, now: bool) {
+        if let Some(shown) = &self.0 {
+            shown.for_video.records(now);
+            shown.video.set_text(shown.for_video.name());
+        }
+    }
 }
 
 fn build(
     chosen: impl Fn(MenuChoice) + Clone + Send + Sync + 'static,
 ) -> Result<Shown, Box<dyn std::error::Error>> {
     let open = MenuItem::new("Open openctrl", true, None);
+    let picture = MenuItem::new("Take a picture", true, None);
+    let for_video = ForVideo::default();
+    let video = MenuItem::new(for_video.name(), true, None);
+    let pictures = MenuItem::new("My pictures", true, None);
     let settings = MenuItem::new("Settings…", true, None);
     let updates = MenuItem::new("Check for updates…", true, None);
     let quit = MenuItem::new("Quit openctrl", true, None);
@@ -48,21 +62,31 @@ fn build(
     menu.append_items(&[
         &open,
         &PredefinedMenuItem::separator(),
+        &picture,
+        &video,
+        &pictures,
+        &PredefinedMenuItem::separator(),
         &settings,
         &updates,
         &PredefinedMenuItem::separator(),
         &quit,
     ])?;
-    let from_menu = chosen.clone();
+    let (from_menu, now) = (chosen.clone(), for_video.clone());
     let choices = [
         (open.id().clone(), MenuChoice::Open),
+        (picture.id().clone(), MenuChoice::Picture),
+        (video.id().clone(), MenuChoice::Video),
+        (pictures.id().clone(), MenuChoice::Pictures),
         (settings.id().clone(), MenuChoice::Settings),
         (updates.id().clone(), MenuChoice::Updates),
         (quit.id().clone(), MenuChoice::Quit),
     ];
     MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
         if let Some((_, choice)) = choices.iter().find(|(id, _)| *id == event.id) {
-            from_menu(*choice);
+            from_menu(match choice {
+                MenuChoice::Video => now.choice(),
+                other => *other,
+            });
         }
     })));
     TrayIconEvent::set_event_handler(Some(move |event| {
@@ -86,5 +110,10 @@ fn build(
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
         .build()?;
-    Ok(Shown { _icon: icon, open })
+    Ok(Shown {
+        _icon: icon,
+        open,
+        video,
+        for_video,
+    })
 }

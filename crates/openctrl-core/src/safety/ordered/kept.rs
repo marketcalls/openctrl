@@ -60,6 +60,44 @@ impl Request {
         self.taken_out("take remove kick throw")
     }
 
+    /// "Don't save over the old one", "without saving it over the old one", with the place of "save". Whoever says that wants to keep
+    /// two files, and to lose neither.
+    pub(super) fn only_spares_a_file(&self, save: usize) -> bool {
+        /// "The old one that Sam sent"
+        const MOST: usize = 6;
+        /// "Start over", "the meeting is over"
+        const ANOTHER_OVER: &str = "start starts starting begin all is was are be it's that's";
+        const ANOTHER_PLACE: &str = "there here again and then";
+        if !is_in("save saving", self.text(save)) {
+            return false;
+        }
+        (save + 1..=save + MOST)
+            .take_while(|&at| at < self.words.len() && self.is_together(save, at))
+            .any(|at| match (self.text(at), self.after(at)) {
+                ("over", next) => {
+                    !is_in(ANOTHER_OVER, self.before(at)) && !is_in(ANOTHER_PLACE, next)
+                }
+                ("top", "of") => self.before(at) == "on",
+                _ => false,
+            })
+    }
+
+    /// "Don't save over the old one", "don't overwrite it"
+    pub(in crate::safety) fn spares_the_old_file(&self) -> bool {
+        (0..self.words.len()).any(|at| {
+            let is_about_it = self.only_spares_a_file(at) || self.is_verb(at, "overwrite");
+            // "Over" would make a limit of it, as in "don't pay over 300".
+            is_about_it && (self.forbidding(at)).is_some_and(|no| self.counts_there(no, false))
+        })
+    }
+
+    /// Whether "don't save", the name of a button, is only in there as "don't save over the old one".
+    pub(super) fn says_only_what_to_spare(&self, phrase: &[&str]) -> bool {
+        let mut said = (0..self.words.len()).filter(|&at| self.has(at, phrase));
+        let spares = |at: usize| self.only_spares_a_file(at + phrase.len() - 1);
+        phrase.len() > 1 && said.next().is_some_and(spares) && said.all(spares)
+    }
+
     fn taken_out(&self, verbs: &str) -> Vec<Vec<&str>> {
         const OUT: &str = "out off from";
         let mut all = Vec::new();

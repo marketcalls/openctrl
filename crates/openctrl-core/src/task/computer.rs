@@ -2,6 +2,7 @@
 
 use super::rules::rules_for;
 use crate::ai::Thought;
+use crate::decisions::Deciding;
 use std::sync::LazyLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,15 +22,21 @@ pub struct Computer {
     pub itself: String,
     /// How long the AI thinks, if the person wants to decide that.
     pub thinks: Option<Thought>,
+    /// Who decides what comes next. In one of these ways, the AI is told less.
+    pub decides: Deciding,
 }
 
 impl Computer {
-    /// The same for all tasks on this computer, so that the provider can reuse it. `asks` is for a person who has not switched
-    /// the questions off.
-    pub(super) fn rules(&self, asks: bool) -> &'static str {
-        static WITH: LazyLock<[[String; 4]; 2]> = LazyLock::new(|| {
-            [false, true].map(|asks| {
-                let rules = rules_for(asks);
+    /// The same for all tasks on this computer, so that the provider can reuse it. `asks` is for
+    /// safe mode, and `presents` where openctrl can write presentations.
+    pub(super) fn rules(&self, asks: bool, presents: bool) -> &'static str {
+        static WITH: LazyLock<[[String; 4]; 8]> = LazyLock::new(|| {
+            std::array::from_fn(|which| {
+                let deciding = match which & 4 == 0 {
+                    true => Deciding::AiOnly,
+                    false => Deciding::AiOnlyAsBefore,
+                };
+                let rules = rules_for(deciding, which & 1 != 0, which & 2 != 0);
                 let with = |about| format!("{rules}\n\n{about}");
                 [rules.clone(), with(MAC), with(WINDOWS), with(LINUX)]
             })
@@ -40,7 +47,8 @@ impl Computer {
             Some(System::Windows) => 2,
             Some(System::Linux) => 3,
         };
-        &WITH[usize::from(asks)][system]
+        let as_before = self.decides == Deciding::AiOnlyAsBefore;
+        &WITH[usize::from(asks) + 2 * usize::from(presents) + 4 * usize::from(as_before)][system]
     }
 }
 
@@ -93,7 +101,8 @@ one word back. With shift they select. A text that was only opened has its caret
 something there.
 - In a dialog, `return` presses the highlighted button and `escape` cancels. Where a file is opened or saved, the field for its \
 name also takes a whole path.
-- openctrl cannot type into the cells of a spreadsheet app here yet. If there is no field above the sheet that takes the value, say so.
+- In a spreadsheet app, type into the cell itself where the list has cells with names such as B2. Where it has none, use the field \
+above the sheet, and if there is none either, say so.
 - Closing the last window ends most apps, so save first.
 - These apps come with Windows: File Explorer, Settings, Edge, Notepad, Paint, Photos, Calculator, Calendar, Clock, Snipping Tool, \
 Media Player and Microsoft Store.";
@@ -198,6 +207,17 @@ mod tests {
         );
     }
 
+    /// Cells have been filled there since 0.3.0. An AI that is told otherwise does not even try.
+    #[test]
+    fn it_does_not_say_that_cells_of_a_sheet_are_closed_on_windows() {
+        let line = WINDOWS
+            .lines()
+            .find(|line| line.contains("spreadsheet"))
+            .unwrap();
+        assert!(!line.contains("cannot type into the cells"), "{line}");
+        assert!(line.contains("type into the cell itself"), "{line}");
+    }
+
     /// The AI passes it on to people who ask what they can say.
     #[test]
     fn what_the_rules_say_that_can_be_said_is_understood() {
@@ -222,20 +242,26 @@ mod tests {
 
     #[test]
     fn every_system_has_its_own_text_after_the_same_rules() {
-        for (system, text, _) in ALL {
+        let each = ALL
+            .into_iter()
+            .flat_map(|it| Deciding::ALL.map(|deciding| (it, deciding)));
+        for ((system, text, _), decides) in each {
             let computer = Computer {
                 system: Some(system),
+                decides,
                 ..Computer::default()
             };
-            for asks in [true, false] {
-                let rules = computer.rules(asks);
-                assert!(rules.starts_with(&rules_for(asks)) && rules.ends_with(text));
+            for (asks, presents) in [(true, false), (false, false), (true, true), (false, true)] {
+                let rules = computer.rules(asks, presents);
+                let wanted = rules_for(decides, asks, presents);
+                assert!(rules.starts_with(&wanted) && rules.ends_with(text));
                 for (other, its, _) in ALL {
                     assert_eq!(rules.contains(its), other == system);
                 }
             }
         }
-        assert_eq!(Computer::default().rules(true), RULES);
-        assert_eq!(Computer::default().rules(false), rules_for(false));
+        assert_eq!(Computer::default().rules(true, false), RULES);
+        let without_questions = Computer::default().rules(false, false);
+        assert_eq!(without_questions, rules_for(Deciding::AiOnly, false, false));
     }
 }

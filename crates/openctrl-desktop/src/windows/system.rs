@@ -1,9 +1,12 @@
 //! Processes, their windows and their names.
 
 use super::apps::parents;
+use super::monitors::Monitor;
 use super::names::{self, Traits, is_app_window, is_app_window_anywhere, program_id, program_name};
+use super::opens;
 use super::points::{Area, Scale};
 use super::same::Shown;
+use super::solid;
 use super::uia::{ABOVE_US, from_rect};
 use openctrl_core::screen::{InFront, Running, Trouble, visible};
 use std::cell::Cell;
@@ -19,8 +22,9 @@ use windows::Win32::Graphics::Dwm::{
     DwmGetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO,
-    MonitorFromPoint, MonitorFromWindow,
+    EnumDisplayMonitors, GDI_REGION_TYPE, GetMonitorInfoW, GetWindowRgnBox, HDC, HMONITOR,
+    MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromPoint,
+    MonitorFromWindow,
 };
 use windows::Win32::Security::{
     GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TOKEN_MANDATORY_LABEL,
@@ -48,14 +52,12 @@ use windows::Win32::UI::HiDpi::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
-use windows::Win32::UI::Shell::{
-    ASSOCF_NONE, ASSOCSTR, ASSOCSTR_APPID, ASSOCSTR_EXECUTABLE, ASSOCSTR_FRIENDLYAPPNAME,
-    AssocQueryStringW, IVirtualDesktopManager, VirtualDesktopManager,
-};
+use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor,
-    GetClassNameW, GetForegroundWindow, GetLastActivePopup, GetLayeredWindowAttributes, GetWindow,
-    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText, IsIconic,
+    EnumChildWindows, EnumWindows, GA_ROOT, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GWL_STYLE,
+    GetAncestor, GetClassNameW, GetForegroundWindow, GetLastActivePopup,
+    GetLayeredWindowAttributes, GetWindow, GetWindowDisplayAffinity, GetWindowLongPtrW,
+    GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText, IsHungAppWindow, IsIconic,
     IsWindow, IsWindowVisible, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_EX_APPWINDOW,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WindowFromPoint,
 };
@@ -147,7 +149,7 @@ fn starter(pid: u32) -> Option<u32> {
 pub fn in_front(window: HWND) -> InFront {
     InFront {
         pid: app_of(window),
-        window: window.0.addr() as u64,
+        window: number(window),
     }
 }
 
@@ -196,6 +198,18 @@ pub fn root(window: HWND) -> HWND {
     if root.is_invalid() { window } else { root }
 }
 
+/// The window of the app that this one belongs to, over as many others as there are in between, or itself.
+pub fn root_owner(window: HWND) -> Option<HWND> {
+    // SAFETY: only reads a state, and any number is allowed.
+    let owner = unsafe { GetAncestor(window, GA_ROOTOWNER) };
+    (!owner.is_invalid()).then_some(owner)
+}
+
+/// The number that stands for a window outside of this module.
+pub fn number(window: HWND) -> u64 {
+    window.0.addr() as u64
+}
+
 pub fn style(window: HWND) -> u32 {
     // SAFETY: only reads a state, and any number is allowed.
     unsafe { GetWindowLongPtrW(window, GWL_STYLE) as u32 }
@@ -241,8 +255,14 @@ pub fn traits(window: HWND) -> Traits {
     }
 }
 
+/// Whether its app has not listened to Windows for some seconds.
+pub fn is_hung(window: HWND) -> bool {
+    // SAFETY: only reads a state, and any number is allowed.
+    unsafe { IsHungAppWindow(window) }.as_bool()
+}
+
 /// Whether nobody can see this window, because all of it is transparent.
-fn is_invisible(window: HWND) -> bool {
+pub fn is_invisible(window: HWND) -> bool {
     let (mut alpha, mut told) = (u8::MAX, LAYERED_WINDOW_ATTRIBUTES_FLAGS::default());
     // SAFETY: both are valid places for the answers.
     let has_any =
@@ -326,7 +346,10 @@ pub fn areas(display: HMONITOR) -> Option<(Area, Area)> {
 
 /// How the display that this window is on counts. See `points`.
 pub fn scale(window: HWND) -> Scale {
-    let display = display(window);
+    scale_of(display(window))
+}
+
+fn scale_of(display: HMONITOR) -> Scale {
     let (mut across, mut down) = (0, 0);
     // SAFETY: both are valid places for the answer.
     let asked = unsafe { GetDpiForMonitor(display, MDT_EFFECTIVE_DPI, &mut across, &mut down) };
@@ -337,6 +360,56 @@ pub fn scale(window: HWND) -> Scale {
     };
     let corner = areas(display).map_or((0, 0), |(all, _)| (all.left, all.top));
     Scale { corner, factor }
+}
+
+/// All displays, the main one first.
+pub fn monitors() -> Vec<Monitor> {
+    let mut found: Vec<HMONITOR> = Vec::new();
+    let place = LPARAM(&raw mut found as isize);
+    // SAFETY: `add_display` gets the place of the list, which lives until the call returns.
+    let _ = unsafe { EnumDisplayMonitors(None, None, Some(add_display), place) };
+    let monitors = found.into_iter().filter_map(|it| {
+        let (area, _) = areas(it)?;
+        let scale = scale_of(it);
+        Some(Monitor { area, scale })
+    });
+    let mut monitors: Vec<Monitor> = monitors.collect();
+    // Windows counts from the top left corner of the main one.
+    monitors.sort_by_key(|it| (it.area.left, it.area.top) != (0, 0));
+    monitors
+}
+
+unsafe extern "system" fn add_display(
+    display: HMONITOR,
+    _: HDC,
+    _: *mut RECT,
+    found: LPARAM,
+) -> BOOL {
+    // SAFETY: `monitors` passes the place of a list that only it uses.
+    unsafe { &mut *(found.0 as *mut Vec<HMONITOR>) }.push(display);
+    true.into()
+}
+
+/// Whether nothing behind this window can be seen through it in a picture, as far as Windows knows.
+pub fn is_solid(window: HWND) -> bool {
+    let (mut shape, mut affinity) = (RECT::default(), 0);
+    let (mut alpha, mut told) = (0, LAYERED_WINDOW_ATTRIBUTES_FLAGS::default());
+    // SAFETY: only reads states. Any number is allowed for a window, and the rest are valid places for the answers. A window that says
+    // for each pixel how thin it is gives an error for all of it.
+    let (style, form, wants, layer) = unsafe {
+        (
+            GetWindowLongPtrW(window, GWL_EXSTYLE) as u32,
+            GetWindowRgnBox(window, &mut shape),
+            GetWindowDisplayAffinity(window, &mut affinity),
+            GetLayeredWindowAttributes(window, None, Some(&mut alpha), Some(&mut told)),
+        )
+    };
+    solid::is_solid(&solid::About {
+        style,
+        has_shape: form != GDI_REGION_TYPE(0),
+        affinity: wants.is_ok().then_some(affinity),
+        alpha: (layer.is_ok() && told == LWA_ALPHA).then_some(alpha),
+    })
 }
 
 /// A handle that is closed again.
@@ -648,57 +721,25 @@ pub fn shown(programs: &mut Programs) -> Vec<Shown<HWND>> {
     windows.into_iter().map(about).collect()
 }
 
-/// Something about the program that opens web pages.
-fn for_pages(what: ASSOCSTR) -> Option<String> {
-    let mut text = vec![0; 1024];
-    let mut length = text.len() as u32;
-    // SAFETY: the place is valid for `length` characters.
-    unsafe {
-        let place = Some(PWSTR(text.as_mut_ptr()));
-        AssocQueryStringW(
-            ASSOCF_NONE,
-            what,
-            w!("https"),
-            w!("open"),
-            place,
-            &mut length,
-        )
-        .ok()
-        .ok()?;
-    }
-    let end = text.iter().position(|it| *it == 0)?;
-    (end > 0).then(|| String::from_utf16_lossy(&text[..end]))
-}
+/// Says which processes are browsers.
+#[derive(Default)]
+pub struct Browsers(Option<Vec<String>>);
 
-/// The browser that the person chose, without a process.
-pub fn chosen_browser() -> Running {
-    let program = for_pages(ASSOCSTR_EXECUTABLE);
-    // An app from the store is started by Windows. A program that is started itself can call itself anything.
-    let starts_itself = |it: &String| program_id(it) != "launchwinapp.exe";
-    let from_store = match program.as_ref().is_some_and(starts_itself) {
-        true => None,
-        false => for_pages(ASSOCSTR_APPID).filter(|it| names::is_from_store(it)),
-    };
-    let id = from_store.map(|it| it.to_lowercase());
-    let name = for_pages(ASSOCSTR_FRIENDLYAPPNAME).map(|name| visible(&name));
-    Running {
-        name: name
-            .or_else(|| program.as_deref().map(said_by))
-            .unwrap_or_default(),
-        id: id
-            .or_else(|| program.as_deref().map(program_id))
-            .unwrap_or_default(),
-        pid: 0,
+impl Browsers {
+    pub fn has(&mut self, pid: u32) -> bool {
+        let all = self.0.get_or_insert_with(browsers);
+        program(pid).is_some_and(|it| all.contains(&program_id(&it)))
     }
-}
 
-/// Its file, unless it is an app from the store.
-pub fn browser_program() -> Option<String> {
-    for_pages(ASSOCSTR_EXECUTABLE)
+    /// From now on the program that runs in this process is the only browser.
+    #[cfg(test)]
+    pub fn only(pid: u32) -> Browsers {
+        Browsers(program(pid).map(|it| vec![program_id(&it)]))
+    }
 }
 
 /// The files of all programs that said to Windows that they open web pages.
-pub fn browsers() -> Vec<String> {
+fn browsers() -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     for hive in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
         for list in [
@@ -718,7 +759,7 @@ pub fn browsers() -> Vec<String> {
             found.extend(command.as_deref().and_then(program_in));
         }
     }
-    found.extend(for_pages(ASSOCSTR_EXECUTABLE).as_deref().map(program_id));
+    found.extend(opens::browser_program().as_deref().map(program_id));
     found.retain(|it| !it.is_empty());
     found.sort_unstable();
     found.dedup();
@@ -860,8 +901,6 @@ mod tests {
     #[test]
     fn windows_knows_which_programs_are_browsers() {
         assert!(!browsers().is_empty());
-        let chosen = chosen_browser();
-        assert!(!chosen.id.is_empty(), "{chosen:?}");
     }
 
     #[test]

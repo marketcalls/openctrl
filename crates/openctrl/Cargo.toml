@@ -22,10 +22,13 @@ openctrl-cloud-speech = { path = "../openctrl-cloud-speech" }
 openctrl-core = { path = "../openctrl-core" }
 openctrl-desktop = { path = "../openctrl-desktop" }
 openctrl-drivers = { path = "../openctrl-drivers" }
+openctrl-picture = { path = "../openctrl-picture" }
+openctrl-slides = { path = "../openctrl-slides" }
 openctrl-speech = { path = "../openctrl-speech" }
 openctrl-ui = { path = "../openctrl-ui" }
 openctrl-update = { path = "../openctrl-update" }
 serde_json = "1"
+sha2 = "0.11"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = "0.3.2"
@@ -34,6 +37,10 @@ objc2-foundation = "0.3.2"
 # Its runner reads what the build for the benchmark says, so that both fit together.
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dev-dependencies]
 openctrl-bench = { path = "../openctrl-bench" }
+# Its made-up screen, so that no test records the real one, and shortcuts, although the main thread of a test does not answer.
+openctrl-desktop = { path = "../openctrl-desktop", features = ["test-support"] }
+# Its windows without a screen.
+openctrl-ui = { path = "../openctrl-ui", features = ["test-support"] }
 
 # The same one that the UI library uses.
 [target.'cfg(target_os = "windows")'.build-dependencies]

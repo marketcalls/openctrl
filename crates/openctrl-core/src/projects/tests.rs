@@ -187,6 +187,28 @@ fn a_kind_that_starts_something_is_refused() {
     }
 }
 
+/// An AI that writes one as text leaves a file behind that no app opens.
+#[test]
+fn a_file_of_the_office_kind_is_never_written_as_text() {
+    let place = Place::new();
+    let projects = place.projects();
+    for (files, instead) in [
+        ("a.pptx b/a.PPTX a.ppt a.odp a.potx a.ppsx", "make_slides"),
+        ("a.docx a.doc a.odt a.pages", "for text documents"),
+        ("a.xlsx a.xls a.ods a.numbers", "for tables"),
+    ] {
+        for file in files.split_whitespace() {
+            let tried = projects.write(&at("talk", file), b"A title");
+            let why = tried.expect_err(file);
+            assert!(why.contains(instead), "{file}: {why}");
+        }
+    }
+    assert!(!projects.is_there("talk"));
+    for file in ["a.csv", "a.txt", "a.md", "pptx.py", "slides.html"] {
+        assert_eq!(projects.write(&at("talk", file), b"a"), Ok(()), "{file}");
+    }
+}
+
 #[test]
 fn a_name_that_windows_takes_for_a_device_is_refused() {
     for file in [

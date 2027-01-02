@@ -1,6 +1,8 @@
+mod cover;
+
 use super::Front;
 use crate::place::Display;
-use gpui::{Bounds, Pixels, Point, Rgba, Window, point, px, size};
+use gpui::{App, Bounds, Pixels, Point, Rgba, Window, point, px, size};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
@@ -12,7 +14,7 @@ use objc2_core_graphics::{
     CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption,
     kCGNullWindowID, kCGWindowBounds, kCGWindowLayer, kCGWindowNumber,
 };
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSUserDefaults, ns_string};
+use objc2_foundation::{NSNumber, NSPoint, NSRect, NSSize, NSUserDefaults, ns_string};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 /// All of these make the system call back into GPUI at once. So never call them inside an update.
@@ -109,6 +111,16 @@ impl Panel {
         app.isActive() && first.is_some_and(|first| first == self.0)
     }
 
+    /// Also when somebody hides openctrl with all its windows.
+    pub fn stays_if_app_hides(&self) {
+        self.0.setCanHide(false);
+    }
+
+    /// Whether it is on the screen, also if something lies above it.
+    pub fn is_shown(&self) -> bool {
+        self.0.isVisible()
+    }
+
     /// The top left corner.
     pub fn corner(&self) -> Option<Point<Pixels>> {
         let frame = self.0.frame();
@@ -122,8 +134,8 @@ impl Panel {
     }
 }
 
-/// The first display first.
-pub fn displays() -> Vec<Display> {
+/// The first display first. The numbers are those of GPUI.
+pub fn numbered_displays() -> Vec<(u64, Display)> {
     let (Some(main), Some(first)) = (MainThreadMarker::new(), first_display_height()) else {
         return Vec::new();
     };
@@ -134,7 +146,7 @@ pub fn displays() -> Vec<Display> {
         let top = first - area.origin.y - area.size.height;
         let all = screen.frame();
         let all_top = first - all.origin.y - all.size.height;
-        Display {
+        let display = Display {
             area: Bounds::new(
                 point(px(area.origin.x as f32), px(top as f32)),
                 size(px(area.size.width as f32), px(area.size.height as f32)),
@@ -144,9 +156,29 @@ pub fn displays() -> Vec<Display> {
                 size(px(all.size.width as f32), px(all.size.height as f32)),
             ),
             scale: 1.0,
-        }
+        };
+        (number(&screen), display)
     });
     areas.collect()
+}
+
+/// The same one that the system has for it everywhere. Nothing has the 0.
+fn number(screen: &NSScreen) -> u64 {
+    let number = screen
+        .deviceDescription()
+        .objectForKey(ns_string!("NSScreenNumber"));
+    let number = number.and_then(|number| number.downcast::<NSNumber>().ok());
+    number.map_or(0, |number| u64::from(number.unsignedIntValue()))
+}
+
+/// The system does it, until the button is up, and knows itself where the person has pressed.
+pub fn drag(window: &Window, _: Point<Pixels>, _: &App) {
+    window.start_window_move();
+}
+
+/// Whether the person holds the main button of the mouse down right now.
+pub fn is_pressed() -> bool {
+    NSEvent::pressedMouseButtons() & 1 == 1
 }
 
 pub fn pointer() -> Point<Pixels> {

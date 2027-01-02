@@ -1,22 +1,28 @@
 //! Keeps the settings in a file, and does what the settings window asks of the system.
 
+use crate::decisions::{Health, InWindow};
 use crate::learned::Learned;
 use crate::purse::Purse;
 use crate::services::{self, LastAgent, Store};
 use crate::speech_page::{self, SpeechPage};
+use crate::tools;
+use openctrl_core::Mode;
 use openctrl_core::ai::Thought;
+use openctrl_core::decisions::{Deciding, DecisionsFrom};
+use openctrl_core::preset::Presets;
 use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_desktop::permissions;
 use openctrl_drivers::{AgentKind, Provider};
 use openctrl_ui::{
-    Connecting, Costs, Home, KnownAgent, KnownApp, Permission, SavedTask, Service, ServiceAt,
-    SpeechNow,
+    Connecting, Costs, DecisionKeys, Films, Home, KnownAgent, KnownApp, Permission, SavedTask,
+    Service, ServiceAt, SpeechNow,
 };
 use std::cell::Cell;
 use std::env;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
@@ -36,6 +42,7 @@ pub struct FileHome<C> {
     computer: C,
     last_agent: LastAgent,
     speech: SpeechPage,
+    films: Arc<dyn Films>,
     agents: services::Here,
 }
 
@@ -50,6 +57,7 @@ impl<C: Computer> FileHome<C> {
         computer: C,
         last_agent: LastAgent,
         speech: SpeechPage,
+        films: Arc<dyn Films>,
     ) -> FileHome<C> {
         let agents = services::Here::default();
         agents.look(is_here);
@@ -59,6 +67,7 @@ impl<C: Computer> FileHome<C> {
             computer,
             last_agent,
             speech,
+            films,
             agents,
         }
     }
@@ -125,8 +134,10 @@ fn keep(
     settings: &Settings,
     unread: &Cell<bool>,
     last_agent: &LastAgent,
+    health: &Health,
 ) -> io::Result<()> {
-    let had_agents = look(folder).is_some_and(|before| before.agents);
+    let before = look(folder);
+    let had_agents = before.as_ref().is_some_and(|before| before.agents);
     if unread.take() {
         // Nobody knows what was in it, so it must not be lost. Moving it also works without the right to read it.
         let _ = fs::rename(folder.join(FILE), folder.join(DAMAGED));
@@ -134,6 +145,11 @@ fn keep(
     write(folder, settings)?;
     if had_agents && !settings.agents {
         last_agent.is_switched_off();
+    }
+    // Whoever changes how openctrl decides wants to have it now, such as after adding credit. By voice it is the same.
+    let chosen = |it: &Settings| (it.decides, it.decisions_from);
+    if before.as_ref().map(chosen) != Some(chosen(settings)) {
+        health.is_to_be_tried_again();
     }
     Ok(())
 }
@@ -150,6 +166,27 @@ pub fn think_with(folder: &Path, ai: AiChoice) -> io::Result<()> {
 pub fn think(folder: &Path, effort: Option<Thought>) -> io::Result<()> {
     let mut settings = look_closely(folder)?;
     settings.thinks = effort;
+    write(folder, &settings)
+}
+
+/// Who decides from now on, and where a decision model is asked. No source means the first one with a key.
+pub fn decide(folder: &Path, way: Deciding, from: Option<DecisionsFrom>) -> io::Result<()> {
+    let mut settings = look_closely(folder)?;
+    (settings.decides, settings.decisions_from) = (way, from);
+    write(folder, &settings)
+}
+
+/// Whether openctrl asks from now on before it sends, pays, deletes or changes access.
+pub fn set_mode(folder: &Path, mode: Mode) -> io::Result<()> {
+    let mut settings = look_closely(folder)?;
+    settings.set_mode(mode);
+    write(folder, &settings)
+}
+
+/// The ways of taking a picture that have a name. These are all of them from now on.
+pub fn keep_presets(folder: &Path, presets: Presets) -> io::Result<()> {
+    let mut settings = look_closely(folder)?;
+    settings.presets = presets;
     write(folder, &settings)
 }
 
@@ -234,8 +271,16 @@ impl<C: Computer> Home for FileHome<C> {
     }
 
     fn keep(&self, settings: &Settings) -> Result<(), String> {
-        keep(&self.folder, settings, &self.unread, &self.last_agent)
-            .map_err(|error| error.to_string())?;
+        let health = Health::shared();
+        keep(
+            &self.folder,
+            settings,
+            &self.unread,
+            &self.last_agent,
+            &health,
+        )
+        .map_err(|error| error.to_string())?;
+        hides_in_recording(&*self.films, settings);
         self.speech.changed();
         Ok(())
     }
@@ -321,6 +366,10 @@ impl<C: Computer> Home for FileHome<C> {
         lets_choose_effort(ai)
     }
 
+    fn decision_keys(&self) -> Arc<dyn DecisionKeys> {
+        Arc::new(InWindow)
+    }
+
     fn saved_tasks(&self) -> Vec<SavedTask> {
         Learned::new(&self.folder).list()
     }
@@ -384,6 +433,13 @@ impl<C: Computer> Home for FileHome<C> {
     }
 }
 
+/// What the person hides from now on is not in the recording that runs either.
+fn hides_in_recording(films: &dyn Films, settings: &Settings) {
+    if let Some(film) = films.running() {
+        film.set_rules(&tools::rules(settings.clone()));
+    }
+}
+
 fn is_here(kind: AgentKind) -> bool {
     services::program_of(kind).is_some()
 }
@@ -430,10 +486,14 @@ const HELPER: &str = if cfg!(windows) {
 };
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
+    use crate::films::tests::{Recorder, Running};
     use crate::job::Tools;
     use crate::tools::RealTools;
+    use openctrl_core::ai::AiTrouble;
+    use openctrl_core::film::{Record, What};
+    use openctrl_core::preset::Way;
     use openctrl_core::settings::Appearance;
 
     /// Its own folder for every test, gone at the end.
@@ -458,6 +518,55 @@ mod tests {
     impl Drop for Folder {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(self.0.parent().unwrap());
+        }
+    }
+
+    /// As the settings window does it, in the same words.
+    pub fn keeps(folder: &Path, settings: &Settings, health: &Health) {
+        let (unread, last_agent) = (Cell::default(), LastAgent::default());
+        keep(folder, settings, &unread, &last_agent, health).unwrap();
+    }
+
+    #[test]
+    fn what_is_hidden_now_is_not_in_the_recording_that_runs() {
+        let films = Recorder::default();
+        let settings = Settings {
+            hidden: vec!["com.example.diary".into()],
+            ..Settings::default()
+        };
+        hides_in_recording(&films, &settings); // nothing records
+        let film = Arc::new(Running::new(Record::of(What::Screen)));
+        *films.running.lock().unwrap() = Some(film.clone());
+        hides_in_recording(&films, &settings);
+        assert_eq!(film.told(), ["hide com.example.diary"]);
+    }
+
+    /// Without that, a source that ran out of credit would stay silent for an hour, whatever somebody clicks.
+    #[test]
+    fn a_source_that_rests_is_tried_again_when_somebody_chooses_in_the_window() {
+        let chosen = |decides, decisions_from| Settings {
+            decides,
+            decisions_from,
+            ..Settings::default()
+        };
+        let before = chosen(Deciding::DecisionsFirst, None);
+        let other = Settings {
+            daily_limit: Some(500),
+            ..before.clone()
+        };
+        for (now, rests) in [
+            (chosen(Deciding::Together, None), false),
+            (
+                chosen(Deciding::DecisionsFirst, Some(DecisionsFrom::Gemini)),
+                false,
+            ),
+            (other, true),
+        ] {
+            let (folder, health) = (Folder::new("tried-again"), Health::default());
+            keeps(&folder.0, &before, &health);
+            health.failed(DecisionsFrom::Gemini, &AiTrouble::KeyRefused);
+            keeps(&folder.0, &now, &health);
+            assert_eq!(!health.at_rest().is_empty(), rests, "{now:?}");
         }
     }
 
@@ -496,7 +605,14 @@ mod tests {
         let last = LastAgent::default();
         let set = |agents| {
             let settings = Settings { agents, ..dark() };
-            keep(&folder.0, &settings, &Cell::default(), &last).unwrap();
+            keep(
+                &folder.0,
+                &settings,
+                &Cell::default(),
+                &last,
+                &Health::default(),
+            )
+            .unwrap();
             last.times_off()
         };
         assert_eq!([false, true, true].map(set), [0, 0, 0]);
@@ -552,6 +668,23 @@ mod tests {
     }
 
     #[test]
+    fn the_mode_that_was_chosen_by_voice_is_kept_with_everything_else() {
+        let folder = Folder::new("mode");
+        // Nobody has chosen anything yet, so there is no file.
+        set_mode(&folder.0, Mode::Safe).unwrap();
+        assert!(look(&folder.0).unwrap().asks);
+        write(&folder.0, &dark()).unwrap();
+        for mode in [Mode::Safe, Mode::Yolo] {
+            set_mode(&folder.0, mode).unwrap();
+            let wanted = Settings {
+                asks: mode == Mode::Safe,
+                ..dark()
+            };
+            assert_eq!(look(&folder.0), Some(wanted));
+        }
+    }
+
+    #[test]
     fn the_effort_that_was_chosen_by_voice_is_kept_with_everything_else() {
         let folder = Folder::new("effort");
         write(&folder.0, &dark()).unwrap();
@@ -565,6 +698,21 @@ mod tests {
         }
         fs::write(folder.0.join(FILE), "{ broken").unwrap();
         assert!(think(&folder.0, None).is_err());
+    }
+
+    #[test]
+    fn the_presets_that_were_kept_by_voice_are_there_with_everything_else() {
+        let folder = Folder::new("presets");
+        let settings = Settings {
+            learn: false,
+            ..Settings::default()
+        };
+        write(&folder.0, &settings).unwrap();
+        let mut presets = Presets::default();
+        presets.keep("my report picture", Way::default()).unwrap();
+        keep_presets(&folder.0, presets.clone()).unwrap();
+        let now = look(&folder.0).unwrap();
+        assert_eq!((now.presets, now.learn), (presets, false));
     }
 
     #[test]
@@ -617,7 +765,11 @@ mod tests {
             address: None,
             model: "small".into(),
         };
-        for said in [think_with(&folder.0, ai), think(&folder.0, None)] {
+        for said in [
+            think_with(&folder.0, ai),
+            think(&folder.0, None),
+            set_mode(&folder.0, Mode::Yolo),
+        ] {
             let why = said.unwrap_err().to_string();
             assert!(why.contains("daily_limit"), "{why}");
             assert_eq!(folder.file(FILE), wrong);
@@ -625,10 +777,10 @@ mod tests {
         // A click in the window counts, and the old file stays beside the new one.
         let now = look(&folder.0).unwrap();
         assert!(!now.asks);
-        keep(&folder.0, &now, &Cell::new(false), &LastAgent::default()).unwrap();
+        keeps(&folder.0, &now, &Health::default());
         assert_eq!(folder.file(DAMAGED), wrong);
         // What is in order leaves the last copy alone.
-        keep(&folder.0, &now, &Cell::new(false), &LastAgent::default()).unwrap();
+        keeps(&folder.0, &now, &Health::default());
         assert_eq!(folder.file(DAMAGED), wrong);
     }
 
@@ -641,7 +793,14 @@ mod tests {
         assert_eq!(settings, Settings::default());
         let problem = problem.unwrap();
         assert!(problem.contains("stays out of"), "{problem}");
-        keep(&folder.0, &dark(), &unread, &LastAgent::default()).unwrap();
+        keep(
+            &folder.0,
+            &dark(),
+            &unread,
+            &LastAgent::default(),
+            &Health::default(),
+        )
+        .unwrap();
         assert!(folder.0.join(DAMAGED).join("inside").exists());
         assert_eq!(read(&folder.0), (dark(), None));
         // From now on it is a file like any other.
@@ -650,6 +809,7 @@ mod tests {
             &Settings::default(),
             &unread,
             &LastAgent::default(),
+            &Health::default(),
         )
         .unwrap();
         assert!(folder.0.join(DAMAGED).join("inside").exists());

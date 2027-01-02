@@ -1,6 +1,7 @@
 //! Which control has the keyboard, and what openctrl says if it is the wrong one.
 
 use super::*;
+use std::sync::mpsc::SyncSender;
 
 #[test]
 fn a_button_that_cannot_have_the_focus_is_named_together_with_what_has_it() {
@@ -20,6 +21,59 @@ fn a_button_that_cannot_have_the_focus_is_named_together_with_what_has_it() {
     );
     assert!(why.contains("\u{201c}Search\u{201d} has it"), "{why}");
     assert_eq!(desk.sent(), [""; 0]);
+}
+
+/// A process of the system shows the window to open or save a file, one for each app that has such a window. The system says that what
+/// is in it belongs to the app. But no key for the app gets there, not even Escape.
+#[test]
+fn a_key_in_the_window_to_save_a_file_goes_to_the_process_that_shows_it() {
+    const PANELS: &str = "com.apple.appkit.xpc.openAndSavePanelService";
+    let (mut desk, drawn) = Desk::new("AXTextField Save As=Letter\nAXButton Cancel");
+    fake::set(&desk.app.window, "AXSubrole", fake::text("AXDialog"));
+    desk.app.focus(&drawn[0]);
+    let mut escape = || {
+        let look = desk.look();
+        let escape = Action::Key(id(&look, "Save As"), keys("escape", false));
+        assert_eq!(desk.run(&look, escape), Ok(None));
+        fake::went_to()
+    };
+    assert_eq!(escape(), [fake::APP]);
+    // That of another app has the keyboard somewhere else, or nowhere.
+    let (of_another, ours) = (fake::APP + 1_000_000, fake::APP + 1_000_001);
+    let panel = fake::other_app(of_another, "Open and Save Panel Service");
+    fake::is_called(of_another, PANELS);
+    assert_eq!(escape(), [fake::APP]);
+    fake::set(&panel, "AXFocusedUIElement", Value::One(drawn[1].clone()));
+    assert_eq!(escape(), [fake::APP]);
+
+    let panel = fake::other_app(ours, "Open and Save Panel Service");
+    fake::is_called(ours, PANELS);
+    fake::set(&panel, "AXFocusedUIElement", Value::One(drawn[0].clone()));
+    assert_eq!(escape(), [ours]);
+}
+
+/// The app also tells that the field has got the keyboard and that somebody reads it. That is no sign that the key has arrived.
+#[test]
+fn what_changed_before_a_key_is_no_sign_that_it_has_arrived() {
+    fn each_time(field: Element, tell: SyncSender<(Instant, u64)>) {
+        let asked = field.clone();
+        fake::when_asked(&asked, "AXValue", move || {
+            let _ = tell.try_send((Instant::now(), 7));
+            each_time(field, tell);
+        });
+    }
+    let (mut desk, drawn) = Desk::new("AXTextField Search=\nAXTextField Name=Kim");
+    desk.app.focus(&drawn[0]);
+    let look = desk.look();
+    let (tell, watch) = Watch::told(fake::APP);
+    desk.mac.watch = Some(watch);
+    each_time(drawn[1].clone(), tell);
+    let down = Action::Key(id(&look, "Name"), keys("down", false));
+    let start = Instant::now();
+    assert_eq!(desk.run(&look, down), Ok(None));
+    // This app says nothing about the key, so openctrl waits as long as an app may take for an answer.
+    let took = start.elapsed();
+    assert!(took >= Duration::from_millis(150), "{took:?}");
 }
 
 /// The file is what a person means. The keyboard belongs to the list around it, and no row can have it.

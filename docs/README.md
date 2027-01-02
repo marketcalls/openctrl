@@ -11,8 +11,11 @@ Written from the code of version 0.3.0. New here? Begin with [Start here](guide/
 | [First five minutes](guide/first-five-minutes.md) | The first start, five commands to try, and how to stop |
 | [Speaking](guide/speaking.md) | Hands-free, holding a key, dictation, languages, microphones |
 | [Everything you can say](guide/everything-you-can-say.md) | All sentences that work without AI, and how to ask for the rest |
+| [Pictures](guide/pictures.md) | Taking a picture, marking it, hiding things in it, finding it again. Comes with 0.4.0 |
+| [Videos](guide/videos.md) | Recording the screen or only sound, cutting, and what stays out of it. Comes with 0.4.0 |
 | [Choosing your AI](guide/choosing-your-ai.md) | Your own agent, a key, a model on your computer, and what each costs |
 | [MCP](guide/mcp.md) | Letting your coding agent work your apps |
+| [Presentations](guide/presentations.md) | Making, changing and taking back slides, by voice |
 | [Whole jobs](guide/whole-jobs.md) | Software, drawings, long tasks, chats, waiting |
 | [Saved tasks](guide/saved-tasks.md) | What it remembers, when, and how to forget it |
 | [Safety](guide/safety.md) | What it asks, refuses and never touches, and the limits of that |
@@ -47,6 +50,7 @@ Written from the code of version 0.3.0. New here? Begin with [Start here](guide/
 
 - [Changelog](CHANGELOG.md) and the [notes of each version](releases/)
 - [The benchmark](benchmarks/README.md) and [what was measured until 0.3.0](benchmarks/0.3.0.md)
+- [What the owner has ordered](design/orders.md), and the tests that hold it
 - [The design](design/core.md), [speech](design/speech.md), [pictures and videos](design/pictures-and-videos.md) and
   [all features with their stages](design/feature-coverage.md)
 - [Plans](plans/): one for each larger piece of work, with what was decided and why

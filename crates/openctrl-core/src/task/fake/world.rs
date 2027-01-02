@@ -1,17 +1,21 @@
 //! Apps, windows and controls that really change when something is pressed or typed. They check what must always hold by
 //! themselves, and they can misbehave.
 
+use super::decisions::FakeDecisions;
 use super::rules::judge;
 use crate::action::{Action, Direction, Keys};
 use crate::drawing::Spot;
+use crate::hands::PersonDid;
 use crate::passage::replaced;
 use crate::safety::{
-    Approved, Canvas, Rules, Told, Unasked, Verdict, Written, fake, is_painted, place_of,
+    Agreed, Approved, Canvas, Question, Rules, Told, Unasked, Verdict, Written, fake, is_painted,
+    pastes, place_of,
 };
 use crate::screen::*;
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// Where something can happen behind the back of the task loop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +38,8 @@ pub enum Moment {
     Pause,
     /// While openctrl waits for the AI service.
     Wait,
+    /// Right after the file of a presentation was written.
+    Written,
 }
 
 pub const MOMENTS: [Moment; 10] = [
@@ -151,6 +157,12 @@ pub struct World {
     pub apps: Vec<Pane>,
     /// As the system says it.
     pub in_front: Option<InFront>,
+    /// Every click of the person, with the window that they clicked into.
+    pub clicks: Vec<(Instant, WindowId)>,
+    /// What else their hands did.
+    pub did: PersonDid,
+    /// Asked instead, if their hands do something new all the time.
+    pub hands: Option<Box<dyn FnMut() -> PersonDid>>,
     /// The real ones, instead of the stand-ins.
     pub rules: Option<Rules>,
     pub signal: Signal,
@@ -161,9 +173,15 @@ pub struct World {
     pub reports: Vec<Trouble>,
     /// How many of the next steps on a control do not even begin, because the app answers too slowly.
     pub slow: usize,
+    /// The same, because the person holds something down.
+    pub held: usize,
+    /// The same, because they type in a window of openctrl itself. Every look goes past that one.
+    pub below_ours: usize,
     pub unreadable: Option<Trouble>,
     pub locked: bool,
     pub asks_before_closing: bool,
+    /// Nothing as long as the keys that close a window are like all others.
+    pub closes: Option<Closes>,
     pub never_quiet: bool,
     /// How long the last wait for some words was allowed to take.
     pub waits_for: Option<Duration>,
@@ -177,10 +195,19 @@ pub struct World {
     /// What the person allowed in the step under way.
     pub(super) allowed: Option<String>,
     pub words: String,
-    pub noes: u32,
     pub risky: u32,
-    /// The window that the AI saw when it planned its step.
+    /// The window that the AI saw when it planned its step, and when that was.
     pub meant: Option<WindowId>,
+    pub meant_at: Option<Instant>,
+    /// It has seen the newest look whenever it was asked once more. How often it was asked until the last step.
+    pub decisions: Option<Arc<FakeDecisions>>,
+    decided: usize,
+    /// The list holds less than the window.
+    pub cut: bool,
+    /// What the window says that it is written in.
+    pub language: &'static str,
+    /// No text around a control belongs to it, as in most windows. Otherwise all of them do, as in a form.
+    pub has_no_forms: bool,
     /// No AI plans anything, so every step is meant for the window of the newest look.
     pub without_ai: bool,
     /// What was really reached by every input that is about a control, with its row and how it was set, and the yes to it.
@@ -222,9 +249,24 @@ pub struct World {
     agreed_keys: Vec<(String, Keys)>,
     /// The person's words are the yes to all that they ordered.
     pub no_questions: bool,
+    /// A coding agent works here, so nobody knows the words of the person.
+    pub is_for_an_agent: bool,
     /// What the last yes was for, if it was to delete one thing.
     deletes: Option<(String, String)>,
+    /// What they said yes to last, until something else was done.
+    agreed: Option<Agreed>,
+    /// What they said yes to, and nothing at all was done of it.
+    not_done: Option<String>,
     happenings: Vec<(Moment, u32, Happening)>,
+}
+
+/// What an app does when its window is to be closed with the keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Closes {
+    AtOnce,
+    /// It asks whether to save, and Escape closes the question.
+    AfterAQuestion,
+    Never,
 }
 
 /// Decides at every moment whether something happens.
@@ -247,9 +289,12 @@ impl World {
             inputs: Vec::new(),
             reports: Vec::new(),
             slow: 0,
+            held: 0,
+            below_ours: 0,
             unreadable: None,
             locked: false,
             asks_before_closing: false,
+            closes: None,
             never_quiet: false,
             waits_for: None,
             settled_for: Duration::ZERO,
@@ -259,11 +304,19 @@ impl World {
             old: false,
             allowed: None,
             words: String::new(),
-            noes: 0,
             risky: 0,
             meant: None,
+            meant_at: None,
             without_ai: false,
+            decisions: None,
+            cut: false,
+            language: "en",
+            has_no_forms: false,
+            decided: 0,
             in_front: None,
+            clicks: Vec::new(),
+            did: PersonDid::default(),
+            hands: None,
             touched: Vec::new(),
             selection: None,
             lax: false,
@@ -280,7 +333,10 @@ impl World {
             judged_around: Vec::new(),
             agreed_keys: Vec::new(),
             no_questions: false,
+            is_for_an_agent: false,
             deletes: None,
+            agreed: None,
+            not_done: None,
             happenings: Vec::new(),
         }
     }
@@ -291,6 +347,17 @@ impl World {
             None if self.lax => fake::go(action, target),
             None => judge(action, target, told),
         }
+    }
+
+    /// Whether the words alone would do, as they do where nobody is asked.
+    pub fn is_ordered(&self, question: &Question) -> bool {
+        let (action, target) = fake::asked_about(question);
+        let said = Told {
+            words: (!self.is_for_an_agent).then(|| self.words.clone()),
+            ..Told::default()
+        };
+        let verdict = self.judge(action, target, &said);
+        matches!(verdict, Verdict::Go(_))
     }
 
     /// The first time that this moment comes.
@@ -334,12 +401,10 @@ impl World {
         if stopped(&self.signal) {
             self.wrong(format!("{what} after Stop"));
         }
-        if self.noes > 1 {
-            self.wrong(format!("{what} after the second no"));
-        }
     }
 
-    /// Every risky step needs a yes of its own, for exactly what it does. Only for the first one, the request can be that yes.
+    /// In safe mode, everything that sends, pays, deletes or lets somebody in needs a yes of its own, whatever the request names.
+    /// All other risky steps need an order, in both modes.
     fn needs_a_yes(&mut self, approved: &Approved) {
         let nobody_said = Told {
             words: Some(String::new()),
@@ -369,17 +434,20 @@ impl World {
             return;
         };
         self.risky += 1;
-        if self.no_questions {
-            let said = Told {
-                words: Some(self.words.clone()),
-                ..Told::default()
-            };
-            match question.unasked(&said) {
-                Some(Unasked::Goes) => return,
-                _ => return self.wrong("A risky step that nobody ordered"),
-            }
+        self.not_beside_the_person("A risky step");
+        let said = Told {
+            words: (!self.is_for_an_agent).then(|| self.words.clone()),
+            ..Told::default()
+        };
+        let agreed = self.agreed.take();
+        match question.settled(!self.no_questions, &said) {
+            Some(Unasked::Goes) => return,
+            Some(Unasked::LeftOut(_)) => return self.wrong("A risky step that nobody ordered"),
+            None => {}
         }
-        if self.allowed.take() == Some(question.title) {
+        let yes = [self.allowed.take(), self.not_done.take()];
+        if yes.into_iter().flatten().any(|yes| yes == question.title) {
+            self.agreed = question.agreed(&said);
             let place = place_of(&target.app, target.window.as_ref());
             if let (Action::Key(_, keys), Some(place)) = (approved.action(), &place) {
                 self.agreed_keys.push((place.clone(), keys.clone()));
@@ -387,17 +455,17 @@ impl World {
             self.deletes = place.zip(question.deletes);
             return;
         }
-        if self.risky > 1 {
-            self.wrong("The words were a yes to more than the first risky step");
-        }
-        let said = Told {
-            words: Some(self.words.clone()),
-            around_a_sheet: nobody_said.around_a_sheet,
-            ..Told::default()
-        };
-        let by_words = self.judge(approved.action(), approved.target(), &said);
-        if !matches!(by_words, Verdict::Go(_)) {
+        if !agreed.is_some_and(|before| question.is_agreed(&before, &said)) {
             self.wrong("A risky step without a yes");
+        }
+    }
+
+    /// They may have pressed the same button, or have opened something else.
+    fn not_beside_the_person(&mut self, what: &str) {
+        let here = self.front().window.id;
+        let is_new = |it: &(Instant, WindowId)| it.1 == here && Some(it.0) > self.meant_at;
+        if self.clicks.iter().any(is_new) {
+            self.wrong(format!("{what} after the person clicked in this window"));
         }
     }
 
@@ -436,6 +504,45 @@ impl World {
         self.panes.push(pane);
     }
 
+    /// The person clicks into this window, and it comes to the front.
+    pub fn person_goes_to(&mut self, pane: Pane) {
+        self.person_clicks(pane.window.id);
+        self.show(pane);
+    }
+
+    /// The same with keys or with the bar that lists the windows, so they have not clicked into it.
+    pub fn person_switches_to(&mut self, pane: Pane) {
+        self.did.typed = Some(Instant::now());
+        self.did.switched = self.did.typed;
+        self.show(pane);
+    }
+
+    /// Into a window, where nothing comes of it.
+    pub fn person_clicks(&mut self, window: WindowId) {
+        let now = Instant::now();
+        self.did.clicked = Some(now);
+        self.clicks.push((now, window));
+    }
+
+    /// The person presses this in the window in front, and it does what it does for openctrl.
+    pub fn person_presses(&mut self, name: &str) {
+        self.person_clicks(self.front().window.id);
+        let control = self.controls().into_iter().find(|it| it.name == name);
+        if let Some(control) = control {
+            let _ = self.press(&control);
+        }
+    }
+
+    /// The person writes this into a field of the window in front.
+    pub fn person_types(&mut self, name: &str, text: &str) {
+        self.did.typed = Some(Instant::now());
+        let field = self.front_mut().things.iter_mut();
+        let field = field.map(|it| &mut it.control).find(|it| it.name == name);
+        if let Some(value) = field.and_then(|it| it.value.as_mut()) {
+            value.push_str(text);
+        }
+    }
+
     pub fn controls(&self) -> Vec<Control> {
         let things = self.front().things.iter().enumerate();
         let place = |line| Place {
@@ -459,12 +566,7 @@ impl World {
     pub(super) fn look(&mut self) -> Look {
         self.newest.number += 1;
         let mut controls = self.controls();
-        for value in controls.iter_mut().filter_map(|it| it.value.as_mut()) {
-            // As a real screen is read.
-            if let Some((end, _)) = value.char_indices().nth(2000) {
-                value.replace_range(end.., "\u{2026}");
-            }
-        }
+        controls.iter_mut().for_each(as_on_a_screen);
         let others = &self.panes[..self.panes.len() - 1];
         self.newest = Look {
             number: self.newest.number,
@@ -472,14 +574,30 @@ impl World {
             window: Some(self.front().window.clone()),
             others: others.iter().map(|p| p.window.clone()).collect(),
             controls,
+            cut: self.cut,
             selection: self.selection.clone(),
             menu: self.menu.clone(),
             ..Look::default()
         };
         if self.without_ai {
-            self.meant = self.newest.window.as_ref().map(|w| w.id);
+            self.means_the_newest_look();
         }
         self.newest.clone()
+    }
+
+    /// Whoever gives the steps knows nothing that came after it.
+    pub fn means_the_newest_look(&mut self) {
+        self.meant = self.newest.window.as_ref().map(|w| w.id);
+        self.meant_at = Some(Instant::now());
+    }
+
+    /// A step of the decision model is meant for the look that it chose from.
+    fn hears_of_decisions(&mut self) {
+        let asked = self.decisions.as_ref().map_or(0, |it| it.asked().len());
+        if asked > self.decided {
+            self.decided = asked;
+            self.means_the_newest_look();
+        }
     }
 
     fn lost(&self) -> Trouble {
@@ -500,7 +618,7 @@ impl World {
     /// What stands around this control. A page with things in it belongs to no form.
     fn around(&self, control: Option<&Control>) -> Vec<String> {
         let is_page = |thing: &Thing| Some(thing.control.place) == control.map(|it| it.place);
-        if self.front().things.iter().any(is_page) {
+        if self.has_no_forms || self.front().things.iter().any(is_page) {
             return Vec::new();
         }
         let texts = |c: &Control| [Some(c.name.clone()), c.value.clone()];
@@ -515,7 +633,7 @@ impl World {
             complete: true,
             app: front.window.app.clone(),
             window: Some(front.window.clone()),
-            language: Some("en".into()),
+            language: Some(self.language.into()),
             ..Target::default()
         };
         match action {
@@ -557,7 +675,9 @@ impl World {
             if look.window.as_ref().map(|w| w.id) != Some(front.window.id) {
                 return Err(self.lost());
             }
-            target.control = Some(self.again(seen)?);
+            let mut control = self.again(seen)?;
+            as_on_a_screen(&mut control);
+            target.control = Some(control);
             target.around = self.around(target.control.as_ref());
             let fields = target_fields(&self.front().things);
             target.fields = fields;
@@ -595,6 +715,11 @@ impl World {
         }
         let yes = self.allowed.clone();
         self.needs_a_yes(approved);
+        let action = approved.action();
+        let writes = action.typed().is_some() || matches!(action, Action::SetValue(..));
+        if writes || pastes(action, approved.target()) {
+            self.not_beside_the_person("A text");
+        }
         self.now(Moment::Act);
         self.is_open()?;
         let (action, target) = (approved.action(), approved.target());
@@ -623,6 +748,14 @@ impl World {
                 return Ok(self.asks_before_closing.then(|| "asks".into()));
             }
             Action::EndApp(name) => self.arrived("End", name),
+            Action::OpenFolder(folder) => self.arrived("Open the folder", folder.word()),
+            Action::Key(_, keys)
+                if let Some(closes) = self.closes
+                    && ends_a_window(keys) =>
+            {
+                self.still(target)?;
+                self.close_front(keys, closes);
+            }
             Action::Adjust(_) => self.arrived("Adjust", "the computer"),
             Action::ShowMenu(names) => {
                 self.arrived("Show the menu", &names.join(", "));
@@ -632,6 +765,9 @@ impl World {
             Action::WaitFor(words, time) => {
                 self.waits_for = Some(*time);
                 let there = |c: &Control| c.name.contains(words.as_str());
+                if target.app != self.front().window.app {
+                    return Err(self.lost());
+                }
                 if !self.controls().iter().any(there) {
                     return Err(Trouble::Failed("It did not appear.".into()));
                 }
@@ -665,9 +801,20 @@ impl World {
             self.wrong("An action in another window than the AI meant");
         }
         self.still(target)?;
+        // The app itself has all of a long text.
+        let control = &self.again(control)?;
         if self.slow > 0 {
             self.slow -= 1;
             return Err(Trouble::Slow);
+        }
+        if self.held > 0 {
+            self.held -= 1;
+            return Err(Trouble::Held);
+        }
+        if self.below_ours > 0 {
+            self.below_ours -= 1;
+            self.did.typed = Some(Instant::now());
+            return Err(Trouble::LostFocus("openctrl".into()));
         }
         if self.around(Some(control)) != target.around {
             return Err(Trouble::Gone);
@@ -706,7 +853,11 @@ impl World {
                 self.write(control, before.clone(), first);
                 self.now(Moment::Typing);
                 self.signal.check()?;
-                self.still(target)?;
+                // Half of it is there already, so nobody can say any more that nothing was done.
+                self.still(target).map_err(|trouble| match trouble {
+                    Trouble::LostFocus(_) => Trouble::Unclear,
+                    trouble => trouble,
+                })?;
                 self.write(control, before + first, second);
                 if control.role == Role::Cell && text.ends_with(['\t', '\n']) {
                     let line = self.line(control)?;
@@ -733,6 +884,29 @@ impl World {
             _ => return Err(Trouble::Failed("This world cannot do that.".into())),
         }
         self.report()
+    }
+
+    /// openctrl does this by itself, so no AI has meant a window.
+    fn close_front(&mut self, keys: &Keys, closes: Closes) {
+        let name = if keys.main { "window" } else { "question" };
+        self.arrived("Close the", name);
+        match closes {
+            _ if self.front().window.dialog => {
+                self.panes.pop();
+            }
+            Closes::AtOnce if self.panes.len() > 1 => {
+                self.panes.pop();
+            }
+            Closes::AfterAQuestion => {
+                let app = self.front().window.app.clone();
+                let things = ["Save", "Don\u{2019}t Save", "Cancel"];
+                let things = things.map(|it| button(it, Effect::Close)).into();
+                let mut question = dialog(70, "", "Do you want to save the changes?", things);
+                question.window.app = app;
+                self.show(question);
+            }
+            _ => {}
+        }
     }
 
     /// What a real desktop checks directly before an input.
@@ -833,6 +1007,15 @@ impl World {
     }
 }
 
+/// Neither the list nor a target holds more of a long text.
+fn as_on_a_screen(control: &mut Control) {
+    if let Some(value) = &mut control.value
+        && let Some((end, _)) = value.char_indices().nth(2000)
+    {
+        value.replace_range(end.., "\u{2026}");
+    }
+}
+
 fn target_fields(things: &[Thing]) -> Vec<Field> {
     let controls = things.iter().map(|thing| &thing.control);
     let fields = controls.filter(|c| matches!(c.role, Role::TextField | Role::TextArea));
@@ -866,6 +1049,10 @@ fn touch(action: &Action, target: &Target) -> String {
         "{action} {:?} of {window:?}",
         target.control.as_ref().map(what)
     )
+}
+
+fn ends_a_window(keys: &Keys) -> bool {
+    keys.key == "escape" || (keys.main && keys.key == "w")
 }
 
 pub fn stopped(signal: &Signal) -> bool {
@@ -918,6 +1105,19 @@ impl Desktop for FakeDesktop {
         self.0.borrow().in_front
     }
 
+    fn person_did(&mut self) -> PersonDid {
+        let mut world = self.0.borrow_mut();
+        let did = world.did;
+        world.hands.as_mut().map_or(did, |hands| hands())
+    }
+
+    fn person_clicked_here(&mut self) -> Option<Instant> {
+        let world = self.0.borrow();
+        let here = world.front().window.id;
+        let clicks = world.clicks.iter().filter(|it| it.1 == here);
+        clicks.map(|it| it.0).max()
+    }
+
     fn copies(&mut self) -> Option<u64> {
         self.0.borrow().copies
     }
@@ -941,6 +1141,7 @@ impl Desktop for FakeDesktop {
 
     fn find(&mut self, action: &Action, look: &Look) -> Result<Target, Trouble> {
         let mut world = self.0.borrow_mut();
+        world.hears_of_decisions();
         world.now(Moment::Find);
         world.is_open()?;
         world.old = false;
@@ -948,7 +1149,26 @@ impl Desktop for FakeDesktop {
     }
 
     fn act(&mut self, approved: Approved, _signal: &Signal) -> Result<Option<String>, Trouble> {
-        self.0.borrow_mut().act(&approved)
+        let mut world = self.0.borrow_mut();
+        let (agreed, not_done) = (world.agreed.clone(), world.not_done.clone());
+        let before = (
+            world.risky,
+            world.allowed.clone(),
+            world.deletes.clone(),
+            agreed,
+        );
+        let arrived = world.inputs.len();
+        let done = world.act(&approved);
+        if let Err(Trouble::LostFocus(_) | Trouble::Held | Trouble::Slow) = done {
+            // Nothing was done, so the yes to it still counts.
+            let yes = before.1.clone().or(not_done);
+            (world.risky, world.allowed, world.deletes, world.agreed) = before;
+            world.not_done = yes;
+            if world.inputs.len() != arrived {
+                world.wrong("Something was done, and it says that nothing was");
+            }
+        }
+        done
     }
 
     fn texts_in(&mut self, window: WindowId) -> Result<Vec<String>, Trouble> {

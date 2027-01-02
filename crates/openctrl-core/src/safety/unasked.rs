@@ -1,6 +1,6 @@
 //! For a person who wants no questions. Their own words are the yes then. What sends, deletes or costs something happens if they
 //! asked for it. If they did not, the AI got them wrong, or a text that it read has talked it into it. So that is left out, and
-//! they are told how to order it.
+//! they are told how to order it. Only what a coding agent wants simply happens, because nobody knows their words there.
 
 mod act;
 mod own_words;
@@ -14,8 +14,8 @@ use super::meaning::{self, Kind};
 use super::money::{self, Amount};
 use super::names::{self, shown};
 use super::ordered::{About, Limit, Request, Verbs, WEEKDAYS, is_in};
-use super::{Gave, Question, Told};
-use crate::action::Action;
+use super::{Gave, Question, Sensitive, Told};
+use crate::action::{Action, Dial};
 use crate::indian::orders;
 use crate::screen::{Field, Role, Target};
 use std::fmt;
@@ -51,14 +51,23 @@ impl fmt::Display for Leaves {
 }
 
 const THE_FIRST_ONE: &str = "The conversation is only with the one whom the person named. Open the first one again if you are to go on.";
+const NOT_THE_WHOLE_SCREEN: &str = "openctrl does not save a picture of the whole screen for a coding agent, because it could show \
+    what is closed to the agent.";
+const ONE_APP: &str = "Do not take one in another way. If a picture of one app is enough, `screenshot_app` saves it. If it has to be \
+    the whole screen, tell the person. They can say \u{201c}take a screenshot\u{201d} to openctrl themselves.";
 const NO_SUM: &str = "Write it without the sum, and say that you have to ask first.";
 
-/// A step that was done without a question, with everything that stood around it. Boxes are no texts, so they stand for themselves.
+/// A step that counts, with everything that stood around it. Whether two are the same is for the module `done` to say, because a clock
+/// can run beside them.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Deed {
-    title: String,
-    about: String,
-    boxes: [Vec<String>; 3],
+    /// As the question about it would have them.
+    pub title: String,
+    pub about: String,
+    /// The texts around it. In `about` a long one is cut.
+    pub around: Vec<String>,
+    /// They are no texts, so they stand for themselves.
+    pub boxes: [Vec<String>; 3],
     /// It pays or buys something.
     pub pays: bool,
 }
@@ -66,6 +75,11 @@ pub(crate) struct Deed {
 /// Whether these words order to pay something, also a second time.
 pub(crate) fn orders_to_pay(words: &str) -> bool {
     Request::of(&orders::in_english(words)).pays_again()
+}
+
+/// The same, if these words say that it is for the second time. Nothing else makes another payment of one that was made.
+pub(crate) fn orders_to_pay_again(words: &str) -> bool {
+    Request::of(&orders::in_english(words)).pays_once_more()
 }
 
 /// Whether one of these words stands for something that nobody can take back, whatever is said about it. What starts a program is
@@ -120,6 +134,14 @@ pub(super) struct Needs {
     pub prompts: Option<String>,
     /// A line for a terminal, after a text from somebody else was read, and the person spoke of nothing like it.
     pub is_command: bool,
+    /// It has the name of something that counts, and only opens it or chooses it.
+    pub only_opens: bool,
+    /// What the rule itself knows, also where the person has to order nothing.
+    pub counts_as: Option<Sensitive>,
+    /// It is about a line in a terminal, which is typed first and sent off after that.
+    pub is_line: bool,
+    /// Without safe mode there would be no question.
+    pub is_only_for_safe_mode: bool,
 }
 
 impl Needs {
@@ -135,6 +157,10 @@ impl Needs {
             is_draft: self.is_draft || others.is_draft,
             prompts: self.prompts.or(others.prompts),
             is_command: self.is_command || others.is_command,
+            only_opens: self.only_opens && others.only_opens,
+            counts_as: self.counts_as.or(others.counts_as),
+            is_line: self.is_line || others.is_line,
+            is_only_for_safe_mode: self.is_only_for_safe_mode && others.is_only_for_safe_mode,
         }
     }
 }
@@ -364,7 +390,7 @@ impl Question {
     }
 
     /// What it costs, as the button or else the total around it says.
-    fn prices(&self) -> Vec<Amount> {
+    pub(super) fn prices(&self) -> Vec<Amount> {
         let target = &self.pending.target;
         let name = target
             .control
@@ -492,6 +518,9 @@ impl Question {
 
     /// What the AI can do in place of a step that is left out.
     pub(crate) fn instead(&self, told: &Told) -> Option<String> {
+        if told.words.is_none() && self.shows_what_is_closed() {
+            return Some(ONE_APP.into());
+        }
         if self.takes_along(&told.request()).is_some() {
             return Some(ONE_OF_SEVERAL.into());
         }
@@ -563,6 +592,12 @@ impl Question {
         replaces && self.pending.target.around.iter().any(is_there)
     }
 
+    /// The file shows everything that is closed to a coding agent, and uncovered. Most agents can open it, and no yes to the
+    /// questions was meant for that: what is closed is so without a question as well.
+    fn shows_what_is_closed(&self) -> bool {
+        matches!(self.pending.action, Action::Adjust(Dial::Screenshot))
+    }
+
     /// Where an address leads, if its name says so plainly.
     fn site(&self) -> Option<&str> {
         let Action::OpenUrl(address) = &self.pending.action else {
@@ -573,11 +608,17 @@ impl Question {
         (!hides_letters).then_some(host)
     }
 
-    /// Nothing for a coding agent, because then nobody knows what the person asked for.
-    pub(crate) fn unasked(&self, told: &Told) -> Option<Unasked> {
-        told.words.as_ref()?;
+    /// What becomes of the step if nobody is asked. For a coding agent nobody knows what the person asked for, so nobody can say
+    /// that this was not it. YOLO mode is their yes to all that it does.
+    pub(crate) fn unasked(&self, told: &Told) -> Unasked {
         if told.chose_it {
-            return Some(Unasked::Goes);
+            return Unasked::Goes;
+        }
+        if told.words.is_none() {
+            return match self.shows_what_is_closed() {
+                true => Unasked::LeftOut(NOT_THE_WHOLE_SCREEN.into()),
+                false => Unasked::Goes,
+            };
         }
         let mut request = told.request();
         let limit = request.price_limit().filter(|_| self.buys());
@@ -593,15 +634,15 @@ impl Question {
             .or_else(|| self.goes_out_otherwise(told, &request))
             .or_else(|| self.costs_otherwise(told, &request))
             .or_else(|| self.is_against_a_no(told, &request));
-        Some(match left_out {
+        match left_out {
             Some(left_out) => left_out,
             None if told.read_foreign_text => self.perhaps_led(told, &request),
             None => Unasked::Goes,
-        })
+        }
     }
 
     fn left_out(&self, why: &str, advice: &str) -> Unasked {
-        let title = self.title.trim_end_matches('?');
+        let title = self.title.trim_end_matches(['?', '.']);
         Unasked::LeftOut(format!("Left out, because {why}: {title}. {advice}"))
     }
 
@@ -838,14 +879,26 @@ impl Question {
         Deed {
             title: self.title.clone(),
             about: self.about.clone(),
+            around: target.around.clone(),
             boxes: [&target.unticked, &target.ticked, &target.chosen].map(Clone::clone),
             pays: self.buys(),
         }
     }
 
+    /// In YOLO mode such a step is one like any other.
+    pub(crate) fn is_only_for_safe_mode(&self) -> bool {
+        self.needs.is_only_for_safe_mode
+    }
+
     /// Whether a second time would do it twice.
     pub(crate) fn counts(&self) -> bool {
         self.needs.acts.iter().any(|act| act.by != By::Perhaps)
+    }
+
+    /// Whether it deletes something or reaches somebody.
+    pub(crate) fn is_about_one(&self) -> bool {
+        let mut acts = self.needs.acts.iter();
+        acts.any(|act| matches!(act.kind, Kind::Delete | Kind::Send))
     }
 
     /// Whether somebody gets a message by it.

@@ -1,6 +1,5 @@
 //! Text and keys for the control that was judged, and the way of the focus to it.
 
-use super::super::clipboard;
 use super::super::desk::Desk;
 use super::super::find::Found;
 use super::super::habits::{has_same_lines, is_all, is_typed_over, last_letters, misses_a_change};
@@ -16,14 +15,18 @@ use super::super::tree::takes_text;
 use super::super::uia::{Element, Failed, flag};
 use super::super::watch::{Watch, listen};
 use super::field::{
-    Chosen, Selected, content, is_at_end, is_whole, select, select_words, stays_and_goes,
+    Chosen, Selected, content, has_room_for, is_at_end, is_whole, select, select_words,
+    stays_and_goes,
 };
 use super::{
     BUSY, Done, SIGN, after_sending, is_same_text, nobody_holds, sent, uncover, wait_until, ways,
 };
+use crate::keep::{before_keys, lend_words};
 use crate::seen::focus::no_focus;
 use crate::seen::terminal;
-use crate::seen::typed::{NOT_SELECTED, ONLY_IN_FIELDS, holds, is_code};
+use crate::seen::typed::{
+    NOT_SELECTED, ONLY_IN_FIELDS, ends_with, has_arrived, holds, in_one_piece, is_code,
+};
 use openctrl_core::action::Keys;
 use openctrl_core::safety::is_terminal;
 use openctrl_core::screen::{Role, Signal, Trouble};
@@ -101,12 +104,17 @@ impl Field for Keyboard<'_> {
     }
 
     fn still_has_keys(&self) -> Result<(), Trouble> {
+        let is_the_same = || {
+            if NextKey::now() == self.next.get() {
+                return Ok(());
+            }
+            let front = system::front_window().map(system::title);
+            Err(Trouble::LostFocus(front.unwrap_or_default()))
+        };
+        // Whoever holds a key in another window has gone there, and that comes first.
+        is_the_same()?;
         nobody_holds(self.signal)?;
-        if NextKey::now() == self.next.get() {
-            return Ok(());
-        }
-        let front = system::front_window().map(system::title);
-        Err(Trouble::LostFocus(front.unwrap_or_default()))
+        is_the_same()
     }
 
     fn send(&self, input: &Input) -> Result<(), Trouble> {
@@ -350,24 +358,27 @@ impl Desk {
         signal: &Signal,
     ) -> Result<(), Trouble> {
         let has_lines = found.control()?.role == Role::TextArea;
+        // A terminal takes a text with line breaks over the clipboard in its own way.
+        let is_fit = has_lines && (is_code(text) || !terminal::is_in(&found.target));
         // Nothing would show where a text goes that comes in one piece.
-        if has_lines
-            && self.confirmed.is_none()
-            && is_code(text)
-            && let Some(sent) = self.paste(found, text, before, signal)
+        let is_fit = is_fit && self.confirmed.is_none();
+        if let Some((body, keys)) = in_one_piece(text).filter(|_| is_fit)
+            && let Some(sent) = self.paste(found, body, before, replaced, signal)
         {
-            return sent;
+            sent?;
+            let behind = self.send_text(found, &pieces(keys), before, "", signal);
+            return behind.map_err(|trouble| half_done(true, trouble));
         }
         self.send_text(found, &pieces(text), before, replaced, signal)
     }
 
-    /// In one piece, because an editor adds brackets and spaces to what comes letter by letter. Nothing if it has to be typed
-    /// all the same.
+    /// In one piece, see [`in_one_piece`]. Nothing if it has to be typed all the same.
     fn paste(
         &self,
         found: &Found,
         text: &str,
         before: Option<&str>,
+        replaced: &str,
         signal: &Signal,
     ) -> Option<Result<(), Trouble>> {
         let keys = Keys {
@@ -379,7 +390,8 @@ impl Desk {
         let (code, needs_shift) = code_of(&keys, on_keyboard(thread))?;
         let element = found.element().ok()?;
         let keyboard = self.keyboard(found, false, signal).ok()?;
-        let lent = clipboard::lend(&plain(text))?;
+        let is_there = arrival(element, text, before, replaced);
+        let lent = lend_words(&plain(text))?;
         if let Err(trouble) = keyboard.send_key(&chord(&keys, code, needs_shift), || Ok(())) {
             // It may have gone out all the same.
             match trouble {
@@ -388,8 +400,12 @@ impl Desk {
             }
             return Some(Err(trouble));
         }
-        let is_there = || content(element).is_ok_and(|now| now.as_deref() != before);
-        if wait_until(PASTES, is_there) {
+        let mut has_arrived = false;
+        wait_until(PASTES, || {
+            has_arrived = is_there();
+            has_arrived || signal.check() == Err(Trouble::Stopped)
+        });
+        if has_arrived {
             lent.give_back();
             return Some(Ok(()));
         }
@@ -695,6 +711,7 @@ impl Desk {
             "return" | "tab" | "escape" => drop(self.take_focus(found, true, signal)?),
             _ => self.take_focus_at_end(found, true, signal)?,
         }
+        before_keys(keys);
         // A list may select something when it gets the focus, and some do that only after everything else.
         if !has_taken(window, 1, SIGN) {
             return Err(Trouble::NoAnswer);
@@ -718,6 +735,30 @@ impl Desk {
         let keyboard = self.keyboard(found, true, signal)?;
         keyboard.send_key(&chord(keys, code, needs_shift), selects_the_same)?;
         Ok(None)
+    }
+}
+
+/// Tells whether a text that is about to come in one piece is there.
+fn arrival<'a>(
+    field: &'a Element,
+    text: &'a str,
+    before: Option<&'a str>,
+    replaced: &str,
+) -> impl Fn() -> bool + 'a {
+    // The same words may stand before the caret already, so it has to be more than the text.
+    let letters = text.chars().count() + 100;
+    // Nobody sees what comes at the end of a very long document, but the caret is there.
+    let is_read = before.is_none_or(|it| has_room_for(it, text));
+    let in_front = (!is_read).then(|| field.text_before_caret(letters));
+    let stays = before.unwrap_or_default().replacen(replaced, "", 1);
+    move || {
+        if let Some(Some(then)) = &in_front {
+            let now = field.text_before_caret(letters);
+            return now.is_some_and(|now| ends_with(text, then, &now));
+        }
+        let now = content(field).ok();
+        now.filter(|now| now.as_deref() != before)
+            .is_some_and(|now| has_arrived(text, &stays, &now.unwrap_or_default()))
     }
 }
 

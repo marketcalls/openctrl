@@ -2,11 +2,12 @@
 //! broke off, and those cost money too.
 
 use super::event::{Event, Tell};
+use super::stopwatch::{Call, Mark, Stopwatch};
 use crate::job::Service;
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
 use openctrl_core::screen::Signal;
 use std::ops::ControlFlow;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -21,27 +22,29 @@ pub struct Counted {
     ai: Service,
     model: String,
     tell: Tell,
+    watch: Arc<Stopwatch>,
     /// By all requests that were told.
     told: Mutex<Usage>,
-    /// When a request ended that was not told yet.
-    open: Mutex<Option<Instant>>,
+    /// When a request ended that was not told yet, and how it went.
+    open: Mutex<Option<(Instant, Call)>>,
 }
 
 impl Counted {
-    pub fn new(ai: Service, model: String, tell: Tell) -> Counted {
+    pub fn new(ai: Service, model: String, tell: Tell, watch: Arc<Stopwatch>) -> Counted {
         Counted {
             told: Mutex::new(ai.used()),
             open: Mutex::default(),
             ai,
             model,
             tell,
+            watch,
         }
     }
 
     fn tell_open(&self) {
-        if lock(&self.open).take().is_none() {
+        let Some((_, call)) = lock(&self.open).take() else {
             return;
-        }
+        };
         let (before, now) = (*lock(&self.told), self.ai.used());
         let paid = |all: f64| (all - before.dollars.unwrap_or_default()).max(0.0);
         let mut used = Usage {
@@ -65,11 +68,11 @@ impl Counted {
                 .or(before.dollars),
         };
         let model = self.model.clone();
-        (self.tell)(&Event::AiCall { model, used });
+        (self.tell)(&Event::AiCall { model, used, call });
     }
 
     fn wait_for_the_bill(&self) {
-        let Some(ended) = *lock(&self.open) else {
+        let Some((ended, _)) = *lock(&self.open) else {
             return;
         };
         let (mut used, mut since) = (self.ai.used(), Instant::now());
@@ -92,12 +95,15 @@ impl Ai for Counted {
     ) -> Result<Reply, AiTrouble> {
         self.tell_open();
         let mut early = false;
-        let reply = self.ai.ask(request, signal, &mut |step| {
+        let next = |step| {
+            self.watch.mark(Mark::Hears, Instant::now());
             let next = each(step);
             early |= next.is_break();
             next
-        });
-        *lock(&self.open) = Some(Instant::now());
+        };
+        self.watch.mark(Mark::Asks, Instant::now());
+        let (call, reply) = Call::of(next, |each| self.ai.ask(request, signal, each));
+        *lock(&self.open) = Some((Instant::now(), call));
         if reply.is_ok() && !early {
             self.tell_open();
         }
@@ -110,6 +116,10 @@ impl Ai for Counted {
 
     fn used(&self) -> Usage {
         self.ai.used()
+    }
+
+    fn is_taken_over(&self) {
+        self.watch.mark(Mark::TakesOver, Instant::now());
     }
 }
 
@@ -127,7 +137,6 @@ fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
     use std::sync::mpsc::{TryRecvError, channel};
 
     /// One step in every reply, and a bill.
@@ -223,7 +232,7 @@ mod tests {
                 other => panic!("{other:?}"),
             };
             let service = Arc::new(self.service.clone());
-            Counted::new(service, "m-1".into(), Arc::new(tell))
+            Counted::new(service, "m-1".into(), Arc::new(tell), Arc::default())
         }
 
         fn next(&self, next: Next) {
@@ -304,6 +313,26 @@ mod tests {
         desk.next(Next::costs(usage(100, 10, Some(0.25))));
         ask(&desk.counted(), ON);
         assert_eq!(desk.told(), [usage(100, 10, Some(0.25))]);
+    }
+
+    /// The request went out before there was an order, so nothing else shows that the step is from the AI.
+    #[test]
+    fn a_reply_from_before_the_order_counts_as_one_of_the_ai() {
+        let watch = Arc::new(Stopwatch::default());
+        let service = Arc::new(Provider::default());
+        let counted = Counted::new(service, "m-1".into(), Arc::new(|_| ()), watch.clone());
+        for is_used in [true, false] {
+            let (request, signal) = (Request::default(), Signal::default());
+            let _ = counted.ask(&request, &signal, &mut |_| {
+                watch.order(true, Instant::now());
+                if is_used {
+                    counted.is_taken_over();
+                }
+                watch.mark(Mark::Acts, Instant::now());
+                ControlFlow::Continue(())
+            });
+            assert_eq!(watch.first_step().unwrap().with_ai, is_used);
+        }
     }
 
     /// Only a service without prices leaves the costs open.

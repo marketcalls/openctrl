@@ -4,10 +4,13 @@ mod family;
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(target_os = "windows")]
-mod windows;
+pub(crate) mod windows;
 
 #[cfg(target_os = "macos")]
 use mac as system;
+/// Videos ask for the same lists.
+#[cfg(target_os = "macos")]
+pub(crate) use mac::{content, with_all_parts};
 #[cfg(target_os = "windows")]
 use windows as system;
 

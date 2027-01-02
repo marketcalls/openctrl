@@ -1,10 +1,11 @@
 //! What the person asked for a moment ago, so that the next words can go on from there: "18 - 23", and then "add 11 to that".
 
+use super::drafts::is_text;
 use super::page::{lines, passage, quote};
 use super::{Outcome, Report, SoFar, words};
 use crate::Wish;
 use crate::privacy::Masker;
-use crate::safety::Painted;
+use crate::safety::{Painted, wanted_to_hear_one};
 use crate::scene::{Progress, State};
 use crate::screen::shortened;
 use crate::touch::{HOW_TO_ANSWER, IF_THIS_WINDOW};
@@ -223,6 +224,27 @@ fn steps_of(so_far: &SoFar) -> Vec<String> {
     [cut_to(&for_good, FOR_GOOD), cut_to(&others, STEPS)].concat()
 }
 
+/// Whether the last text that they got stood only in an answer, and no app has it.
+pub(super) fn was_only_told(earlier: &[Earlier]) -> bool {
+    for Earlier { wish, end, .. } in earlier.iter().rev() {
+        let words = end.words();
+        let has_typed = match end {
+            // Its steps are the text.
+            End::NotDone(_) => words.text.lines().any(words::has_typed),
+            _ => words.did.iter().any(|it| words::has_typed(it)),
+        };
+        // A joke is short.
+        let is_told = || end.did_nothing() && wanted_to_hear_one(wish);
+        match end {
+            _ if has_typed => return false,
+            End::NotDone(_) => {}
+            _ if is_text(&words.text) || is_told() => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
 /// The last ones, and how many are missing before them.
 fn cut_to(steps: &[String], most: usize) -> Vec<String> {
     let last = last_of(steps, most);
@@ -359,7 +381,7 @@ mod tests {
     use crate::ai::Usage;
     use crate::learned::Record;
     use crate::scene::Step;
-    use crate::task::{ForGood, SoFar};
+    use crate::task::{Decided, ForGood, SoFar};
 
     fn so_far(steps: impl IntoIterator<Item = (String, State)>) -> End {
         let steps = steps.into_iter().map(|(text, state)| Step { text, state });
@@ -538,11 +560,13 @@ mod tests {
             outcome,
             for_later: None,
             about: None,
+            ended_in: None,
             read_in: vec![],
             painted: vec![],
             so_far: SoFar::default(),
             must_be_read: false,
             turns: 1,
+            decided: Decided::default(),
             usage: Usage::default(),
             rest: None,
             record: Record::default(),
@@ -604,6 +628,7 @@ mod tests {
             outcome,
             for_later: None,
             about: None,
+            ended_in: None,
             read_in: vec!["example.com".into()],
             painted: vec![],
             so_far: SoFar {
@@ -613,6 +638,7 @@ mod tests {
             },
             must_be_read: false,
             turns: 1,
+            decided: Decided::default(),
             usage: Usage::default(),
             rest: None,
             record: Record::default(),
@@ -703,16 +729,17 @@ mod tests {
             outcome,
             for_later: None,
             about: None,
+            ended_in: None,
             read_in: vec![],
             painted: vec![],
             so_far: SoFar {
                 did: did.clone().map(String::from).collect(),
                 for_good: for_good.clone(),
-                found_out: None,
-                was: Vec::new(),
+                ..SoFar::default()
             },
             must_be_read: false,
             turns: 1,
+            decided: Decided::default(),
             usage: Usage::default(),
             rest: None,
             record: Record::default(),

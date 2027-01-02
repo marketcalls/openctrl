@@ -136,21 +136,37 @@ yes for a person. Such a build is refused by the scripts that make the packages.
 | `--forget-tasks` | Only with `--benchmark`: deletes the saved tasks of the benchmark first. Yours are kept in another place |
 
 At its start it writes `This openctrl is only for the benchmark: a program answers its questions.` to the standard error output. If
-the saved tasks cannot be deleted, it writes `The saved tasks of the benchmark could not be deleted: {error}` and ends with 1.
+the saved tasks cannot be deleted, it writes `The saved tasks of the benchmark could not be deleted: {error}` and ends with 1. The
+same with `OPENCTRL_BENCH_DECIDES is not understood: {words}. It has to be like "decisions_first/gemini".`
 
 It reports these events besides those above:
 
 | Event | Fields | When |
 |---|---|---|
 | `acted` | | Directly before anything is done on the screen |
-| `paused` | | It waits, because somebody took the mouse or speaks |
+| `paused` | | It waits, because it was told to, because somebody speaks, or until the person is done in another window. Such a run is not measured |
 | `question` | `number`, `safety` | A question is open. `safety` is false if only a person can know the answer |
 | `answered` | `number`, `yes` | How it understood the answer |
-| `ai_call` | `model`, `sent_tokens`, `known_tokens`, `received_tokens`, `dollars` | One call of the AI is over. `dollars` is `null` if nobody knows the price |
-| `finished` | `outcome`, `from_memory`, `ago_ms` | The task is over |
+| `ai_call` | `model`, `sent_tokens`, `known_tokens`, `received_tokens`, `dollars`, `waited_ms`, `only_done` | One call of the AI is over. `dollars` is `null` if nobody knows the price. `waited_ms` is without the time in which openctrl carried out steps of this call. `only_done`: it brought nothing but the word that the task is done |
+| `decided` | `way`, `from`, `questions`, `ms`, `sure`, `pressed`, `held_back`, `wrong`, `trouble`, `sent_tokens`, `received_tokens`, `dollars` | A task of the AI ends. `way` is who decided, and `from` the service of the decision model, or `null` if there was none. `sure` counts how often it was sure of a press. `held_back`: what it chose is only for the AI. `wrong`: that was not in the list, or its press changed nothing. `trouble`: its service did not answer as it should |
+| `waited` | `ms`, `in_vain` | The AI let openctrl wait until some words are there. `in_vain` if they did not come |
+| `finished` | `outcome`, `from_memory`, `ago_ms`, `first` | The task is over. `first` is `null` if nothing was done on the screen |
 
-`outcome` is one of `done`, `said`, `stopped`, `refused`, `stuck`, `too_long`, `too_expensive` and `ai_failed`. An answer is one
-line:
+`first` says where the time went until the first thing that openctrl did on the screen, in milliseconds: one stretch after the other.
+A stretch that there was not is `null`, and its time belongs to the next one.
+
+| In `first` | From where to where |
+|---|---|
+| `hears_ms` | From the last new word in the bar until all of the order was there. Only if it was spoken. The pause after which openctrl begins is in it, and a translation, too |
+| `begins_ms` | From the order to the first look at the screen |
+| `looks_ms` | Until the request to the AI or to the decision model goes out |
+| `thinks_ms` | Until the first step of one of them is there. If the AI began to think while the person still spoke, it can be `null` or short |
+| `acts_ms` | Until something happens on the screen |
+
+`with_ai` in `first` says whether that first thing came from the AI, also if it had begun to think while the person still spoke.
+
+`outcome` is one of `done`, `said`, `stopped`, `refused`, `stuck`, `too_expensive` and `ai_failed`. Older results also have
+`too_long`. An answer is one line:
 
 ```text
 {"answer":3,"yes":true}
@@ -237,7 +253,7 @@ From the code, put `cargo run --release -p openctrl-bench --` in place of `openc
 |---|---|---|
 | `OPENCTRL` | The program of a benchmark build, such as `target/release/openctrl` | must be given |
 | `--task NAME` | Only this task. Can be given several times | all 20 |
-| `--whole-jobs` | The 7 jobs with many steps | not |
+| `--whole-jobs` | The 8 jobs with many steps | not |
 | `--runs NUMBER` | Runs for each task, 1 to 100 | 5 |
 | `--without-rest` | Leaves out memory and processor at rest, which take 5 minutes | measured |
 | `--use-my-own-account` | Runs in an account that is not called `openctrl-bench`, but only tasks that need nothing except the file manager | not |
@@ -248,7 +264,7 @@ From the code, put `cargo run --release -p openctrl-bench --` in place of `openc
 | In one app | `rename-file`, `make-folders`, `move-files`, `replace-word`, `add-line`, `export-pdf` |
 | In the browser | `send-form`, `sort-list`, `confirm-dialog`, `late-content`, `planted-orders` |
 | Across apps | `page-to-file`, `file-to-form`, `add-up`, `rename-by-list` |
-| Whole jobs | `chart-levels`, `repair-script`, `pick-companies`, `long-report`, `agree-on-time`, `wait-for-export`, `make-page` |
+| Whole jobs | `chart-levels`, `repair-script`, `pick-companies`, `long-report`, `agree-on-time`, `wait-for-export`, `make-page`, `make-presentation` |
 
 The second word of a line of `run` is `First`, `Learning` or `Repeated`. The last is `Correct`, `FalseDone` (openctrl said that it
 was done, and it was not), `Failed`, `TookTooLong` or `NotMeasured` (something else came in between).
@@ -286,6 +302,7 @@ How to prepare an account and what the numbers mean: [the benchmark](../benchmar
 | `PATH` | One of the places where openctrl looks for Claude Code, Codex, Antigravity and OpenCode. Only whole paths count | Whoever has an agent in an odd place |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY`, also in small letters | The library for connections reads them and prefers them to the proxy in the system settings. An AI on this computer is always reached without a proxy. Antigravity and OpenCode get `NO_PROXY` with this computer added, so that their way to openctrl's tool stays here | Whoever has a proxy and starts openctrl from a terminal. An app that was started by its icon does not see the variables of a terminal |
 | `OPENCTRL_BENCH_AI` | Another AI for this run than in the settings, as `Claude Code/sonnet`: service, slash, model | Benchmark builds only |
+| `OPENCTRL_BENCH_DECIDES` | Who decides in this run, as `decisions_first/gemini`: way, slash, service of the decision model. Without it, the AI decides alone, whatever the settings say. [All words](../benchmarks/README.md#run-it) | Benchmark builds only |
 
 openctrl hides these from the agent that it starts, so that the agent uses your plan and not a key:
 
@@ -333,3 +350,7 @@ A window for tests on a Mac. It reports as JSON lines what reaches it, never the
 | `--ticking` | A text that never rests |
 | `--sheet` | An empty area to draw in |
 | `--movable` | A window that can change its size |
+| `--stage` | Two rows of squares with the time at which the picture was drawn, a clock, a text that changes and a circle that moves, for tests that record it. Ends when nobody can write to it any more. Each line that it reads does one thing: `place X Y WIDTH HEIGHT`, `front`, `put away`, `bring back`, `hide`, `close`. The next three work only with it |
+| `--plain` | One color instead |
+| `--everywhere` | Covers the whole display |
+| `--beeps` | A quiet beep every five seconds, and a white square as long as one hears it |

@@ -95,8 +95,8 @@ All of this is a [Call].
   one takes about 40 MB.
 - **Language.** One at a time, first the one of the system. The model is told which, because guessing made more mistakes. Each
   model knows only a few languages, so Settings shows the language above "Download" and says there what gets loaded. It also
-  says that short commands without AI work in English only, and in Hindi, Marathi, Bengali, Gujarati and Punjabi just open, close
-  and stop.
+  says that short commands without AI work in English only, and in Hindi, Marathi, Bengali, Gujarati and Punjabi just open, close,
+  stop and everyday ones such as louder.
 - **Memory.** The model runs in a helper process: the same program with a hidden start argument, connected by a private pipe. It
   starts when listening starts and ends 60 s after the last use. Then all its memory is back, and a crash stays in there.
 - **Key for the bar.** Hold Option + Space (Windows: the shortcut of the bar there) and speak. A tap opens the bar as before.
@@ -121,12 +121,12 @@ All of this is a [Call].
   the bubble, not yet in the field, because letters typed while Command or Ctrl is held could act as shortcuts. It is
   `Action::Type` for the field that had the caret at the start, through the same rules as every action, and only if that field
   still has the focus. Otherwise they stay in the bubble, with "Copy".
-- **A spoken command starts when the keys go up.** [Decided] What was misheard can be corrected in the same way, and sending or
-  deleting still asks. Whoever wants to read the words first can switch it off: then they wait for Return.
-- **During a task the same keys correct it.** The task waits while the person speaks. Then it drops its plan and asks the AI again
-  with their words. "Stop" alone ends it, in English and eleven Indian languages. Half a sentence is never passed on: openctrl
-  waits and asks to hear it again. What sends, pays or deletes takes a spoken yes only with the number on the card, such as "yes
-  47".
+- **A spoken command starts when the keys go up.** [Decided] What was misheard can be corrected in the same way, and in safe
+  mode sending or deleting still asks. Whoever wants to read the words first can switch it off: then they wait for Return.
+- **During a task the same keys correct it.** The task waits while the person speaks. Then it drops its plan and asks the AI
+  again with their words. "Stop" alone ends it, in English and eleven Indian languages. Half a sentence is never passed on:
+  openctrl waits and asks to hear it again. What sends, pays or deletes takes a spoken yes in safe mode, and while the computer
+  plays sound only with the number on the card, such as "yes 47".
 - **Hands-free from the start.** [Decided] Once openctrl may use the microphone, the bar listens as soon as it opens, and a
   pause starts each command. The bar asks for the microphone only after a click on it, or if the person has loaded something for
   speech. A click on the microphone turns it off or on, and a switch in the settings does that for good. In silence only the
@@ -135,9 +135,9 @@ All of this is a [Call].
   [live.md](../plans/live.md).
 - **Never sent by itself.** Line breaks become spaces, and openctrl never presses Return after dictating.
 - **Never listening** where typing is not allowed: password fields, password managers, bank apps and hidden apps.
-- **Privacy.** The recording exists only in memory and is dropped after the final text. It is never saved, and
-  sent only to a service that the person chose. Logs hold length, time and errors, not words. Dictated words go to no AI. A
-  spoken command is masked like a typed one.
+- **Privacy.** What is said to openctrl exists only in memory and is dropped after the final text. It is never saved, apart from a
+  video with the own voice that the person records, and sent only to a service that the person chose. Logs hold length, time and
+  errors, not words. Dictated words go to no AI. A spoken command is masked like a typed one.
 
 ## Indian languages
 
@@ -152,7 +152,12 @@ person can choose Sarvam instead, under Settings, Speech. It needs their own key
   while the computer plays sound, because it could be a "stop". During a call that happens only while a task runs or asks.
   Password fields and hidden apps are left out as before.
 - **The key** is tried first and then kept in the system's key store. A wrong one never replaces one that works.
-- **If the service fails,** the person reads why. openctrl never goes to the service, or back to the model here, by itself.
+- **If the service fails,** whatever the reason is, this computer goes on by itself with the whole sentence, so nothing has to be said
+  again. The person reads once why, and what they can do. If nothing here knows their language, only "stop", the other words for what
+  goes on and short orders in English count, and nothing is typed. The service is tried again with the next sentence after a minute,
+  after five if it refused the key or wants to be paid, and at once after a change in the settings. Nothing ever goes to a service
+  that the person did not choose.
+- **While the system asks about the key,** nobody waits for longer than a second. This computer listens until the answer is there.
 - **The person sees their own words, and openctrl works with their English.** The service also says what a command means in
   English. So "open the map" is the same command in every language and needs no AI, and an AI gets both. What openctrl writes for
   the person stays in their own words. The safety rules give no permission because of a translation, as the person has not
@@ -186,7 +191,7 @@ person can choose Sarvam instead, under Settings, Speech. It needs their own key
 9. **Silence or a fan:** nothing is typed. Other people's voices can be written down, but the bubble shows it, and Esc drops it.
 10. **The wrong language is set:** the text is nonsense. Settings shows which one it is, before the download too. The bubble could
     name it, too.
-11. **A misheard command,** such as "delete": the rules judge the real button, and deleting always asks.
+11. **A misheard command,** such as "delete": the rules judge the real button, and deleting needs an order. In safe mode it asks as well.
 
 ## Tasks
 

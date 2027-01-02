@@ -2,6 +2,7 @@ mod asks;
 mod chose;
 mod cut;
 mod dictated;
+mod everyday;
 mod files;
 mod front;
 mod grid;
@@ -13,6 +14,7 @@ mod strokes;
 
 use super::keys::Wanted;
 use super::*;
+use crate::action::Keys;
 use crate::safety::{Approved, Boxes, Question, Rules, Verdict, fake};
 use crate::scene::Scene;
 use crate::screen::{
@@ -412,6 +414,7 @@ fn ask_for(
         person,
         judge,
         signal: &Signal::default(),
+        presenter: None,
         did: false,
         entered: false,
     };
@@ -548,7 +551,10 @@ fn wants(text: &str) -> Touched {
 fn nothing_is_called_saved_while_the_app_still_asks() {
     let asks = wants(ASKS);
     let page = || Desk::browser(controls(&[(Role::Button, "Reload")]));
-    for (said, done_text) in [("save", "Saved"), ("close tab", "Closed the tab")] {
+    for (said, done_text) in [
+        ("save", "Saved in the app in front"),
+        ("close tab", "Closed the tab"),
+    ] {
         // It comes up a moment later.
         for looks in [1, 3] {
             let mut desk = page();
@@ -755,6 +761,12 @@ fn in_a_call_mute_means_the_own_microphone() {
         ("unmute me", vec![(Button, "Unmute")], press(1)),
         ("unmute myself", vec![(Button, "Unmute")], press(1)),
         ("unmute my microphone", vec![(Button, "Unmute")], press(1)),
+        ("mic off", vec![(Button, "Mute")], press(1)),
+        ("Turn my mic on", vec![(Button, "Unmute")], press(1)),
+        ("turn off my microphone", vec![(Button, "Mute")], press(1)),
+        ("mute करो", vec![(Button, "Mute")], press(1)),
+        ("mic off pannunga", vec![(Button, "Mute")], press(1)),
+        ("मेरा mic चालू करो", vec![(Button, "Unmute")], press(1)),
     ] {
         let (end, did) = call(said, &names, &HERE);
         assert!(
@@ -789,6 +801,10 @@ fn in_a_call_mute_means_the_own_microphone() {
         "click mute",
         "mute Sam",
         "unmute my computer",
+        "turn off the microphone of Sam",
+        "mic",
+        "आवाज़ बंद करो",
+        "volume mute pannu",
     ] {
         assert_eq!(in_a_call(other, vec![]), None, "{other}");
     }
@@ -814,6 +830,7 @@ fn a_text_stays_open_while_the_person_answers_or_speaks() {
         person: &mut Nobody,
         judge: &judge,
         signal: &Signal::default(),
+        presenter: None,
         did: false,
         entered: false,
     };
@@ -1914,6 +1931,10 @@ fn if_more_than_one_fits_the_person_chooses_by_its_number() {
         "zero",
         "reply to Sam",
         "2 and 3",
+        // Without their signs, these would be numbers of something here.
+        "0 + 2",
+        "0.2",
+        "click 0+1",
         "remind me at 3",
         "scroll down",
         "",

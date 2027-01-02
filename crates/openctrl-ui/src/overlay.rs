@@ -1,5 +1,13 @@
 //! Shows and hides the one window, and decides who has the keyboard.
 
+mod moving;
+mod reading;
+mod studio;
+mod visits;
+
+use reading::DONE_STAYS;
+pub use reading::{reads, stays};
+
 use crate::bar::{Bar, BarEvent};
 use crate::engine::Engine;
 use crate::events::Events;
@@ -11,26 +19,18 @@ use crate::panel::{self, Panel};
 use crate::place::{self, Display, Edge, Moved, Over, SMALLEST, SentOver};
 use crate::shortcut::ShortcutError;
 use crate::sketch::{self, Sketches};
+use crate::studio::Studio;
 use crate::updates::{News, Updater};
 use crate::voice::Moment;
-use futures::StreamExt;
-use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     App, AppContext, Bounds, Context, Entity, EventEmitter, Pixels, Point, Task, Window,
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
 };
 use openctrl_core::sketch::OnScreen;
-use openctrl_core::{Part, Scene};
+use openctrl_core::{Part, Scene, Wish};
 use std::rc::Rc;
 use std::time::Duration;
 
-/// How long a person can read what was done, and undo it.
-const DONE_STAYS: Duration = Duration::from_secs(6);
-/// So many characters are read by then, and so many more in every second after that.
-const READ_AT_ONCE: usize = 40;
-const READ_IN_A_SECOND: usize = 15;
-/// Nobody waits longer than that, also for a whole page.
-const LONGEST_STAY: Duration = Duration::from_secs(60);
 /// Nobody had to say anything before, so the time without a word begins here.
 const STILL_READS: Duration = Duration::from_secs(60);
 /// The same after somebody has said its name. They can say it again, and it may have been a television.
@@ -90,10 +90,13 @@ pub struct Overlay {
     notes: Entity<Notes>,
     numbers: Entity<Numbers>,
     sketches: Entity<Sketches>,
+    studio: Option<Entity<Studio>>,
     /// Counts down until a finished task goes away.
     leaving: Option<Task<()>>,
     /// Stands in the bar when it opens next.
     first_words: Option<String>,
+    /// What they ordered in the sentence that ended a recording.
+    after_recording: Option<Wish>,
     asked_for_settings: bool,
     /// For a bar that is not there yet.
     news: Option<News>,
@@ -101,6 +104,8 @@ pub struct Overlay {
     listened: bool,
     /// It listens only because of its name.
     was_called: bool,
+    /// It listens only for a yes or a no of the person, with the words that the bar followed when openctrl asked.
+    listens_for_answer: Option<String>,
     /// Another openctrl is about to run in place of this one.
     has_let_go: bool,
     /// With whether it listens again.
@@ -195,6 +200,7 @@ impl Overlay {
             notes: cx.new(|_| Notes::new(for_notes.clone())),
             numbers: cx.new(|_| Numbers::new(for_notes.clone())),
             sketches: cx.new(|_| Sketches::new(for_notes)),
+            studio: None,
             events: Events::new(options.events),
             engine,
             preferences,
@@ -207,16 +213,19 @@ impl Overlay {
             was_at: None,
             leaving: None,
             first_words: None,
+            after_recording: None,
             asked_for_settings: false,
             news: None,
             listened: false,
             was_called: false,
+            listens_for_answer: None,
             has_let_go: false,
             comes_back: None,
         };
         overlay.follow(cx);
         cx.subscribe_self(|this, wish: &Listens, _| {
             this.listened &= *wish != Listens::Not;
+            this.listens_for_answer.take_if(|_| *wish == Listens::Not);
             this.was_called = *wish == Listens::Called;
         })
         .detach();
@@ -232,9 +241,6 @@ impl Overlay {
             this.note_left(cx);
         })
         .detach();
-        if let Some(visits) = overlay.engine.visits() {
-            show_visits(visits, cx).detach();
-        }
         overlay
     }
 
@@ -251,6 +257,7 @@ impl Overlay {
 
     pub fn open(&mut self, cx: &mut Context<Self>) {
         self.come(cx);
+        self.listens_for_answer = None; // from now on it is for them
         if self.preferences.read(cx).settings().speech.hands_free {
             cx.emit(Listens::WithTheBar);
         }
@@ -264,7 +271,7 @@ impl Overlay {
     }
 
     /// If the bar asked for them, it leaves only now. Otherwise the app from before would come back in front of them. Whoever
-    /// speaks without a key is still heard, or they would need a hand from now on.
+    /// speaks without a key is still heard, or they would need a hand from now on. And what is said only once can be read first.
     pub fn settings_are_in_front(&mut self, cx: &mut Context<Self>) {
         if self.scene(cx, |scene| matches!(scene, Scene::Numbers(_))) {
             self.numbers.update(cx, |numbers, cx| numbers.leave(cx));
@@ -277,13 +284,15 @@ impl Overlay {
         let Slot::Open { window, .. } = self.slot else {
             return;
         };
-        if !window.read(cx).is_ok_and(Bar::is_open_soon) {
+        let tells = window.read(cx).ok().and_then(Bar::tells_who_recognizes);
+        if tells.is_none() && !window.read(cx).is_ok_and(Bar::is_open_soon) {
             return self.want(State::Hidden, cx);
         }
         let _ = window.update(cx, |bar, _, cx| bar.answered_elsewhere(cx));
         self.want(State::Watching, cx);
         let keep = self.preferences.read(cx).settings().keep_visible;
-        self.leaving = (!keep).then(|| self.leave_after(DONE_STAYS, cx));
+        let stays = tells.map_or(DONE_STAYS, reads);
+        self.leaving = (!keep).then(|| self.leave_after(stays, cx));
         // They open in the middle.
         let below = |this: &mut Overlay, displays: &[Display], _: &mut Context<Overlay>| {
             this.corner = place::sent(displays, this.corner, &[Edge::Bottom]).0;
@@ -318,9 +327,11 @@ impl Overlay {
 
     /// The person speaks to the bar. Returns whether they can see that.
     pub fn hear(&mut self, moment: Moment, cx: &mut Context<Self>) -> bool {
-        if matches!(moment, Moment::Called) {
+        if let Moment::Called(since) = moment {
+            self.hushes_player(since, cx);
             return self.is_called(cx);
         }
+        self.studio_hears_aside(&moment, cx);
         if matches!(moment, Moment::Starting) {
             // The keys that they hold have closed the bar if it was open.
             self.come(cx);
@@ -425,9 +436,9 @@ impl Overlay {
         window.read(cx).is_ok_and(|bar| bar.uses(cx))
     }
 
-    /// Whether a "stop" would mean something. The question which app to open comes before any task.
+    /// Whether a "stop" would mean something.
     pub fn can_stop(&self, cx: &App) -> bool {
-        self.is_working() || self.scene(cx, |scene| matches!(scene, Scene::Question { .. }))
+        self.at_work(cx).is_any()
     }
 
     /// Whether the bar shows a scene like that.
@@ -487,6 +498,7 @@ impl Overlay {
                 if !needs_answer || self.wanted == State::Hidden {
                     self.want(State::Watching, cx);
                 }
+                self.listens_for_a_yes(cx);
                 let stays = self.stays(cx);
                 let stays = stays.filter(|_| !self.preferences.read(cx).settings().keep_visible);
                 self.leaving = stays.map(|time| self.leave_after(time, cx));
@@ -539,6 +551,14 @@ impl Overlay {
                     OnScreen::Nothing => sketches.leave(cx),
                 });
             }
+            BarEvent::Studio(what) => self.opens_in_studio(what.clone(), cx),
+            BarEvent::MoveAway => self.place_after(
+                |this, displays, cx| {
+                    let away = place::away(displays, this.corner);
+                    this.send_to(&[away], displays, panel::pointer(), cx);
+                },
+                cx,
+            ),
             BarEvent::MoveBack => self.place_after(|this, _, cx| this.send_back(cx), cx),
             BarEvent::Listen(true) => {
                 self.numbers
@@ -658,18 +678,11 @@ impl Overlay {
         self.want(State::Typing, cx);
     }
 
-    /// For how long the person needs what is shown, if it only wants to be read.
     fn stays(&self, cx: &App) -> Option<Duration> {
         let Slot::Open { window, .. } = self.slot else {
             return None;
         };
-        let length = match window.read(cx).ok()?.scene()? {
-            Scene::Done { text, .. } => text.chars().count(),
-            Scene::Answer { title, text, .. } => title.chars().count() + text.chars().count(),
-            _ => return None,
-        };
-        let more = length.saturating_sub(READ_AT_ONCE) / READ_IN_A_SECOND;
-        Some(LONGEST_STAY.min(DONE_STAYS + Duration::from_secs(more as u64)))
+        stays(window.read(cx).ok()?.scene()?)
     }
 
     fn leave_after(&self, time: Duration, cx: &mut Context<Self>) -> Task<()> {
@@ -684,11 +697,12 @@ impl Overlay {
                     };
                     // The system knows where the pointer is now. The window only knows where it saw it last.
                     let in_use = window.update(cx, |bar, window, _| {
-                        if bar.is_listening() || bar.is_open_soon() {
+                        if bar.is_listening() || bar.is_open_soon() || bar.is_held() {
                             return Some(true);
                         }
                         let corner = Panel::of(window)?.corner()?;
-                        Some(Bounds::new(corner, bar.size()).contains(&panel::pointer()))
+                        let (displays, pointer) = (panel::displays(), panel::pointer());
+                        Some(place::is_over(&displays, corner, bar.size(), pointer))
                     });
                     if in_use.ok().flatten().unwrap_or(false) {
                         return false;
@@ -747,7 +761,7 @@ impl Overlay {
                             let displays = panel::displays();
                             let place = this.update(cx, |this, cx| {
                                 let pointer = place::pointer(&displays, panel::pointer(), cx);
-                                this.corner = place::open_at(&displays, pointer, this.moved);
+                                this.corner = this.opens_at(&displays, pointer, cx);
                                 let place = place::fit(&displays, this.corner, size);
                                 this.placed = place.origin;
                                 place
@@ -781,7 +795,9 @@ impl Overlay {
                             Panel::of(window)
                         });
                         if let Ok(Some(panel)) = panel {
-                            let _ = this.update(cx, |this, cx| this.notice_drag(&panel, cx));
+                            let _ = this.update(cx, |this, cx| {
+                                this.notice_drag(panel.corner(), &panel::displays(), cx);
+                            });
                             panel.hide();
                         }
                         let _ = this.update(cx, |this, cx| {
@@ -823,11 +839,16 @@ impl Overlay {
                     window,
                     now: State::Hidden,
                 };
+                self.tell_bar_about_studio(cx);
                 let news = self.news.clone();
                 let _ = window.update(cx, |bar, _, cx| bar.set_news(news, cx));
                 if let Ok(bar) = window.entity(cx) {
                     cx.subscribe(&bar, |this, _, event, cx| this.bar_says(event, cx))
                         .detach();
+                }
+                // Not before, or the first one would find nobody who looks.
+                if let Some(visits) = self.engine.visits() {
+                    visits::show_visits(visits, cx).detach();
                 }
                 if let Some((back, listens)) = self.comes_back.take() {
                     self.want(State::Watching, cx);
@@ -848,131 +869,6 @@ impl Overlay {
             }
         }
     }
-
-    /// The bar keeps its corner while what is below it grows and shrinks.
-    fn place_again(&self, cx: &mut Context<Self>) {
-        self.place_after(|_, _, _| {}, cx);
-    }
-
-    /// `change` gets the displays and says where the corner is from now on.
-    fn place_after(
-        &self,
-        change: impl FnOnce(&mut Overlay, &[Display], &mut Context<Self>) + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        cx.spawn(async move |this, cx| {
-            let window = this.update(cx, |this, _| match this.slot {
-                Slot::Open { window, .. } => Some(window),
-                _ => None,
-            });
-            let Ok(Some(window)) = window else { return };
-            let panel = window.update(cx, |bar, window, _| (Panel::of(window), bar.size()));
-            let Ok((Some(panel), size)) = panel else {
-                return;
-            };
-            let place = this.update(cx, |this, cx| {
-                this.notice_drag(&panel, cx);
-                let displays = panel::displays();
-                change(this, &displays, cx);
-                let place = place::fit(&displays, this.corner, size);
-                this.placed = place.origin;
-                place
-            });
-            if let Ok(place) = place {
-                panel.place(place);
-                panel.renew_shadow();
-            }
-        })
-        .detach();
-    }
-
-    fn send_to(
-        &mut self,
-        edges: &[Edge],
-        displays: &[Display],
-        pointer: Point<Pixels>,
-        cx: &mut Context<Self>,
-    ) {
-        let sent = SentOver::now(cx);
-        self.was_at = Some((self.corner, self.moved, sent));
-        // Its first place is on the display with the pointer.
-        if edges.is_empty() && sent.is_some() {
-            SentOver::set(None, cx);
-            (self.corner, self.moved) = (place::open_at(displays, pointer, None), None);
-            return;
-        }
-        (self.corner, self.moved) = place::sent(displays, self.corner, edges);
-    }
-
-    fn send_over(
-        &mut self,
-        over: Over,
-        displays: &[Display],
-        pointer: Point<Pixels>,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(sent) = SentOver::to(displays, self.corner, over, pointer) else {
-            if let Some(edge) = over.edge() {
-                self.send_to(&[edge], displays, pointer, cx);
-            }
-            return;
-        };
-        self.was_at = Some((self.corner, self.moved, SentOver::now(cx)));
-        SentOver::set(Some(sent), cx);
-        self.corner = place::open_at(displays, sent.pointer(displays, pointer), self.moved);
-    }
-
-    fn send_back(&mut self, cx: &mut Context<Self>) {
-        if let Some((corner, moved, sent)) = self.was_at.take() {
-            (self.corner, self.moved) = (corner, moved);
-            SentOver::set(sent, cx);
-        }
-    }
-
-    fn says_that_there_is_one_display(&self, cx: &mut Context<Self>) {
-        let Slot::Open { window, .. } = self.slot else {
-            return;
-        };
-        cx.spawn(async move |_, cx| {
-            let _ = window.update(cx, |bar, window, cx| bar.has_one_display(window, cx));
-        })
-        .detach();
-    }
-
-    fn notice_drag(&mut self, panel: &Panel, cx: &mut Context<Self>) {
-        if let Some(corner) = panel.corner()
-            && place::is_elsewhere(corner, self.placed)
-        {
-            self.was_dragged(corner, &panel::displays(), cx);
-        }
-    }
-
-    fn was_dragged(&mut self, corner: Point<Pixels>, displays: &[Display], cx: &mut Context<Self>) {
-        (self.corner, self.placed) = (corner, corner);
-        self.moved = place::moved(displays, corner);
-        // Now the pointer is where they want it.
-        SentOver::set(None, cx);
-    }
-}
-
-fn show_visits(
-    mut visits: UnboundedReceiver<UnboundedReceiver<Scene>>,
-    cx: &mut Context<Overlay>,
-) -> Task<()> {
-    cx.spawn(async move |this, cx| {
-        while let Some(scenes) = visits.next().await {
-            let window = this.read_with(cx, |this, _| match this.slot {
-                Slot::Open { window, .. } => Some(window),
-                _ => None,
-            });
-            // Without a window nobody could see it, and whoever works then finds that out and stops.
-            if let Ok(Some(window)) = window {
-                let _ = window.update(cx, |bar, window, cx| {
-                    bar.follow(String::new(), scenes, window, cx);
-                });
-            }
-        }
-    })
 }
 
 /// A panel that takes the keyboard while the person's app stays the active one. It starts hidden and is placed when it is shown.
@@ -997,14 +893,18 @@ fn hidden_window() -> WindowOptions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bar::EDGE;
     use crate::bar::tests::FakeEngine;
     use crate::home::tests::{FakeHome, preferences};
+    use crate::panel::carry::tests::{Pretended, goes_on};
     use crate::updates::tests::FakeUpdater;
-    use gpui::{TestAppContext, point, px, size};
+    use gpui::{Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px, size};
+    use openctrl_core::answer::ByVoice;
     use openctrl_core::settings::{Keys, Settings};
     use openctrl_core::{
         Action, Choice, It, Progress, State as StepState, Step as TaskStep, Weight, Wish,
     };
+    use std::time::Instant;
 
     struct Desk {
         overlay: Entity<Overlay>,
@@ -1061,6 +961,19 @@ mod tests {
             })
         }
 
+        fn view(&self, cx: &TestAppContext) -> VisualTestContext {
+            VisualTestContext::from_window(self.window(cx).into(), cx)
+        }
+
+        /// The bar as on Windows, where openctrl moves it, with a window that is at the corner of the first of these displays.
+        fn hand(&self, displays: &[Display], cx: &mut TestAppContext) -> Pretended {
+            let hand = Pretended::new(displays);
+            let taken_along =
+                |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.is_taken_along_by(&hand);
+            self.window(cx).update(cx, taken_along).unwrap();
+            hand
+        }
+
         /// What is wanted and what the one window does, which has to be the same by now.
         fn state(&self, cx: &TestAppContext) -> State {
             self.window(cx);
@@ -1095,7 +1008,7 @@ mod tests {
                 text: "Opening Mail".into(),
                 state: StepState::Now,
             }],
-            said: None,
+            ..Progress::default()
         })
     }
 
@@ -1197,6 +1110,91 @@ mod tests {
             it.send_over(Over::Right, &displays[..1], pointer, cx);
             assert_eq!(it.corner.x, px(1920.0 - 24.0 - 433.0));
         });
+    }
+
+    /// From the hand to the place where the bar opens the next time.
+    #[gpui::test]
+    fn the_bar_opens_again_where_the_person_pulled_it(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.press(1, cx);
+        let displays = [display(0.0), display(1920.0)];
+        let (first, there) = (point(px(50.0), px(50.0)), point(px(2500.0), px(700.0)));
+        let hand = desk.hand(&displays, cx);
+        desk.overlay.update(cx, |it, cx| {
+            it.corner = first;
+            it.send_over(Over::Next, &displays, first, cx);
+            it.placed = hand.window().origin;
+        });
+        let view = &mut desk.view(cx);
+        hand.press_at(EDGE);
+        view.simulate_mouse_down(EDGE, MouseButton::Left, Modifiers::none());
+        hand.move_to(there, view);
+        desk.overlay.update(cx, |it, cx| {
+            it.notice_drag(Some(hand.window().origin), &displays, cx);
+            assert_eq!(it.corner, there - EDGE);
+            let opens = place::open_at(&displays, there, it.moved);
+            assert_eq!(opens, there - EDGE);
+            assert_eq!(
+                place::pointer(&displays, first, cx),
+                first,
+                "not where it was sent before"
+            );
+        });
+    }
+
+    /// From the hand to the place that the window gets, and it stays there when something else comes into the bar.
+    #[gpui::test]
+    fn a_pull_with_the_mouse_gives_the_window_another_place(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.press(1, cx);
+        let displays = [display(0.0), display(1920.0)];
+        let hand = desk.hand(&displays, cx);
+        let first = hand.window();
+        desk.overlay.update(cx, |it, _| {
+            (it.corner, it.placed) = (first.origin, first.origin)
+        });
+        let view = &mut desk.view(cx);
+        hand.press_at(EDGE);
+        view.simulate_mouse_down(EDGE, MouseButton::Left, Modifiers::none());
+        goes_on(view);
+        assert_eq!(hand.window(), first, "it is only held");
+        let there = point(px(600.0), px(400.0));
+        hand.move_to(there, view);
+        assert_eq!(hand.window().origin, there - EDGE);
+        desk.overlay.update(view, |it, cx| {
+            it.notice_drag(Some(hand.window().origin), &displays, cx);
+            let card = size(px(433.0), px(300.0));
+            let next = place::fit(&displays, it.corner, card);
+            assert_eq!(next.origin, there - EDGE);
+        });
+    }
+
+    /// At the edge of a display the bar stops and the pointer goes on, so it need not be over the bar.
+    #[gpui::test]
+    fn the_bar_does_not_leave_out_of_the_hand_of_the_person(cx: &mut TestAppContext) {
+        let (left, none) = (MouseButton::Left, Modifiers::none());
+        // Let go where nobody heard of it, the bar does not stay for ever.
+        for (is_pressed, expected) in [(true, State::Watching), (false, State::Hidden)] {
+            let desk = Desk::new(Ok(()), cx);
+            desk.submit(cx);
+            desk.show(done(), cx);
+            let hand = desk.hand(&[display(0.0)], cx);
+            let view = &mut desk.view(cx);
+            hand.press_at(EDGE);
+            view.simulate_mouse_down(EDGE, left, none);
+            if !is_pressed {
+                hand.let_go();
+            }
+            view.executor().advance_clock(Duration::from_secs(60));
+            view.run_until_parked();
+            assert_eq!(desk.state(view), expected);
+            hand.let_go();
+            view.simulate_mouse_up(EDGE, left, none);
+            view.executor().advance_clock(Duration::from_secs(2));
+            view.run_until_parked();
+            assert_eq!(desk.state(view), State::Hidden);
+            view.update(|window, _| window.remove_window());
+        }
     }
 
     #[gpui::test]
@@ -1967,7 +1965,10 @@ mod tests {
     fn its_name_opens_the_bar_and_it_listens(cx: &mut TestAppContext) {
         let desk = Desk::with(by_click(), Ok(()), cx);
         let wanted = wishes(&desk, cx);
-        assert!(hear(&desk, Moment::Called, cx), "it goes on");
+        assert!(
+            hear(&desk, Moment::Called(Instant::now()), cx),
+            "it goes on"
+        );
         assert_eq!(*wanted.borrow(), [Listens::Called]);
         assert!(hear(&desk, open(), cx));
         assert!(hear(&desk, says("open the browser"), cx));
@@ -1977,7 +1978,7 @@ mod tests {
     #[gpui::test]
     fn its_name_never_takes_the_keyboard(cx: &mut TestAppContext) {
         let desk = Desk::with(by_click(), Ok(()), cx);
-        hear(&desk, Moment::Called, cx);
+        hear(&desk, Moment::Called(Instant::now()), cx);
         assert_eq!(desk.state(cx), State::Watching);
     }
 
@@ -1985,14 +1986,14 @@ mod tests {
     fn its_name_leaves_the_keyboard_with_whoever_types_in_the_bar(cx: &mut TestAppContext) {
         let desk = Desk::with(by_click(), Ok(()), cx);
         desk.press(1, cx);
-        hear(&desk, Moment::Called, cx);
+        hear(&desk, Moment::Called(Instant::now()), cx);
         assert_eq!(desk.state(cx), State::Typing);
     }
 
     #[gpui::test]
     fn a_bar_that_was_called_by_mistake_leaves_again(cx: &mut TestAppContext) {
         let desk = Desk::with(by_click(), Ok(()), cx);
-        hear(&desk, Moment::Called, cx);
+        hear(&desk, Moment::Called(Instant::now()), cx);
         hear(&desk, open(), cx);
         cx.executor().advance_clock(Duration::from_secs(60));
         cx.run_until_parked();
@@ -2009,7 +2010,7 @@ mod tests {
     #[gpui::test]
     fn after_a_call_it_only_goes_on_for_a_task(cx: &mut TestAppContext) {
         let desk = Desk::with(by_click(), Ok(()), cx);
-        hear(&desk, Moment::Called, cx);
+        hear(&desk, Moment::Called(Instant::now()), cx);
         hear(&desk, open(), cx);
         hear(&desk, says("open"), cx);
         let words = "open the attic".to_string();
@@ -2040,10 +2041,10 @@ mod tests {
                 .update(cx, |overlay, cx| overlay.lets_go(lets_go, cx));
         };
         lets_go(true, cx);
-        assert!(!hear(&desk, Moment::Called, cx));
+        assert!(!hear(&desk, Moment::Called(Instant::now()), cx));
         assert_eq!(*wanted.borrow(), [Listens::Not]);
         lets_go(false, cx);
-        assert!(hear(&desk, Moment::Called, cx));
+        assert!(hear(&desk, Moment::Called(Instant::now()), cx));
     }
 
     /// It stays where it is, with its Stop button, and hears "stop".
@@ -2056,7 +2057,7 @@ mod tests {
         desk.show(working(), cx);
         let before = desk.state(cx);
         wanted.borrow_mut().clear();
-        assert!(hear(&desk, Moment::Called, cx));
+        assert!(hear(&desk, Moment::Called(Instant::now()), cx));
         assert_eq!(desk.state(cx), before);
         assert_eq!(*wanted.borrow(), [Listens::Called]);
         assert!(hear(&desk, open(), cx));
@@ -2694,6 +2695,146 @@ mod tests {
         cx.run_until_parked();
         assert!(!show.scene(problem()), "nobody looks at the first any more");
         assert_eq!(shown(cx), Some(working()));
+    }
+
+    /// With what a coding agent shows.
+    fn around_an_agent(settings: Settings, cx: &mut TestAppContext) -> (Desk, crate::Show) {
+        let (send, visits) = futures::channel::mpsc::unbounded();
+        let engine = Rc::new(FakeEngine::default());
+        *engine.visits.borrow_mut() = Some(visits);
+        let (show, scenes) = crate::Show::new();
+        send.unbounded_send(scenes).unwrap();
+        let desk = Desk::around(engine, settings, Ok(()), cx);
+        // Without a window nobody could see it, and the agent would hear that somebody stopped it.
+        assert!(desk.engine.visits.borrow().is_some());
+        cx.run_until_parked();
+        assert!(desk.engine.visits.borrow().is_none());
+        (desk, show)
+    }
+
+    fn may_it_go_on(by_voice: ByVoice) -> Scene {
+        let choice = |label: &str, weight| Choice {
+            label: label.into(),
+            weight,
+        };
+        Scene::Question {
+            progress: Progress::default(),
+            title: "Let “A coding agent” go on?".into(),
+            about: String::new(),
+            choices: vec![
+                choice("Go on", Weight::Main),
+                choice("Don’t go on", Weight::No),
+            ],
+            write: false,
+            by_voice,
+        }
+    }
+
+    /// Nobody has opened the bar for it, and a person who works without their hands cannot click on the microphone.
+    #[gpui::test]
+    fn whether_an_agent_may_go_on_can_be_answered_without_a_hand(cx: &mut TestAppContext) {
+        let (desk, show) = around_an_agent(Settings::default(), cx);
+        let wanted = wishes(&desk, cx);
+        let shows = |scene: Scene, cx: &mut TestAppContext| {
+            assert!(show.scene(scene));
+            cx.run_until_parked();
+        };
+        // An agent must not turn on the microphone with a question of its own, and here only a hand can say yes.
+        for other in [question(), may_it_go_on(ByVoice::Never)] {
+            shows(other, cx);
+            assert!(wanted.borrow().is_empty());
+        }
+        // The second one is asked in safe mode, before the agent deletes something.
+        for (times, asks) in [ByVoice::Plainly, ByVoice::Clearly].into_iter().enumerate() {
+            shows(may_it_go_on(asks), cx);
+            assert_eq!(wanted.borrow().len(), 2 * times + 1);
+            assert_eq!(wanted.borrow().last(), Some(&Listens::WithTheBar));
+            assert!(hear(&desk, open(), cx));
+            // What they say from now on may be for somebody else.
+            shows(working(), cx);
+            assert_eq!(wanted.borrow().last(), Some(&Listens::Not));
+            hear(
+                &desk,
+                Moment::Closed {
+                    why: String::new(),
+                    pauses: false,
+                },
+                cx,
+            );
+            shows(working(), cx);
+            assert_eq!(wanted.borrow().len(), 2 * times + 2);
+        }
+    }
+
+    /// Whoever typed the order has no open microphone either.
+    #[gpui::test]
+    fn what_safe_mode_asks_about_ones_own_task_is_answered_without_a_hand(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        let wanted = wishes(&desk, cx);
+        desk.show(may_it_go_on(ByVoice::Clearly), cx);
+        assert_eq!(*wanted.borrow(), [Listens::WithTheBar]);
+        hear(&desk, open(), cx);
+        desk.show(working(), cx);
+        assert_eq!(*wanted.borrow(), [Listens::WithTheBar, Listens::Not]);
+    }
+
+    /// In safe mode it is asked before the last step, whoever works. "Delete" is a yes, too.
+    #[gpui::test]
+    fn the_question_before_the_last_step_can_be_answered_without_a_hand(cx: &mut TestAppContext) {
+        for (yes, by_voice) in [
+            (Weight::Main, ByVoice::Plainly),
+            (Weight::Danger, ByVoice::Plainly),
+            (Weight::Danger, ByVoice::WithNumber),
+        ] {
+            let (desk, show) = around_an_agent(Settings::default(), cx);
+            let wanted = wishes(&desk, cx);
+            let mut scene = may_it_go_on(by_voice);
+            if let Scene::Question { choices, .. } = &mut scene {
+                choices[0].weight = yes;
+            }
+            assert!(show.scene(scene));
+            cx.run_until_parked();
+            assert_eq!(*wanted.borrow(), [Listens::WithTheBar], "{yes:?}");
+        }
+    }
+
+    #[gpui::test]
+    fn the_question_about_an_agent_changes_nothing_for_who_listens_as_they_want(
+        cx: &mut TestAppContext,
+    ) {
+        let (desk, show) = around_an_agent(by_click(), cx);
+        let wanted = wishes(&desk, cx);
+        for scene in [may_it_go_on(ByVoice::Plainly), working()] {
+            assert!(show.scene(scene));
+            cx.run_until_parked();
+        }
+        assert!(wanted.borrow().is_empty(), "they listen only after a click");
+
+        let (desk, show) = around_an_agent(Settings::default(), cx);
+        desk.press(1, cx);
+        hear(&desk, open(), cx);
+        let wanted = wishes(&desk, cx);
+        for scene in [may_it_go_on(ByVoice::Plainly), working()] {
+            assert!(show.scene(scene));
+            cx.run_until_parked();
+        }
+        assert!(wanted.borrow().is_empty(), "it listened before");
+    }
+
+    /// They said something else instead, and go on speaking to openctrl.
+    #[gpui::test]
+    fn who_gives_an_order_at_the_question_about_an_agent_is_still_heard(cx: &mut TestAppContext) {
+        let (desk, show) = around_an_agent(Settings::default(), cx);
+        let wanted = wishes(&desk, cx);
+        assert!(show.scene(may_it_go_on(ByVoice::Plainly)));
+        cx.run_until_parked();
+        hear(&desk, open(), cx);
+        hear(&desk, says("open mail"), cx);
+        hear(&desk, Moment::Over(Wish::spoken("open mail", None)), cx);
+        assert_eq!(*desk.engine.submitted.borrow(), ["open mail"]);
+        desk.show(working(), cx);
+        assert_eq!(*wanted.borrow(), [Listens::WithTheBar]);
     }
 
     #[gpui::test]

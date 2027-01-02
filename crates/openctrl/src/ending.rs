@@ -9,9 +9,14 @@ use std::time::Duration;
 /// Longer than this is a text and no title.
 const LONGEST_TITLE: usize = 60;
 
-/// `more` is what one more go may cost, such as "$1.00".
+/// As on a price tag.
+pub fn dollars(amount: f64) -> String {
+    format!("${amount:.2}")
+}
+
+/// `per_day` is the limit that the person has set, such as "$5.00".
 /// `about` is what on the screen an answer is about.
-pub fn scene(outcome: Outcome, about: Option<Place>, progress: Progress, more: &str) -> Scene {
+pub fn scene(outcome: Outcome, about: Option<Place>, progress: Progress, per_day: &str) -> Scene {
     let done = |text: &str| Scene::Done {
         progress,
         text: text.into(),
@@ -28,15 +33,11 @@ pub fn scene(outcome: Outcome, about: Option<Place>, progress: Progress, more: &
         | Outcome::AiFailed(AiTrouble::Stopped) => done("Stopped"),
         Outcome::Refused => done("Nothing more was done"),
         Outcome::Stuck(trouble) => stuck(trouble).into(),
-        Outcome::TooLong => problem(
-            "This takes longer than usual",
-            "If it goes the right way, say \u{201c}go on\u{201d}, and I do the rest.",
-            Some(("Keep going", Way::GoOn)),
-        )
-        .into(),
         Outcome::TooExpensive => problem(
             "This would cost more than you allowed",
-            &format!("If you say \u{201c}go on\u{201d}, it is {more} more at most."),
+            &format!(
+                "Your limit for a day is {per_day}. If you say \u{201c}go on\u{201d}, I do the rest and do not stop for it again."
+            ),
             Some(("Keep going", Way::GoOn)),
         )
         .into(),
@@ -44,14 +45,14 @@ pub fn scene(outcome: Outcome, about: Option<Place>, progress: Progress, more: &
     }
 }
 
-/// Of a task that an AI worked on, or one that was saved. Without `more`, it cannot go on.
-pub fn card(report: &Report, progress: Progress, more: Option<&str>) -> Scene {
+/// Of a task that an AI worked on, or one that was saved. Without `per_day`, it cannot go on.
+pub fn card(report: &Report, progress: Progress, per_day: Option<&str>) -> Scene {
     let is_over = matches!(report.outcome, Outcome::Done(_) | Outcome::Said(_));
     let outcome = report.outcome.clone();
-    let scene = scene(outcome, report.about, progress, more.unwrap_or_default());
+    let scene = scene(outcome, report.about, progress, per_day.unwrap_or_default());
     match is_over {
         true => scene,
-        false => with_what_was_done(scene, &report.so_far, more.is_some()),
+        false => with_what_was_done(scene, &report.so_far, per_day.is_some()),
     }
 }
 
@@ -103,11 +104,10 @@ fn with_what_was_done(scene: Scene, so_far: &SoFar, goes_on: bool) -> Scene {
             let sent = sent.map(|sent| format!("{sent}."));
             let steps = last_steps(so_far).filter(|_| goes_on);
             let done: Vec<_> = sent.into_iter().chain(steps).collect();
-            let done = done.join("\n");
-            let text = match done.is_empty() {
-                true => text,
-                false => format!("{done}\n\n{text}"),
-            };
+            let done = Some(done.join("\n")).filter(|done| !done.is_empty());
+            let tried = what_was_tried(so_far).filter(|_| !goes_on);
+            let parts: Vec<_> = done.into_iter().chain([text]).chain(tried).collect();
+            let text = parts.join("\n\n");
             Scene::Problem { title, text, fix }
         }
         scene => scene,
@@ -154,6 +154,37 @@ pub fn with_what_waits(scene: Scene, words: &[String]) -> Scene {
     }
 }
 
+/// What the person has to hear besides. `news` is asked with whether there is room for it. A problem has none: with two at once, nobody
+/// knows which one is theirs.
+pub fn with_news(scene: Scene, news: impl FnOnce(bool) -> Option<String>) -> Scene {
+    let has_room = matches!(scene, Scene::Done { .. } | Scene::Answer { .. });
+    let Some(news) = news(has_room) else {
+        return scene;
+    };
+    let with = |text: String| format!("{text}\n\n{news}").trim_start().into();
+    match scene {
+        // With a text, it stays until somebody has read it.
+        Scene::Done { text, .. } => Scene::Answer {
+            title: text,
+            text: news,
+            about: None,
+            it: It::Hint,
+        },
+        Scene::Answer {
+            title,
+            text,
+            about,
+            it,
+        } => Scene::Answer {
+            title,
+            text: with(text),
+            about,
+            it,
+        },
+        scene => scene,
+    }
+}
+
 fn what_was_sent(so_far: &SoFar) -> Option<String> {
     let messages = so_far.for_good.iter().filter(|it| it.is_message);
     let (sent, perhaps): (Vec<_>, Vec<_>) = messages.partition(|it| it.is_certain);
@@ -185,6 +216,12 @@ fn last_steps(so_far: &SoFar) -> Option<String> {
     }
 }
 
+/// So that somebody who cannot see the screen knows which ways are left.
+fn what_was_tried(so_far: &SoFar) -> Option<String> {
+    let tried = so_far.tried.join(", ");
+    (!tried.is_empty()).then(|| format!("I tried this: {tried}."))
+}
+
 /// The first line or sentence, if it is short, and the rest.
 fn title(text: &str) -> Option<(&str, &str)> {
     if text.is_empty() {
@@ -211,6 +248,7 @@ fn stuck(trouble: Trouble) -> Problem {
         Trouble::Gone | Trouble::Several => "I could not find the right place in the window.".into(),
         Trouble::NotInMenu(_) => "I could not find the right item in the menus.".into(),
         Trouble::LostFocus(other) => format!("{other} came to the front, so I did not go on."),
+        Trouble::Held => "A key or a button of the mouse was held down, so I did not go on.".into(),
         Trouble::Locked => "The computer is locked.".into(),
         Trouble::Failed(why) if why == NOT_FILLED => {
             "Something private was only on the screen, and I do not copy that. Say \u{201c}click\u{201d} and the name of the field, \
@@ -221,6 +259,11 @@ fn stuck(trouble: Trouble) -> Problem {
         Trouble::Stopped | Trouble::Paused => String::new(),
     };
     problem("I got stuck", &text, None)
+}
+
+/// Only what happened and what the person can do, for somebody who has their own title for it.
+pub fn in_words(trouble: Trouble) -> String {
+    stuck(trouble).text
 }
 
 /// As the settings of openctrl call them.
@@ -356,6 +399,22 @@ mod tests {
     use super::*;
     use openctrl_core::task::ForGood;
 
+    /// It is told once, so a scene that has no room for it must not take it. Of two troubles at once, nobody knows which one is theirs.
+    #[test]
+    fn news_wait_for_a_scene_that_has_room_for_them() {
+        let news = |has_room: bool| has_room.then(|| "The credit is used up.".to_string());
+        let numbers = Scene::Numbers(vec![]);
+        assert_eq!(with_news(numbers.clone(), news), numbers);
+        let stuck: Scene = problem("I got stuck", "It is gone.", None).into();
+        assert_eq!(with_news(stuck.clone(), news), stuck);
+        let Scene::Answer { title, text, .. } = with_news(answer("Ready.", None), news) else {
+            panic!("another scene")
+        };
+        assert_eq!((&*title, &*text), ("Ready", "The credit is used up."));
+        let same = answer("Ready.", None);
+        assert_eq!(with_news(same.clone(), |_| None), same);
+    }
+
     /// Such as the invitation to a whole list, when the person says "stop".
     #[test]
     fn whatever_ends_names_what_waits() {
@@ -398,7 +457,7 @@ mod tests {
         let gone = || step("Pressing Delete", false, true);
         let did = |names: &[&str]| names.iter().map(|it| it.to_string()).collect();
         let ends = |outcome: Outcome, for_good: Vec<ForGood>, goes_on| {
-            let scene = scene(outcome, None, Progress::default(), "$1.00");
+            let scene = scene(outcome, None, Progress::default(), "$5.00");
             let names = [
                 "Opening Mail",
                 "Filling in To",
@@ -408,8 +467,7 @@ mod tests {
             let so_far = SoFar {
                 did: did(&names),
                 for_good,
-                found_out: None,
-                was: Vec::new(),
+                ..SoFar::default()
             };
             match with_what_was_done(scene, &so_far, goes_on) {
                 Scene::Done { text, .. } | Scene::Problem { text, .. } => text,
@@ -440,7 +498,7 @@ mod tests {
 
         // Whoever decides whether it goes on wants to know where it is.
         let last = "The last steps were: Filling in To, Filling in Text, Pressing Send.";
-        let text = ends(Outcome::TooLong, vec![sent(), sent()], true);
+        let text = ends(Outcome::TooExpensive, vec![sent(), sent()], true);
         assert!(
             text.starts_with(&format!("2 messages were sent.\n{last}\n\n")),
             "{text}"
@@ -449,13 +507,13 @@ mod tests {
         let text = ends(Outcome::TooExpensive, vec![], true);
         assert!(text.starts_with(&format!("{last}\n\n")), "{text}");
         assert!(text.contains("say \u{201c}go on\u{201d}"), "{text}");
-        assert!(text.contains("$1.00"), "{text}");
+        assert!(text.contains("$5.00"), "{text}");
         let lost = Outcome::AiFailed(AiTrouble::NoInternet);
         let text = ends(lost, vec![], true);
         assert!(text.starts_with(last), "{text}");
 
         let none = SoFar::default();
-        let card = || scene(Outcome::TooLong, None, Progress::default(), "$1.00");
+        let card = || scene(Outcome::TooExpensive, None, Progress::default(), "$5.00");
         assert_eq!(with_what_was_done(card(), &none, true), card());
         let one = SoFar {
             did: did(&["Opening Mail"]),
@@ -471,7 +529,7 @@ mod tests {
     }
 
     fn end(outcome: Outcome) -> Scene {
-        scene(outcome, None, Progress::default(), "$1.00")
+        scene(outcome, None, Progress::default(), "$5.00")
     }
 
     #[test]
@@ -523,13 +581,34 @@ mod tests {
         }
     }
 
+    /// Somebody who has to find another way themselves wants to know which ones are left.
+    #[test]
+    fn whoever_got_stuck_says_what_it_tried() {
+        let text = |tried: &[&str]| {
+            let so_far = SoFar {
+                tried: tried.iter().map(|it| it.to_string()).collect(),
+                ..SoFar::default()
+            };
+            let stuck = Outcome::Stuck(Trouble::NoAnswer);
+            let scene = scene(stuck, None, Progress::default(), "");
+            match with_what_was_done(scene, &so_far, false) {
+                Scene::Problem { text, .. } => text,
+                scene => panic!("{scene:?}"),
+            }
+        };
+        let why = "The app did not answer in time.";
+        assert_eq!(text(&[]), why);
+        let tried = text(&["Pressing Save", "Opening File > Save"]);
+        let ways = "I tried this: Pressing Save, Opening File > Save.";
+        assert_eq!(tried, format!("{why}\n\n{ways}"));
+    }
+
     #[test]
     fn every_problem_has_the_button_that_helps() {
         let ai = Some(Way::Settings(Part::Ai));
         let go_on = Some(Way::GoOn);
         for (outcome, words, way) in [
-            (Outcome::TooLong, "longer than usual", go_on),
-            (Outcome::TooExpensive, "$1.00", go_on),
+            (Outcome::TooExpensive, "$5.00", go_on),
             (Outcome::AiFailed(AiTrouble::NoInternet), "internet", go_on),
             (Outcome::AiFailed(AiTrouble::KeyMissing), "key", ai),
             (Outcome::AiFailed(AiTrouble::KeyRefused), "key", ai),

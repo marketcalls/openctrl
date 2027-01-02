@@ -296,7 +296,8 @@ mod tests {
         assert_eq!(means("Calculator खोलो"), Meaning::Open(app.clone()));
         assert!(matches!(means("Calculator बंद करो"), Meaning::Do(_)));
         assert!(Wish::spoken("रुको", None).short().is_some());
-        assert_eq!(means("नीचे स्क्रॉल करो"), Meaning::Unknown);
+        assert!(matches!(means("नीचे स्क्रॉल करो"), Meaning::Do(_)));
+        assert_eq!(means("नीचे क्या लिखा है"), Meaning::Unknown);
         for (code, open, close, stop) in [
             ("mr-IN", "उघडा", "बंद करा", "थांबा"),
             ("bn-IN", "খোলো", "বন্ধ করো", "থামো"),

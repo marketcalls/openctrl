@@ -41,7 +41,7 @@ pub(super) fn still_say(then: &[&str], now: &[&str], passed: Duration) -> bool {
 }
 
 /// The titles of a window. "(3) Inbox" is "(4) Inbox" after the next mail.
-pub(super) fn is_same_title(then: &str, now: &str, passed: Duration) -> bool {
+pub(crate) fn is_same_title(then: &str, now: &str, passed: Duration) -> bool {
     is_the_same_but_for_clocks(without_count(then), without_count(now), passed)
 }
 

@@ -11,7 +11,7 @@ use windows::Win32::Devices::FunctionDiscovery::{
 };
 use windows::Win32::Media::Audio::{
     AudioSessionStateActive, DEVICE_STATE_ACTIVE, EDataFlow, IAudioSessionControl2,
-    IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture,
+    IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eRender,
 };
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoIncrementMTAUsage, STGM_READ};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
@@ -64,6 +64,17 @@ pub fn recorders() -> Vec<(u32, Option<String>)> {
         .iter()
         .flat_map(|it| sessions_of(it).unwrap_or_default());
     recorders.map(|(pid, _)| (pid, None)).collect()
+}
+
+/// The programs that play something right now, on any speaker, also if nobody hears it.
+pub fn players() -> Vec<u32> {
+    prepare();
+    let speakers = active_devices(eRender);
+    // As above.
+    let players = speakers
+        .iter()
+        .flat_map(|it| sessions_of(it).unwrap_or_default());
+    players.map(|(pid, _)| pid).collect()
 }
 
 /// All microphones or all speakers that are connected and switched on.

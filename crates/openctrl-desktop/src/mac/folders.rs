@@ -17,7 +17,7 @@ impl Mac {
     }
 }
 
-fn place(home: &Path, folder: Folder) -> PathBuf {
+pub fn place(home: &Path, folder: Folder) -> PathBuf {
     let name = match folder {
         Folder::Home => return home.into(),
         Folder::Desktop => "Desktop",

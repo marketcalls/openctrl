@@ -1,15 +1,25 @@
 //! Works on what the person asked for, until it is done.
 
+mod alive;
+mod answers;
+mod back;
+mod beside;
 mod computer;
 mod conversation;
+mod deciding;
+mod done;
+mod drafts;
 mod earlier;
+mod ended_in;
 mod files;
 mod listen;
 mod memory;
 mod no_questions;
+mod offscreen;
 mod page;
 mod picture;
 mod plain;
+mod questions;
 mod read_on;
 mod replay;
 mod rounds;
@@ -17,6 +27,7 @@ mod rules;
 mod run;
 mod same;
 mod sketching;
+mod slides;
 mod step;
 mod sums;
 pub(crate) mod taken;
@@ -34,15 +45,19 @@ mod forms;
 #[cfg(test)]
 mod last_words;
 #[cfg(test)]
+mod meant;
+#[cfg(test)]
 mod mistaken;
 #[cfg(test)]
 mod patience;
 #[cfg(test)]
 pub(crate) mod random;
 #[cfg(test)]
-mod real;
+pub(crate) mod real;
 #[cfg(test)]
 mod recipients;
+#[cfg(test)]
+mod safe_mode;
 #[cfg(test)]
 mod seeing;
 #[cfg(test)]
@@ -55,25 +70,33 @@ pub(crate) mod stage;
 mod terminal;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod word_by_word;
 
 use crate::Wish;
 use crate::action::Action;
-use crate::ai::{Ai, AiTrouble, Usage};
+use crate::ai::{Ai, AiTrouble, DecisionModel, Usage};
 use crate::hearing::Hears;
 use crate::learned::Record;
 use crate::projects::Workshop;
 use crate::safety::{Painted, Question, Told, Verdict};
 use crate::scene::Scene;
 use crate::screen::{Desktop, Place, Signal, Target, Trouble};
+use crate::slides::Presenter;
 use std::fmt;
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 pub use computer::{Computer, System};
+pub use deciding::Decided;
+pub use done::Done;
 pub use earlier::{Earlier, End, Words};
+pub use ended_in::EndedIn;
 pub use memory::Rest;
 pub(crate) use picture::{read_after_question, written_for};
 pub(crate) use replay::Replay;
+pub(crate) use same::is_same_title;
 pub use step::NOT_FILLED;
 pub(crate) use step::can_commit;
 pub(crate) use visit::Nobody;
@@ -99,7 +122,7 @@ pub trait Person {
     /// nobody knows that this may be the second time.
     fn allows(&mut self, question: &Question, again: bool, signal: &Signal) -> Consent;
 
-    /// Whether they want their own words to be the yes to everything that they asked for.
+    /// Whether they want their own words to be the yes to everything that they asked for. A coding agent then needs no yes either.
     fn wants_no_questions(&self) -> bool {
         false
     }
@@ -114,11 +137,12 @@ pub trait Person {
         signal: &Signal,
     ) -> Option<Wish>;
 
-    /// The person took the mouse. Blocks until they resume or stop.
+    /// The person is speaking or said "wait". Blocks until they resume or stop.
     fn wait_for_resume(&mut self, signal: &Signal);
 
-    /// The same, and calls `left` once if that takes so long that they may have left the computer.
-    fn wait_until_back(&mut self, signal: &Signal, _left: &mut dyn FnMut()) {
+    /// The same, and calls `left` once if that takes so long that they may have left the computer. Ends at `end` all the same, and also if
+    /// there is another reason to wait than before.
+    fn wait_until_back(&mut self, signal: &Signal, _end: Option<Instant>, _left: &mut dyn FnMut()) {
         self.wait_for_resume(signal);
     }
 
@@ -151,28 +175,29 @@ pub enum Outcome {
     /// The person said no.
     Refused,
     Stuck(Trouble),
-    /// After the highest number of turns. The person can let it go on.
-    TooLong,
-    /// The day's spending limit, or the one for a single command. The person can let it go on.
+    /// The day's spending limit, which the person sets. They can let it go on.
     TooExpensive,
     AiFailed(AiTrouble),
 }
 
-/// In dollars. Checked before every request, so the last one can still go a little over. If the provider publishes no price,
-/// only the number of turns limits a task.
+/// In dollars. Checked before every request, so the last one can still go a little over. If the provider publishes no price, a task
+/// has no limit, and ends by itself only if it gets nowhere.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Budget {
     pub per_day: f64,
-    pub per_command: f64,
     /// By everything else today. What this task costs is added by itself.
     pub spent_today: f64,
+}
+
+impl Budget {
+    /// Without a limit, the person hears once that a day has cost this much.
+    pub const WORTH_TELLING: f64 = 5.0;
 }
 
 impl Default for Budget {
     fn default() -> Budget {
         Budget {
             per_day: 5.0,
-            per_command: 1.0,
             spent_today: 0.0,
         }
     }
@@ -192,6 +217,11 @@ pub struct Worker<'a> {
     pub workshop: Option<&'a dyn Workshop>,
     /// Turns what an app plays into words. Nothing if it cannot do that here, and then the AI is not told of the step.
     pub hears: Option<&'a dyn Hears>,
+    /// Writes presentations and opens them. Nothing if it cannot do that here, and then the AI is not told of these steps.
+    pub presenter: Option<&'a dyn Presenter>,
+    /// Picks what to press, quicker than the AI. When it is asked stands in `computer.decides`. Nothing if the AI decides alone, and
+    /// nothing if there is no key for one. It can be asked on another thread, and nobody has to wait for an answer that came too late.
+    pub decisions: Option<Arc<dyn DecisionModel>>,
 }
 
 #[derive(Debug)]
@@ -202,6 +232,8 @@ pub struct Report {
     pub for_later: Option<String>,
     /// Where on the screen it is what the answer is about. Only with `Outcome::Said`.
     pub about: Option<Place>,
+    /// Where the last step was done, for somebody who wants to see what came of it. Nothing if there is nothing to look at.
+    pub ended_in: Option<EndedIn>,
     /// Where text from somebody else was read, as `Told` has it. What the AI says at the end may come from there.
     pub read_in: Vec<String>,
     /// Where this task drew, played or clicked on what an app paints itself, as `Told` has it.
@@ -211,8 +243,10 @@ pub struct Report {
     pub must_be_read: bool,
     /// Requests to the AI.
     pub turns: u32,
+    /// What the decision model did, if there was one.
+    pub decided: Decided,
     pub usage: Usage,
-    /// For `Worker::go_on`, after `TooLong`, `TooExpensive` and `AiFailed`.
+    /// For `Worker::go_on`, after `TooExpensive` and `AiFailed`.
     pub rest: Option<Rest>,
     /// For `learned::Memory::learn`.
     pub record: Record,
@@ -229,6 +263,8 @@ pub struct SoFar {
     pub was: Vec<String>,
     /// Answers that the AI had already given when the task ended without being done.
     pub found_out: Option<String>,
+    /// The last steps that came to nothing new, in the words of the bar. Empty if the task got on until its end.
+    pub tried: Vec<String>,
 }
 
 /// A step that sent, deleted or paid something.
@@ -268,7 +304,7 @@ impl Worker<'_> {
         self.go_on(Rest::new(told))
     }
 
-    /// Works on where it ended, because the person allows more turns or more money, or because the AI works again. Starting the
+    /// Works on where it ended, because the person allows more money, or because the AI works again. Starting the
     /// same request anew instead would do everything twice.
     pub fn go_on(&mut self, rest: Rest) -> Report {
         run::Run::new(self, rest).work()

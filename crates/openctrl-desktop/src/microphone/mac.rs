@@ -4,7 +4,7 @@ use super::{Kind, Permission};
 use block2::RcBlock;
 use cpal::traits::DeviceTrait;
 use objc2::runtime::Bool;
-use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
+use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaType, AVMediaTypeAudio};
 use objc2_core_audio::{
     AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize, AudioObjectID,
     AudioObjectPropertyAddress, AudioObjectPropertySelector,
@@ -21,7 +21,7 @@ use objc2_core_audio::{
     kAudioProcessPropertyIsRunningOutput, kAudioProcessPropertyPID,
 };
 use objc2_core_foundation::{CFRetained, CFString};
-use objc2_foundation::{NSBundle, ns_string};
+use objc2_foundation::{NSBundle, NSString, ns_string};
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::ptr::{self, NonNull};
@@ -84,6 +84,18 @@ pub fn computer_plays() -> bool {
         property(program, kAudioProcessPropertyIsRunningOutput, None) == Some(1)
             && property(program, kAudioProcessPropertyPID, None) != Some(own)
     })
+}
+
+/// The programs that play something right now.
+pub fn players() -> Vec<u32> {
+    let system = kAudioObjectSystemObject as AudioObjectID;
+    let programs = numbers(system, kAudioHardwarePropertyProcessObjectList).unwrap_or_default();
+    let plays =
+        |program: &u32| property(*program, kAudioProcessPropertyIsRunningOutput, None) == Some(1);
+    let playing = programs.into_iter().filter(plays);
+    playing
+        .filter_map(|it| property(it, kAudioProcessPropertyPID, None))
+        .collect()
 }
 
 /// The programs that record right now, with what the system knows them by. None before macOS 14.2, which does not tell.
@@ -202,13 +214,17 @@ fn property(
 }
 
 pub fn permission() -> Permission {
-    // SAFETY: a constant of the system, and the only two kinds that this call takes are sound and pictures.
-    let status = unsafe {
-        let Some(sound) = AVMediaTypeAudio else {
-            return Permission::Refused;
-        };
-        AVCaptureDevice::authorizationStatusForMediaType(sound)
+    // SAFETY: a constant of the system.
+    permission_for(unsafe { AVMediaTypeAudio })
+}
+
+/// Also for the camera, because the system has one answer for each of the two: `AVMediaTypeAudio` and `AVMediaTypeVideo`.
+pub fn permission_for(kind: Option<&AVMediaType>) -> Permission {
+    let Some(kind) = kind else {
+        return Permission::Refused;
     };
+    // SAFETY: the only two kinds that this call takes are sound and pictures, and nobody gives it another one.
+    let status = unsafe { AVCaptureDevice::authorizationStatusForMediaType(kind) };
     match status {
         AVAuthorizationStatus::Authorized => Permission::Allowed,
         AVAuthorizationStatus::NotDetermined => Permission::NotAsked,
@@ -217,10 +233,19 @@ pub fn permission() -> Permission {
 }
 
 pub fn ask(answer: impl Fn(Permission) + Send + 'static) {
-    let now = permission();
+    let reason = ns_string!("NSMicrophoneUsageDescription");
     // SAFETY: a constant of the system.
-    let sound = unsafe { AVMediaTypeAudio };
-    let (Permission::NotAsked, true, Some(sound)) = (now, can_ask(), sound) else {
+    ask_for(unsafe { AVMediaTypeAudio }, reason, answer);
+}
+
+/// `reason` is the entry in which the app has written down why it asks.
+pub fn ask_for(
+    kind: Option<&AVMediaType>,
+    reason: &NSString,
+    answer: impl Fn(Permission) + Send + 'static,
+) {
+    let now = permission_for(kind);
+    let (Permission::NotAsked, true, Some(kind)) = (now, can_ask(reason), kind) else {
         answer(now);
         return;
     };
@@ -231,13 +256,13 @@ pub fn ask(answer: impl Fn(Permission) + Send + 'static) {
         });
     });
     // SAFETY: the system calls the block once, on another thread, and what it holds may go there.
-    unsafe { AVCaptureDevice::requestAccessForMediaType_completionHandler(sound, &block) };
+    unsafe { AVCaptureDevice::requestAccessForMediaType_completionHandler(kind, &block) };
 }
 
 /// The system ends an app that asks without having written down why. A program in a terminal asks in the name of the terminal.
-fn can_ask() -> bool {
+fn can_ask(reason: &NSString) -> bool {
     let bundle = NSBundle::mainBundle();
-    let reason = bundle.objectForInfoDictionaryKey(ns_string!("NSMicrophoneUsageDescription"));
+    let reason = bundle.objectForInfoDictionaryKey(reason);
     bundle.bundleIdentifier().is_none() || reason.is_some()
 }
 

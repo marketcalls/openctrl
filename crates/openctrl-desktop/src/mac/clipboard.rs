@@ -1,14 +1,20 @@
-//! Puts a text on the clipboard for a moment, and gives back what the person had there. That is kept in memory as it is. Nobody looks at it,
-//! and it is never logged or sent.
+//! Puts a text or a picture on the clipboard, for good if the person wants to copy it, or for a moment to paste it. Then it gives back
+//! what the person had there. That is kept in memory as it is. Nobody looks at it, and it is never logged or sent.
+//!
+//! Only if the person says that openctrl is to use what they copied, such as a key, its words are read.
 
+use crate::keep::{Lease, NotCopied, Stays, What};
 use objc2::runtime::NSObjectProtocol;
 use objc2::runtime::ProtocolObject;
 use objc2::sel;
 use objc2_app_kit::{
-    NSPasteboard, NSPasteboardAccessBehavior, NSPasteboardContentsOptions, NSPasteboardItem,
-    NSPasteboardTypeString, NSPasteboardWriting,
+    NSBitmapImageRep, NSPasteboard, NSPasteboardAccessBehavior, NSPasteboardContentsOptions,
+    NSPasteboardItem, NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeString,
+    NSPasteboardTypeTIFF, NSPasteboardWriting, NSTIFFCompression,
 };
-use objc2_foundation::{NSArray, NSData, NSString};
+use objc2_foundation::{NSArray, NSData, NSString, NSURL};
+use std::path::Path;
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -23,18 +29,28 @@ const SECRET: &str = "org.nspasteboard.ConcealedType";
 const PROMISED: &str = "promised";
 /// In bytes. More would take too long.
 const MOST: usize = 30_000_000;
+/// The same while a picture lies there. Nobody waits for the next letter then, and often it was a picture before, too.
+const MOST_WITH_A_PICTURE: usize = 200_000_000;
 /// An app that has not pasted by then has no time for keys, or never will.
 const LATER: Duration = Duration::from_secs(30);
 
 /// What the person had there. Only given back, never looked at.
 pub struct Lent {
     pub(super) old: Vec<Item>,
-    /// The number of the clipboard with the text of openctrl on it.
-    pub(super) number: isize,
+    /// The number of the clipboard with that.
+    pub(super) before: Number,
+    /// And with the text of openctrl on it.
+    pub(super) number: Number,
 }
+
+/// Another one as soon as any app copies something.
+pub type Number = isize;
 
 /// All forms of one thing that was copied, by their names.
 pub(super) type Item = Vec<(String, Vec<u8>)>;
+
+/// The number of the clipboard with the last thing on it that openctrl itself put there. A Mac lets everybody read their own.
+static OWN: AtomicIsize = AtomicIsize::new(-1);
 
 /// Nothing if what is there could not be given back. Then it stays.
 pub fn lend(text: &str) -> Option<Lent> {
@@ -42,41 +58,161 @@ pub fn lend(text: &str) -> Option<Lent> {
     if let Some(lent) = super::fake::lend(text) {
         return lent;
     }
-    lend_on(&NSPasteboard::generalPasteboard(), text)
+    lend_on(&NSPasteboard::generalPasteboard(), words(text), MOST).ok()
 }
 
-fn lend_on(board: &NSPasteboard, text: &str) -> Option<Lent> {
-    if asks_the_person(board) {
-        return None;
+/// The same with a picture or a file.
+pub fn lend_for_paste(what: What) -> Result<Lent, Stays> {
+    let item = item(what).ok_or(Stays::Failed)?;
+    let board = NSPasteboard::generalPasteboard();
+    lend_on(&board, item, MOST_WITH_A_PICTURE)
+}
+
+/// Another one instead of what still lies there from openctrl.
+pub fn lend_instead(before: Lent, what: What) -> Result<Lent, Stays> {
+    let Some(item) = item(what) else {
+        before.give_back_later();
+        return Err(Stays::Failed);
+    };
+    let board = NSPasteboard::generalPasteboard();
+    put_on(&board, (before.old, before.before), item)
+}
+
+fn item(what: What) -> Option<Item> {
+    match what {
+        What::Picture(png) => picture(png),
+        What::File(file) => place(file),
     }
-    let before = board.changeCount();
-    let old = all_of(board)?;
-    if board.changeCount() != before {
-        return None;
+}
+
+/// The person wants to have it there.
+pub fn copy_picture(png: &[u8]) -> bool {
+    picture(png).is_some_and(|picture| copy_to(&NSPasteboard::generalPasteboard(), picture))
+}
+
+pub fn copy_words(text: &str) -> bool {
+    copy_to(&NSPasteboard::generalPasteboard(), words(text))
+}
+
+/// The file itself, and not what it is called. It is read when somebody pastes it.
+pub fn copy_file(file: &Path) -> bool {
+    place(file).is_some_and(|it| copy_to(&NSPasteboard::generalPasteboard(), it))
+}
+
+fn copy_to(board: &NSPasteboard, item: Item) -> bool {
+    board.clearContents();
+    let is_there = write(board, &[item]);
+    OWN.store(board.changeCount(), Ordering::Relaxed);
+    is_there
+}
+
+/// What the person copied, if it is words. The system can ask them first, and blocks until they have answered.
+pub fn words_there() -> Result<(String, Number), NotCopied> {
+    words_on(&NSPasteboard::generalPasteboard())
+}
+
+/// What somebody has copied since then stays.
+pub fn take_away(number: Number) -> bool {
+    take_off(&NSPasteboard::generalPasteboard(), number)
+}
+
+fn words_on(board: &NSPasteboard) -> Result<(String, Number), NotCopied> {
+    // It asks nobody then, and gives nothing.
+    let is_closed = board.respondsToSelector(sel!(accessBehavior))
+        && board.accessBehavior() == NSPasteboardAccessBehavior::AlwaysDeny;
+    if is_closed && asks_the_person(board) {
+        return Err(NotCopied::Closed);
     }
-    // Not on the other devices of the person.
-    board.prepareForNewContentsWithOptions(NSPasteboardContentsOptions::CurrentHostOnly);
-    let marks = PASSING.map(|mark| (mark.to_owned(), Vec::new()));
+    let number = board.changeCount();
+    // SAFETY: a constant of the system.
+    let kind = unsafe { NSPasteboardTypeString };
+    match board.stringForType(kind) {
+        Some(words) => Ok((words.to_string(), number)),
+        // There are some, so the person did not let openctrl have them.
+        None if board.types().is_some_and(|it| it.containsObject(kind)) => Err(NotCopied::Closed),
+        None => Err(NotCopied::Nothing),
+    }
+}
+
+fn take_off(board: &NSPasteboard, number: Number) -> bool {
+    if board.changeCount() == number {
+        board.clearContents();
+        OWN.store(board.changeCount(), Ordering::Relaxed);
+    }
+    board.changeCount() != number
+}
+
+fn words(text: &str) -> Item {
     // SAFETY: a constant of the system.
     let plain = unsafe { NSPasteboardTypeString }.to_string();
-    let all = [vec![(plain, text.as_bytes().to_vec())], marks.into()].concat();
-    let is_there = write(board, &[all]);
+    vec![(plain, text.as_bytes().to_vec())]
+}
+
+/// Where a file is, as all apps take it.
+fn place(file: &Path) -> Option<Item> {
+    let address = NSURL::from_file_path(file)?.absoluteString()?;
+    // SAFETY: a constant of the system.
+    let kind = unsafe { NSPasteboardTypeFileURL }.to_string();
+    Some(vec![(kind, address.to_string().into_bytes())])
+}
+
+/// As the file that it is, and as the kind of picture that older apps know. Nothing if the system cannot read it.
+fn picture(png: &[u8]) -> Option<Item> {
+    let read = NSBitmapImageRep::imageRepWithData(&NSData::with_bytes(png))?;
+    let tiff = read.TIFFRepresentationUsingCompression_factor(NSTIFFCompression::LZW, 0.0)?;
+    // SAFETY: both are constants of the system.
+    let (is_png, is_tiff) = unsafe { (NSPasteboardTypePNG, NSPasteboardTypeTIFF) };
+    Some(vec![
+        (is_png.to_string(), png.to_vec()),
+        (is_tiff.to_string(), tiff.to_vec()),
+    ])
+}
+
+fn lend_on(board: &NSPasteboard, item: Item, most: usize) -> Result<Lent, Stays> {
+    if asks_the_person(board) {
+        return Err(Stays::Asks);
+    }
+    let before = board.changeCount();
+    let old = all_of(board, most).ok_or(Stays::CannotComeBack)?;
+    if board.changeCount() != before {
+        return Err(Stays::CannotComeBack);
+    }
+    put_on(board, (old, before), item)
+}
+
+fn put_on(
+    board: &NSPasteboard,
+    (old, before): (Vec<Item>, Number),
+    mut item: Item,
+) -> Result<Lent, Stays> {
+    // Not on the other devices of the person.
+    board.prepareForNewContentsWithOptions(NSPasteboardContentsOptions::CurrentHostOnly);
+    item.extend(PASSING.map(|mark| (mark.to_owned(), Vec::new())));
+    let is_there = write(board, &[item]);
     let number = board.changeCount();
-    let lent = Lent { old, number };
+    let lent = Lent {
+        old,
+        before,
+        number,
+    };
     if is_there {
-        return Some(lent);
+        return Ok(lent);
     }
     lent.give_back_to(board);
-    None
+    Err(Stays::Failed)
 }
 
 /// Since some version, macOS asks when a program reads what another one has copied, unless the person has allowed it for good.
+/// What openctrl put there itself is no secret to it, and where nothing lies there is nothing to read.
 fn asks_the_person(board: &NSPasteboard) -> bool {
+    let is_empty = || board.types().is_none_or(|it| it.is_empty());
     board.respondsToSelector(sel!(accessBehavior))
         && board.accessBehavior() != NSPasteboardAccessBehavior::AlwaysAllow
+        && board.changeCount() != OWN.load(Ordering::Relaxed)
+        && !is_empty()
 }
 
-fn all_of(board: &NSPasteboard) -> Option<Vec<Item>> {
+fn all_of(board: &NSPasteboard, most: usize) -> Option<Vec<Item>> {
     let mut size = 0;
     let mut items = Vec::new();
     for item in board.pasteboardItems()?.iter() {
@@ -90,7 +226,7 @@ fn all_of(board: &NSPasteboard) -> Option<Vec<Item>> {
             let data = item.dataForType(&kind).map(|it| it.to_vec());
             let data = data.unwrap_or_default();
             size += data.len();
-            if size > MOST {
+            if size > most {
                 return None;
             }
             forms.push((name, data));
@@ -113,37 +249,53 @@ fn write(board: &NSPasteboard, items: &[Item]) -> bool {
 }
 
 impl Lent {
-    /// What somebody has copied since then stays.
-    pub fn give_back(self) {
-        #[cfg(test)]
-        if super::fake::give_back(&self).is_some() {
-            return;
-        }
-        self.give_back_to(&NSPasteboard::generalPasteboard());
-    }
-
-    fn give_back_to(&self, board: &NSPasteboard) {
+    fn give_back_to(&self, board: &NSPasteboard) -> Option<Number> {
         if board.changeCount() != self.number {
-            return;
+            return None;
         }
         board.clearContents();
         if !self.old.is_empty() {
             write(board, &self.old);
         }
+        let now = board.changeCount();
+        OWN.store(now, Ordering::Relaxed);
+        Some(now)
     }
 
-    /// For an app that may still paste. Whatever is on the clipboard at that moment goes into its field.
-    pub fn give_back_later(self) {
-        #[cfg(test)]
-        let Err(this) = super::fake::give_back_later(self) else {
-            return;
-        };
-        #[cfg(not(test))]
-        let this = self;
+    /// For an app that may still fetch the picture before.
+    fn give_back_later(self) {
         thread::spawn(move || {
             thread::sleep(LATER);
-            this.give_back();
+            self.give_back();
         });
+    }
+}
+
+impl Lease for Lent {
+    type Number = Number;
+
+    fn is_there(&self) -> bool {
+        #[cfg(test)]
+        if let Some(is_there) = super::fake::is_lent(self) {
+            return is_there;
+        }
+        NSPasteboard::generalPasteboard().changeCount() == self.number
+    }
+
+    fn before(&self) -> Number {
+        self.before
+    }
+
+    fn forget(&mut self) {
+        self.old.clear();
+    }
+
+    fn give_back(self) -> Option<Number> {
+        #[cfg(test)]
+        if let Some(now) = super::fake::give_back(&self) {
+            return now;
+        }
+        self.give_back_to(&NSPasteboard::generalPasteboard())
     }
 }
 
@@ -182,25 +334,59 @@ mod tests {
         text.map(|it| it.to_string())
     }
 
+    /// As a mail does it that somebody pastes into.
+    #[test]
+    fn a_file_is_there_as_the_file_that_it_is() {
+        let _alone = alone();
+        let file = Path::new("/tmp/Our cabin – 100%.mp4");
+        let board = copied(&[place(file).unwrap()]);
+        let class = <NSURL as objc2::ClassType>::class();
+        // SAFETY: these are classes that the clipboard can read, and there are no options.
+        let found =
+            unsafe { board.readObjectsForClasses_options(&NSArray::from_slice(&[class]), None) };
+        let found = found.unwrap().firstObject().unwrap();
+        let found = found.downcast::<NSURL>().unwrap();
+        assert!(found.isFileURL());
+        assert_eq!(found.to_file_path().as_deref(), Some(file));
+        away(&board);
+    }
+
+    /// Only for a moment, and then the person has back what they copied.
+    #[test]
+    fn a_file_is_lent_like_a_picture() {
+        let _alone = alone();
+        let before = vec![vec![form("public.utf8-plain-text", b"mine")]];
+        let board = copied(&before);
+        let file = Path::new("/tmp/Our cabin.mp4");
+        let lent = lend_on(&board, item(What::File(file)).unwrap(), MOST).unwrap();
+        let now = all_of(&board, MOST).unwrap();
+        let has = |name: &str| now[0].iter().any(|it| it.0 == name);
+        assert!(has("public.file-url") && PASSING.iter().all(|it| has(it)));
+        let second = put_on(&board, (lent.old, lent.before), picture(PNG).unwrap()).unwrap();
+        second.give_back_to(&board);
+        assert_eq!(all_of(&board, MOST).unwrap(), before);
+        away(&board);
+    }
+
     #[test]
     fn everything_that_was_copied_comes_back_in_all_its_forms() {
         let _alone = alone();
-        let words = form("public.utf8-plain-text", "Größe 👋".as_bytes());
-        let both = vec![form("public.html", b"<b>Gr</b>"), words];
+        let text_form = form("public.utf8-plain-text", "Größe 👋".as_bytes());
+        let both = vec![form("public.html", b"<b>Gr</b>"), text_form];
         let own = vec![
             form("com.example.own", &[0, 1, 2, 255]),
             form("com.example.empty", b""),
         ];
         for items in [vec![], vec![both.clone()], vec![both, own]] {
             let board = copied(&items);
-            let lent = lend_on(&board, "f(a)\n\tb").unwrap();
+            let lent = lend_on(&board, words("f(a)\n\tb"), MOST).unwrap();
             assert_eq!(text(&board).as_deref(), Some("f(a)\n\tb"));
-            let now = &all_of(&board).unwrap()[0];
+            let now = &all_of(&board, MOST).unwrap()[0];
             for mark in PASSING {
                 assert!(now.iter().any(|it| it.0 == mark), "{now:?}");
             }
             lent.give_back_to(&board);
-            assert_eq!(all_of(&board).unwrap(), items);
+            assert_eq!(all_of(&board, MOST).unwrap(), items);
             away(&board);
         }
     }
@@ -208,16 +394,17 @@ mod tests {
     #[test]
     fn a_password_and_what_is_too_large_or_not_there_yet_stay_where_they_are() {
         let _alone = alone();
-        let words = || form("public.utf8-plain-text", b"sesame");
+        let password = || form("public.utf8-plain-text", b"sesame");
         for other in [
             form(SECRET, b""),
             form("com.apple.pasteboard.promised-file-url", b"x"),
             form("com.example.picture", &vec![7; MOST]),
         ] {
             let name = other.0.clone();
-            let board = copied(&[vec![words(), other]]);
+            let board = copied(&[vec![password(), other]]);
             let before = board.changeCount();
-            assert!(lend_on(&board, "f(a)\nb").is_none(), "{name}");
+            let why = lend_on(&board, words("f(a)\nb"), MOST).err();
+            assert_eq!(why, Some(Stays::CannotComeBack), "{name}");
             assert_eq!(board.changeCount(), before, "{name}");
             assert_eq!(text(&board).as_deref(), Some("sesame"));
             away(&board);
@@ -227,13 +414,68 @@ mod tests {
     #[test]
     fn a_new_copy_is_not_replaced_by_an_old_one() {
         let _alone = alone();
-        let words = |text: &[u8]| vec![vec![form("public.utf8-plain-text", text)]];
-        let board = copied(&words(b"old"));
-        let lent = lend_on(&board, "f(a)\nb").unwrap();
+        let copy = |text: &[u8]| vec![vec![form("public.utf8-plain-text", text)]];
+        let board = copied(&copy(b"old"));
+        let lent = lend_on(&board, words("f(a)\nb"), MOST).unwrap();
         board.clearContents();
-        write(&board, &words(b"new"));
+        write(&board, &copy(b"new"));
         lent.give_back_to(&board);
         assert_eq!(text(&board).as_deref(), Some("new"));
+        away(&board);
+    }
+
+    /// Two red pixels and two that nobody sees.
+    const PNG: &[u8] = include_bytes!("clipboard/four.png");
+
+    #[test]
+    fn a_picture_is_there_in_both_forms() {
+        let _alone = alone();
+        let board = copied(&[]);
+        assert!(copy_to(&board, picture(PNG).unwrap()));
+        let item = &all_of(&board, MOST).unwrap()[0];
+        let data = |name: &str| &item.iter().find(|it| it.0 == name).unwrap().1;
+        assert_eq!(data("public.png"), PNG);
+        let tiff = data("public.tiff");
+        assert!([&b"MM\0*"[..], b"II*\0"].contains(&&tiff[..4]));
+        let read = NSBitmapImageRep::imageRepWithData(&NSData::with_bytes(tiff)).unwrap();
+        assert_eq!((read.pixelsWide(), read.pixelsHigh()), (2, 2));
+        assert!(read.hasAlpha());
+        // The person copied it, so a program for the history may keep it.
+        assert!(!item.iter().any(|it| PASSING.contains(&it.0.as_str())));
+        assert!(picture(b"no picture").is_none());
+        away(&board);
+    }
+
+    /// A key that they copied. A password manager marks it, and they said themselves that openctrl is to use it.
+    #[test]
+    fn words_are_read_and_taken_away_when_the_person_says_so() {
+        let _alone = alone();
+        let text_form = |text: &[u8]| form("public.utf8-plain-text", text);
+        let board = copied(&[vec![text_form(b"first"), form(SECRET, b"")]]);
+        let (read, number) = words_on(&board).unwrap();
+        assert_eq!(read, "first");
+        assert!(take_off(&board, number));
+        assert_eq!(words_on(&board), Err(NotCopied::Nothing));
+        write(&board, &[vec![text_form(b"second")]]);
+        // It is a later one, so it was not about this.
+        assert!(take_off(&board, number));
+        assert_eq!(words_on(&board).unwrap().0, "second");
+        away(&board);
+
+        let board = copied(&[picture(PNG).unwrap()]);
+        assert_eq!(words_on(&board), Err(NotCopied::Nothing));
+        away(&board);
+    }
+
+    #[test]
+    fn a_second_picture_keeps_what_the_person_had_before_the_first() {
+        let _alone = alone();
+        let before = vec![vec![form("public.utf8-plain-text", b"mine")]];
+        let board = copied(&before);
+        let first = lend_on(&board, picture(PNG).unwrap(), MOST_WITH_A_PICTURE).unwrap();
+        let second = put_on(&board, (first.old, first.before), picture(PNG).unwrap()).unwrap();
+        second.give_back_to(&board);
+        assert_eq!(all_of(&board, MOST).unwrap(), before);
         away(&board);
     }
 }

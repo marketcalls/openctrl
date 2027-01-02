@@ -1,7 +1,10 @@
 //! Short words that are certain without any AI: "stop", "go on", "thanks". They count only if nothing else is said with them.
 
+mod work;
+
 use crate::indian;
 use crate::spoken::plain_words;
+pub use work::ends_the_work;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Short {
@@ -23,7 +26,7 @@ pub enum Short {
 
 const STOP: [&str; 5] = ["stop", "cancel", "abort", "halt", "enough"];
 /// They change nothing about a stop.
-const AROUND_STOP: [&str; 34] = [
+const AROUND_STOP: [&str; 39] = [
     "it",
     "that",
     "this",
@@ -52,7 +55,12 @@ const AROUND_STOP: [&str; 34] = [
     "quickly",
     "the",
     "task",
+    "work",
     "working",
+    "agent",
+    "agents",
+    "coding",
+    "of",
     "thats",
     "i",
     "said",
@@ -245,9 +253,7 @@ const PHRASES: &[(Short, &[&str])] = &[
             "start fresh",
             "start again from scratch",
             "new conversation",
-            "new chat",
             "start a new conversation",
-            "start a new chat",
             "clear the conversation",
         ],
     ),
@@ -312,6 +318,16 @@ pub fn is_enough(text: &str) -> bool {
     words.iter().any(is_enough) && !words.iter().any(|word| stops(word) && !is_enough(word))
 }
 
+/// Whether they name what has to stop, and it is the task or an agent: "stop the task", "stop working", "stop the agent".
+pub fn names_the_task(text: &str) -> bool {
+    const NAMES: [&str; 5] = ["task", "work", "working", "agent", "agents"];
+    let is_name = |word: &String| {
+        let word = word.as_str();
+        NAMES.contains(&word) || indian::TASK.contains(&word)
+    };
+    plain_words(text).iter().any(is_name)
+}
+
 /// Whether these words ask to do the same once more, and not only to go on.
 pub fn says_again(text: &str) -> bool {
     let words = with_a_plain_yes(text);
@@ -351,15 +367,25 @@ fn takes_back(words: &[&str]) -> bool {
 }
 
 fn stops(words: &[&str]) -> bool {
-    let is_any = |of: &[&[&str]]| {
-        let is = |word: &&&str| of.iter().any(|of| of.contains(word));
-        words.iter().filter(is).count()
+    let has = |lists: &[&[&str]]| {
+        let is = |word: &&str| lists.iter().any(|list| list.contains(word));
+        words.iter().any(is)
     };
-    let stops = is_any(&[&STOP, indian::STOP]);
-    let closed = is_any(&[indian::CLOSED]);
-    let does = is_any(&[indian::DO]);
-    let around = is_any(&[&AROUND_STOP, indian::POLITE, indian::AROUND_STOP]);
-    (stops > 0 || closed > 0 && does > 0) && stops + closed + does + around >= words.len()
+    // "इसे बंद करो" is for a window that is to be closed.
+    let is_closed = has(&[indian::CLOSED]) && has(&[indian::DO]) && !has(&[indian::WHAT_STOPS]);
+    let lists: [&[&str]; 9] = [
+        &STOP,
+        &AROUND_STOP,
+        indian::STOP,
+        indian::CLOSED,
+        indian::DO,
+        indian::POLITE,
+        indian::AROUND_STOP,
+        indian::WHAT_STOPS,
+        indian::TASK,
+    ];
+    let is_known = |word: &&str| lists.iter().any(|list| list.contains(word));
+    (has(&[&STOP, indian::STOP]) || is_closed) && words.iter().all(is_known)
 }
 
 /// Whether one of the words asks to wait, and nothing else is said with it: "No, wait", "hold on a second", "one sec".
@@ -367,13 +393,14 @@ fn waits(words: &[&str]) -> bool {
     /// They ask for nothing alone.
     const AROUND: [&str; 6] = ["yeah", "nope", "nah", "give", "me", "need"];
     let is_around = |word: &str| {
-        let lists: [&[&str]; 9] = [
+        let lists: [&[&str]; 10] = [
             &AROUND,
             &AROUND_STOP,
             &FILLERS,
             &STOP,
             indian::STOP,
             indian::AROUND_STOP,
+            indian::WHAT_STOPS,
             indian::POLITE,
             indian::LEADS,
             indian::NO,
@@ -392,6 +419,7 @@ fn waits(words: &[&str]) -> bool {
             ["stop", "for", time @ ..] if let Some(length) = moment(time) => (length + 2, true),
             ["for", time @ ..] if let Some(length) = moment(time) => (length + 1, false),
             time if let Some(length) = moment(time) => (length, true),
+            [a_little, time, ..] if indian::is_a_while(a_little, time) => (2, true),
             _ if indian::WAIT.contains(word) => (1, true),
             _ if is_around(word) => (1, false),
             _ => return false,
@@ -611,6 +639,9 @@ mod tests {
                 "கேன்சல் பண்ணு",
                 "podhum",
                 "stop pannu da",
+                "മതി",
+                "മതി, നിർത്തൂ",
+                "mathi, stop pannu",
             ],
         );
         for words in [
@@ -623,6 +654,59 @@ mod tests {
             // "Closed" in Hindi, and something else in English.
             "band",
             "बस स्टॉप दिखाओ",
+            "Mathi",
+        ] {
+            assert_ne!(short(words), Some(Short::Stop), "{words}");
+        }
+    }
+
+    /// The task and everything else that runs, in the words that people use for it in each language. And an agent that thinks.
+    #[test]
+    fn a_stop_says_what_has_to_stop() {
+        all_are(
+            Some(Short::Stop),
+            &[
+                "Stop all of it.",
+                "stop the work",
+                "Stop the agent.",
+                "stop the coding agent",
+                "Please stop all agents",
+                "सब कुछ रोको",
+                "इसे रोको",
+                "इसे रोक दो",
+                "उसे रोकिए",
+                "रद्द करो",
+                "मत करो",
+                "ऐसा मत करो",
+                "एजेंट को रोको",
+                "काम को रोक दो",
+                "sab kuch roko",
+                "ise roko",
+                "mat karo",
+                "எல்லாத்தையும் நிறுத்து",
+                "அதை நிறுத்து",
+                "இதை நிறுத்துங்க",
+                "நிறுத்திடுங்க",
+                "நிறுத்தவும்",
+                "நில்லு",
+                "பண்ணாதே",
+                "ரத்து செய்",
+                "ஏஜென்ட்டை நிறுத்து",
+                "adhai niruthu",
+                "ellathaiyum niruthidu",
+            ],
+        );
+        for words in [
+            // To a window, and not to what runs.
+            "इसे बंद करो",
+            "सब बंद करो",
+            "सब कुछ मिटा दो",
+            "रुको मत",
+            "मत रोको",
+            "நிறுத்தாதே",
+            "எல்லாத்தையும் மூடு",
+            "Stop the agent from writing",
+            "Write to the agent",
         ] {
             assert_ne!(short(words), Some(Short::Stop), "{words}");
         }
@@ -814,6 +898,15 @@ mod tests {
                 "એક મિનિટ",
                 "ਇੱਕ ਮਿੰਟ",
                 "ایک منٹ",
+                "इंतज़ार करो",
+                "इंतजार करो",
+                "थोड़ी देर रुको",
+                "कुछ देर रुकिए",
+                "thodi der ruko",
+                "காத்திரு",
+                "காத்திருங்க",
+                "கொஞ்ச நேரம் நிறுத்து",
+                "konja neram iru",
             ],
         );
     }
@@ -852,6 +945,8 @@ mod tests {
             "एक मिनट बाद करो",
             "एक मिनट का टाइमर लगाओ",
             "Sam का इंतज़ार करो",
+            "थोड़ी देर बाद करो",
+            "கொஞ்ச நேரம் கழிச்சு பண்ணு",
             "ஒரு",
             "ஒரு நிமிஷம் கழிச்சு பண்ணு",
             "oru second kazhichu",
@@ -933,6 +1028,9 @@ mod tests {
                 "Forget that meeting",
                 "Start over the video",
                 "new chat with Sam",
+                // In the app in front, and openctrl calls nothing of its own a chat.
+                "New chat.",
+                "start a new chat",
             ],
         );
     }

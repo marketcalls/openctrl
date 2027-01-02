@@ -13,12 +13,16 @@
 
 use super::act::bring;
 use super::clipboard::tests::{copied, copy, wide};
+use super::input::Event;
 use super::picture;
 use super::pixels::Pixels;
-use super::post::pointer;
+use super::post::{pointer, post};
 use super::stop::tests::move_as_a_person;
-use super::test_window::{EVENT, TITLE, page, program};
+use super::taking::WindowsCamera;
+pub(crate) use super::test_window::TITLE;
+use super::test_window::{EVENT, page, program};
 use super::{Windows, apps, dials, permissions, system, text};
+use crate::screenshot;
 use crate::seen::places::no_other_display;
 use openctrl_core::action::{Action, Click, Direction, Keys, Position};
 use openctrl_core::drawing::Drawing;
@@ -46,7 +50,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::w;
 
 mod aside;
+mod hands;
 mod opening;
+mod taking;
 mod typing;
 
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -55,21 +61,21 @@ const LONG: Duration = Duration::from_secs(2);
 const A_WHILE: Duration = Duration::from_millis(500);
 
 /// The window and openctrl's view of it.
-struct Bench {
+pub(crate) struct Bench {
     app: Child,
     events: Receiver<String>,
     /// Whether a letter has arrived in the window.
     typed: Arc<AtomicBool>,
-    handle: HWND,
+    pub(crate) handle: HWND,
     windows: Windows,
 }
 
 impl Bench {
-    fn new() -> Bench {
+    pub(crate) fn new() -> Bench {
         Bench::with("")
     }
 
-    fn with(special: &str) -> Bench {
+    pub(crate) fn with(special: &str) -> Bench {
         system::count_in_pixels();
         let mut app = program(special).spawn().unwrap();
         let out = app.stdout.take().unwrap();
@@ -126,8 +132,29 @@ impl Bench {
         self.run(&look, Action::Press(id(&look, role, name)))
     }
 
+    /// With the real pointer, in the middle of the button. openctrl clicks at a place only if it has a picture of it.
+    pub(crate) fn click_at_send(&mut self) -> Result<Option<String>, Trouble> {
+        let look = self.windows.look(true).unwrap();
+        let send = control(&look, Role::Button, "Send").place;
+        let (x, y) = (send.x + send.width / 2.0, send.y + send.height / 2.0);
+        let how = Click::Once;
+        self.run(&look, Action::ClickAt { x, y, how })
+    }
+
+    /// Puts the pointer where neither the left nor the middle button does anything, and gives back the place. Outside of this window
+    /// the middle one can do something: on Windows 10 it lets a console scroll, and that console takes the front from whatever opens
+    /// next. So a test also waits for "up middle" before it ends, or else the press reaches what lies below.
+    pub(crate) fn point_at_nothing(&mut self) -> (i32, i32) {
+        let look = self.windows.look(true).unwrap();
+        let free = control(&look, Role::Text, "Waiting").place;
+        let scale = system::scale(self.handle);
+        let (x, y) = scale.pixel(free.x + free.width / 2.0, free.y + free.height / 2.0);
+        post(&vec![Event::Move { x, y }]).unwrap();
+        (x, y)
+    }
+
     /// Waits for this event and gives back all others that came before it.
-    fn expect(&self, event: &str) -> Vec<String> {
+    pub(crate) fn expect(&self, event: &str) -> Vec<String> {
         let mut others = Vec::new();
         while let Ok(line) = self.events.recv_timeout(PATIENCE) {
             if line == event {
@@ -446,7 +473,14 @@ fn a_picture_of_the_screen_shows_the_apps_and_not_our_own_windows() {
         let _ = UpdateWindow(own);
         own
     };
-    let taken = picture::whole_screen();
+    let look = || Err(Trouble::NoAnswer);
+    let taken = screenshot::of_screen(
+        false,
+        &Rules::default(),
+        &Signal::default(),
+        &mut WindowsCamera,
+        look,
+    );
     // SAFETY: only reads a state and closes the window from above.
     let still_hidden = unsafe {
         let mut hidden = 1;
@@ -454,7 +488,7 @@ fn a_picture_of_the_screen_shows_the_apps_and_not_our_own_windows() {
         DestroyWindow(own).unwrap();
         hidden
     };
-    let taken = Pixels::from_png(&taken.expect("no picture")).unwrap();
+    let taken = Pixels::from_png(&taken.expect("no picture")[0]).unwrap();
     // SAFETY: only reads numbers.
     let start = unsafe {
         (
@@ -549,6 +583,36 @@ fn code_is_pasted_and_the_clipboard_is_given_back() {
     let now = &control(&look, Role::TextArea, "Message").value;
     let wanted = plain(before.as_deref()) + code;
     assert_eq!(plain(now.as_deref()), wanted);
+    let typed = bench.rest();
+    let is_letter = |it: &&String| it.starts_with("letter ");
+    assert_eq!(typed.iter().find(is_letter), None);
+    assert_eq!(copied("text"), Some(own));
+}
+
+/// Each part behind the one before, and nothing of what was there is lost.
+#[test]
+#[ignore = "needs a screen"]
+fn a_long_story_is_pasted_part_by_part() {
+    let own = wide("what the person had copied");
+    copy(&[("text", &own)]);
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let before = control(&look, Role::TextArea, "Message").value.clone();
+    let mut wanted = plain(before.as_deref());
+    for number in 1..=3 {
+        let line = "\u{201c}Come back,\u{201d} it said. वह लौट आया। The sea is not angry any more.";
+        let lines: Vec<_> = (0..20).map(|it| format!("{number}.{it} {line}")).collect();
+        let part = lines.join("\n\n");
+        let look = bench.look();
+        let message = id(&look, Role::TextArea, "Message");
+        let done = bench.run(&look, Action::Type(message, part.clone()));
+        assert_eq!(done, Ok(None), "{number}");
+        wanted += &part;
+    }
+    let look = bench.look();
+    let message = id(&look, Role::TextArea, "Message");
+    let there = bench.run(&look, Action::ReadText(message)).unwrap();
+    assert_eq!(plain(there.as_deref()), wanted);
     let typed = bench.rest();
     let is_letter = |it: &&String| it.starts_with("letter ");
     assert_eq!(typed.iter().find(is_letter), None);
@@ -808,8 +872,7 @@ fn a_key_that_somebody_holds_does_not_change_what_the_mouse_does() {
         let mut lines = bench.rest();
         // That is Control itself.
         lines.retain(|it| it != "key Lines");
-        let why = "Someone holds a key on the keyboard.";
-        if result != Err(Trouble::Failed(why.into())) || !lines.is_empty() {
+        if result != Err(Trouble::Held) || !lines.is_empty() {
             wrong.push(format!("{action:?}: {result:?} {lines:?}"));
         }
     }
@@ -1105,6 +1168,33 @@ fn an_item_is_chosen_from_a_menu_that_opened() {
     assert_eq!(
         control(&look, Role::PopUpButton, "Color").value.as_deref(),
         Some("Blue")
+    );
+}
+
+/// Windows says that the taskbar and the windows of all other apps are in a box whose list is open. If they were judged with its
+/// entries, a click would fail whenever the clock in the taskbar goes on.
+#[test]
+#[ignore = "needs a screen"]
+fn a_list_that_opened_holds_nothing_of_other_windows() {
+    let mut bench = Bench::new();
+    let without_its_list = |mut texts: Vec<String>| {
+        texts.retain(|it| !["Red", "Green", "Blue"].contains(&it.as_str()));
+        texts
+    };
+    let names = |look: &Look| look.controls.iter().map(|it| it.name.clone()).collect();
+    let look = bench.look();
+    let color = Action::Press(id(&look, Role::PopUpButton, "Color"));
+    let (seen, judged) = (names(&look), bench.windows.find(&color, &look).unwrap());
+    assert_eq!(bench.run(&look, color), Ok(None));
+    bench.windows.settle(LONG);
+
+    let look = bench.look();
+    let blue = Action::Press(id(&look, Role::Row, "Blue"));
+    let now = bench.windows.find(&blue, &look).unwrap();
+    assert_eq!(without_its_list(names(&look)), without_its_list(seen));
+    assert_eq!(
+        without_its_list(now.around),
+        without_its_list(judged.around)
     );
 }
 

@@ -6,6 +6,7 @@ mod shown;
 #[cfg(test)]
 mod tests;
 
+use crate::private_file;
 use crate::screen::{Running, Signal, Trouble, visible};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -266,6 +267,7 @@ impl Projects {
                     .into(),
             );
         }
+        kinds::check_is_text(&at.file)?;
         let path = self.path(&at.project, &at.file)?;
         match fs::symlink_metadata(&path) {
             Ok(about) if !about.is_file() => return Err("There is a folder with this name.".into()),
@@ -284,7 +286,7 @@ impl Projects {
             // A new file, so nobody may run it, whatever was allowed for the one before.
             let mut file = File::options().write(true).create_new(true).open(&beside)?;
             file.write_all(bytes)?;
-            file.sync_all()?;
+            private_file::to_disk(&file)?;
             drop(file);
             fs::rename(&beside, &path)
         };

@@ -1,4 +1,4 @@
-use crate::menu_bar::{MenuChoice, MenuChoices};
+use crate::menu_bar::{ForVideo, MenuChoice, MenuChoices};
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use objc2::rc::Retained;
 use objc2::{
@@ -18,9 +18,11 @@ struct Shown {
     _icon: Retained<NSStatusItem>,
     _target: Retained<Target>,
     open: Retained<NSMenuItem>,
+    video: Retained<NSMenuItem>,
+    for_video: ForVideo,
 }
 
-struct Choices(UnboundedSender<MenuChoice>);
+struct Choices(UnboundedSender<MenuChoice>, ForVideo);
 
 define_class!(
     // SAFETY: NSObject has no rules for its subclasses, and this one has no destructor.
@@ -34,6 +36,21 @@ define_class!(
         #[unsafe(method(open:))]
         fn open(&self, _: Option<&NSObject>) {
             self.send(MenuChoice::Open);
+        }
+
+        #[unsafe(method(picture:))]
+        fn picture(&self, _: Option<&NSObject>) {
+            self.send(MenuChoice::Picture);
+        }
+
+        #[unsafe(method(video:))]
+        fn video(&self, _: Option<&NSObject>) {
+            self.send(self.ivars().1.choice());
+        }
+
+        #[unsafe(method(pictures:))]
+        fn pictures(&self, _: Option<&NSObject>) {
+            self.send(MenuChoice::Pictures);
         }
 
         #[unsafe(method(settings:))]
@@ -54,8 +71,8 @@ define_class!(
 );
 
 impl Target {
-    fn new(choices: UnboundedSender<MenuChoice>, main: MainThreadMarker) -> Retained<Target> {
-        let target = Target::alloc(main).set_ivars(Choices(choices));
+    fn new(choices: Choices, main: MainThreadMarker) -> Retained<Target> {
+        let target = Target::alloc(main).set_ivars(choices);
         // SAFETY: `init` of NSObject takes nothing and returns the object.
         unsafe { msg_send![super(target), init] }
     }
@@ -84,14 +101,23 @@ impl MenuBar {
             Keys::MainShiftSpace => NSEventModifierFlags::Shift | NSEventModifierFlags::Command,
         });
     }
+
+    /// The item that begins a video ends it while one runs.
+    pub fn show_recording(&self, now: bool) {
+        let Some(shown) = &self.0 else { return };
+        shown.for_video.records(now);
+        let name = NSString::from_str(shown.for_video.name());
+        shown.video.setTitle(&name);
+    }
 }
 
 fn show(send: UnboundedSender<MenuChoice>, main: MainThreadMarker) -> Shown {
-    let target = Target::new(send, main);
+    let for_video = ForVideo::default();
+    let target = Target::new(Choices(send, for_video.clone()), main);
     let menu = NSMenu::new(main);
     let add = |title: &str, action, key: &str| {
         let (title, key) = (NSString::from_str(title), NSString::from_str(key));
-        // SAFETY: `target` has all four methods and lives as long as the menu.
+        // SAFETY: `target` has all of these methods and lives as long as the menu.
         let item = unsafe {
             let item = NSMenuItem::initWithTitle_action_keyEquivalent(
                 NSMenuItem::alloc(main),
@@ -107,6 +133,10 @@ fn show(send: UnboundedSender<MenuChoice>, main: MainThreadMarker) -> Shown {
         item
     };
     let open = add("Open openctrl", sel!(open:), " ");
+    menu.addItem(&NSMenuItem::separatorItem(main));
+    add("Take a picture", sel!(picture:), "");
+    let video = add(for_video.name(), sel!(video:), "");
+    add("My pictures", sel!(pictures:), "");
     menu.addItem(&NSMenuItem::separatorItem(main));
     add("Settings…", sel!(settings:), ",");
     add("Check for updates…", sel!(updates:), "");
@@ -127,6 +157,8 @@ fn show(send: UnboundedSender<MenuChoice>, main: MainThreadMarker) -> Shown {
         _icon: icon_place,
         _target: target,
         open,
+        video,
+        for_video,
     }
 }
 

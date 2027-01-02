@@ -1,32 +1,38 @@
 //! One task with the AI, from the person's words to the last scene.
 
-use crate::clip::NotYet;
-use crate::draft::{Ahead, Draft, OnlyLooks, StillSpeaks};
+mod call;
+mod early;
+mod ended;
+mod meter;
+mod mode;
+mod needs;
+mod or_text;
+
+use crate::draft::{Ahead, Draft};
 use crate::ending::{self, Problem, problem};
-use crate::face::{Face, Meant};
+use crate::engine::numbers::Numbers;
+use crate::engine::taking::Command;
+use crate::engine::taking::sending::{Handed, OnClipboard};
+use crate::face::Face;
 use crate::services::AboutAi;
+use crate::slides::{Deed, OneCommand, presenter};
 use openctrl_core::action::{Action, Dial};
-use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Thought, Usage};
-use openctrl_core::hearing::Hears;
-use openctrl_core::learned::{Played, Player, Task};
+use openctrl_core::decisions::DecisionsFrom;
+use openctrl_core::learned::{Played, Player};
 use openctrl_core::local::{Local, says_it_is_brighter, speaks_of_a_photo};
 use openctrl_core::privacy::Mark;
-use openctrl_core::projects::Workshop;
-use openctrl_core::safety::{Rules, Told};
-use openctrl_core::screen::{Desktop, InFront, Look, Running, Signal, Trouble};
+use openctrl_core::safety::{Told, Verdict};
+use openctrl_core::screen::{Desktop, InFront, Look, Signal, Target, Trouble};
 use openctrl_core::task::{
-    Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Worker,
+    Budget, Computer, Earlier, End, EndedIn, Hands, Outcome, Report, Rest, System, Worker,
 };
-use openctrl_core::touch::{
-    self, INTO_A_FIELD, Numbered, Touch, Touched, Typed, Waiting, may_go_on, says_thanks,
-};
-use openctrl_core::{It, Part, Progress, Scene, Way, Wish};
-use openctrl_desktop::Press;
-use std::any::Any;
-use std::cell::Cell;
-use std::ops::ControlFlow;
-use std::sync::Arc;
+use openctrl_core::touch::{self, INTO_A_FIELD, Touch, Touched, Typed, may_go_on, says_thanks};
+use openctrl_core::{AboutMode, It, Mode, Part, Progress, Scene, Way, Wish};
 use std::time::Duration;
+
+pub use ended::{Ended, can_be_undone};
+pub use meter::Meter;
+pub use needs::{Service, Tools};
 
 fn system() -> Option<System> {
     match std::env::consts::OS {
@@ -46,98 +52,7 @@ pub fn computer(tools: &dyn Tools) -> Computer {
         today,
         itself: tools.about_itself(),
         thinks: tools.thinks(),
-    }
-}
-
-/// Two threads may hold it at once: one waits for the end of a sentence while the AI thinks already.
-pub type Service = Arc<dyn Ai + Send + Sync>;
-
-/// What a task needs. It is asked for again for every task, so that a changed setting counts at once.
-pub trait Tools: Send + Sync + 'static {
-    /// Stops the task on the stop keys and pauses it when the person takes the mouse, until it is dropped. Without this proof
-    /// that Stop works, no task starts.
-    fn watch(&self, signal: &Signal) -> Result<Box<dyn Any>, Problem>;
-    /// Nothing if the person has not chosen one.
-    fn ai(&self) -> Result<Option<Service>, Problem>;
-    /// Opens the line to the AI without its key, and returns at once.
-    fn warm_up(&self);
-    /// Belongs to the thread that asks for it.
-    fn desktop(&self) -> Result<Box<dyn Desktop>, Problem>;
-    /// A problem if nobody can tell now what openctrl must stay out of.
-    fn rules(&self) -> Result<Rules, Problem>;
-    /// Where openctrl writes software for the person. Nothing if it cannot do that here.
-    fn workshop(&self) -> Option<Box<dyn Workshop>>;
-    /// Listens to what an app plays. Nothing if openctrl cannot do that here. Asked for every request, so it begins with nothing yet.
-    fn hears(&self) -> Option<Box<dyn Hears>>;
-    /// Whether the person wants to be asked before something is sent, deleted or bought.
-    fn asks(&self) -> bool;
-    /// Who pressed a key or a button last. Known only while the watch is on.
-    fn last_press(&self) -> Press;
-    /// Whether the person switched it on that coding agents may ask for something.
-    fn agents(&self) -> bool;
-    /// The chat apps, by id, and such sites, by host, that a coding agent may use.
-    fn agents_may_use(&self) -> Vec<String>;
-    /// The app that a program belongs to, such as the terminal that a coding agent runs in.
-    fn app_of(&self, process: u32) -> Option<Running>;
-    /// The ids of the apps that use a microphone besides openctrl, such as for a call. Nothing if none does. An app that nobody knows
-    /// is not in the list.
-    fn call(&self) -> Option<Vec<String>>;
-    /// With what was spent today.
-    fn budget(&self) -> Budget;
-    /// What an AI may tell about openctrl itself, such as which model it is and what it cost today, in whole sentences.
-    fn about_itself(&self) -> String;
-    /// Which AI openctrl uses, in words for the person.
-    fn which_ai(&self) -> String;
-    /// How long the AI thinks for each request, if the person wants to decide that.
-    fn thinks(&self) -> Option<Thought>;
-    /// So long from now on. Says how that went.
-    fn think(&self, effort: Option<Thought>) -> Result<String, Problem>;
-    /// Uses this AI from now on, by its name. Says how that went. Blocks for a moment, because the AI has to answer first.
-    fn think_with(&self, name: &str) -> Result<String, Problem>;
-    /// Adds it to what was spent today. Less than nothing takes something back.
-    fn spent(&self, dollars: f64);
-    /// What worked before for exactly these words, unless the person switched that off.
-    fn learned(&self, words: &str) -> Option<Task>;
-    /// For the next time, if it can be done again without the AI.
-    fn learn(&self, report: &Report);
-    /// What came of these words was not what the person wanted.
-    fn forget(&self, words: &str);
-    /// Everything that there is to save is saved. Only the benchmark wants to know. `from_memory` means that a saved task did it.
-    fn ended(&self, _how: &Outcome, _from_memory: bool) {}
-}
-
-/// What is left when a job has ended.
-pub struct Ended {
-    /// The last one.
-    pub scene: Scene,
-    /// If it can go on, also if it could not even start.
-    pub job: Option<Job>,
-    /// For the next request, which may go on from here.
-    pub end: End,
-    /// What has a number on the screen now, in this order.
-    pub numbered: Option<Numbered>,
-    /// Something was done, or may have been, that a second time would do once more. Only for what needs no AI.
-    pub in_part: bool,
-    /// Their words were a text and no command, and it stands there now, or a part of it.
-    pub wrote: bool,
-    /// As `Hands` has it.
-    pub entered: bool,
-    /// As `Report` has it.
-    pub must_be_read: bool,
-}
-
-impl From<Problem> for Ended {
-    fn from(problem: Problem) -> Ended {
-        Ended {
-            scene: problem.into(),
-            job: None,
-            end: End::nothing(),
-            numbered: None,
-            in_part: false,
-            wrote: false,
-            entered: false,
-            must_be_read: false,
-        }
+        decides: tools.decides(),
     }
 }
 
@@ -164,10 +79,14 @@ pub struct Job {
     in_part: bool,
     /// Dollars of this task that were already added to the day.
     counted: f64,
-    /// Dollars that the person allowed in addition.
-    more: f64,
+    /// The person has heard that the limit of the day is reached, and let it go on. Nobody hears that twice for the same task.
+    over_the_day: bool,
     /// What came of it until now.
     end: End,
+    /// It lies on the clipboard while the AI works.
+    handed: Option<Handed>,
+    /// What it has done with presentations until now, so that "undo that" takes all of it back.
+    slides: Option<Deed>,
 }
 
 enum AtOnce {
@@ -176,6 +95,27 @@ enum AtOnce {
     Touch(Touch),
     /// Not about the screen, but about openctrl.
     Ai(AboutAi),
+    /// Whether openctrl asks before something that nobody can take back.
+    Mode(AboutMode),
+    /// How they get the other one back, after they have chosen this one.
+    WayBack(Mode),
+    /// The window in which an order ended comes to the front.
+    Show(EndedIn),
+    /// A picture of the screen, or what becomes of it.
+    Picture(Command),
+    /// What comes out of a sum.
+    Sum(String),
+}
+
+/// What came of it by the AI.
+struct Worked {
+    report: Report,
+    /// The limit of the day when it began.
+    per_day: f64,
+    /// Dollars of this task that are added to the day by now.
+    counted: f64,
+    /// Which decision model took part.
+    decides: Option<DecisionsFrom>,
 }
 
 impl Job {
@@ -193,8 +133,22 @@ impl Job {
             is_no_text: false,
             in_part: false,
             counted: 0.0,
-            more: 0.0,
+            over_the_day: false,
             end: End::nothing(),
+            handed: None,
+            slides: None,
+        }
+    }
+
+    /// Only for the AI, and it is told of the picture or the video. What was done before for the same words was for another one.
+    /// `earlier` is as in [`Job::after`].
+    pub fn hands_over(wish: &Wish, handed: Handed, earlier: Vec<Earlier>) -> Job {
+        let rest = Rest::new(told(wish)).after(earlier);
+        Job {
+            rest: rest.with_note(handed.note()),
+            fresh: None,
+            handed: Some(handed),
+            ..Job::new(wish.clone())
         }
     }
 
@@ -208,6 +162,14 @@ impl Job {
 
     pub fn about_ai(wish: Wish, about: AboutAi) -> Job {
         Job::at_once_or(wish, AtOnce::Ai(about))
+    }
+
+    pub fn picture(wish: Wish, command: Command) -> Job {
+        Job::at_once_or(wish, AtOnce::Picture(command))
+    }
+
+    pub fn shows(window: EndedIn) -> Job {
+        Job::at_once_or("show it".into(), AtOnce::Show(window))
     }
 
     /// They want to have back what came of the command before.
@@ -263,38 +225,6 @@ impl Job {
         self.draft = draft;
     }
 
-    /// Asks the AI what it would ask it first, as long as nothing else could come before that. Changes nothing.
-    pub fn think_ahead(
-        mut self,
-        tools: &dyn Tools,
-        ai: &dyn Ai,
-        signal: &Signal,
-        computer: Computer,
-    ) {
-        let Some(wish) = &self.fresh else { return };
-        let needs_no_ai = self.local.is_some()
-            || self.own_microphone(tools).is_some()
-            || tools.learned(&wish.words).is_some();
-        let (false, Ok(desktop), Ok(rules)) = (needs_no_ai, tools.desktop(), tools.rules()) else {
-            return;
-        };
-        self.rest.has_opened(self.opened);
-        // The AI hears of it now as well, or it would be asked something else later. Nothing is recorded yet.
-        let hears = tools.hears().map(|_| &NotYet as &dyn Hears);
-        let mut worker = Worker {
-            desktop: &mut OnlyLooks(desktop),
-            ai,
-            person: &mut StillSpeaks { asks: tools.asks() },
-            judge: &|action, target, told| rules.judge(action, target, told),
-            signal,
-            budget: tools.budget(),
-            computer,
-            workshop: None, // what the AI writes waits until they have finished speaking
-            hears,
-        };
-        worker.go_on(self.rest);
-    }
-
     /// These commands wait until it is done.
     pub fn comes_before(&mut self, next: Vec<String>) {
         self.next = next;
@@ -315,6 +245,11 @@ impl Job {
             _ => return false,
         };
         matches!(touch, Touch::Keys(..) | Touch::Type(..))
+    }
+
+    /// Whether the person wants a recording to begin. That is never done because of "again".
+    pub fn is_recording(&self) -> bool {
+        matches!(&self.local, Some((AtOnce::Picture(command), _)) if command.is_recording())
     }
 
     /// What came of it until now, for the next request.
@@ -342,7 +277,6 @@ impl Job {
         begins: &dyn Fn(bool),
         typed: &mut Option<Typed>,
     ) -> Ended {
-        face.asks(tools.asks());
         match self.try_to_run(tools, face, signal, begins, typed) {
             Ok(ended) => ended,
             // Something was missing. As soon as it is there, the task goes on from where it was. If it began anew, everything
@@ -355,24 +289,19 @@ impl Job {
         }
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/plans/code-quality.md"
-    )]
-    fn try_to_run(
+    /// What needs no AI, and what openctrl has to say instead of a task. Nothing if it is a task.
+    fn without_a_task(
         &mut self,
         tools: &dyn Tools,
         face: &mut Face,
         signal: &Signal,
         begins: &dyn Fn(bool),
         typed: &mut Option<Typed>,
-    ) -> Result<Ended, Problem> {
-        if let Some(ended) = self.what_waits(tools, face, signal, begins, typed)? {
-            return Ok(ended);
+    ) -> Result<Option<Ended>, Problem> {
+        if let Some((AtOnce::Picture(command), told)) = &self.local {
+            return command.run(told, tools, face, signal, begins).map(Some);
         }
-        if let Some(ended) = self.text_or_more(tools, face, signal, begins, typed)? {
-            return Ok(ended);
-        }
+        self.may_be_more_than_text(tools)?;
         // "Unmute me" is about nothing else, but only a call makes it something that openctrl can do at once.
         if self.local.is_none()
             && let Some(touch) = self.own_microphone(tools)
@@ -381,27 +310,57 @@ impl Job {
             self.local = Some((AtOnce::Touch(touch), told(wish)));
         }
         if let Some(ended) = self.at_once(tools, face, signal, begins, typed)? {
-            return Ok(ended);
+            return Ok(Some(ended));
+        }
+        if let Some(ended) = self.names_a_way(tools, face, signal, begins, typed)? {
+            return Ok(Some(ended));
         }
         if let Some(last) = typed.take()
             && let Some(ended) = self.perhaps_text(last, tools, face, signal, begins, typed)?
         {
-            return Ok(ended);
+            return Ok(Some(ended));
         }
         // The text is not there any more, so they said it to openctrl.
         if self.fresh.as_ref().is_some_and(says_thanks) {
-            return Ok(self.over(Outcome::Done("You are welcome".into()), tools));
+            return Ok(Some(
+                self.over(Outcome::Done("You are welcome".into()), tools),
+            ));
         }
         if std::mem::take(&mut self.in_part) && tools.ai()?.is_none() {
-            return Ok(self.over(Outcome::Said(IN_PART.into()), tools));
+            return Ok(Some(self.over(Outcome::Said(IN_PART.into()), tools)));
         }
         if let Some((AtOnce::Touch(touch), _)) = &self.local
             && let Some(why) = not_here(touch)
             && tools.ai()?.is_none()
         {
-            return Ok(self.over(Outcome::Said(why), tools));
+            return Ok(Some(self.over(Outcome::Said(why), tools)));
+        }
+        Ok(None)
+    }
+
+    fn try_to_run(
+        &mut self,
+        tools: &dyn Tools,
+        face: &mut Face,
+        signal: &Signal,
+        begins: &dyn Fn(bool),
+        typed: &mut Option<Typed>,
+    ) -> Result<Ended, Problem> {
+        if let Some(ended) = self.without_a_task(tools, face, signal, begins, typed)? {
+            return Ok(ended);
         }
         self.local = None; // from here on, it is a task like any other
+        self.as_a_task(tools, face, signal, begins)
+    }
+
+    /// As it was done before, if there is something for exactly these words. Otherwise, or if that does not work any more, by the AI.
+    fn as_a_task(
+        &mut self,
+        tools: &dyn Tools,
+        face: &mut Face,
+        signal: &Signal,
+        begins: &dyn Fn(bool),
+    ) -> Result<Ended, Problem> {
         let known = self.fresh.as_ref();
         // The person did not say these words themselves, and in English they may have meant something else.
         let known = known.filter(|wish| wish.translated_from.is_none());
@@ -412,9 +371,13 @@ impl Job {
         let _watch = tools.watch(signal)?;
         let mut desktop = tools.desktop()?;
         let rules = tools.rules()?;
+        let Some(lent) = OnClipboard::lend(self.handed.as_ref(), tools, face, signal)? else {
+            return Ok(self.over(Outcome::Stopped, tools));
+        };
         begins(true);
-        let judge = |action: &_, target: &_, told: &_| rules.judge(action, target, told);
-        let first = tools.budget();
+        let judge = |action: &_, target: &_, told: &_| {
+            lent.judge(action, target, || rules.judge(action, target, told))
+        };
         if let Some(task) = known {
             let mut player = Player {
                 desktop: &mut *desktop,
@@ -422,71 +385,132 @@ impl Job {
                 judge: &judge,
                 signal,
             };
-            match player.play(&task.after_opening(&self.opened)) {
-                Played::Ended(report) => {
-                    tools.learn(&report);
-                    tools.ended(&report.outcome, true);
-                    let progress = face.progress().clone();
-                    return Ok(Ended {
-                        end: End::from(&*report),
-                        scene: ending::card(&report, progress, None),
-                        job: None,
-                        numbered: None,
-                        in_part: false,
-                        wrote: false,
-                        entered: false,
-                        must_be_read: report.must_be_read,
-                    });
-                }
-                Played::NeedsAi(so_far) => {
-                    self.end = End::so_far(so_far.progress());
-                    self.rest = *so_far;
-                    self.fresh = None;
-                }
+            let played = player.play(&task.after_opening(&self.opened));
+            if let Some(ended) = self.came_back(played, face.progress().clone(), tools) {
+                return Ok(ended);
             }
         }
         let ai = ready.map_or_else(ai, Ok)?;
+        let worked = self.by_the_ai(ai, &mut *desktop, &judge, tools, face, signal);
+        if let Some(why) = lent.why_not() {
+            let ended = self.over(Outcome::Said(why.into()), tools);
+            return Ok(ended.with_slides(self.slides.clone()));
+        }
+        Ok(self.came_to(worked, face.progress().clone(), tools))
+    }
+
+    fn by_the_ai(
+        &mut self,
+        ai: Service,
+        desktop: &mut dyn Desktop,
+        judge: &dyn Fn(&Action, &Target, &Told) -> Verdict,
+        tools: &dyn Tools,
+        face: &mut Face,
+        signal: &Signal,
+    ) -> Worked {
+        let first = tools.budget();
         let draft = self.draft.take();
         if let Some(draft) = &draft {
             self.rest.hides_like(draft.mark.clone());
         }
+        let wish = self.fresh.clone().unwrap_or_default();
+        let decisions = tools.decisions().map(|it| match &draft {
+            Some(draft) => draft.decides(it, &wish),
+            None => it,
+        });
+        let decides = decisions.as_ref().map(|it| it.from());
         let known = draft.as_ref().and_then(Draft::computer);
         let computer = known.unwrap_or_else(|| computer(&*tools));
-        let words = self.fresh.as_ref().map(|wish| wish.words.as_str());
-        let ai = Ahead::new(ai, draft, words.unwrap_or_default());
-        let meter = Meter::new(&ai, tools, self.counted);
+        let ai = Ahead::new(ai, draft, wish);
+        let meter = Meter::new(&ai, decisions.clone(), tools, self.counted);
         let (workshop, hears) = (tools.workshop(), tools.hears());
+        let slides = self.presents(tools);
         let mut worker = Worker {
-            desktop: &mut *desktop,
+            desktop,
             ai: &meter,
             person: face,
-            judge: &judge,
+            judge,
             signal,
-            budget: Budget {
-                per_day: first.per_day + self.more,
-                per_command: first.per_command + self.more,
-                spent_today: first.spent_today - self.counted,
-            },
+            budget: self.may_spend(first),
             computer,
             workshop: workshop.as_deref(),
             hears: hears.as_deref(),
+            presenter: presenter(slides.as_ref()),
+            decisions,
         };
         let mut rest = std::mem::replace(&mut self.rest, Rest::new(Told::default()));
         rest.comes_before(std::mem::take(&mut self.next));
         rest.has_opened(std::mem::take(&mut self.opened));
         let report = worker.go_on(rest);
-        // The day may be far over its limit, and then a little more than the limit would still be nothing.
-        let over_the_limits = |command: f64| {
-            let day = tools.budget().spent_today - first.per_day;
-            day.max(command - first.per_command).max(0.0)
-        };
-        let end = End::from(&report);
         meter.count(); // the service may have told more by now
+        let did = slides.and_then(|it| it.did());
+        self.slides = did.or(self.slides.take());
+        Worked {
+            report,
+            per_day: first.per_day,
+            counted: meter.counted.get(),
+            decides,
+        }
+    }
+
+    /// What this task has cost until now is no part of the day for it, because it counts that itself.
+    fn may_spend(&self, day: Budget) -> Budget {
+        Budget {
+            per_day: match self.over_the_day {
+                true => f64::INFINITY,
+                false => day.per_day,
+            },
+            spent_today: day.spent_today - self.counted,
+        }
+    }
+
+    /// Writes presentations for this task, and the newest picture is the one that goes along with it.
+    fn presents(&self, tools: &dyn Tools) -> Option<OneCommand> {
+        let slides = tools.slides()?.begins(self.slides.clone());
+        let picture = self.handed.as_ref().and_then(Handed::picture);
+        Some(slides.with_picture(picture.cloned()))
+    }
+
+    /// What came of a task that openctrl had learned. Nothing if the AI has to go on with it.
+    fn came_back(
+        &mut self,
+        played: Played,
+        progress: Progress,
+        tools: &dyn Tools,
+    ) -> Option<Ended> {
+        match played {
+            Played::Ended(report) => {
+                tools.learn(&report);
+                tools.ended(&report.outcome, true);
+                Some(Ended {
+                    must_be_read: report.must_be_read,
+                    ended_in: report.ended_in.clone(),
+                    ..Ended::with(ending::card(&report, progress, None), End::from(&*report))
+                })
+            }
+            Played::NeedsAi(so_far) => {
+                self.end = End::so_far(so_far.progress());
+                self.rest = *so_far;
+                self.fresh = None;
+                None
+            }
+        }
+    }
+
+    fn came_to(&mut self, worked: Worked, progress: Progress, tools: &dyn Tools) -> Ended {
+        let Worked {
+            report,
+            per_day,
+            counted,
+            decides,
+        } = worked;
+        let end = End::from(&report);
         tools.learn(&report);
+        tools.decided(decides, &report.decided);
         tools.ended(&report.outcome, false);
-        let more = format!("${:.2}", first.per_command);
-        let more = report.rest.is_some().then_some(&*more);
-        let scene = ending::card(&report, face.progress().clone(), more);
+        let limit = ending::dollars(per_day);
+        let limit = report.rest.is_some().then_some(&*limit);
+        let scene = ending::card(&report, progress, limit);
         let job = report.rest.map(|rest| Job {
             rest,
             next: Vec::new(),
@@ -498,25 +522,20 @@ impl Job {
             draft: None,
             is_no_text: false,
             in_part: false,
-            counted: meter.counted.get(),
-            more: match report.outcome {
-                Outcome::TooExpensive => first.per_command + over_the_limits(meter.counted.get()),
-                _ => self.more,
-            },
+            counted,
+            over_the_day: self.over_the_day || report.outcome == Outcome::TooExpensive,
             end: end.clone(),
+            handed: self.handed.take(),
+            slides: self.slides.clone(),
         });
         let scene = with_what_was_found(scene, report.so_far.found_out);
-        let numbered = None;
-        Ok(Ended {
-            scene,
+        let scene = ending::with_news(scene, |has_room| tools.news_of_decisions(has_room));
+        Ended {
             job,
-            end,
-            numbered,
-            in_part: false,
-            wrote: false,
-            entered: false,
             must_be_read: report.must_be_read,
-        })
+            ended_in: report.ended_in,
+            ..Ended::with(scene, end).with_slides(self.slides.clone())
+        }
     }
 
     /// Nothing watches the stop keys here, because it is over before anybody could press them. So this also works before the
@@ -532,26 +551,45 @@ impl Job {
         let Some((local, told)) = &self.local else {
             return Ok(None);
         };
+        if let AtOnce::Ai(AboutAi::Decide(about)) = local {
+            return self.decides(*about, tools, face, signal, begins, typed);
+        }
         if let AtOnce::Ai(about) = local {
             begins(false);
             let outcome = match about {
                 AboutAi::Use(name) => Outcome::Done(tools.think_with(name)?),
                 AboutAi::Which => Outcome::Said(tools.which_ai()),
                 AboutAi::Think(effort) => Outcome::Done(tools.think(*effort)?),
+                AboutAi::Decide(_) => return Ok(None), // done above
             };
             return Ok(Some(self.over(outcome, tools)));
         }
-        if self.is_about_a_photo(local) && matches!(tools.ai(), Ok(Some(_))) {
+        if let AtOnce::Mode(about) = local {
+            return self.mode(*about, tools, face, signal, begins, typed);
+        }
+        if let AtOnce::WayBack(chosen) = local {
+            begins(false);
+            return Ok(Some(self.over(Outcome::Said(chosen.way_back()), tools)));
+        }
+        if let AtOnce::Sum(answer) = local {
+            let answer = answer.clone();
+            let says = || Ok(Outcome::Said(answer.clone()));
+            return self.or_text(&says, tools, face, signal, begins, typed);
+        }
+        let is_for_the_ai = self.is_about_a_photo(local) && matches!(tools.ai(), Ok(Some(_)));
+        if is_for_the_ai || self.is_about_everybody_in_a_call(tools) {
             return Ok(None);
         }
         let mut desktop = tools.desktop()?;
         let rules = tools.rules()?;
         begins(false);
+        let slides = tools.slides().map(|it| it.begins(None));
         let mut hands = Hands {
             desktop: &mut *desktop,
             person: face,
             judge: &|action, target, told| rules.judge(action, target, told),
             signal,
+            presenter: presenter(slides.as_ref()),
             did: false,
             entered: false,
         };
@@ -561,7 +599,13 @@ impl Job {
                 None => Touched::Over(local.carry_out(told, &mut hands)),
             },
             AtOnce::Touch(touch) => touch.carry_out(told, system(), &mut hands, typed),
-            AtOnce::Ai(_) => return Ok(None), // done above
+            AtOnce::Show(window) => Touched::Over(match window.comes_to_the_front(&mut hands) {
+                Ok(()) => Outcome::Done("Here it is".into()),
+                Err(why) => why,
+            }),
+            // Done above.
+            AtOnce::Ai(_) | AtOnce::Mode(_) | AtOnce::WayBack(_) => return Ok(None),
+            AtOnce::Picture(_) | AtOnce::Sum(_) => return Ok(None),
         };
         let outcome = match touched {
             Touched::Over(outcome) => outcome,
@@ -571,18 +615,11 @@ impl Job {
                 return Ok(None);
             }
             Touched::Which(numbered) => {
-                forget_the_question(typed);
                 let places = numbered.places();
                 tools.ended(&Outcome::Done(String::new()), false);
                 return Ok(Some(Ended {
-                    scene: Scene::Numbers(places),
-                    job: None,
-                    end: End::nothing(),
-                    numbered: Some(numbered),
-                    in_part: false,
-                    wrote: false,
-                    entered: false,
-                    must_be_read: false,
+                    numbered: Some(Numbers::Touch(numbered)),
+                    ..Ended::with(Scene::Numbers(places), End::nothing())
                 }));
             }
         };
@@ -595,7 +632,6 @@ impl Job {
         {
             return Ok(None);
         }
-        forget_the_question(typed);
         Ok(Some(Ended {
             in_part,
             entered,
@@ -603,124 +639,23 @@ impl Job {
         }))
     }
 
-    /// The person said this instead of an answer to "Write this, or do it?". Whoever goes on writing means the sentences that
-    /// wait, too, so these come first. Nothing if the command itself is still to be done.
-    fn what_waits(
-        &mut self,
-        tools: &dyn Tools,
-        face: &mut Face,
-        signal: &Signal,
-        begins: &dyn Fn(bool),
-        typed: &mut Option<Typed>,
-    ) -> Result<Option<Ended>, Problem> {
-        let Some(wish) = self.fresh.clone() else {
-            return Ok(None);
-        };
-        let touch = match &self.local {
-            Some((AtOnce::Touch(touch), _)) => Some(touch),
-            _ => None,
-        };
-        if typed.as_ref().is_none_or(|it| it.unanswered.is_none()) {
-            return Ok(None);
-        }
-        let mut desktop = tools.desktop()?;
-        let Ok(look) = desktop.look_at_front(false) else {
-            return Ok(None);
-        };
-        let Some(mut last) = typed.take() else {
-            return Ok(None);
-        };
-        let (waiting, is_clear) = match last.what_waits(touch, &wish, &look) {
-            Waiting::Kept => {
-                *typed = Some(last);
-                return Ok(None);
-            }
-            Waiting::LeftOut => {
-                begins(false);
-                last.answered();
-                *typed = Some(last);
-                return Ok(Some(self.over(Outcome::Done("Left out".into()), tools)));
-            }
-            Waiting::Asked(waiting) => (waiting, false),
-            Waiting::Written(waiting) => (waiting, true),
-        };
-        begins(false);
-        last.answered();
-        if !is_clear {
-            match face.text_or_order(&waiting, signal) {
-                Some(Meant::Text) => {}
-                Some(Meant::Order) => {
-                    let mut all = waiting;
-                    all.add(&wish);
-                    self.is_for_the_ai(all);
-                    return Ok(None);
-                }
-                Some(Meant::Neither) => {
-                    *typed = Some(last);
-                    return Ok(None);
-                }
-                None => {
-                    last.is_unanswered(waiting);
-                    *typed = Some(last);
-                    return Ok(Some(self.over(Outcome::Stopped, tools)));
-                }
-            }
-        }
-        let (ended, now) = self.write(last, &waiting, &mut *desktop, tools, face, signal);
-        *typed = now;
-        Ok(ended.err())
-    }
-
-    /// "Type I will sign it and send it back": only the person knows where this text ends. Nothing if the command is still to be
-    /// done, here or by the AI.
-    fn text_or_more(
-        &mut self,
-        tools: &dyn Tools,
-        face: &mut Face,
-        signal: &Signal,
-        begins: &dyn Fn(bool),
-        typed: &mut Option<Typed>,
-    ) -> Result<Option<Ended>, Problem> {
-        let (Some((AtOnce::Touch(touch @ Touch::Type(..)), _)), Some(wish)) =
+    /// "Type I will sign it and send it back" is a text. "Type it and then open the calendar" is more than that, and the AI can do all
+    /// of it.
+    fn may_be_more_than_text(&mut self, tools: &dyn Tools) -> Result<(), Problem> {
+        let (Some((AtOnce::Touch(touch @ Touch::Type(..)), _)), Some(_)) =
             (&self.local, &self.fresh)
         else {
-            return Ok(None);
+            return Ok(());
         };
         let Ok(look) = tools.desktop()?.look_at_front(false) else {
-            return Ok(None);
+            return Ok(());
         };
-        let Some(text) = touch.text_with_an_order(&look) else {
-            return Ok(None);
-        };
-        let text = Wish {
-            words: text.into(),
-            ..wish.clone()
-        };
-        begins(false);
-        // Without one, nobody could do the rest of it.
         let has_ai = || matches!(tools.ai(), Ok(Some(_)));
-        let meant = match tools.asks() {
-            true => face.text_or_order(&text, signal),
-            false if touch::is_for_the_ai(&text.words) && has_ai() => Some(Meant::Order),
-            false => Some(Meant::Text),
-        };
-        let outcome = match meant {
-            Some(Meant::Text) => return Ok(None),
-            Some(Meant::Order) => {
-                self.local = None;
-                return Ok(None);
-            }
-            Some(Meant::Neither) => Outcome::Refused,
-            None => {
-                let last = typed.take().filter(|it| it.field(&look).is_some());
-                *typed = last.or_else(|| Typed::not_begun(&look));
-                if let Some(last) = typed {
-                    last.is_unanswered(text);
-                }
-                Outcome::Stopped
-            }
-        };
-        Ok(Some(self.over(outcome, tools)))
+        let text = touch.text_with_an_order(&look);
+        if text.is_some_and(touch::is_for_the_ai) && has_ai() {
+            self.local = None;
+        }
+        Ok(())
     }
 
     fn is_for_the_ai(&mut self, wish: Wish) {
@@ -749,11 +684,13 @@ impl Job {
             }
         };
         face.finishes();
+        let slides = tools.slides().map(|it| it.begins(None));
         let mut hands = Hands {
             desktop,
             person: face,
             judge: &|action, target, told| rules.judge(action, target, told),
             signal,
+            presenter: presenter(slides.as_ref()),
             did: false,
             entered: false,
         };
@@ -794,26 +731,12 @@ impl Job {
         spoken_of.is_some_and(speaks_of_a_photo)
     }
 
-    /// Whoever says "mute" while others hear them does not mean the loudspeaker.
-    fn about_a_call(&self, local: &Local, tools: &dyn Tools) -> Option<Touch> {
-        let is_mute = matches!(local, Local::Adjust(Dial::SoundOff | Dial::SoundOn));
-        is_mute.then(|| self.own_microphone(tools))?
-    }
-
-    fn own_microphone(&self, tools: &dyn Tools) -> Option<Touch> {
-        let wish = self.fresh.as_ref()?;
-        let is_meant = |text: &str| touch::in_a_call(text, vec![]).is_some();
-        let words = [wish.in_english(), &wish.words]
-            .into_iter()
-            .find(|it| is_meant(it))?;
-        touch::in_a_call(words, tools.call()?)
-    }
-
-    /// Whoever has just let openctrl type something may only have taken a breath. Then "delete the old version" is a sentence for
-    /// Sam and no order, and nobody but the person can tell. Nothing if it is an order.
+    /// Whoever has just let openctrl type something may only have taken a breath. Then "I will delete the old version" is the next
+    /// sentence for Sam and no order. Nobody is asked about it: what is wrong there is taken back with "undo". Nothing if it is an
+    /// order.
     fn perhaps_text(
         &mut self,
-        mut last: Typed,
+        last: Typed,
         tools: &dyn Tools,
         face: &mut Face,
         signal: &Signal,
@@ -839,51 +762,24 @@ impl Job {
                 "I only caught a translation of that.\nPlease say it once more in your own words.";
             return Ok(Some(self.over(Outcome::Said(again.into()), tools)));
         }
-        let all = match last.unanswered.take() {
-            Some(mut before) => {
-                before.add(&wish);
-                before
-            }
-            None => wish,
-        };
         begins(false);
-        let mut wrote = false;
-        let meant = match !tools.asks() && last.is_corrected_by(&all) {
-            true => Some(Meant::Order),
-            false => face.text_or_order(&all, signal),
-        };
-        let outcome = match meant {
-            Some(Meant::Order) => {
-                // Without an AI, openctrl can still say that it does not find the words.
-                let is_edit = |it: &(AtOnce, _)| matches!(it.0, AtOnce::Touch(Touch::Edit(_)));
-                let edit = self.local.take().filter(is_edit);
-                self.is_for_the_ai(all);
-                self.local = edit;
-                return Ok(None);
-            }
-            Some(Meant::Text) => {
-                let (done, now) = self.write(last, &all, &mut *desktop, tools, face, signal);
-                *typed = now;
-                match done {
-                    Ok(outcome) => {
-                        wrote = true;
-                        outcome
-                    }
-                    Err(ended) => return Ok(Some(ended)),
-                }
-            }
-            Some(Meant::Neither) => {
-                *typed = Some(last);
-                Outcome::Refused
-            }
-            None => {
-                last.is_unanswered(all);
-                *typed = Some(last);
-                Outcome::Stopped
-            }
-        };
-        let ended = self.over(outcome, tools);
-        Ok(Some(Ended { wrote, ..ended }))
+        if last.is_corrected_by(&wish) || touch::sounds_like_an_order(&wish) {
+            // Without an AI, openctrl can still say that it does not find the words.
+            let is_edit = |it: &(AtOnce, _)| matches!(it.0, AtOnce::Touch(Touch::Edit(_)));
+            let edit = self.local.take().filter(is_edit);
+            self.is_for_the_ai(wish);
+            self.local = edit;
+            return Ok(None);
+        }
+        let (done, now) = self.write(last, &wish, &mut *desktop, tools, face, signal);
+        *typed = now;
+        Ok(Some(match done {
+            Ok(outcome) => Ended {
+                wrote: true,
+                ..self.over(outcome, tools)
+            },
+            Err(ended) => ended,
+        }))
     }
 
     /// Without the AI.
@@ -895,23 +791,7 @@ impl Job {
             _ => End::nothing(),
         };
         let scene = ending::scene(outcome, None, self.progress(), "");
-        Ended {
-            scene: ending::hint(scene, &end),
-            end,
-            job: None,
-            numbered: None,
-            in_part: false,
-            wrote: false,
-            entered: false,
-            must_be_read: false,
-        }
-    }
-}
-
-/// After a clear command, nobody means the sentence before it any more.
-fn forget_the_question(typed: &mut Option<Typed>) {
-    if let Some(typed) = typed {
-        typed.unanswered = None;
+        Ended::with(ending::hint(scene, &end), end)
     }
 }
 
@@ -943,58 +823,6 @@ fn with_what_was_not_written(scene: Scene, words: &str) -> Scene {
     }
 }
 
-/// Adds what a task costs to the day after every reply, because openctrl can quit before the task has ended.
-struct Meter<'a> {
-    ai: &'a dyn Ai,
-    tools: &'a dyn Tools,
-    /// Dollars of this task that are not on the bill of this AI.
-    before: f64,
-    /// Dollars of this task that were added to the day.
-    counted: Cell<f64>,
-}
-
-impl<'a> Meter<'a> {
-    fn new(ai: &'a dyn Ai, tools: &'a dyn Tools, counted: f64) -> Meter<'a> {
-        Meter {
-            ai,
-            tools,
-            before: counted - ai.used().dollars.unwrap_or_default(),
-            counted: Cell::new(counted),
-        }
-    }
-
-    /// Always the difference to what was counted before, so that nothing counts twice. An estimate that was too high is taken
-    /// back like this, too.
-    fn count(&self) {
-        let cost = self.before + self.ai.used().dollars.unwrap_or_default();
-        let new = cost - self.counted.replace(cost);
-        if new != 0.0 {
-            self.tools.spent(new);
-        }
-    }
-}
-
-impl Ai for Meter<'_> {
-    fn ask(
-        &self,
-        request: &Request,
-        signal: &Signal,
-        each: &mut dyn FnMut(Step) -> ControlFlow<()>,
-    ) -> Result<Reply, AiTrouble> {
-        let reply = self.ai.ask(request, signal, each);
-        self.count();
-        reply
-    }
-
-    fn sees(&self) -> bool {
-        self.ai.sees()
-    }
-
-    fn used(&self) -> Usage {
-        self.ai.used()
-    }
-}
-
 /// Answers that the AI gave before the rest went wrong.
 fn with_what_was_found(scene: Scene, found_out: Option<String>) -> Scene {
     match (scene, found_out) {
@@ -1013,7 +841,7 @@ fn with_what_was_found(scene: Scene, found_out: Option<String>) -> Scene {
     }
 }
 
-fn told(wish: &Wish) -> Told {
+pub fn told(wish: &Wish) -> Told {
     Told {
         words: Some(wish.words.clone()),
         english: wish.english.clone(),
@@ -1055,7 +883,7 @@ fn not_here(touch: &Touch) -> Option<String> {
     }
 }
 
-fn no_ai() -> Problem {
+pub fn no_ai() -> Problem {
     problem(
         "This needs an AI",
         "Without one I open apps and websites, arrange windows and set the sound. I also click, type and press keys: say \u{201c}show \
@@ -1068,42 +896,74 @@ fn no_ai() -> Problem {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::decisions::{self, Health};
+    use crate::draft::fake::{Decisions, FakeModel};
+    use crate::engine::taking::tests::fake::{Board, Library};
     use crate::face::{PATIENCE, face};
-    use openctrl_core::ai::Turn;
-    use openctrl_core::hearing::{self, Heard};
-    use openctrl_core::learned::{Memory, Record};
-    use openctrl_core::passage;
-    use openctrl_core::projects::{Projects, Shown};
-    use openctrl_core::safety::Approved;
-    use openctrl_core::screen::{
-        Control, ControlId, InFront, Picture, Place, Role, Settled, Target, Trouble, Window,
-        WindowId, Word,
+    use crate::films::tests::Recorder;
+    use crate::home;
+    use crate::services::tests::FakeStore;
+    use crate::slides::Slides;
+    use crate::stories::computer::Pretended;
+    use openctrl_core::AboutDeciding;
+    use openctrl_core::ai::{
+        Ai, AiTrouble, DecisionModel, DecisionRequest, Goal, Picked, Reply, Request, Sorted, Step,
+        Thought, Turn, Usage,
     };
-    use openctrl_core::task::{ForGood, SoFar};
-    use openctrl_ui::Show;
+    use openctrl_core::decisions::{Deciding, DecisionsFrom, KeyOf};
+    use openctrl_core::hearing::{self, Heard, Hears};
+    use openctrl_core::insert::Loan;
+    use openctrl_core::learned::{Memory, Record, Task};
+    use openctrl_core::passage;
+    use openctrl_core::preset::Presets;
+    use openctrl_core::projects::{Projects, Shown, Workshop};
+    use openctrl_core::safety::{Approved, Rules};
+    use openctrl_core::screen::{
+        Control, ControlId, InFront, Left, Picture, Place, Role, Running, Settled, Target, Trouble,
+        Window, WindowId, Word,
+    };
+    use openctrl_core::settings::Settings;
+    use openctrl_core::taking::{NotTaken, Take, Taken};
+    use openctrl_core::task::{Decided, ForGood, Report, SoFar};
+    use openctrl_desktop::Press;
+    use openctrl_ui::{Films, Pictures, Show};
+    use std::any::Any;
     use std::collections::VecDeque;
+    use std::ops::ControlFlow;
     use std::path::{Path, PathBuf};
-    use std::sync::Mutex;
-    use std::time::SystemTime;
+    use std::sync::{Arc, Mutex};
+    use std::thread;
+    use std::time::{Instant, SystemTime};
 
     /// A notes app with one button, an AI that says what the test wrote down, and a purse.
     #[derive(Clone, Default)]
-    pub struct FakeTools(pub Arc<Inside>);
+    pub struct FakeTools(
+        pub Arc<Inside>,
+        /// As a desktop: whether it has looked, or goes on with the looks of another one. Before that, a number leads nowhere.
+        bool,
+    );
+
+    /// For an AI that reads: what it says to the last thing that it was told.
+    pub type Reads = fn(&str) -> Step;
 
     #[derive(Default)]
     pub struct Inside {
         /// The threads on which the line to the AI was opened.
-        pub warmed: Mutex<Vec<std::thread::ThreadId>>,
+        pub warmed: Mutex<Vec<thread::ThreadId>>,
         /// How often somebody wanted the AI, which needs its key.
         pub connected: Mutex<usize>,
         /// How often it was asked for all windows.
         pub looked_around: Mutex<usize>,
         pub replies: Mutex<VecDeque<Result<Vec<Step>, AiTrouble>>>,
+        /// Instead of `replies`.
+        pub reads: Mutex<Option<Reads>>,
         /// What one reply costs.
         pub price: Mutex<f64>,
         /// What all replies have cost.
         pub paid: Mutex<Option<f64>>,
         pub asked: Mutex<usize>,
+        /// How often a task went on with a reply from before it.
+        pub taken_over: Mutex<usize>,
         pub pressed: Mutex<usize>,
         /// The apps that a task has opened.
         pub opened: Mutex<Vec<String>>,
@@ -1122,12 +982,29 @@ pub mod tests {
         pub thinks_with: Mutex<Vec<String>>,
         /// How long the AI should think.
         pub thinks: Mutex<Option<Thought>>,
+        /// Who decides what comes next.
+        pub decides: Mutex<Deciding>,
+        /// Where decisions come from, if the person chose that.
+        pub decisions_from: Mutex<Option<DecisionsFrom>>,
+        /// What a decision model says, wherever it is. Without it, there is none.
+        pub decisions: Mutex<Option<Arc<Decisions>>>,
+        pub keys: FakeStore,
+        pub health: Arc<Health>,
+        pub undo: decisions::Undo,
+        /// Where the settings are. Only how it decides is read from there. Without it, that is in the fields here.
+        pub folder: Mutex<Option<PathBuf>>,
+        /// What the person copied.
+        pub copied: Mutex<String>,
+        /// What they said about that.
+        pub about_deciding: Mutex<Vec<AboutDeciding>>,
         /// How long it could think for each request.
         pub thought: Mutex<Vec<Thought>>,
         /// The apps that use a microphone.
         pub call: Mutex<Option<Vec<String>>>,
         /// The first turn and the first look of each request to the AI.
         pub told: Mutex<Vec<String>>,
+        /// Every word of all requests, and a note for every picture that went with them.
+        pub heard: Arc<Mutex<Vec<String>>>,
         /// All that the person had said, in the last request.
         pub said: Mutex<String>,
         /// The chat apps that the person lets a coding agent use.
@@ -1135,8 +1012,16 @@ pub mod tests {
         /// The id of the app in front, if it is another one than the notes.
         pub front_id: Mutex<Option<String>>,
         pub cannot_stop: Mutex<bool>,
+        /// Somebody types a password right after the task has begun.
+        pub hides_keys: Mutex<bool>,
+        /// Of the newest task that watches the keys.
+        pub watched: Mutex<Option<Signal>>,
         pub no_agents: Mutex<bool>,
         pub no_questions: Mutex<bool>,
+        /// There is something to pay in the window, and nothing to delete.
+        pub has_a_bill: Mutex<bool>,
+        /// The next press brings up another page, with that on it.
+        pub leads_to_a_bill: Mutex<bool>,
         /// Otherwise it is a person.
         pub a_program_presses: Mutex<bool>,
         /// The person presses Stop as soon as something was pressed.
@@ -1148,6 +1033,8 @@ pub mod tests {
         pub forgotten: Mutex<Vec<String>>,
         /// Of the window, if it is not "Notes".
         pub title: Mutex<String>,
+        /// The name of the file in the window, if it shows one.
+        pub shown: Mutex<Option<String>>,
         /// The window shows a web page.
         pub is_browser: Mutex<bool>,
         /// The texts around every button.
@@ -1158,6 +1045,8 @@ pub mod tests {
         pub thinking: Mutex<()>,
         /// What stands in the field with the caret. Without it, there is no field.
         pub text: Mutex<Option<String>>,
+        /// What this field is called, if it is not "Message".
+        pub field: Mutex<Option<String>>,
         /// There is more in the window than the list shows.
         pub cut: Mutex<bool>,
         /// What the system says is in front, and how often it was asked for that.
@@ -1169,15 +1058,71 @@ pub mod tests {
         pub unclear: Mutex<bool>,
         /// Another app comes to the front as soon as so many keys or buttons were pressed.
         pub covered_after: Mutex<Option<usize>>,
+        /// Another window is in front, and when the person went there. Nothing if it came up by itself.
+        pub other_window: Mutex<Option<Option<Instant>>>,
+        /// The app in front shows no window.
+        pub has_no_place: Mutex<bool>,
         /// Nobody knows what the person has hidden.
         pub unreadable: Mutex<bool>,
         /// The app in front does not answer.
         pub cannot_look: Mutex<bool>,
+        /// How long each look takes, and how long the AI thinks before its first step, if nobody stops it.
+        pub looks_for: Mutex<Duration>,
+        pub thinks_for: Mutex<Duration>,
         /// Where software is written. Without it, nobody can.
         pub projects: Mutex<Option<PathBuf>>,
         /// What is said in the clip. Without it, nobody can listen. And how often somebody did.
         pub clip: Mutex<Option<String>>,
         pub listened: Mutex<usize>,
+        /// What comes of every picture that is taken. Without it, there is a small gray one.
+        pub not_taken: Mutex<Option<NotTaken>>,
+        pub taken: Mutex<Vec<Take>>,
+        /// Why the end of a long page is missing.
+        pub incomplete: Mutex<Option<String>>,
+        /// What is on every picture, if it is not the small gray one.
+        pub shows: Mutex<Option<Taken>>,
+        pub presets: Mutex<Presets>,
+        pub library: Arc<Library>,
+        /// Whether the AI heard each time that openctrl can make presentations.
+        pub presents: Mutex<Vec<bool>>,
+        /// Without it, openctrl makes none here.
+        pub slides: Mutex<Option<Arc<Slides>>>,
+        pub films: Arc<Recorder>,
+        /// The real ones, if somebody wants to record with them.
+        pub real_films: Mutex<Option<Arc<dyn Films>>>,
+        /// The real one, instead of that.
+        pub store: Mutex<Option<Arc<dyn Pictures>>>,
+        pub board: Arc<Board>,
+        /// The words in every picture.
+        pub words: Mutex<Vec<Vec<Word>>>,
+        /// The apps and windows of a whole story, instead of the notes.
+        pub computer: Mutex<Option<Pretended>>,
+    }
+
+    /// Stands in [`Inside::heard`] for a picture.
+    pub const A_PICTURE: &str = "(a picture)";
+
+    /// 2 by 1 pixels, with nothing in it.
+    pub fn taken() -> Taken {
+        Taken {
+            width: 2,
+            height: 1,
+            rgba: [200, 200, 200, 255].repeat(2),
+            scale: 1.0,
+            place: Place {
+                x: 0.0,
+                y: 0.0,
+                width: 2.0,
+                height: 1.0,
+            },
+            seen: Vec::new(),
+            app: "Notes".into(),
+            title: "Our cabin".into(),
+            time: [2027, 1, 1, 10, 42, 7],
+            incomplete: None,
+            unread: None,
+            secrets: Vec::new(),
+        }
     }
 
     /// Hears everything at once.
@@ -1234,6 +1179,31 @@ pub mod tests {
         fn day(&self) -> f64 {
             self.0.spent.lock().unwrap().iter().sum()
         }
+
+        /// Only how it decides.
+        fn settings(&self) -> Settings {
+            if let Some(folder) = &*self.0.folder.lock().unwrap() {
+                return home::look(folder).unwrap();
+            }
+            Settings {
+                decides: *self.0.decides.lock().unwrap(),
+                decisions_from: *self.0.decisions_from.lock().unwrap(),
+                ..Settings::default()
+            }
+        }
+
+        /// A decision model that says this, for somebody with a key for it.
+        pub fn with_decisions(&self, way: Deciding, decisions: &Arc<Decisions>) {
+            *self.0.decides.lock().unwrap() = way;
+            *self.0.decisions.lock().unwrap() = Some(decisions.clone());
+            decisions::tests::has_key_of(&self.0.keys, KeyOf::Google);
+        }
+
+        /// Nothing is spent yet, and nothing costs anything.
+        pub fn begins_a_new_day(&self) {
+            self.0.spent.lock().unwrap().clear();
+            *self.0.price.lock().unwrap() = 0.0;
+        }
     }
 
     pub fn press() -> Step {
@@ -1251,10 +1221,14 @@ pub mod tests {
             can.then(|| Box::new(Clip(self.clone())) as Box<dyn Hears>)
         }
 
-        fn watch(&self, _: &Signal) -> Result<Box<dyn Any>, Problem> {
+        fn watch(&self, signal: &Signal) -> Result<Box<dyn Any + Send>, Problem> {
             if *self.0.cannot_stop.lock().unwrap() {
                 return Err(problem("The stop keys do not work", "", None));
             }
+            if *self.0.hides_keys.lock().unwrap() {
+                signal.keys_are_hidden();
+            }
+            *self.0.watched.lock().unwrap() = Some(signal.clone());
             Ok(Box::new(self.0.watching.clone()))
         }
 
@@ -1272,9 +1246,60 @@ pub mod tests {
             *self.0.thinks.lock().unwrap()
         }
 
+        fn decides(&self) -> Deciding {
+            self.settings().decides
+        }
+
+        fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
+            let says = self.0.decisions.lock().unwrap().clone()?;
+            let makes = |from, key: &str| {
+                Arc::new(FakeModel::new(from, key, says.clone())) as Arc<dyn DecisionModel>
+            };
+            let (keys, health) = (&self.0.keys, &self.0.health);
+            decisions::model(&self.settings(), self.day(), keys, health, &makes)
+        }
+
+        fn news_of_decisions(&self, has_room: bool) -> Option<String> {
+            decisions::news(&self.settings(), &self.0.keys, &self.0.health, has_room)
+        }
+
+        fn may_mean(&self, about: AboutDeciding) -> bool {
+            decisions::may_mean(about, &self.settings(), &self.0.keys)
+        }
+
+        fn decide(&self, about: AboutDeciding, _: &Signal) -> Result<Outcome, Problem> {
+            self.0.about_deciding.lock().unwrap().push(about);
+            let folder = self.0.folder.lock().unwrap().clone();
+            if let Some(folder) = &folder {
+                let service = self.0.decisions.lock().unwrap().clone().unwrap();
+                let speaks = decisions::tests::Speaks {
+                    folder,
+                    spent_today: self.day(),
+                    keys: &self.0.keys,
+                    health: &self.0.health,
+                    tries: &|_, key| service.lets_in(key),
+                    copied: &self.0.copied,
+                    undo: &self.0.undo,
+                };
+                return speaks.about(about);
+            }
+            if let AboutDeciding::Way(way) = about {
+                *self.0.decides.lock().unwrap() = way;
+            }
+            Ok(Outcome::Said("It is another way now.".into()))
+        }
+
         fn think(&self, effort: Option<Thought>) -> Result<String, Problem> {
             *self.0.thinks.lock().unwrap() = effort;
             Ok("The effort is another one now".into())
+        }
+
+        fn mode(&self, about: AboutMode) -> Result<Mode, Problem> {
+            let mut is_yolo = self.0.no_questions.lock().unwrap();
+            if let AboutMode::Set(mode) = about {
+                *is_yolo = mode == Mode::Yolo;
+            }
+            Ok(if *is_yolo { Mode::Yolo } else { Mode::Safe })
         }
 
         fn think_with(&self, name: &str) -> Result<String, Problem> {
@@ -1291,7 +1316,10 @@ pub mod tests {
         }
 
         fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {
-            Ok(Box::new(self.clone()))
+            if let Some(computer) = self.0.computer.lock().unwrap().clone() {
+                return Ok(Box::new(computer));
+            }
+            Ok(Box::new(FakeTools(self.0.clone(), false)))
         }
 
         fn rules(&self) -> Result<Rules, Problem> {
@@ -1336,7 +1364,6 @@ pub mod tests {
         fn budget(&self) -> Budget {
             Budget {
                 per_day: 5.0,
-                per_command: 1.0,
                 spent_today: self.day(),
             }
         }
@@ -1347,6 +1374,51 @@ pub mod tests {
 
         fn spent(&self, dollars: f64) {
             self.0.spent.lock().unwrap().push(dollars);
+        }
+
+        fn pictures(&self) -> Arc<dyn Pictures> {
+            let store = self.0.store.lock().unwrap().clone();
+            store.unwrap_or_else(|| self.0.library.clone())
+        }
+
+        fn films(&self) -> Arc<dyn Films> {
+            let real = self.0.real_films.lock().unwrap().clone();
+            real.unwrap_or_else(|| self.0.films.clone())
+        }
+
+        fn slides(&self) -> Option<Arc<Slides>> {
+            self.0.slides.lock().unwrap().clone()
+        }
+
+        fn take(&self, take: &Take, _: &Told, _: &Rules, _: &mut Hands) -> Result<Taken, NotTaken> {
+            self.0.taken.lock().unwrap().push(take.clone());
+            let shows = self.0.shows.lock().unwrap().clone();
+            let taken = Taken {
+                incomplete: self.0.incomplete.lock().unwrap().clone(),
+                ..shows.unwrap_or_else(taken)
+            };
+            let not_taken = self.0.not_taken.lock().unwrap().clone();
+            not_taken.map_or(Ok(taken), Err)
+        }
+
+        fn presets(&self) -> Presets {
+            self.0.presets.lock().unwrap().clone()
+        }
+
+        fn keep_presets(&self, presets: Presets) -> Result<(), Problem> {
+            if *self.0.unreadable.lock().unwrap() {
+                return Err(problem("I can’t change your presets", "", None));
+            }
+            *self.0.presets.lock().unwrap() = presets;
+            Ok(())
+        }
+
+        fn lend(&self, png: &[u8]) -> Result<Box<dyn Loan>, String> {
+            self.0.board.lend(png)
+        }
+
+        fn lend_file(&self, file: &Path) -> Result<Box<dyn Loan>, String> {
+            self.0.board.lend_file(file)
         }
 
         fn learned(&self, words: &str) -> Option<Task> {
@@ -1370,11 +1442,22 @@ pub mod tests {
             signal: &Signal,
             each: &mut dyn FnMut(Step) -> ControlFlow<()>,
         ) -> Result<Reply, AiTrouble> {
-            let first = request.turns.iter().take(2).map(|turn| match turn {
+            let all = request.turns.iter().map(|turn| match turn {
                 Turn::Person(text) | Turn::Ai(text) | Turn::Screen(text) => text.as_str(),
             });
-            let first: Vec<_> = first.collect();
-            self.0.told.lock().unwrap().push(first.join("\n\n"));
+            let all: Vec<_> = all.collect();
+            let first = all[..all.len().min(2)].join("\n\n");
+            let reads = *self.0.reads.lock().unwrap();
+            let read = reads
+                .zip(all.last())
+                .map(|(says, last)| Ok(vec![says(last)]));
+            self.0.told.lock().unwrap().push(first);
+            let mut heard = self.0.heard.lock().unwrap();
+            heard.extend(request.rules.iter().map(|it| it.as_str().to_owned()));
+            heard.extend(all.into_iter().map(str::to_owned));
+            let pictures = request.picture.iter().chain(&request.kept);
+            heard.extend(pictures.map(|_| A_PICTURE.to_owned()));
+            drop(heard);
             let said = request.turns.iter().filter_map(|turn| match turn {
                 Turn::Person(text) => Some(text.as_str()),
                 _ => None,
@@ -1382,12 +1465,21 @@ pub mod tests {
             *self.0.said.lock().unwrap() = said.collect::<Vec<_>>().join("\n\n");
             *self.0.asked.lock().unwrap() += 1;
             self.0.thought.lock().unwrap().push(request.thought);
+            self.0.presents.lock().unwrap().push(request.presents);
             self.0.day.lock().unwrap().push(self.day());
             drop(self.0.thinking.lock());
-            if signal.check() == Err(Trouble::Stopped) {
-                return Err(AiTrouble::Stopped);
+            let end = Instant::now() + *self.0.thinks_for.lock().unwrap();
+            loop {
+                if signal.check() == Err(Trouble::Stopped) {
+                    return Err(AiTrouble::Stopped);
+                }
+                let left = end.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break;
+                }
+                thread::sleep(left.min(Duration::from_millis(5)));
             }
-            let reply = self.0.replies.lock().unwrap().pop_front();
+            let reply = read.or_else(|| self.0.replies.lock().unwrap().pop_front());
             for step in reply.unwrap_or(Err(AiTrouble::Other("Nothing prepared".into())))? {
                 if each(step).is_break() {
                     break;
@@ -1405,6 +1497,10 @@ pub mod tests {
             *self.0.sees.lock().unwrap()
         }
 
+        fn is_taken_over(&self) {
+            *self.0.taken_over.lock().unwrap() += 1;
+        }
+
         fn used(&self) -> Usage {
             Usage {
                 dollars: *self.0.paid.lock().unwrap(),
@@ -1419,8 +1515,12 @@ pub mod tests {
             *self.0.in_front.lock().unwrap()
         }
 
+        fn person_clicked_here(&mut self) -> Option<Instant> {
+            self.0.other_window.lock().unwrap().flatten()
+        }
+
         fn words(&mut self, _: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
-            Ok(Vec::new())
+            Ok(self.0.words.lock().unwrap().clone())
         }
 
         fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
@@ -1432,6 +1532,8 @@ pub mod tests {
             if *self.0.cannot_look.lock().unwrap() {
                 return Err(Trouble::NoAnswer);
             }
+            self.1 = true;
+            thread::sleep(*self.0.looks_for.lock().unwrap());
             let place = |y, width, height| Place {
                 x: 0.0,
                 y,
@@ -1450,10 +1552,11 @@ pub mod tests {
             let has_a_fault = notes > 0 && std::mem::take(&mut *self.0.has_a_fault.lock().unwrap());
             assert!(!has_a_fault, "a fault");
             let text = self.0.text.lock().unwrap().clone();
+            let called = self.0.field.lock().unwrap().clone();
             let field = text.map(|text| Control {
                 value: Some(text),
                 focused: true,
-                ..control(5, Role::TextArea, "Message".into())
+                ..control(5, Role::TextArea, called.unwrap_or("Message".into()))
             });
             let covered = self.0.covered_after.lock().unwrap();
             let front = match covered.is_some_and(|after| notes >= after) {
@@ -1467,14 +1570,21 @@ pub mod tests {
                     ..app()
                 },
             };
+            let other = self.0.other_window.lock().unwrap();
+            let shown = self.0.shown.lock().unwrap().clone();
+            let shown = shown.unwrap_or_else(|| "Notes".into());
             let window = Window {
-                id: WindowId(1),
+                id: WindowId(1 + u64::from(other.is_some())),
                 app: front.clone(),
-                title: format!("Notes{}", self.0.title.lock().unwrap()),
+                title: format!("{shown}{}", self.0.title.lock().unwrap()),
                 place: place(0.0, 800.0, 600.0),
                 address: (*self.0.is_browser.lock().unwrap())
                     .then(|| Ok("https://example.org/".into())),
                 ..Window::default()
+            };
+            let risky = match *self.0.has_a_bill.lock().unwrap() {
+                true => "Pay now",
+                false => "Delete note",
             };
             *self.0.pictures.lock().unwrap() += usize::from(picture);
             let picture = picture.then(|| Picture {
@@ -1484,7 +1594,7 @@ pub mod tests {
             Ok(Look {
                 number: 1,
                 front,
-                window: Some(window),
+                window: (!*self.0.has_no_place.lock().unwrap()).then_some(window),
                 picture,
                 controls: vec![
                     control(1, Role::Button, "New note".into()),
@@ -1493,7 +1603,7 @@ pub mod tests {
                         value: Some(if notes > 0 { "on" } else { "off" }.into()),
                         ..control(3, Role::Switch, "Light".into())
                     },
-                    control(4, Role::Button, "Delete note".into()),
+                    control(4, Role::Button, risky.into()),
                 ]
                 .into_iter()
                 .chain(field)
@@ -1503,12 +1613,27 @@ pub mod tests {
             })
         }
 
+        fn leaves(&mut self) -> Option<Left> {
+            Some(Box::new(self.1))
+        }
+
+        fn goes_on_with(&mut self, left: Left) {
+            self.1 = *left.downcast().unwrap();
+        }
+
         fn find(&mut self, action: &Action, look: &Look) -> Result<Target, Trouble> {
             let id = match action {
                 Action::Press(id) | Action::Type(id, _) | Action::Key(id, _) => *id,
                 Action::Replace { control, .. } | Action::Select(control, _) => *control,
                 Action::ClickAt { .. } => ControlId(0),
-                Action::Adjust(_) => return Ok(Target::default()),
+                Action::Adjust(_) | Action::OpenUrl(_) => return Ok(Target::default()),
+                Action::FocusWindow(_) if self.1 => {
+                    return Ok(Target {
+                        app: app(),
+                        window: look.window.clone(),
+                        ..Target::default()
+                    });
+                }
                 Action::OpenApp(name) => {
                     let id = format!("com.example.{}", name.to_lowercase());
                     return Ok(Target {
@@ -1520,7 +1645,7 @@ pub mod tests {
                         ..Target::default()
                     });
                 }
-                Action::Arrange(..) => {
+                Action::Arrange(..) | Action::WaitFor(..) => {
                     return Ok(Target {
                         app: app(),
                         window: look.window.clone(),
@@ -1529,6 +1654,9 @@ pub mod tests {
                 }
                 _ => return Err(Trouble::Gone),
             };
+            if !self.1 {
+                return Err(Trouble::Gone);
+            }
             Ok(Target {
                 app: app(),
                 window: look.window.clone(),
@@ -1550,14 +1678,30 @@ pub mod tests {
             if let Action::Select(..) = it.action() {
                 return Ok(None);
             }
+            if let Action::FocusWindow(WindowId(1)) = it.action() {
+                *self.0.other_window.lock().unwrap() = None;
+                return Ok(None);
+            }
+            // Nothing ever appears here.
+            if let Action::WaitFor(words, limit) = it.action() {
+                thread::sleep(*limit);
+                return Err(Trouble::Failed(format!("{words} did not appear")));
+            }
             if let Action::OpenApp(name) = it.action() {
                 self.0.opened.lock().unwrap().push(name.clone());
+                return Ok(None);
+            }
+            if let Action::OpenUrl(address) = it.action() {
+                self.0.opened.lock().unwrap().push(address.as_str().into());
                 return Ok(None);
             }
             if let Action::Key(_, keys) = it.action() {
                 let mut text = self.0.text.lock().unwrap();
                 if let Some(text) = text.as_mut().filter(|_| keys.key == "return") {
                     text.push('\n');
+                }
+                if keys.main && keys.key == "v" && self.0.board.paste() {
+                    text.get_or_insert_default().push('\u{fffc}');
                 }
                 let deletes = matches!(keys.key.as_str(), "backspace" | "delete");
                 *self.0.pressed.lock().unwrap() += usize::from(deletes);
@@ -1594,6 +1738,10 @@ pub mod tests {
             *self.0.pressed.lock().unwrap() += 1;
             let changes = std::mem::take(&mut *self.0.changes.lock().unwrap());
             *self.0.title.lock().unwrap() += &changes;
+            if std::mem::take(&mut *self.0.leads_to_a_bill.lock().unwrap()) {
+                *self.0.title.lock().unwrap() += " and a bill";
+                *self.0.has_a_bill.lock().unwrap() = true;
+            }
             if *self.0.stops.lock().unwrap() {
                 signal.stop();
             }
@@ -1620,6 +1768,8 @@ pub mod tests {
         let (show, _scenes) = Show::new();
         let signal = Signal::default();
         let (mut face, _buttons) = face(show, &signal, PATIENCE);
+        let asked = tools.clone();
+        face.asks(move || asked.asks());
         job.run(tools, &mut face, &signal, &|_| {}, &mut None)
     }
 
@@ -1685,10 +1835,10 @@ pub mod tests {
     /// openctrl can quit in the middle of a task, and the money is gone all the same.
     #[test]
     fn what_a_reply_has_cost_counts_before_the_next_one() {
-        let done = vec![Step::Done("Two new notes are open.".into())];
+        let done = vec![Step::Done("Both are open.".into())];
         let tools = FakeTools::saying([vec![press()], vec![press()], done]);
         *tools.0.price.lock().unwrap() = 0.125;
-        let (scene, _) = run(Job::new("make two new notes"), &tools);
+        let (scene, _) = run(Job::new("open it twice"), &tools);
         assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
         assert_eq!(*tools.0.day.lock().unwrap(), [0.0, 0.125, 0.25]);
         assert_eq!(tools.day(), 0.375);
@@ -1700,7 +1850,7 @@ pub mod tests {
         let tools = FakeTools::default();
         let bill = |dollars| *tools.0.paid.lock().unwrap() = Some(dollars);
         bill(4.0); // of other tasks
-        let meter = Meter::new(&tools, &tools, 0.25);
+        let meter = Meter::new(&tools, None, &tools, 0.25);
         for (paid, day) in [(4.0, 0.0), (4.5, 0.5), (4.5, 0.5), (4.375, 0.375)] {
             bill(paid);
             meter.count();
@@ -1709,49 +1859,82 @@ pub mod tests {
         assert_eq!(meter.counted.get(), 0.25 + 0.375);
     }
 
-    /// The person can let it go on. That allows one more helping, not everything.
+    /// It has its own bill, and the limit of the day is for everything that openctrl spends.
     #[test]
-    fn going_on_never_counts_money_twice_and_allows_only_a_little_more() {
-        let steps = std::iter::repeat_with(|| vec![press()]);
-        let tools = FakeTools::saying(steps.take(9));
-        *tools.0.price.lock().unwrap() = 0.6;
-        let (scene, job) = run(Job::new("make many notes"), &tools);
-        let Scene::Problem { fix, .. } = &scene else {
-            panic!("{scene:?}")
-        };
-        assert_eq!(fix.as_ref().unwrap().way, Way::GoOn);
-        assert_eq!(*tools.0.asked.lock().unwrap(), 2);
-        let (_, job) = run(job.unwrap(), &tools);
-        assert_eq!(*tools.0.asked.lock().unwrap(), 4);
-        let spent: f64 = tools.0.spent.lock().unwrap().iter().sum();
-        assert!((spent - 2.4).abs() < 0.001, "{spent}");
-        assert!(job.is_some());
+    fn what_the_decisions_cost_counts_for_the_day_too() {
+        struct Costs(Mutex<f64>);
+        impl DecisionModel for Costs {
+            fn from(&self) -> DecisionsFrom {
+                DecisionsFrom::Gemini
+            }
+            fn pick(&self, _: &DecisionRequest, _: Goal, _: &Signal) -> Result<Picked, AiTrouble> {
+                unreachable!()
+            }
+            fn sort(&self, _: &DecisionRequest, _: &Signal) -> Result<Sorted, AiTrouble> {
+                unreachable!()
+            }
+            fn used(&self) -> Usage {
+                Usage {
+                    dollars: Some(*self.0.lock().unwrap()),
+                    ..Usage::default()
+                }
+            }
+        }
+        let tools = FakeTools::default();
+        *tools.0.paid.lock().unwrap() = Some(1.0);
+        let decisions = Arc::new(Costs(Mutex::new(0.25)));
+        let meter = Meter::new(&tools, Some(decisions.clone()), &tools, 0.0);
+        *decisions.0.lock().unwrap() = 0.5;
+        meter.count();
+        assert_eq!(tools.day(), 0.25);
+        *tools.0.paid.lock().unwrap() = Some(1.5);
+        meter.count();
+        assert_eq!(tools.day(), 0.75);
+        // The task itself adds them up, so they must not be in the bill of the AI as well.
+        assert_eq!(meter.used().dollars, Some(1.5));
+    }
+
+    /// Seven replies. Nothing was written into the notes, so it has to say twice that they are there.
+    fn many_notes() -> [Vec<Step>; 7] {
+        std::array::from_fn(|at| match at {
+            5 => vec![press(), Step::Done("They are there".into())],
+            6 => vec![Step::Done("They are there".into())],
+            _ => vec![press()],
+        })
     }
 
     #[test]
-    fn also_the_limit_of_the_day_can_be_passed_once() {
-        let tools = FakeTools::saying([vec![press()], vec![Step::Done("Done".into())]]);
-        tools.0.spent.lock().unwrap().push(5.0);
-        let (scene, job) = run(Job::new("make a new note"), &tools);
-        assert!(matches!(scene, Scene::Problem { .. }), "{scene:?}");
-        assert_eq!(*tools.0.asked.lock().unwrap(), 0);
-        let (scene, _) = run(job.unwrap(), &tools);
+    fn a_task_goes_on_whatever_it_costs_while_the_day_has_room() {
+        let tools = FakeTools::saying(many_notes());
+        *tools.0.price.lock().unwrap() = 0.6;
+        let (scene, _) = run(Job::new("make many notes"), &tools);
         assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
+        let spent: f64 = tools.0.spent.lock().unwrap().iter().sum();
+        assert!((spent - 4.2).abs() < 0.001, "{spent}");
     }
 
-    /// The card says "$1.00 more at most", and one press has to be enough for that.
+    /// The person set it, so it holds. But whoever has let the task go on does not want to hear it every minute.
     #[test]
-    fn one_press_is_enough_however_far_the_day_is_over_its_limit() {
-        let tools = FakeTools::saying(std::iter::repeat_with(|| vec![press()]).take(9));
-        tools.0.spent.lock().unwrap().push(7.5); // of 5.0
-        *tools.0.price.lock().unwrap() = 0.6;
-        let (_, job) = run(Job::new("make many notes"), &tools);
-        assert_eq!(*tools.0.asked.lock().unwrap(), 0);
-        let (scene, job) = run(job.unwrap(), &tools);
-        assert!(matches!(scene, Scene::Problem { .. }), "{scene:?}");
-        assert_eq!(*tools.0.asked.lock().unwrap(), 2, "then it asks again");
-        run(job.unwrap(), &tools);
-        assert_eq!(*tools.0.asked.lock().unwrap(), 4);
+    fn the_limit_of_the_day_is_said_once_for_a_task() {
+        for before in [4.5, 5.0, 7.5] {
+            let tools = FakeTools::saying(many_notes());
+            *tools.0.price.lock().unwrap() = 0.6;
+            tools.0.spent.lock().unwrap().push(before);
+            let (scene, job) = run(Job::new("make many notes"), &tools);
+            let Scene::Problem { text, fix, .. } = &scene else {
+                panic!("{scene:?}")
+            };
+            assert!(text.contains("$5.00"), "{text}");
+            assert_eq!(fix.as_ref().unwrap().way, Way::GoOn);
+            let asked = *tools.0.asked.lock().unwrap();
+            assert_eq!(asked, usize::from(before < 5.0), "{before}");
+            let (scene, _) = run(job.unwrap(), &tools);
+            assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
+            assert_eq!(*tools.0.asked.lock().unwrap(), 7);
+            // Nothing is counted twice.
+            let spent: f64 = tools.0.spent.lock().unwrap().iter().sum();
+            assert!((spent - before - 4.2).abs() < 0.001, "{spent}");
+        }
     }
 
     /// "Remind me in half an hour."
@@ -1769,17 +1952,18 @@ pub mod tests {
     #[test]
     fn what_was_found_out_is_shown_even_if_the_rest_fails() {
         let tools = FakeTools::default();
-        let lost = || Err(AiTrouble::BrokenReply);
+        let useless = || Err(AiTrouble::UselessReply("Your reply was empty.".into()));
         *tools.0.replies.lock().unwrap() = VecDeque::from([
             Ok(vec![Step::Say("The meeting is at five.".into()), press()]),
-            lost(),
-            lost(),
+            useless(),
+            useless(),
+            useless(),
         ]);
         let (scene, _) = run(Job::new("when is the meeting? and make a note"), &tools);
         let Scene::Problem { title, text, .. } = scene else {
             panic!("{scene:?}")
         };
-        assert_eq!(title, "The reply of the AI broke off");
+        assert_eq!(title, "The AI gave no answer that I can use");
         assert!(text.starts_with("The meeting is at five."), "{text}");
         assert!(text.ends_with("I can go on from here."), "{text}");
     }
@@ -1787,9 +1971,8 @@ pub mod tests {
     #[test]
     fn a_task_that_can_go_on_says_where_it_is() {
         let tools = FakeTools::default();
-        let lost = || Err(AiTrouble::BrokenReply);
-        let replies = VecDeque::from([Ok(vec![press()]), lost(), lost()]);
-        *tools.0.replies.lock().unwrap() = replies;
+        let refused = Err(AiTrouble::KeyRefused);
+        *tools.0.replies.lock().unwrap() = VecDeque::from([Ok(vec![press()]), refused]);
         let (scene, job) = run(Job::new("make a new note"), &tools);
         assert!(job.is_some());
         let Scene::Problem { text, .. } = scene else {
@@ -1813,6 +1996,7 @@ pub mod tests {
             outcome,
             for_later: None,
             about: None,
+            ended_in: None,
             read_in: Vec::new(),
             painted: Vec::new(),
             so_far: SoFar {
@@ -1823,11 +2007,11 @@ pub mod tests {
                     is_message: true,
                     is_certain: true,
                 }],
-                found_out: None,
-                was: Vec::new(),
+                ..SoFar::default()
             },
             must_be_read: false,
             turns: 0,
+            decided: Decided::default(),
             usage: Usage::default(),
             rest: None,
             record: Record::default(),
@@ -1852,11 +2036,9 @@ pub mod tests {
             Ok(vec![press()]),
             Err(AiTrouble::BrokenReply),
             Err(AiTrouble::BrokenReply),
-            Err(AiTrouble::BrokenReply),
             Ok(vec![Step::Done("Done".into())]),
         ]);
-        let (_, job) = run(Job::new("make a new note"), &tools);
-        let (scene, _) = run(job.unwrap(), &tools);
+        let (scene, _) = run(Job::new("make a new note"), &tools);
         assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
         assert_eq!(*tools.0.pressed.lock().unwrap(), 1);
     }

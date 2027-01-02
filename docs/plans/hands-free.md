@@ -121,18 +121,15 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 - **"வேண்டாம்" and "बस दो" can be answers.** "Not needed" and "just two" end nothing if the AI has just asked for words. "Stop",
   "रुको" and "நிறுத்து" still do.
 - **"Type a reply to Sam"** is for the AI, which has to think of one first. "Type my name is Sam" is a sentence and is written.
-  "Type hello and send it" is for the AI, too. After "type I will sign it and send it back", openctrl asks "Write this, or do
-  it?", because only the person knows where the text ends.
+  "Type hello and send it" is for the AI, too. "Type I will sign it and send it back" is written, because "send it
+  back" can be the end of the sentence.
 - **What is said after a text** may belong to it: "type Hi Sam, the contract is wrong", a breath, "delete the old version". For a
-  minute, as long as the caret stays in the field with that text, openctrl asks "Write this, or do it?" before it takes such a
-  sentence as an order. Clear commands such as "press enter" and "send it" are done without that question. Between two texts there
-  is a space. The minute begins anew when the person starts to speak or answers. Whoever goes on speaking while the question comes
-  up is asked about both sentences. "Thank you so much" can be the end of a message, too.
-- **Instead of an answer to that question,** the person can go on writing. Before a new line, a correction and the next "type …",
-  openctrl writes the sentences that wait. "Scratch that" leaves them out and changes nothing in the text. Before "send it",
-  "press enter" and "click send" it asks once more. Any other clear command drops them.
-- **With the questions switched off,** nobody hears "Write this, or do it?". After a text, "open …", "search for …", "can you tell
-  me …" and a question with "what" or "how" are for openctrl, and so are "attach …", "underline …" and "delete the last sentence".
+  minute, as long as the caret stays in the field with that text, such a sentence is written. Clear commands such as "press enter"
+  and "send it" are done. Between two texts there is a space. The minute begins anew when the person starts to speak. "Thank you so
+  much" can be the end of a message, too.
+- **openctrl does not ask which of the two is meant.** It did once, and the owner wants no such question. After a text, "open …",
+  "search for …", "can you tell me …" and a question with "what" or "how" are for openctrl, and so are "attach …", "underline …"
+  and "delete the last sentence".
   "Delete the word …" and "capitalize …" are never written. If openctrl does not find the words, the AI gets the sentence.
   Everything else is written, also "delete the old version", because "scratch that" takes a text back and nothing takes back what
   was deleted. "Type I am late and send it to Sam" goes to the AI,

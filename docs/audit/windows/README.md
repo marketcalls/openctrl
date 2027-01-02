@@ -4,6 +4,8 @@ Date: 2026-12-31, version 0.2.0. The owner uses openctrl on a Mac and on Windows
 on Windows. This folder is for whoever repairs that on a Windows computer, a person or a coding agent.
 
 - **[What to repair](faults.md)** is the list, the most serious first. Tick a row only after it was tried on a real screen.
+- **[What to test before 0.4.0](tests-for-0.4.0.md)** is the list of all tests by hand, with everything that was
+  tried on the Mac.
 - This page says how to work on it.
 
 ## Why Windows is behind
@@ -42,8 +44,8 @@ The list was made by reading the code on a Mac. So each row says how sure it is:
 ## Before the first repair
 
 1. Settings, Updates: the version has to be 0.3.0. Many repairs are in it, and older ones do not have them.
-2. Settings, Safety: switch off "Ask before paying, deleting and sending". Whoever comes from 0.1.0 still has it on, and then a
-   message waits for a yes.
+2. Settings, Safety: switch off "Ask before paying, deleting and sending". In 0.3.0, whoever comes from 0.1.0 still has it on, and
+   then a message waits for a yes.
 3. Go through the list once with the installed version, and write beside each row whether it happens.
 
 ## Setting up

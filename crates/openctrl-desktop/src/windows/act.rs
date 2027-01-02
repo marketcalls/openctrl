@@ -15,13 +15,15 @@ use super::aside::{self, Aside};
 use super::desk::Desk;
 use super::drawing::{PAUSE, covers, fits, strokes, way};
 use super::find::{Aim, Found, covered, switched_off, visible};
-use super::input::{self, Button, Event, Input, drag, half_done, places, stroke, undo_drag, up};
+use super::input::{
+    self, Button, Event, Grip, Input, drag, half_done, places, stroke, undo_drag, up, wheel,
+};
 use super::kind::{self, Part};
 use super::menu::{self, How};
 use super::menus::{self, Entry};
 use super::names::without_keys;
 use super::points::{self, Scale, arranged, is_a_distance, is_arranged, scrolled};
-use super::post::{has_kept_up, has_taken, is_person_holding, post, take_part};
+use super::post::{has_kept_up, has_taken, is_button_held, is_person_holding, post, take_part};
 use super::read::{LONGEST_READ, Limits, MOST_READ, READ, Roots, read};
 use super::sheet::in_lines;
 use super::system::{self, app_of, front_window};
@@ -29,6 +31,8 @@ use super::tree::{self, above, takes_text};
 use super::uia::{ANSWER, Element, Failed, number};
 use super::watch::listen;
 use super::{dials, folders, show};
+use crate::hands::{Patience, until_they_pause};
+use crate::screenshot::Whose;
 use crate::seen::places::in_full_screen;
 use crate::seen::terminal;
 use openctrl_core::action::{Action, Direction, Position};
@@ -55,7 +59,7 @@ const LONGEST_TEXT: usize = 20_000;
 type Done = Result<Option<String>, Trouble>;
 
 impl Desk {
-    pub fn carry_out(&mut self, found: &Found, signal: &Signal) -> Done {
+    pub fn carry_out(&mut self, found: &Found, whose: Whose, signal: &Signal) -> Done {
         self.confirmed = None;
         if let Some(window) = found.window {
             uncover(window)?;
@@ -85,8 +89,10 @@ impl Desk {
                 }
                 _ => arrange(found.window()?, None, *position, signal),
             },
-            Action::Adjust(dial) => dials::turn(*dial, signal),
-            Action::Photograph(..) => dials::photograph(&found.windows, signal).map(Some),
+            Action::Adjust(dial) => {
+                dials::turn(*dial, whose, || self.screenshot(whose, signal), signal)
+            }
+            Action::Photograph(..) => dials::photograph(&found.windows, whose, signal).map(Some),
             Action::Menu(names) => self.choose(found, names, signal),
             Action::ShowMenu(_) => Err(Trouble::Gone),
             Action::WaitFor(words, limit) => self.wait_for(found, words, *limit, signal),
@@ -100,8 +106,11 @@ impl Desk {
                 let element = found.element()?;
                 let (x, y) = self.middle_of(found, element)?;
                 let is_there = || self.reaches(found, element, (x, y));
+                let there = [vec![Event::Move { x, y }]];
+                // The pointer has to stay there.
+                let patience = Patience::for_a_way();
                 found
-                    .send(&[vec![Event::Move { x, y }]], is_there, signal)
+                    .send_beside(patience, &there, is_there, signal)
                     .map(|()| None)
             }
             Action::Drag { .. } => self.drag(found, signal),
@@ -118,11 +127,15 @@ impl Desk {
         }
     }
 
-    /// A window of openctrl itself can be in front, such as after the person has said yes there.
+    /// A window of openctrl itself can be in front, such as after the person has said yes there. Whatever only reads looks past it.
     fn give_way(&self, found: &Found, signal: &Signal) -> Result<(), Trouble> {
-        let is_ours = front_window().is_some_and(|it| system::is_own(app_of(it)));
+        let only_reads = matches!(found.action, Action::ReadText(_) | Action::WaitFor(..));
+        let is_ours = || front_window().is_some_and(|it| system::is_own(app_of(it)));
         match found.window {
-            Some(window) if is_ours => bring(window, signal),
+            Some(window) if !only_reads && is_ours() => {
+                until_they_pause(signal)?;
+                bring(window, signal)
+            }
             _ => Ok(()),
         }
     }
@@ -314,10 +327,13 @@ impl Desk {
         if !has_kept_up(window, SIGN) {
             return Err(Trouble::NoAnswer);
         }
-        nobody_holds(signal)?;
-        // Only now, because both of that can take a while.
-        let from = self.spot_on(found, found.element()?)?;
-        let to = self.middle_of(found, found.drop.as_ref().ok_or(Trouble::Gone)?)?;
+        found.is_in_front()?;
+        // The place of both only when it can begin, because all of that can take a while.
+        let (from, to) = Patience::for_a_way().beside_the_hand(signal, || {
+            let from = self.spot_on(found, found.element()?)?;
+            let to = self.middle_of(found, found.drop.as_ref().ok_or(Trouble::Gone)?)?;
+            Ok((from, to))
+        })?;
         // Apps that see all of the way at once notice no movement. Nothing tells when they have.
         self.move_along(found, &drag(from, to), Duration::from_millis(20), signal)
     }
@@ -331,13 +347,13 @@ impl Desk {
         if !has_kept_up(window, SIGN) {
             return Err(Trouble::NoAnswer);
         }
-        nobody_holds(signal)?;
+        found.is_in_front()?;
         let (first, last) = (scale.pixel(from.0, from.1), scale.pixel(to.0, to.1));
         self.end_last_click(first, signal)?;
-        // Only now, because all of that can take a while.
-        for (place, hit) in [(first, &found.hit), (last, &found.drop)] {
-            self.is_the_same_at(found, hit.as_ref(), place)?;
-        }
+        Patience::for_a_way().beside_the_hand(signal, || {
+            self.is_the_same_at(found, found.hit.as_ref(), first)?;
+            self.is_the_same_at(found, found.drop.as_ref(), last)
+        })?;
         let done = self.move_along(found, &stroke(&line), PAUSE, signal);
         self.clicked = Some((Instant::now(), first));
         done
@@ -355,25 +371,10 @@ impl Desk {
         let places = places(inputs);
         let from = *places.first().ok_or(Trouble::Gone)?;
         let _aside = Aside::new(window, &places);
-        let mut sent = 0;
-        let done = input::send(
-            inputs,
-            signal,
-            || nobody_holds(signal).and_then(|()| found.is_in_front()),
-            |input| {
-                if sent > 0 {
-                    listen(pause);
-                }
-                sent += 1;
-                post(input)
-            },
-        );
-        if done.is_err() && (1..inputs.len()).contains(&sent) {
-            let undo = undo_drag(from);
-            // Escape only where the drag began. In another window it could close something.
-            let first = usize::from(found.is_in_front().is_err());
-            for input in &undo[first..] {
-                let _ = post(input);
+        let (done, held) = hold_along(found, inputs, pause, signal);
+        if held.is_some() {
+            for input in undo_drag(from, found.is_in_front().is_ok()) {
+                let _ = post(&input);
             }
         }
         done?;
@@ -391,9 +392,10 @@ impl Desk {
         let window = found.target.window.as_ref().ok_or(Trouble::Gone)?.place;
         let moved = (window.x - seen.window.x, window.y - seen.window.y);
         let scale = system::scale(found.window()?);
+        let mut patience = Patience::for_a_way();
         for (done, line) in strokes(drawing, free, moved).iter().enumerate() {
             let line: Vec<_> = line.iter().map(|(x, y)| scale.pixel(*x, *y)).collect();
-            let drawn = self.draw_line(found, &line, scale, signal);
+            let drawn = self.draw_line(found, &line, scale, &mut patience, signal);
             drawn.map_err(|trouble| half_done(done > 0, trouble))?;
         }
         Ok(None)
@@ -404,6 +406,7 @@ impl Desk {
         found: &Found,
         line: &[(i32, i32)],
         scale: Scale,
+        patience: &mut Patience,
         signal: &Signal,
     ) -> Result<(), Trouble> {
         let (Some(&first), Some(&last)) = (line.first(), line.last()) else {
@@ -413,38 +416,26 @@ impl Desk {
         if !has_kept_up(window, SIGN) {
             return Err(Trouble::NoAnswer);
         }
-        nobody_holds(signal)?;
+        found.is_in_front()?;
         self.end_last_click(first, signal)?;
-        // Only now, because all of that can take a while.
         let sheet = found.element()?;
         let inputs = stroke(line);
-        let _aside = Aside::new(window, &places(&inputs));
-        for at in [first, last] {
-            let hit = self.uia.at(at)?;
-            let is_layer = || covers(scale.place(hit.area()), scale.place(sheet.area()));
-            if !self.uia.is_inside(&hit, sheet) && !self.uia.is_inside(sheet, &hit) && !is_layer() {
-                return Err(covered());
-            }
-        }
-        let mut is_down = false;
-        let sent = input::send(
-            &inputs,
-            signal,
-            || nobody_holds(signal).and_then(|()| found.is_in_front()),
-            |input| {
-                is_down = true;
-                post(input)?;
-                is_down = !input.contains(&up());
-                let next = Instant::now() + PAUSE;
-                while let Some(left) = next.checked_duration_since(Instant::now()) {
-                    listen(left);
+        let _aside = patience.beside_the_hand(signal, || {
+            let aside = Aside::new(window, &places(&inputs));
+            for at in [first, last] {
+                let hit = self.uia.at(at)?;
+                let is_layer = || covers(scale.place(hit.area()), scale.place(sheet.area()));
+                let is_it = self.uia.is_inside(&hit, sheet) || self.uia.is_inside(sheet, &hit);
+                if !is_it && !is_layer() {
+                    return Err(covered());
                 }
-                Ok(())
-            },
-        );
-        if is_down {
-            // Whatever ended it. Otherwise the app would go on drawing.
-            let _ = post(&vec![up()]);
+            }
+            Ok(aside)
+        })?;
+        let (sent, held) = hold_along(found, &inputs, PAUSE, signal);
+        if let Some(at) = held {
+            // Whatever ended it. Otherwise the app would go on drawing, and to wherever the hand of the person is.
+            let _ = post(&up(at));
         }
         sent?;
         self.clicked = Some((Instant::now(), first));
@@ -509,7 +500,6 @@ impl Desk {
         let turns = points::turns(direction, pages, view);
         let turns =
             turns.ok_or_else(|| Trouble::Failed("This is no distance to scroll.".into()))?;
-        let (x, y) = middle;
         // The wheel turns whatever is under the pointer.
         let is_there = || {
             let is_it =
@@ -517,15 +507,12 @@ impl Desk {
             is_it.then_some(()).ok_or_else(covered)
         };
         is_there()?;
-        let turns = turns
-            .into_iter()
-            .map(|(down, right)| vec![Event::Move { x, y }, Event::Wheel { down, right }]);
         let under = || {
             let it = self.uia.at(middle).ok()?;
             Some((it.id().to_vec(), it.area()))
         };
         let before = under();
-        found.send(&turns.collect::<Vec<_>>(), is_there, signal)?;
+        found.send(&wheel(middle, turns), is_there, signal)?;
         // Many pages begin to move a moment later, and a busy computer needs longer. At the end of a page nothing moves.
         wait_until(SIGN, || under() != before);
         Ok(None)
@@ -662,6 +649,16 @@ impl Found {
         is_there: impl Fn() -> Result<(), Trouble>,
         signal: &Signal,
     ) -> Result<(), Trouble> {
+        self.send_beside(Patience::for_a_press(), inputs, is_there, signal)
+    }
+
+    fn send_beside(
+        &self,
+        mut patience: Patience,
+        inputs: &[Input],
+        is_there: impl Fn() -> Result<(), Trouble>,
+        signal: &Signal,
+    ) -> Result<(), Trouble> {
         let window = self.window()?;
         let places = places(inputs);
         // No longer than for the input itself, because the person may want to press Stop in the bar.
@@ -670,10 +667,15 @@ impl Found {
             if !has_kept_up(window, SIGN) {
                 return Err(Trouble::NoAnswer);
             }
-            nobody_holds(signal)?;
-            aside.set(Some(Aside::new(window, &places)));
-            is_there()?;
-            self.is_in_front()
+            // Before the question what they hold, because whoever holds something in another window has gone there.
+            self.is_in_front()?;
+            let there = patience.beside_the_hand(signal, || {
+                let there = Aside::new(window, &places);
+                is_there()?;
+                self.is_in_front().map(|()| there)
+            })?;
+            aside.set(Some(there));
+            Ok(())
         };
         input::send(inputs, signal, check, |input| {
             let _aside = aside.take();
@@ -725,10 +727,42 @@ fn after_sending(sent: Result<(), Failed>, window: HWND) -> Done {
 fn nobody_holds(signal: &Signal) -> Result<(), Trouble> {
     let is_stopped = || signal.check() == Err(Trouble::Stopped);
     if is_person_holding() && !wait_until(SIGN, || is_stopped() || !is_person_holding()) {
-        let why = "Someone holds a key on the keyboard.";
-        return Err(Trouble::Failed(why.into()));
+        return Err(Trouble::Held);
     }
     Ok(())
+}
+
+/// Holds the button down along this way, with a pause after each part, because apps do not notice one that they see all at once. If
+/// something ends it too early, this also gives back where the button is still down.
+fn hold_along(
+    found: &Found,
+    inputs: &[Input],
+    pause: Duration,
+    signal: &Signal,
+) -> (Result<(), Trouble>, Option<(i32, i32)>) {
+    let (held, mut grip) = (Cell::new(None), Grip::default());
+    let check = || {
+        if held.get().is_some() {
+            grip.still_holds(is_button_held())?;
+        }
+        nobody_holds(signal)?;
+        found.is_in_front()
+    };
+    let sent = input::send(inputs, signal, check, |input| {
+        post(input)?;
+        held.set(match input.last() {
+            Some(&Event::Move { x, y }) => Some((x, y)),
+            Some(&Event::Mouse { down: true, at, .. }) => Some(at),
+            _ => None,
+        });
+        let next = Instant::now() + pause;
+        while let Some(left) = next.checked_duration_since(Instant::now()) {
+            listen(left);
+        }
+        Ok(())
+    });
+    let is_down = held.get().is_some() && grip.still_holds(is_button_held()).is_ok();
+    (sent, held.get().filter(|_| is_down))
 }
 
 fn wait_until(limit: Duration, mut is_so: impl FnMut() -> bool) -> bool {

@@ -1,6 +1,7 @@
 //! Pictures of the window in front. Only this window and its own menus are in them, so nothing else on the screen can get out
-//! by accident, and neither can openctrl's own windows. A picture of everything is only for the person, as a file.
+//! by accident, and neither can openctrl's own windows. Pictures of everything are in `taking`.
 
+use super::monitors::around;
 use super::pixels::Pixels;
 use super::points::{Area, Scale};
 use super::system::{self, count_in_pixels, seen};
@@ -13,17 +14,15 @@ use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleDC, CreateDIBSection,
-    DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetDC, HBITMAP, HDC, ReleaseDC, SRCCOPY,
-    SelectObject,
+    DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetDC, HBITMAP, HDC, ROP_CODE, ReleaseDC,
+    SRCCOPY, SelectObject,
 };
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetSystemMetrics, GetWindowDisplayAffinity, GetWindowThreadProcessId,
-    IsWindowVisible, PW_RENDERFULLCONTENT, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE,
-    WDA_NONE,
+    EnumWindows, GetWindowDisplayAffinity, GetWindowThreadProcessId, IsWindowVisible,
+    PW_RENDERFULLCONTENT, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
 };
 use windows::core::BOOL;
 
@@ -108,49 +107,40 @@ pub fn of_window(window: HWND) -> Option<Vec<u8>> {
     receive.recv_timeout(PATIENCE).ok().flatten()
 }
 
-/// All displays as one PNG in full size, without openctrl's own windows. Windows from before 2020 leaves
-/// a black area in their place.
-pub fn whole_screen() -> Option<Vec<u8>> {
-    let work = || {
-        count_in_pixels();
-        let own = Hidden::new();
-        // SAFETY: takes nothing. It returns once the screen was drawn again, now without the windows.
-        unsafe {
-            let _ = DwmFlush();
-            let _ = DwmFlush();
-        }
-        // SAFETY: only reads numbers.
-        let [left, top, width, height] = [
-            SM_XVIRTUALSCREEN,
-            SM_YVIRTUALSCREEN,
-            SM_CXVIRTUALSCREEN,
-            SM_CYVIRTUALSCREEN,
-        ]
-        .map(|which| unsafe { GetSystemMetrics(which) });
-        let paper = Paper::new(width, height)?;
-        // SAFETY: the paper is as large as the part of the screen, and the screen is given back once.
-        let drawn = unsafe {
-            let screen = GetDC(None);
-            let drawn = BitBlt(
-                paper.context,
-                0,
-                0,
-                width,
-                height,
-                Some(screen),
-                left,
-                top,
-                SRCCOPY | CAPTUREBLT,
-            );
-            ReleaseDC(None, screen);
-            drawn
-        };
-        drop(own);
-        drawn.ok()?;
-        paper.pixels()?.to_png()
+/// This part of the screen in full size, without openctrl's own windows. Windows from before 2020 leaves a black area in their
+/// place. Only on a thread that counts in pixels.
+pub(super) fn of_screen(area: Area) -> Option<Pixels> {
+    let _own = Hidden::new();
+    // SAFETY: takes nothing. It returns once the screen was drawn again, now without the windows.
+    unsafe {
+        let _ = DwmFlush();
+        let _ = DwmFlush();
+    }
+    copy(area, SRCCOPY | CAPTUREBLT)
+}
+
+/// What the screen shows there at this moment, with whatever windows of openctrl can be in a picture.
+pub(crate) fn copy(area: Area, how: ROP_CODE) -> Option<Pixels> {
+    let paper = Paper::new(area.width(), area.height())?;
+    // SAFETY: the paper is as large as the part of the screen, and the screen is given back once.
+    let drawn = unsafe {
+        let screen = GetDC(None);
+        let drawn = BitBlt(
+            paper.context,
+            0,
+            0,
+            area.width(),
+            area.height(),
+            Some(screen),
+            area.left,
+            area.top,
+            how,
+        );
+        ReleaseDC(None, screen);
+        drawn
     };
-    // Counting in pixels must not change anything for the thread that asks.
-    thread::spawn(work).join().ok()?
+    drawn.ok()?;
+    paper.pixels()
 }
 
 /// openctrl's own windows, which nobody can take a picture of until this is dropped.
@@ -197,23 +187,17 @@ unsafe extern "system" fn collect_own(window: HWND, own: LPARAM) -> BOOL {
     true.into()
 }
 
-/// The smallest area that holds both.
-fn around(a: Area, b: Area) -> Area {
-    Area {
-        left: a.left.min(b.left),
-        top: a.top.min(b.top),
-        right: a.right.max(b.right),
-        bottom: a.bottom.max(b.bottom),
-    }
-}
-
-/// Lets the window draw itself, and cuts the invisible borders off. Works also where something else covers it.
-fn print(window: HWND) -> Option<(Pixels, Area)> {
+/// Whether the app wants to be in no picture, such as while it shows a password.
+pub(super) fn wants_no_picture(window: HWND) -> bool {
     let mut hidden = 0;
     // SAFETY: `hidden` is a valid place for the answer.
     let known = unsafe { GetWindowDisplayAffinity(window, &mut hidden) }.is_ok();
-    if known && hidden != 0 {
-        // The app wants to be in no picture, such as while it shows a password.
+    known && hidden != 0
+}
+
+/// Lets the window draw itself, and cuts the invisible borders off. Works also where something else covers it.
+pub(crate) fn print(window: HWND) -> Option<(Pixels, Area)> {
+    if wants_no_picture(window) {
         return None;
     }
     let (outer, seen) = (system::outer(window)?, seen(window)?);
@@ -267,8 +251,8 @@ fn cut(pixels: &Pixels, (left, top): (i32, i32), size: Area) -> Option<Pixels> {
 }
 
 /// Something to draw on.
-struct Paper {
-    context: HDC,
+pub(super) struct Paper {
+    pub context: HDC,
     bitmap: HBITMAP,
     bits: *mut c_void,
     width: i32,
@@ -319,7 +303,20 @@ impl Paper {
         }
     }
 
-    fn pixels(&self) -> Option<Pixels> {
+    /// With this picture on it.
+    pub fn of(pixels: &Pixels) -> Option<Paper> {
+        let side = |it: usize| i32::try_from(it).ok();
+        let paper = Paper::new(side(pixels.width)?, side(pixels.height)?)?;
+        // SAFETY: Windows made the bits with this size, and `Pixels` always has four bytes for each of them.
+        unsafe {
+            let _ = GdiFlush();
+            let bits = paper.bits.cast::<u8>();
+            bits.copy_from_nonoverlapping(pixels.bytes.as_ptr(), pixels.bytes.len());
+        }
+        Some(paper)
+    }
+
+    pub fn pixels(&self) -> Option<Pixels> {
         let (width, height) = (
             usize::try_from(self.width).ok()?,
             usize::try_from(self.height).ok()?,

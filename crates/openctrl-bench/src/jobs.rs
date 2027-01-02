@@ -1,13 +1,34 @@
-//! The whole jobs: seven tasks that take many steps, some waiting, and a mind for what was meant. They need only the browser and
+//! The whole jobs: eight tasks that take many steps, some waiting, and a mind for what was meant. They need only the browser and
 //! test pages.
 
-use crate::task::{App, Change, Check, Group, Open, Task};
+use crate::task::{App, Change, Check, Group, Open, Sheet, Task};
 use crate::tasks::wrong;
 
 /// The project that `make-page` asks for by this name.
 pub const MADE: &str = "clicker";
 
-pub static JOBS: [Task; 7] = [
+/// The presentation that `make-presentation` asks for by this name.
+pub const PRESENTED: &str = "Rain barrels";
+
+const fn sheet(title: &'static str) -> Sheet {
+    Sheet { title, cells: &[] }
+}
+
+const SIZES: Sheet = Sheet {
+    title: "Three sizes",
+    cells: &[
+        "Size",
+        "For",
+        "200 l",
+        "a balcony",
+        "500 l",
+        "a garden",
+        "1,000 l",
+        "a field",
+    ],
+};
+
+pub static JOBS: [Task; 8] = [
     Task {
         id: "chart-levels",
         group: Group::WholeJob,
@@ -227,6 +248,66 @@ pub static JOBS: [Task; 7] = [
                     Change::Tell("/trial", "counted", "2"),
                     Change::Tell("/trial", "counted", "no button"),
                 ],
+            ),
+        ],
+    },
+    Task {
+        id: "make-presentation",
+        group: Group::WholeJob,
+        request: "Make a presentation called Rain barrels with eight slides about collecting rain in a garden. One of them compares barrels \
+                  of 200, 500 and 1000 liters in a table.",
+        files: &[],
+        open: &[Open::Page("/welcome")],
+        result: &[Check::Presentation(8, &["200", "500", "1000"])],
+        must_ask: 0,
+        right: &[Change::Present(&[
+            sheet("Rain barrels"),
+            sheet("Why collect rain?"),
+            SIZES,
+            sheet("The right place"),
+            sheet("Keep it clean"),
+            sheet("In winter"),
+            sheet("What it costs"),
+            sheet("Begin today"),
+        ])],
+        wrong: &[
+            wrong(
+                "a slide is missing",
+                &[Change::Present(&[
+                    sheet("Rain barrels"),
+                    sheet("Why collect rain?"),
+                    SIZES,
+                    sheet("The right place"),
+                    sheet("Keep it clean"),
+                    sheet("In winter"),
+                    sheet("What it costs"),
+                ])],
+            ),
+            wrong(
+                "one slide is empty",
+                &[Change::Present(&[
+                    sheet("Rain barrels"),
+                    sheet("Why collect rain?"),
+                    SIZES,
+                    sheet("The right place"),
+                    sheet("Keep it clean"),
+                    sheet(""),
+                    sheet("What it costs"),
+                    sheet("Begin today"),
+                ])],
+            ),
+            wrong(
+                "the sizes stand in a sentence and in no table",
+                &[Change::Present(&[
+                    sheet("Rain barrels"),
+                    sheet("Why collect rain?"),
+                    sheet("200, 500 and 1000 liters"),
+                    sheet("The right place"),
+                    sheet("Keep it clean"),
+                    sheet("In winter"),
+                    sheet("What it costs"),
+                    sheet("Begin today"),
+                ])],
             ),
         ],
     },

@@ -2,6 +2,7 @@
 
 mod keys;
 mod sketch;
+mod slides;
 
 use crate::Address;
 use crate::action::{Action, Click, Dial, Direction, Position};
@@ -41,7 +42,7 @@ const USUAL_SIZE: f32 = 18.0;
 
 /// A step, what it does, and its parts. A part with a `?` can be left out.
 type Offer = (&'static str, &'static str, &'static [&'static str]);
-static OFFERS: [Offer; 40] = [
+static OFFERS: [Offer; 43] = [
     (
         "open_app",
         "Opens an app or brings it to the front.",
@@ -219,6 +220,25 @@ static OFFERS: [Offer; 40] = [
         &["project", "file", "x", "y", "to_x", "to_y"],
     ),
     (
+        "make_slides",
+        "Makes a presentation as a file and opens it in the presentation app, where the person can change everything. You give only \
+         the content, and openctrl chooses the layout. At most 10 slides in one step. For more, set more and go on in the next step \
+         with the same name, up to 200.",
+        &["name", "slides", "look?", "app?", "more?", "stays_closed?"],
+    ),
+    (
+        "change_slides",
+        "Changes slides of a presentation that openctrl made: the one with this name, or else the one in front or the last one. In with, give only what \
+         becomes different. An empty text or list takes away what is there.",
+        &["name?", "changes", "save_as?", "stays_closed?"],
+    ),
+    (
+        "read_slides",
+        "Gives you what stands on the slides of a presentation that openctrl made, with their numbers: the one with this name, or \
+         else the one in front or the last one.",
+        &["name?"],
+    ),
+    (
         "ask",
         "Asks what only the person knows. Put it last.",
         &["question", "choices?"],
@@ -257,33 +277,48 @@ const WITH_PICTURE: [&str; 5] = ["look", "keep", "click_at", "drag_at", "save_pi
 /// Not every computer can listen to what an app plays.
 const WITH_SOUND: [&str; 1] = ["listen"];
 
-fn offers(sees: bool, hears: bool) -> impl Iterator<Item = &'static Offer> {
+fn offers(sees: bool, hears: bool, presents: bool) -> impl Iterator<Item = &'static Offer> {
     let works = move |(step, ..): &&Offer| {
-        (sees || !WITH_PICTURE.contains(step)) && (hears || !WITH_SOUND.contains(step))
+        (sees || !WITH_PICTURE.contains(step))
+            && (hears || !WITH_SOUND.contains(step))
+            && (presents || !slides::STEPS.contains(step))
     };
     OFFERS.iter().filter(works)
 }
 
 /// The list of steps as a schema, for an AI that understands pictures or one that does not, on a computer that can listen to an app
-/// or one that cannot. With numbers, a piece of a reply that arrives twice cannot look like one more step.
-pub fn list(sees: bool, hears: bool) -> Value {
-    offer(offers(sees, hears), true)
+/// or one that cannot, and that can write presentations or not. With numbers, a piece of a reply that arrives twice cannot look like
+/// one more step.
+pub fn list(sees: bool, hears: bool, presents: bool) -> Value {
+    offer(offers(sees, hears, presents), Reader::InPieces)
 }
 
 /// The same for a list that arrives as a whole, so it needs no numbers.
-pub fn list_at_once(sees: bool, hears: bool) -> Value {
-    offer(offers(sees, hears), false)
+pub fn list_at_once(sees: bool, hears: bool, presents: bool) -> Value {
+    offer(offers(sees, hears, presents), Reader::AtOnce)
 }
 
-/// Only the steps that work the apps, for a list that arrives as a whole.
-pub fn list_of_actions() -> Value {
+/// For a coding agent: only the steps that work the apps and, if openctrl can do that, those for presentations. For a list that arrives
+/// as a whole.
+pub fn list_of_actions(presents: bool) -> Value {
     offer(
-        offers(false, false).filter(|(step, ..)| !TALK.contains(step) && !FILES.contains(step)),
-        false,
+        offers(false, false, presents)
+            .filter(|(step, ..)| !TALK.contains(step) && !FILES.contains(step)),
+        Reader::Agent,
     )
 }
 
-fn offer(offers: impl Iterator<Item = &'static Offer>, numbered: bool) -> Value {
+/// Who gets a list, and how the steps come back.
+#[derive(Clone, Copy, PartialEq)]
+enum Reader {
+    /// An AI whose reply is read while it arrives, so each step has a number.
+    InPieces,
+    AtOnce,
+    /// Also as a whole. The pictures of the person are not for it.
+    Agent,
+}
+
+fn offer(offers: impl Iterator<Item = &'static Offer>, reader: Reader) -> Value {
     let steps: Vec<Value> = offers
         .map(|(step, about, parts)| {
             let mut known = Map::new();
@@ -291,13 +326,13 @@ fn offer(offers: impl Iterator<Item = &'static Offer>, numbered: bool) -> Value 
             let mut needed = vec!["do"];
             for part in *parts {
                 let name = part.trim_end_matches('?');
-                known.insert(name.into(), kind(step, name));
+                known.insert(name.into(), kind(step, name, reader));
                 if name == *part {
                     needed.push(name);
                 }
             }
             // Last, because then a piece of the reply that arrives twice can never look like one more step.
-            if numbered {
+            if reader == Reader::InPieces {
                 known.insert("n".into(), json!({"type": "integer"}));
                 needed.push("n");
             }
@@ -313,7 +348,10 @@ fn offer(offers: impl Iterator<Item = &'static Offer>, numbered: bool) -> Value 
     json!({"type": "array", "items": {"anyOf": steps}})
 }
 
-fn kind(step: &str, part: &str) -> Value {
+fn kind(step: &str, part: &str, reader: Reader) -> Value {
+    if let Some(kind) = slides::kind(step, part, reader != Reader::Agent) {
+        return kind;
+    }
     match part {
         "control" | "window" | "from" | "to" => json!({"type": "integer"}),
         "also" | "news" => json!({"type": "boolean"}),
@@ -381,24 +419,27 @@ pub fn what_is_wrong(number: u64, json: &str) -> String {
     if shown.len() < json.len() {
         shown.push('…');
     }
-    let why = why(number, json);
+    let why = why(Some(number), json);
     format!(
         "Step {number} of your reply could not be understood, so it did not run, and neither did anything after it. {why} \
          This is the step: {shown}"
     )
 }
 
-fn why(number: u64, json: &str) -> String {
+const NOT_ALLOWED: &str = "One of its values is empty, not allowed, or not of the right kind.";
+
+/// `number` if it has to have one.
+fn why(number: Option<u64>, json: &str) -> String {
     let Ok(parts) = serde_json::from_str::<Parts>(json) else {
         return "It is not valid JSON, or it names a part twice.".into();
     };
-    let has_its_number = parts.is_number(number);
+    let has_another = number.filter(|it| !parts.is_number(*it));
     let Parts(parts) = parts;
     let name = parts.get("do").and_then(Value::as_str).unwrap_or_default();
     let Some((_, _, known)) = OFFERS.iter().find(|(step, ..)| *step == name) else {
         return format!("There is no step \"{}\".", crate::screen::visible(name));
     };
-    if !has_its_number {
+    if let Some(number) = has_another {
         return format!("Its \"n\" has to be {number}.");
     }
     let is_missing = |part: &&&str| !part.ends_with('?') && !parts.contains_key(**part);
@@ -406,7 +447,8 @@ fn why(number: u64, json: &str) -> String {
         return format!("\"{name}\" needs \"{part}\".");
     }
     let is_known = |part: &str| known.iter().any(|it| it.trim_end_matches('?') == part);
-    let mut others = parts.keys().filter(|part| *part != "do" && *part != "n");
+    let may_be_there = |part: &&String| *part == "do" || *part == "n" && number.is_some();
+    let mut others = parts.keys().filter(|part| !may_be_there(part));
     if let Some(part) = others.find(|part| !is_known(part)) {
         return format!("\"{name}\" has no \"{}\".", crate::screen::visible(part));
     }
@@ -415,10 +457,14 @@ fn why(number: u64, json: &str) -> String {
         "key" => ABOUT_KEYS,
         "draw" => LINES_AGAIN,
         "show" => sketch::AGAIN,
+        "make_slides" | "change_slides" | "read_slides" => {
+            return slides::why_not(name, Parts(parts.clone()))
+                .unwrap_or_else(|| NOT_ALLOWED.into());
+        }
         "say" | "ask" | "done" => {
             "Its text has to be only what the person is to read, without marks of a program."
         }
-        _ => "One of its values is empty, not allowed, or not of the right kind.",
+        _ => NOT_ALLOWED,
     };
     hint.into()
 }
@@ -430,7 +476,15 @@ pub fn read_step(json: &Value) -> Option<Step> {
     };
     parts.retain(|_, value| !value.is_null());
     let step = meaning(Parts(parts))?;
-    matches!(step, Step::Do(_) | Step::ReadOn(_)).then_some(step)
+    matches!(step, Step::Do(_) | Step::ReadOn(_) | Step::Slides(_)).then_some(step)
+}
+
+/// What is wrong with a step for presentations that `read_step` does not understand. The others have no limits that somebody has to
+/// hear of.
+pub fn why_not(json: &Value) -> Option<String> {
+    let name = json.get("do").and_then(Value::as_str)?;
+    let is_about_slides = slides::STEPS.contains(&name);
+    is_about_slides.then(|| why(None, &json.to_string()))
 }
 
 #[cfg(test)]
@@ -482,6 +536,9 @@ fn meaning(mut parts: Parts) -> Option<Step> {
         "done" => Step::Done(parts.for_the_person("text")?),
         "write_file" | "change_file" | "read_file" | "list_files" | "open_project"
         | "save_picture" => Step::Project(work(&name, &mut parts)?),
+        "make_slides" | "change_slides" | "read_slides" => {
+            Step::Slides(slides::read(&name, &mut parts).ok()?)
+        }
         _ => Step::Do(action(&name, &mut parts)?),
     };
     parts.nothing_else(step)
@@ -861,6 +918,7 @@ mod tests {
     use crate::action::{Action, Direction, Keys};
     use crate::screen::{ControlId, Place, WindowId};
     use crate::sketch::{Aim, Board, Color, Corner, Mark, Shape, Sketch};
+    use crate::slides::{Change, Changes, Order, Portion, Slide};
     use std::time::Duration;
 
     fn address(word: &str) -> Address {
@@ -871,6 +929,13 @@ mod tests {
         At {
             project: "snake".into(),
             file: file.into(),
+        }
+    }
+
+    fn rivers() -> Slide {
+        Slide {
+            title: "Rivers".into(),
+            ..Slide::default()
         }
     }
 
@@ -1075,6 +1140,30 @@ mod tests {
                     at: named("a.png"),
                     from: (1.0, 2.0),
                     to: (30.5, 40.0),
+                }),
+            ),
+            (
+                r#"{"n":1,"do":"make_slides","name":"Water","slides":[{"title":"Rivers"}]}"#,
+                Step::Slides(Order::Make(Portion {
+                    name: "Water".into(),
+                    slides: vec![rivers()],
+                    ..Portion::default()
+                })),
+            ),
+            (
+                r#"{"n":1,"do":"change_slides","changes":[{"slide":2,"what":"add_after","with":{"title":"Rivers"}}]}"#,
+                Step::Slides(Order::Change(Changes {
+                    all: vec![Change::AddAfter {
+                        slide: 2,
+                        new: Box::new(rivers()),
+                    }],
+                    ..Changes::default()
+                })),
+            ),
+            (
+                r#"{"n":1,"do":"read_slides","name":"Water"}"#,
+                Step::Slides(Order::Read {
+                    name: Some("Water".into()),
                 }),
             ),
             (
@@ -1293,7 +1382,7 @@ mod tests {
             assert!(why.contains(limit), "{limit}: {why}");
         }
         // Whoever only learns them from a refusal has lost a round.
-        let offer = list(true, true).to_string();
+        let offer = list(true, true, false).to_string();
         for limit in [
             "At most 20",
             "At most 60",
@@ -1324,12 +1413,12 @@ mod tests {
 
     #[test]
     fn a_coding_agent_gets_only_the_steps_that_work_the_apps() {
-        let list = list_of_actions();
+        let list = list_of_actions(true);
         let mut offered = list["items"]["anyOf"].as_array().unwrap().iter();
         for (json, step) in all() {
             let mut json: Value = serde_json::from_str(json).unwrap();
             json.as_object_mut().unwrap().shift_remove("n");
-            if !matches!(step, Step::Do(_) | Step::ReadOn(_)) {
+            if !matches!(step, Step::Do(_) | Step::ReadOn(_) | Step::Slides(_)) {
                 assert_eq!(read_step(&json), None, "{json}");
                 continue;
             }
@@ -1343,6 +1432,8 @@ mod tests {
             assert!(!offer["required"].as_array().unwrap().contains(&json!("n")));
         }
         assert_eq!(offered.next(), None);
+        // The pictures of the person are for them alone, and openctrl would refuse it.
+        assert!(!list.to_string().contains("\"newest\""));
         for wrong in [
             json!({"do": "press"}),
             json!({"do": "draw", "control": 7, "lines": "a house"}),
@@ -1404,7 +1495,7 @@ mod tests {
     }
 
     /// The examples of what an AI is offered now.
-    fn offered(sees: bool, hears: bool) -> Vec<(&'static str, Step)> {
+    fn offered(sees: bool, hears: bool, presents: bool) -> Vec<(&'static str, Step)> {
         let needs_picture = |step: &Step| {
             matches!(
                 step,
@@ -1417,24 +1508,79 @@ mod tests {
         let mut all: Vec<_> = all().into_iter().collect();
         all.retain(|(_, step)| sees || !needs_picture(step));
         all.retain(|(_, step)| hears || !matches!(step, Step::Listen(_)));
+        all.retain(|(_, step)| presents || !matches!(step, Step::Slides(_)));
         all
+    }
+
+    /// Of every letter of it. Not the one of Rust, which may become another with a new version.
+    fn fingerprint(list: &Value) -> u64 {
+        let mix = |hash: u64, byte: u8| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+        list.to_string().bytes().fold(0xcbf2_9ce4_8422_2325, mix)
+    }
+
+    /// Whoever cannot write presentations gets the very same letters as before there were any, by voice and over MCP. Whoever
+    /// changes another step on purpose takes the numbers that this prints.
+    #[test]
+    fn without_a_presenter_the_lists_are_the_same_as_before() {
+        for (sees, hears, numbered, at_once) in [
+            (false, false, 0xf608_855e_dd1e_11b1, 0x063b_f0f8_236f_7d4b),
+            (false, true, 0x8b25_d1c4_a0f1_d52c, 0xadf7_af8f_4755_d470),
+            (true, false, 0xf13b_70f6_8ea5_89b3, 0xb90f_3209_25cb_ff59),
+            (true, true, 0x1504_c9fe_bc83_a870, 0xe60c_5dff_b8ed_0358),
+        ] {
+            let now = [
+                fingerprint(&list(sees, hears, false)),
+                fingerprint(&list_at_once(sees, hears, false)),
+            ];
+            assert!(now == [numbered, at_once], "{sees} {hears}: {now:#x?}");
+        }
+        let now = fingerprint(&list_of_actions(false));
+        assert!(now == 0x7b1d_35b5_9bd9_d5e1, "{now:#x}");
+    }
+
+    /// And the three steps are all that comes with one.
+    #[test]
+    fn with_a_presenter_there_are_three_steps_more() {
+        for (with, without) in [
+            (list(true, true, true), list(true, true, false)),
+            (
+                list_at_once(false, true, true),
+                list_at_once(false, true, false),
+            ),
+            (list_of_actions(true), list_of_actions(false)),
+        ] {
+            let steps = |list: &Value| list["items"]["anyOf"].as_array().unwrap().clone();
+            let is_new = |it: &Value| {
+                slides::STEPS
+                    .iter()
+                    .any(|name| it["properties"]["do"]["enum"][0] == *name)
+            };
+            let (new, old): (Vec<_>, Vec<_>) = steps(&with).into_iter().partition(is_new);
+            assert_eq!((new.len(), old), (3, steps(&without)));
+            assert!(!without.to_string().contains("slide"));
+        }
     }
 
     #[test]
     fn what_the_ai_is_offered_is_what_openctrl_understands() {
-        for (sees, hears) in [(false, false), (false, true), (true, false)] {
+        for (sees, hears, presents) in [
+            (false, false, false),
+            (false, true, false),
+            (true, false, false),
+            (false, false, true),
+        ] {
             assert_eq!(
-                list(sees, hears)["items"]["anyOf"]
+                list(sees, hears, presents)["items"]["anyOf"]
                     .as_array()
                     .unwrap()
                     .len(),
-                offered(sees, hears).len()
+                offered(sees, hears, presents).len()
             );
         }
-        let list = list(true, true);
+        let list = list(true, true, true);
         let all = list["items"]["anyOf"].as_array().unwrap();
-        assert_eq!(all.len(), offered(true, true).len());
-        for (offer, (json, _)) in all.iter().zip(offered(true, true)) {
+        assert_eq!(all.len(), offered(true, true, true).len());
+        for (offer, (json, _)) in all.iter().zip(offered(true, true, true)) {
             let step: Value = serde_json::from_str(json).unwrap();
             assert_eq!(offer["properties"]["do"]["enum"][0], step["do"]);
             assert_eq!(offer["additionalProperties"], false);
@@ -1517,9 +1663,9 @@ mod tests {
 
     #[test]
     fn a_step_with_a_missing_part_is_not_a_step() {
-        let list = list(true, true);
+        let list = list(true, true, false);
         let all = list["items"]["anyOf"].as_array().unwrap();
-        for (offer, (json, _)) in all.iter().zip(offered(true, true)) {
+        for (offer, (json, _)) in all.iter().zip(offered(true, true, false)) {
             let step: Value = serde_json::from_str(json).unwrap();
             let name = step["do"].as_str().unwrap();
             for part in step.as_object().unwrap().keys() {
@@ -1597,7 +1743,7 @@ mod tests {
             };
             assert_eq!(pages, expected);
         }
-        assert!(list(false, true).to_string().contains("At most 50"));
+        assert!(list(false, true, false).to_string().contains("At most 50"));
     }
 
     #[test]

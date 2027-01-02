@@ -50,7 +50,7 @@ fn save_presses_the_button_of_the_window_that_asks() {
         let mut desk = asking(buttons);
         // It closes, and the letter is in front again.
         desk.then = Some((1, window(LETTER, false)));
-        assert_eq!(says("save", &mut desk), done("Saved"));
+        assert_eq!(says("save", &mut desk), done("Saved in the app in front"));
         assert_eq!(desk.pressed(), ["Save"]);
         assert!(matches!(desk.did[..], [Action::Press(_)]), "{:?}", desk.did);
     }
@@ -65,7 +65,7 @@ fn save_presses_the_button_of_the_window_that_asks() {
 fn the_button_for_save_is_pressed_by_the_same_rules_as_a_click() {
     let ask = |action: &Action, target: &Target, _: &Told| {
         assert!(matches!(action, Action::Press(_)));
-        fake::ask(action, target, "Sure?")
+        fake::ask(action, target, "Delete what was there?")
     };
     let mut desk = asking(&["Cancel", "Save"]);
     let said = carry_out(&read("save").unwrap(), &mut desk, Some(System::Mac), &ask);
@@ -272,7 +272,11 @@ fn print_and_save_know_their_buttons_in_other_languages() {
             "Printing",
             ["Drucken", "Imprimer", "प्रिंट करें", "印刷"],
         ),
-        ("save", "Saved", ["Sichern", "Enregistrer", "सेव करें", "保存"]),
+        (
+            "save",
+            "Saved in the app in front",
+            ["Sichern", "Enregistrer", "सेव करें", "保存"],
+        ),
     ] {
         for name in names {
             let mut desk = asking(&["Abbrechen", name]);

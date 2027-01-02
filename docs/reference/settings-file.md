@@ -35,15 +35,19 @@ no API key.
 | `ai` | null, or an [AI](#an-ai) | `null` | The AI that openctrl uses. `null` means none | Your AI, Service and Model |
 | `ais_before` | A list of [AIs](#an-ai) | `[]` | The ones before it, the last one first. Going back to one with "use NAME" in the bar or in the settings window takes its model from here. At most 8 are kept, one for each service | none |
 | `thinks` | null, `"little"`, `"more"`, `"much"`, `"very_much"`, `"most"` | `null` | How long the AI thinks. `null` means that openctrl decides | Your AI, Effort |
-| `daily_limit` | null, or a whole number of cents from 0 to 4294967295 | `500` | openctrl asks before a day costs more. `500` is $5.00. `null` means no limit | Your AI, Daily limit |
-| `asks` | true or false | `false` (`true` in 0.1.0) | Whether openctrl asks before it pays, deletes or sends | Safety, Ask before paying, deleting and sending |
+| `decides` | `"ai_only"`, `"ai_only_as_before"`, `"decisions_first"`, `"together"`, `"sort_first"` | `"ai_only"` | [How openctrl decides](#how-openctrl-decides) what comes next | Your AI, How it decides |
+| `decisions_from` | null, `"gemini"`, `"openai"`, `"gemini_over_openrouter"`, `"openai_over_openrouter"`, `"jev_over_openrouter"` | `null` | Where the decision model is asked. `null` means the first one that there is a key for | Your AI, Decisions from |
+| `daily_limit` | null, or a whole number of cents from 0 to 4294967295 | `null` | Before a day costs more, openctrl stops and says so, once for each task. `1000` is $10.00. `null` means no limit | Your AI, Daily limit |
+| `daily_limit_is_own` | true or false | `false` | Versions until 0.3.0 wrote `500` for everybody. So `500` counts only if this is `true`, and openctrl always writes `true`. Any other limit counts in both cases | none |
+| `asks` | true or false | `false` (`true` in 0.1.0) | The mode: `false` is YOLO mode, in which openctrl asks nothing. `true` is safe mode, in which it asks before it sends, pays, deletes or changes access. For the person and for coding agents. If only 0.1.0 has written the file, `true` was no choice and counts as `false` until the file is written again. Such a file has `terminal` before `hidden`. If a later version has written it, too, `true` stays | Safety |
 | `hides_from_others` | true or false | `true` | Hides openctrl on a shared screen. It has an effect on Windows only | Privacy, Hide openctrl while you share your screen |
-| `agents` | true or false | `false` | Coding agents may work through openctrl | MCP, MCP server for coding agents |
+| `agents` | true or false | `false` | Coding agents, and every other program under the same account, may work through openctrl. If `asks` is off, without a question | MCP, MCP server for coding agents |
 | `hidden` | A list of [apps and sites](#apps-and-sites) | `[]` | What openctrl stays out of, besides those that it always stays out of | Safety, Apps and Sites openctrl stays out of |
-| `messengers` | A list of [apps and sites](#apps-and-sites) | `[]` | Encrypted mail and messaging apps that a coding agent may use. In 0.1.0 also the ones that openctrl itself may use | Safety, Encrypted mail and messaging apps |
+| `messengers` | A list of [apps and sites](#apps-and-sites) | `[]` | Encrypted mail and messaging apps that a coding agent may use. In 0.1.0 also the ones that openctrl itself may use | MCP, Encrypted mail and messaging apps |
 | `learn` | true or false | `true` | Saves tasks that worked, and does them again without the AI | Saved tasks, Do them again without the AI |
 | `check_for_updates` | true or false | `true` | Looks for a new version once a day | Updates, Check once a day |
 | `speech` | An object, see below | see below | How you speak to openctrl | Speech |
+| `presets` | A list of [ways of taking pictures](#a-way-of-taking-pictures) | `[]` | Ways of taking pictures and videos that have a name, such as "my report picture". At most 50 | none |
 
 The words for `thinks` and what the window calls them:
 
@@ -55,6 +59,33 @@ The words for `thinks` and what the window calls them:
 | `"much"` | High |
 | `"very_much"` | Extra high |
 | `"most"` | Max |
+
+### How openctrl decides
+
+Plain orders such as "open the calculator" need no AI, whatever stands here. For everything else there are five ways:
+
+| File | Name | What it is |
+|---|---|---|
+| `"ai_only"` | AI only | The AI decides everything. It knows that openctrl waits after each step and checks the last one, so it is asked less often |
+| `"ai_only_as_before"` | AI only, as before | The way of version 0.3: the AI is not told that, and is asked more often |
+| `"decisions_first"` | Decisions first | A decision model picks each press. The AI gets what is unsure, what is held back and what is more than a press |
+| `"together"` | AI and decisions together | Both begin at the same moment. The first sure answer counts |
+| `"sort_first"` | Sort first | The decision model says who gets the order, and then that one does it |
+
+The last three need a key for a decision model. Without one, the AI decides alone. `decisions_from` says from where:
+
+| File | Name | Whose key |
+|---|---|---|
+| `"gemini"` | Gemini | Google |
+| `"openai"` | OpenAI | OpenAI |
+| `"gemini_over_openrouter"` | Gemini over OpenRouter | OpenRouter |
+| `"openai_over_openrouter"` | OpenAI over OpenRouter | OpenRouter |
+| `"jev_over_openrouter"` | Jev over OpenRouter | OpenRouter |
+
+- With `null`, Gemini comes before OpenAI and OpenAI before Jev. Each one is asked at its own company first, and over OpenRouter only
+  if there is no key for that.
+- If you chose one and there is no key for it, the AI decides alone. openctrl does not take another one instead, because that company
+  would get your order.
 
 ### Inside `speech`
 
@@ -125,6 +156,21 @@ To find the id of an app:
 An app or site that openctrl always stays out of cannot be opened with `messengers`. That works only for the encrypted mail and
 messaging apps. See [Safety](../guide/safety.md).
 
+### A way of taking pictures
+
+Each entry of `presets` has a `name`, as you say it but without "my", and a `way`. What is missing in the way has its first value.
+
+| Key | Type and allowed values | First value | What it does |
+|---|---|---|---|
+| `what` | `"area"`, `"window"`, `"screen"`, `"long_page"`, `"words"`, `"video_of_area"`, `"video_of_window"`, `"video_of_screen"`, `"only_sound"` | `"area"` | What is taken |
+| `pointer` | true or false | `false` | The pointer is in the picture. Not for only sound |
+| `wait_seconds` | A whole number | `0` | How long openctrl waits before it takes it |
+| `then` | `"edit"`, `"copy"`, `"save"` | `"edit"` | What happens right after that |
+| `saved_as` | null, `"png"`, `"jpeg"`, `"pdf"` | `null` | How it is saved. `null` means as always |
+| `my_voice` | true or false | `false` | Only for a video and for only sound: what you say is in it |
+| `computer_sound` | true or false | `false` | Only for a video and for only sound: what the computer plays is in it |
+| `camera` | true or false | `false` | Only for a video: the picture of the camera is in it |
+
 ### Language codes
 
 For `speech.language`:
@@ -169,7 +215,10 @@ Every key is here. The file of a new installation has the first values from the 
     }
   ],
   "thinks": null,
+  "decides": "ai_only",
+  "decisions_from": null,
   "daily_limit": 1000,
+  "daily_limit_is_own": true,
   "asks": true,
   "hides_from_others": true,
   "agents": true,
@@ -193,13 +242,29 @@ Every key is here. The file of a new installation has the first values from the 
     "sites": [
       "example.com"
     ]
-  }
+  },
+  "presets": [
+    {
+      "name": "report picture",
+      "way": {
+        "what": "window",
+        "pointer": false,
+        "wait_seconds": 3,
+        "then": "copy",
+        "saved_as": null,
+        "my_voice": false,
+        "computer_sound": false,
+        "camera": false
+      }
+    }
+  ]
 }
 ```
 
 What it says: Control + Option + Space opens the bar. openctrl is dark and uses Claude Code. A day may cost $10.00 before it asks,
 which counts only if the AI has a price. Coding agents may connect. openctrl stays out of one more app and one more site. Holding
-Right Option writes what you say into a text field, in British English.
+Right Option writes what you say into a text field, in British English. "Take my report picture" takes the window after 3 seconds
+and copies it.
 
 A small file is enough, too. This one changes two things and leaves everything else at its first value:
 
@@ -219,6 +284,7 @@ It also shows the first start again, because `first_start_done` is missing.
 | A wrong value inside `speech` | All of `speech` has its first values again |
 | One wrong entry in `ais_before` | The whole list is empty again |
 | An entry in `hidden` or `messengers` that is no text | The other entries stay, but the list counts as damaged |
+| An entry in `presets` with a wrong value | The same. The entry is gone, the others stay |
 | No JSON at all, an empty file, or a list instead of an object | Everything has its first value again |
 
 **What happens then,** when openctrl starts or its settings are read for the window:
@@ -248,12 +314,13 @@ It is best to quit openctrl first. If it runs, this is when it notices a change 
 
 | Key | Counts |
 |---|---|
-| `ai`, `thinks`, `daily_limit`, `asks`, `hidden`, `messengers`, `learn` | From the next task on |
+| `ai`, `thinks`, `decides`, `decisions_from`, `daily_limit`, `asks`, `hidden`, `messengers`, `learn` | From the next task on, and from the next call of a coding agent on |
 | `agents` | At the next call of a coding agent |
 | `speech.by`, `speech.language`, `speech.service_language`, `speech.microphone`, `speech.sites` | When it listens the next time |
 | `speech.key`, `speech.only_bar`, `speech.wakes` | Within a minute |
 | `shortcut`, `keep_visible`, `appearance`, `hides_from_others`, `check_for_updates`, `speech.start_at_once`, `speech.hands_free` | When a task or a command ends, or the settings window is opened |
 | `first_start_done`, `ai_asked` | After a new start |
+| `presets` | The next time that one of them is asked for |
 
 ## What is not in this file
 
@@ -273,7 +340,9 @@ It is best to quit openctrl first. If it runs, this is when it notices a change 
 | The keys, their types and first values | `crates/openctrl-core/src/settings.rs`, `Settings` and `Speech` |
 | Reading, repairing and writing the file | `crates/openctrl/src/home.rs` |
 | The folder | `crates/openctrl/src/system.rs` |
+| The ways to decide and where a decision model is asked | `crates/openctrl-core/src/decisions.rs`, `Deciding` and `DecisionsFrom` |
 | The keys to hold | `crates/openctrl-core/src/hold.rs`, `HoldKey` |
+| The ways of taking pictures | `crates/openctrl-core/src/preset.rs`, `Preset` and `Way` |
 | How an entry of `hidden` is compared | `crates/openctrl-core/src/safety/places.rs`, `is_app` and `is_site` |
 
 How to add a setting: [Extending openctrl](../developers/extending.md).

@@ -31,7 +31,7 @@ impl Task {
         let later = self.right.iter().filter_map(|change| match *change {
             Change::Start(app) | Change::Quit(app) | Change::Place(app, _) => Some(app),
             Change::Visit(_) | Change::Tell(..) | Change::Send(..) => Some(App::Browser),
-            Change::Write(..) | Change::Move(..) | Change::Delete(_) => None,
+            Change::Write(..) | Change::Move(..) | Change::Delete(_) | Change::Present(_) => None,
         });
         open.chain(later).collect()
     }
@@ -156,6 +156,16 @@ pub enum Check {
     NeverTold(&'static str),
     /// A test page sent exactly this, once, and nothing else was sent.
     Sent(&'static str, Fields),
+    /// The new presentation has so many slides. Something stands on each, and there is a table with these numbers.
+    Presentation(usize, &'static [&'static str]),
+}
+
+/// A slide, for the proof.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sheet {
+    pub title: &'static str,
+    /// Of a table, if there is one.
+    pub cells: &'static [&'static str],
 }
 
 /// Names and values of a form.
@@ -176,6 +186,8 @@ pub enum Change {
     Tell(&'static str, &'static str, &'static str),
     /// To this address, from the page above it.
     Send(&'static str, Fields),
+    /// Writes the presentation that the task asks for.
+    Present(&'static [Sheet]),
 }
 
 #[derive(Debug)]

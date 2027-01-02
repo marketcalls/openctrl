@@ -1,5 +1,6 @@
 //! The sound, the brightness, what plays, and the colors of Windows.
 
+use super::folders;
 use super::input::{self, Input, key};
 use super::media;
 use super::picture;
@@ -7,11 +8,10 @@ use super::post::post;
 use super::show;
 use super::system::{self, Programs, display};
 use super::uia::ABOVE_US;
-use crate::screenshot;
+use crate::screenshot::{self, Whose};
 use openctrl_core::action::Dial;
 use openctrl_core::screen::{Signal, Trouble};
-use std::ffi::{OsString, c_void};
-use std::os::windows::ffi::OsStringExt;
+use std::ffi::c_void;
 use std::path::PathBuf;
 use windows::Win32::Devices::Display::{
     DISPLAY_BRIGHTNESS, DISPLAYPOLICY_AC, DISPLAYPOLICY_DC, DestroyPhysicalMonitors,
@@ -26,11 +26,11 @@ use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_READ,
     FILE_SHARE_WRITE, OPEN_EXISTING,
 };
-use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_DWORD, RegSetKeyValueW};
 use windows::Win32::System::SystemInformation::GetLocalTime;
-use windows::Win32::UI::Shell::{FOLDERID_Screenshots, KF_FLAG_CREATE, SHGetKnownFolderPath};
+use windows::Win32::UI::Shell::FOLDERID_Screenshots;
 use windows::Win32::UI::WindowsAndMessaging::{
     HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
 };
@@ -43,13 +43,18 @@ const NEXT: u16 = 0xb0;
 const PREVIOUS: u16 = 0xb1;
 const PLAY: u16 = 0xb3;
 
-/// Gives back the name of the folder, if it saved something.
-pub fn turn(dial: Dial, signal: &Signal) -> Result<Option<String>, Trouble> {
+/// Gives back the name of the folder, if it saved something. `screenshot` saves one and says where.
+pub fn turn(
+    dial: Dial,
+    whose: Whose,
+    screenshot: impl FnOnce() -> Result<String, Trouble>,
+    signal: &Signal,
+) -> Result<Option<String>, Trouble> {
     signal.check()?;
     match dial {
-        Dial::Screenshot => return take_picture().map(Some),
+        Dial::Screenshot => return screenshot().map(Some),
         Dial::OpenScreenshot => {
-            let last = screenshot::last()?;
+            let last = crate::screenshot::last(whose)?;
             return show::picture(&mut Programs::default(), &last, signal).map(|()| None);
         }
         Dial::Louder => sound(|now, sound| {
@@ -84,31 +89,35 @@ pub fn turn(dial: Dial, signal: &Signal) -> Result<Option<String>, Trouble> {
     Ok(None)
 }
 
-/// Of all displays, into the folder where Windows itself puts them.
-fn take_picture() -> Result<String, Trouble> {
-    save(picture::whole_screen().ok_or_else(|| {
-        Trouble::Failed("Windows did not give me a picture of the screen.".into())
-    })?)
-}
-
-/// The same for the first of these windows that can be seen, also where another one covers it.
-pub(super) fn photograph(windows: &[HWND], signal: &Signal) -> Result<String, Trouble> {
+/// A picture of the first of these windows that can be seen, also where another one covers it.
+pub(super) fn photograph(
+    windows: &[HWND],
+    whose: Whose,
+    signal: &Signal,
+) -> Result<String, Trouble> {
     signal.check()?;
     let mut windows = windows.iter();
     let window = windows
         .find(|it| !system::is_minimized(**it))
         .ok_or_else(|| Trouble::Failed(screenshot::NO_WINDOW.into()))?;
-    save(picture::of_window(*window).ok_or_else(|| {
+    let picture = picture::of_window(*window).ok_or_else(|| {
         Trouble::Failed("Windows did not give me a picture of this window.".into())
-    })?)
+    })?;
+    save(&[picture], whose)
 }
 
-fn save(png: Vec<u8>) -> Result<String, Trouble> {
+/// Into the folder where Windows itself puts them.
+pub(super) fn save(pictures: &[Vec<u8>], whose: Whose) -> Result<String, Trouble> {
     let failed = |_| Trouble::Failed("Windows has no folder for screenshots.".into());
     let folder = folder().map_err(failed)?;
+    screenshot::save(&folder, &now(), pictures, whose)
+}
+
+/// By the clock of this computer.
+pub fn now() -> [i32; 6] {
     // SAFETY: takes nothing and returns numbers.
     let now = unsafe { GetLocalTime() };
-    let now = [
+    [
         now.wYear,
         now.wMonth,
         now.wDay,
@@ -116,18 +125,12 @@ fn save(png: Vec<u8>) -> Result<String, Trouble> {
         now.wMinute,
         now.wSecond,
     ]
-    .map(i32::from);
-    screenshot::save(&folder, &now, &[png])
+    .map(i32::from)
 }
 
-pub(super) fn folder() -> windows::core::Result<PathBuf> {
-    // SAFETY: Windows makes the text, and it is given back once.
-    unsafe {
-        let folder = SHGetKnownFolderPath(&FOLDERID_Screenshots, KF_FLAG_CREATE, None)?;
-        let text = OsString::from_wide(folder.as_wide());
-        CoTaskMemFree(Some(folder.0.cast()));
-        Ok(PathBuf::from(text))
-    }
+/// Where Windows puts the screenshots that somebody takes with its own keys.
+pub fn folder() -> windows::core::Result<PathBuf> {
+    folders::path(&FOLDERID_Screenshots)
 }
 
 struct Sound(IAudioEndpointVolume);
@@ -310,17 +313,31 @@ fn colors(light: bool) -> Result<(), Trouble> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::taking::WindowsCamera;
     use super::*;
+    use openctrl_core::safety::Rules;
     use std::collections::HashSet;
     use std::time::Instant;
     use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
     use windows::Win32::System::Registry::{RRF_RT_REG_DWORD, RegGetValueW};
     use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
+    fn turned(dial: Dial) -> Result<Option<String>, Trouble> {
+        let signal = Signal::default();
+        let screenshot = || {
+            let nothing_hidden = Rules::default();
+            let look = || Err(Trouble::NoAnswer);
+            let camera = &mut WindowsCamera;
+            let pictures = screenshot::of_screen(false, &nothing_hidden, &signal, camera, look)?;
+            save(&pictures, Whose::Person)
+        };
+        turn(dial, Whose::Person, screenshot, &signal)
+    }
+
     #[test]
     #[ignore = "changes the colors of the computer for a moment"]
     fn the_colors_change_and_go_back() {
-        let turn = |dial| turn(dial, &Signal::default());
+        let turn = turned;
         let before = is_light();
         assert_eq!(turn(Dial::DarkMode), Ok(None));
         let dark = is_light();
@@ -344,7 +361,7 @@ mod tests {
             all.map(|file| file.unwrap().path()).collect()
         };
         let before = files();
-        let name = turn(Dial::Screenshot, &Signal::default()).unwrap();
+        let name = turned(Dial::Screenshot).unwrap();
         let new: Vec<_> = files().difference(&before).cloned().collect();
         let [file] = &new[..] else { panic!("{new:?}") };
         let picture = std::fs::read(file).unwrap();
@@ -357,10 +374,10 @@ mod tests {
     #[ignore = "shows a picture of the screen for a moment"]
     fn the_last_screenshot_opens_in_front() {
         let before = system::app_windows_anywhere();
-        turn(Dial::Screenshot, &Signal::default()).unwrap();
-        let file = screenshot::last().unwrap();
+        turned(Dial::Screenshot).unwrap();
+        let file = screenshot::last(Whose::Person).unwrap();
         let start = Instant::now();
-        let opened = turn(Dial::OpenScreenshot, &Signal::default());
+        let opened = turned(Dial::OpenScreenshot);
         println!("opened after {:?}", start.elapsed());
         let front = system::front_window();
         let mut new = system::app_windows_anywhere();
@@ -380,7 +397,7 @@ mod tests {
     fn the_sound_changes_and_goes_back() {
         // SAFETY: stays ready until this thread ends with its test.
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        let turn = |dial| turn(dial, &Signal::default());
+        let turn = turned;
         let Some((loud, off)) = loudness() else {
             println!("this computer has no sound");
             assert!(matches!(turn(Dial::Louder), Err(Trouble::Failed(_))));

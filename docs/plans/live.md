@@ -32,7 +32,8 @@ after 0.1.
 - **Speech stays on the computer.** Only the words go to the AI, never the sound.
 - **A yes to sending, paying or deleting needs a number that only the question shows,** such as "yes 47". A video that plays in the
   room could say yes, but it cannot see the number. After two wrong ones only a hand can say yes. The owner wants to work without
-  keyboard and mouse, so on 2026-12-29 this took the place of "never by voice".
+  keyboard and mouse, so on 2026-12-29 this took the place of "never by voice". Since 2027-01-02 a clear "yes" is enough while the
+  computer plays no sound, as the approved drawing of safe mode says.
 - **It listens only while the bar is open,** after the person has allowed the microphone, and they can always see that it
   listens. The owner decided on 2026-12-29 that nobody has to turn this on.
 

@@ -163,6 +163,10 @@ impl Judge<'_> {
             name,
             "main c" | "main x" | "main v" | "main a" | "main z" | "main shift z"
         );
+        // The mail apps of Windows send with it.
+        if on_windows && name == "alt s" && self.among_messages() && self.is_written() {
+            return self.send(None, None);
+        }
         if on_windows && OF_WINDOWS.contains(&name) {
             return Decision::Go;
         }

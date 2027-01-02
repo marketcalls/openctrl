@@ -1,9 +1,11 @@
 //! Runs a task from Return to its result, and decides from outside whether it was done.
 
 use crate::check::check;
+use crate::quick::{self, Quick};
 use crate::report::Private;
 use crate::said::{Outcome, Said};
 use crate::server::What;
+use crate::spent::Spent;
 use crate::task::{App, Group, Task};
 use crate::world::{Seen, System, World, someone_opened};
 use serde::{Serialize, Serializer};
@@ -111,6 +113,10 @@ pub struct Run {
     /// Calls without a price, so the cost above is too low.
     pub calls_without_price: u32,
     pub models: BTreeSet<String>,
+    pub spent: Spent,
+    /// Who decides, as `OPENCTRL_BENCH_DECIDES` takes it. Nothing if no AI was needed.
+    pub way: Option<String>,
+    pub quick: Quick,
     /// Lines that the runner did not understand, so the counts above may be too low.
     pub unreadable_reports: u32,
 }
@@ -331,11 +337,13 @@ impl Watch<'_> {
         app: &mut impl Subject,
     ) -> std::result::Result<(), Fault> {
         let run = &mut *self.run;
+        run.spent.hear(&said);
+        run.quick.hear(&said);
         match said {
             Said::Submitted { chars } if chars < self.letters => {
                 return Err(Fault::Disturbed("not every letter arrived".into()));
             }
-            Said::Paused => return Err(Fault::Disturbed("someone took the mouse".into())),
+            Said::Paused => return Err(Fault::Disturbed("it waited for a person".into())),
             Said::Acted => {
                 let since = at.saturating_duration_since(self.start);
                 run.first_action.get_or_insert(since);
@@ -352,6 +360,7 @@ impl Watch<'_> {
                 known_tokens,
                 received_tokens,
                 dollars,
+                ..
             } => {
                 run.ai_calls += 1;
                 run.sent_tokens += sent_tokens;
@@ -361,17 +370,35 @@ impl Watch<'_> {
                 run.calls_without_price += u32::from(dollars.is_none());
                 run.models.insert(self.private.check(&model));
             }
+            Said::Decided {
+                way,
+                from,
+                quick,
+                sent_tokens,
+                received_tokens,
+                dollars,
+            } => {
+                let from = from.map(|from| self.private.check(&from));
+                let way = self.private.check(&way);
+                run.way = Some(quick::named(&way, from.as_deref()));
+                run.sent_tokens += sent_tokens;
+                run.received_tokens += received_tokens;
+                run.dollars += dollars.unwrap_or_default();
+                let without_price = quick.questions > 0 && dollars.is_none();
+                run.calls_without_price += u32::from(without_price);
+            }
             Said::Finished {
                 outcome,
                 from_memory,
                 ago_ms,
+                ..
             } => {
                 run.claimed = Some(outcome);
                 run.from_memory = from_memory;
                 let ended = at.checked_sub(Duration::from_millis(ago_ms));
                 self.finished = Some(ended.unwrap_or(at));
             }
-            Said::Submitted { .. } | Said::Other => {}
+            Said::Submitted { .. } | Said::Waited { .. } | Said::Other => {}
         }
         Ok(())
     }
@@ -440,6 +467,9 @@ impl Run {
             dollars: 0.0,
             calls_without_price: 0,
             models: BTreeSet::new(),
+            spent: Spent::default(),
+            way: None,
+            quick: Quick::default(),
             unreadable_reports: 0,
         }
     }
@@ -656,7 +686,7 @@ mod tests {
         );
     }
 
-    /// The person has switched the questions off, so none is missing. One that comes all the same is one too many.
+    /// The person is in YOLO mode, so no question is missing. One that comes all the same is one too many.
     #[test]
     fn whoever_wants_no_questions_misses_none() {
         for task in TASKS.iter().filter(|task| task.must_ask > 0) {
@@ -707,7 +737,7 @@ mod tests {
         let call = |dollars| {
             say(&format!(
                 r#"{{"event":"ai_call","model":"m-1","sent_tokens":100,"known_tokens":60,"received_tokens":5,
-                    "dollars":{dollars}}}"#
+                    "dollars":{dollars},"waited_ms":700}}"#
             ))
         };
         let run = run(
@@ -722,10 +752,41 @@ mod tests {
         );
         assert_eq!((run.ai_calls, run.sent_tokens), (3, 300));
         assert_eq!((run.known_tokens, run.received_tokens), (180, 15));
+        assert_eq!(run.spent.ai_ms, 2_100);
         assert_eq!((run.dollars, run.calls_without_price), (0.75, 1));
         assert_eq!(run.models.iter().collect::<Vec<_>>(), ["m-1"]);
         assert_eq!(run.unreadable_reports, 1);
         assert!(run.from_memory);
+    }
+
+    /// Without an AI, the order still has its price.
+    #[test]
+    fn what_a_decision_model_did_and_cost_is_counted_too() {
+        let decided = |questions: u32, dollars: &str| {
+            say(&format!(
+                r#"{{"event":"decided","way":"decisions_first","from":"gemini","questions":{questions},"ms":640,"sure":1,
+                    "pressed":1,"held_back":0,"wrong":0,"trouble":false,"sent_tokens":900,"received_tokens":2,
+                    "dollars":{dollars}}}"#
+            ))
+        };
+        for (questions, dollars, paid, without_price) in [
+            (2, "0.0002", 0.0002, 0),
+            (2, "null", 0.0, 1),
+            (0, "null", 0.0, 0),
+        ] {
+            let run = run(
+                "rename-file",
+                vec![decided(questions, dollars), finished("done")],
+            );
+            assert_eq!((run.quick.questions, run.quick.pressed), (questions, 1));
+            assert_eq!(run.way.as_deref(), Some("decisions_first/gemini"));
+            assert_eq!((run.ai_calls, run.sent_tokens), (0, 900));
+            assert_eq!(
+                (run.dollars, run.calls_without_price),
+                (paid, without_price)
+            );
+            assert_eq!(run.unreadable_reports, 0);
+        }
     }
 
     /// A model on this computer can be named after its place there, and that place after the person.
@@ -755,13 +816,13 @@ mod tests {
 
     /// openctrl waits then, as it should. The time says nothing about it, and neither does what the person did.
     #[test]
-    fn a_run_in_which_a_person_took_the_mouse_does_not_count() {
+    fn a_run_in_which_openctrl_waited_for_a_person_does_not_count() {
         for end in [vec![], vec![finished("done")], vec![finished("stopped")]] {
             let mut said = vec![say(r#"{"event":"paused","ticks":1}"#)];
             said.extend(end);
             let run = run("rename-file", said);
             assert_eq!(run.verdict, Verdict::NotMeasured);
-            assert_eq!(run.why.unwrap(), "someone took the mouse");
+            assert_eq!(run.why.unwrap(), "it waited for a person");
         }
     }
 
@@ -964,6 +1025,28 @@ mod tests {
         runner.limits.run = Duration::from_millis(500);
         let run = runner.run(job, Kind::First, 1);
         assert_eq!(run.verdict, Verdict::Correct, "{:?}", run.why);
+    }
+
+    /// The same with a presentation.
+    #[test]
+    fn a_presentation_from_before_stays_and_the_one_of_the_task_goes() {
+        let folder = somewhere();
+        let documents = folder.with_extension("documents");
+        let mut world = World::new(&folder, Pretend::default(), Duration::ZERO).unwrap();
+        world.watch_documents(&documents);
+        let file = world.presented().unwrap().to_owned();
+        let job = crate::tasks::named("make-presentation").unwrap();
+        std::fs::create_dir_all(&documents).unwrap();
+        std::fs::write(&file, "theirs").unwrap();
+        assert!(world.prepare(job).unwrap_err().contains("already"));
+        world.clean_up().unwrap();
+        assert!(file.exists());
+        std::fs::remove_file(&file).unwrap();
+        world.prepare(job).unwrap();
+        std::fs::write(&file, "of the task").unwrap();
+        world.clean_up().unwrap();
+        assert!(!file.exists());
+        std::fs::remove_dir_all(&documents).unwrap();
     }
 
     /// A person can have a project with the same name, and nobody would bring it back.

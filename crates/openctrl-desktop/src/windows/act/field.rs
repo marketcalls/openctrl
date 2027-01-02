@@ -51,6 +51,14 @@ pub fn is_whole(text: &str) -> bool {
     text.encode_utf16().count() < MOST
 }
 
+/// Whether all of it can still be read when this text has come to it.
+pub fn has_room_for(content: &str, text: &str) -> bool {
+    let count = |text: &str| text.encode_utf16().count();
+    // An app may write a line break with two signs.
+    let breaks = text.matches('\n').count();
+    count(content) + count(text) + breaks < MOST
+}
+
 /// A text in three parts.
 pub struct Selected {
     before: String,
@@ -264,6 +272,14 @@ mod tests {
             expected
         );
         assert_eq!(stays_and_goes(Some("Dear"), None), (word("Dear"), word("")));
+    }
+
+    #[test]
+    fn a_text_that_makes_a_document_too_long_to_read_is_looked_for_at_the_caret() {
+        let document = "a".repeat(MOST - 10);
+        assert!(has_room_for(&document, "a story"));
+        assert!(!has_room_for(&document, "a story\n\n\n"));
+        assert!(!has_room_for(&document, "a longer story"));
     }
 
     #[test]

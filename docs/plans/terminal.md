@@ -11,7 +11,7 @@ access, without a question.
    and says the answer.
 3. "List the files in my downloads folder in the terminal" works without a coding agent: openctrl finds the command itself.
 4. The same in the terminal of a code editor.
-5. Nothing asks, unless somebody switched the questions on.
+5. Nothing asks, unless somebody chose safe mode. Then deleting and publishing ask.
 
 ## The rules
 

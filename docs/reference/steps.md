@@ -7,7 +7,7 @@ A step is one thing that openctrl does in an app, such as pressing a button. It 
 {"do": "press", "control": 12}
 ```
 
-- **23 steps** work through MCP, for a coding agent. They are the first part of this page.
+- **27 steps** work through MCP, for a coding agent. They are the first part of this page.
 - **16 more** exist only for the AI that a person chose inside openctrl. They are at the
   [end of this page](#steps-only-for-the-ai-in-openctrl).
 - The numbers in `control` and `window` come from the newest [look at the screen](#a-look-at-the-screen).
@@ -42,6 +42,9 @@ A part with a `?` can be left out. All others are needed.
 | [`screenshot_app`](#screenshot_app) | `app` | Saves a picture of one app's window as a file |
 | [`wait_for`](#wait_for) | `text`, `seconds` | Waits until a text appears |
 | [`read_on`](#read_on) | `about?` | Gives the next part of a long text |
+| [`make_slides`](#make_slides) | `name`, `slides`, `look?`, `app?`, `more?`, `stays_closed?` | Makes a presentation and opens it |
+| [`change_slides`](#change_slides) | `name?`, `changes`, `save_as?`, `stays_closed?` | Changes slides of one that openctrl made |
+| [`read_slides`](#read_slides) | `name?` | Gives what stands on its slides |
 
 The complete schema, as the program sends it, is in [Tools](tools.md#the-complete-schema-of-a-step).
 
@@ -52,12 +55,14 @@ The complete schema, as the program sends it, is in [Tools](tools.md#the-complet
 | `do` | string | One of the names above, in small letters |
 | `control`, `from`, `to`, `window` | whole number | From the newest look. Not a text, and not negative |
 | `also` | `true` or `false` | |
-| `text`, `old`, `app`, `address`, `keys`, `about` | string | Not empty, with the exceptions below |
+| `text`, `old`, `app`, `address`, `keys`, `about`, `name` | string | Not empty, with the exceptions below |
+| `slides`, `changes` | list of objects | See [`make_slides`](#make_slides) and [`change_slides`](#change_slides) |
+| `more` | `true` or `false` | |
 | `path` | list of strings | At least one, and none of them empty |
 | `pages` | number | Larger than 0. From 0.5 up to 50 makes sense. 50 to 100 count as 50, and more is refused |
 | `seconds` | number | Larger than 0, at most 60 |
 | `percent` | number | 0 to 100, rounded to a whole number |
-| `direction`, `position`, `what`, `folder` | string | Only the words in the tables of these steps |
+| `direction`, `position`, `what`, `folder`, `look` | string | Only the words in the tables of these steps |
 
 - **An empty text** is allowed only in `set_value` (it empties the field) and in the `text` of `replace_text` (it takes the words
   out).
@@ -78,13 +83,15 @@ The complete schema, as the program sends it, is in [Tools](tools.md#the-complet
 - If the control is gone, openctrl does not guess:
   `"Pressing Next": not done. "The control is not there any more, or it changed, or the newest list has no such number."`
 - What appears only because of a step has no number yet. So end the list there, read the answer, and go on with the new numbers.
-  `menu`, `wait_for`, `open_app`, `open_url`, `open_folder`, `adjust`, `screenshot_app` and `scroll` without `control` need no
-  number, so they can stand anywhere in a list.
+  `menu`, `wait_for`, `open_app`, `open_url`, `open_folder`, `adjust`, `screenshot_app`, the three steps for slides and `scroll`
+  without `control` need no number, so they can stand anywhere in a list.
 
 ## What openctrl does around every step
 
-1. It looks whether the person pressed Stop, took the mouse or said something.
+1. It looks whether the person pressed Stop or said something.
 2. It finds the control again and asks the [safety rules](../developers/safety-rules.md). They say go, ask the person, or never.
+   **In YOLO mode, which is the standard, "ask" means go for a coding agent.** In safe mode only four kinds of step ask: what sends,
+   pays, deletes or changes who may see or do something, see [Does openctrl ask you?](../guide/mcp.md#does-openctrl-ask-you)
 3. It checks once more what is in front, then presses or types.
 4. It waits until the window is quiet: up to 8 times half a second, so at most 4 seconds.
 5. It reads the window again and compares it with before.
@@ -105,7 +112,8 @@ Each step gets one line: what it did in quotes, a colon, and the result. If the 
 | `done, but nothing changed on the screen.` | It ran, and the look is the same as before. Do not simply repeat it |
 | `done, but the screen could not be read afterwards.` | It ran. Nobody can see what came of it |
 | `done. The list of controls does not show what is drawn.` | After `draw` |
-| `done. The list of controls does not show what is selected.` | After `select_text` |
+| `done. The list of controls does not show what is selected. A text that you type now takes its place.` | After `select_text`. To go on behind the text instead, move the caret there with a key first |
+| `done. The text is there, but the list of controls shows only the beginning of it. If there is a next part, type it now.` | After `type` into a text of more than 2,000 letters |
 | `… The file is in the folder Desktop.` | Behind `done.` after a screenshot, with the name of the folder |
 | `… Something on the screen is still moving.` | Behind the result if the window was not quiet after 4 seconds |
 
@@ -130,22 +138,23 @@ The list ends after these lines, because the next steps were planned for somethi
 | `not done. "…"` | The reason stands in quotes. The [common reasons](#reasons-that-every-step-can-have) are below |
 | `not done yet, because this call has taken too long. Go on with this step in a new call.` | The [time of a call](tools.md#limits) is over. The steps before it ran |
 | `not done, because the person has just added something. Read it first.` | Their words stand below, as `The person said: …` |
-| `not done. The person said no. Do not try it again, also not in another way. After a second no the task ends.` | They answered a question with no |
-| `not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. Do not try to reach it in another way. If a second question gets no yes, the task ends.` | No answer within 45 seconds |
-| `the person took the mouse or locked the computer while it ran, so it may have run in part. Look at what is there now.` | It was broken off in the middle |
+| `not done. The person said no. Do not try it again, also not in another way. Go on with the rest, if there is any that does not need it.` | They answered a question with no |
+| `not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. Do not try to reach it in another way. Go on with the rest, if there is any that does not need it.` | No answer within 45 seconds |
+| `not done. The person has already said no to this, or did not answer, so they were not asked again. Leave it out, and go on with the rest or end the task.` | The same step again within a minute after a no |
+| `openctrl was told to wait, or the computer was locked, while it ran, so it may have run in part. Look at what is there now.` | It was broken off in the middle |
+| `not done. "openctrl has done exactly this already, and has seen nothing change since." Do not send this step again. …` | The step sends, pays, shares or deletes something, and it is the same once more, for you or for another agent. Only a clock may have gone on |
+| `not done. "openctrl has done exactly this before, and it may have been paid already." Do not try it again, also not in another way. …` | The same with a payment, for a day. Tell the person to look at their payments |
 
-After a second no, openctrl does nothing more for this agent until the person allows it again, see
-[MCP](../guide/mcp.md#what-goes-wrong-and-how-to-see-it).
+A no ends nothing else. The next step that needs no yes is carried out.
 
 ### Nobody can tell whether it ran
 
-Sometimes an app gives no answer. openctrl then asks the person: `Pressing Send: openctrl cannot tell whether that worked. Did it?`
+Sometimes an app gives no answer. Nobody is asked about it, in no mode: you look at the screen.
 
 | Line | |
 |---|---|
-| `nobody can tell whether it worked. The person says: Yes, it worked` | Or `No, it did not` |
-| `it ended after the first part, because nobody can see whether it arrives. Look at what is there, and if you cannot see it either, do not write the beginning again. The person says: Yes, all of it` | For typing and drawing. Or `No, only a part` |
-| `… The person did not answer. It will not be done again in this task.` | Trying it once more gives `not done. "It may have been done already, and openctrl cannot tell the two apart, so it is left out. Do the rest, and name at the end what is missing."` |
+| `nobody can tell whether it worked. Look at the screen, and do it again only if it shows that it did not work.` | A step that does no harm if it happens twice |
+| `… openctrl does not do it a second time. Look at what is there now, and if that does not show whether it worked, tell the person.` | The step counts, or it was typing or drawing. Trying it once more gives `not done. "It may have been done already, and openctrl cannot tell the two apart, so it is left out. Go on with the rest, and tell the person what may be missing."` |
 
 ### Before a message is typed or sent
 
@@ -171,7 +180,9 @@ They stand in quotes behind `not done.`
 | `Something else covers it.` | Close or move what lies over it |
 | `“X” lies on it, and a click would press that. Choose something else in it.` | Name the smaller control inside |
 | `The control does not offer this.` | Choose another step or another control |
-| `Something else came to the front.` | Look, then go back with `focus_window` or `open_app` |
+| `Something else came to the front.` | Look, then go back with `focus_window` or `open_app`. If the person went there by a click or a key, openctrl does that itself, up to 3 times within one step |
+| `The person clicked or typed in this window themselves since you last saw it. What you want to do may be done already, or something else may be open now. Look at what is there, and do only what is left.` | Look, and do only what is still missing. Before a text that is typed, also: `The caret may stand somewhere else now. If you write on behind a text, put the caret at its end first.` |
+| `The person holds down a key or a button of the mouse, and an input would get mixed up with that. Nothing was done. Try it again, or end and tell them what is left.` | Send the step again |
 | `The app did not answer in time.` | Wait, then look |
 | `The app answers so slowly that openctrl cannot tell whether the control is still the same. Nothing was done. It may work in a moment.` | Wait a little, then send the step again |
 | `The computer is locked.` | Only the person can unlock it |
@@ -228,7 +239,7 @@ Opens an app or brings it to the front.
 - **Use it** to begin in an app, and to come back to one that runs. It is quicker and surer than an icon.
 - **Needs** no number, so it can stand anywhere in a list.
 - **A question comes** if openctrl cannot tell for certain which app it is: `Use “X”?`
-- **Encrypted mail and messaging apps** stay closed to a coding agent until the person allows them in the settings, page "Safety":
+- **Encrypted mail and messaging apps** stay closed to a coding agent until the person allows them in the settings, page "MCP":
   `not done. "Private messages are closed to coding agents until you allow this app in Settings."`
 
 | Fails with | |
@@ -252,7 +263,8 @@ Closes an app, as a person would. It never ends an app by force.
 - If the app asks something first, such as whether to save, the answer is
   `not closed yet, because it asks something first. The question is on the screen now.` The list ends there.
 - In the Finder and in File Explorer it closes the windows, because these apps show the desktop as well.
-- For a terminal or an app that shows another computer, the person is asked: `Quit X?`
+- Nobody is asked, also not for a terminal or an app that shows another computer. Whatever still runs in it ends with it. If the
+  title says that something is not saved, safe mode asks: `Close without saving?`
 
 | Fails with | |
 |---|---|
@@ -282,12 +294,8 @@ Opens a web page in the browser that the person chose for web pages in their sys
 
 - **Not taken:** `file:`, `javascript:` and every other kind of address, and addresses with a user name in front, such as
   `https://`, a name, an `@` and then the site. The step is then not understood, and nothing of the list runs.
-- **For a coding agent, every site is asked about,** with the whole address: `Open example.com?` This is so also if the page is open
-  already. After a yes, the same site opens without a question, unless the address could carry something along:
-  - a `?`, a `#`, or more than 200 letters
-  - more than two words or more than three digits that no link and no address of that site has shown before. Over several addresses,
-    eight words and eight digits are possible without a new yes. Usual parts such as `help`, `news` or `cart` do not count
-  - one new word that is longer than 15 letters
+- **A site opens without a question,** in both modes. Only if something private of the person stands in the address, safe mode asks
+  `Open example.com?`, with the whole address.
 - **Search in one step:** open the address of the results instead of typing into the search field.
 - **Then end the list,** or wait with [`wait_for`](#wait_for) for a word that only the new page has.
 
@@ -380,7 +388,7 @@ Clicks a control twice.
 ```
 
 - **Use it** to open a file, a folder or a message in a list. On a button, `press` is right.
-- A file that can start a program is asked about: `Open “X”?`, with `This can start a program.`
+- In safe mode, a file that can start a program is asked about: `Open “X”?`, with `This can start a program.`
 
 ### right_click
 
@@ -436,9 +444,8 @@ Replaces everything in a field. Also sets switches, choices and sliders.
 
 - If a switch is set that way already, nothing is pressed, and the step is done.
 - **A code with one box for each digit:** write the whole code into the first box. openctrl spreads 4 to 16 digits over the boxes.
-- **A longer text that is there already** is asked about: `Replace this text?` To change a part of it, use
+- **A longer text that is there already is gone then,** and nobody is asked before. To change a part of it, use
   [`replace_text`](#replace_text).
-- **A password field** is asked about: `Type into a password field?`
 
 | Fails with | |
 |---|---|
@@ -470,7 +477,8 @@ Changes some words in a longer text. The rest stays as it is, also how it looks.
 
 - **To write behind something,** replace these words by themselves and the new ones.
 - If the look says `several lines, shown here as one`, get the lines with [`read_text`](#read_text) first.
-- If more than 60 letters lose more than half of themselves, the person is asked: `Replace this text?` or `Delete this text?`
+- In safe mode, the person is asked if a text of more than 60 letters would be emptied: `Delete this text?` The same goes for one that
+  is replaced by less than half as many letters: `Replace this text?` openctrl does not tell here whether it wrote the text itself.
 
 | Fails with | |
 |---|---|
@@ -544,7 +552,6 @@ Drags one control onto another.
 ```
 
 - **Use it** on boards and lists, and to connect things. Files are better copied and pasted with [keys](keys-and-controls.md).
-- In a browser and with private chats, the person is asked: `Move “X” to “Y”?`
 - It is built and tested with made-up apps. With a real AI on a real screen it was not tried yet.
 
 | Fails with | |
@@ -592,7 +599,7 @@ Two boxes with an arrow, and a name in each:
 
 - **First choose the tool and the color** by pressing the buttons of the app. One `draw` step has one color.
 - **A coding agent cannot see what it drew,** because it gets no picture. Plan the whole drawing in numbers.
-- **The person is asked** once for each app or site: `Draw here?` A field for a signature always asks: `Draw a signature?`
+- **Nobody is asked** whether you may draw. A field for a signature asks in safe mode: `Draw a signature?`
 - **On a Mac** the pointer of the person stays where it is. **On Windows** it moves by itself while openctrl draws.
 
 | Limit | |
@@ -645,17 +652,20 @@ Adds text where the caret is in a field. What is there stays.
 ```
 
 - **It goes in pieces** of at most 20 letters. Each next piece waits until the field shows the one before.
+- **A long text with several lines goes in one piece,** if it has more than 1,000 letters and the control is a text area. openctrl
+  lends the clipboard for a moment, pastes the text, and gives back what the person had there. Then it looks whether the end of the
+  text has arrived. Line breaks at its very end are still keys. In a terminal, every text is typed.
+- **A very long text in several steps:** give a few hundred words in each, one step behind the other. As long as the field keeps the
+  keyboard, each goes where the caret is, so behind the one before. If something else had the keyboard, it goes to the end.
 - **Some apps on Windows do not say where the keyboard is,** such as chat apps that paint their page themselves. There the field has to
   show what is typed, and `\n` or `\t` can only be the last sign of a step.
-- **In a chat, Return sends.** Type the first line, press `shift+return`, type the next one. A text with line breaks is asked about:
-  `Send this in several messages?`
+- **In a chat, Return sends.** Type the first line, press `shift+return`, type the next one. In safe mode, a text with line breaks is
+  asked about: `Send this in several messages?`
 - **Cells of a sheet:** one value for each step, with `\t` or `\n` at its end: `A cell takes one value. Type one, press tab or
   return, and go on in the next cell.` On Windows this works where the app calls its cells "B2" and "C2" and says what is in them.
 - **Code of several lines** goes into a text area in one piece, over the clipboard, because editors add brackets and spaces to
   what is typed. What the person had on the clipboard comes back. So send all of the code in one step.
 - **The calculator of the system** takes a whole sum in one step, such as `1312/6=`, with any of its buttons as `control`.
-- **After reading text of others,** typing in another place than the one where it was read is asked about: `Type this into
-  example.com?` A yes counts there for further texts under 200 letters without a line break.
 
 | Fails with | |
 |---|---|
@@ -681,9 +691,7 @@ Presses keys while a control has the focus.
 
 - All names and the difference between the systems are in [Keys and controls](keys-and-controls.md).
 - **Return, Tab and Escape** also work if nothing has the focus.
-- **Return in the field for a message sends it.** So it is asked about like the button.
-- A shortcut that openctrl does not know is asked about: `Press Command + D?`, with `openctrl does not know what these keys do
-  here.`
+- **Return in the field for a message sends it.** So in safe mode it is asked about like the button.
 
 | Fails with | |
 |---|---|
@@ -716,7 +724,7 @@ Gives the whole text of a control: a document, a page, a table, or a field.
 - **A long text comes in parts** of at most 20,000 letters. The last line then says
   `This is part 1 of 3. read_on gives you the next one, and with about only the places with certain words. Give no total, and do not
   say that something is missing in it, before you have all.`
-- Nothing on the screen moves, and nothing is asked. Afterwards the text counts as read from others, so some steps get a question.
+- Nothing on the screen moves, and nothing is asked. Afterwards the text counts as read from others.
 
 | Other results | |
 |---|---|
@@ -779,8 +787,8 @@ Turns the sound, the brightness, what is playing, or dark mode, or saves a pictu
 | `brighter`, `darker` | One step |
 | `play or pause`, `next track`, `previous track` | What plays now |
 | `dark mode`, `light mode` | Of the whole system |
-| `save a screenshot of the whole screen` | As a file for the person. You do not see it |
-| `open the last screenshot` | The last one that openctrl took since it was started |
+| `save a screenshot of the whole screen` | As a file for the person. You do not see it. Only if the person wants questions, and says yes |
+| `open the last screenshot` | The last one that openctrl took for you since it was started. If there is none, the last one of the person |
 
 ```json
 {"do": "adjust", "what": "volume", "percent": 40}
@@ -790,8 +798,10 @@ Turns the sound, the brightness, what is playing, or dark mode, or saves a pictu
 - "Setting the volume": done.
 ```
 
-- **For a coding agent, the two screenshot words always ask:** `Save a picture of your whole screen?` and `Open the last
+- **If the person wants questions, the two screenshot words always ask:** `Save a picture of your whole screen?` and `Open the last
   screenshot?`
+- **If they want none, the whole screen is left out,** because the picture shows what is closed to you. Use
+  [`screenshot_app`](#screenshot_app) if one app is enough. If not, the person can say "take a screenshot" to openctrl themselves.
 - After text of others was read, `volume` and the two modes ask as well.
 - The file is called `Screenshot 2027-01-15 at 14.05.09.png`, one for each display. On a Mac it goes into the folder that the
   system uses for screenshots, otherwise to the desktop. On Windows it goes into the folder Screenshots.
@@ -802,11 +812,13 @@ Turns the sound, the brightness, what is playing, or dark mode, or saves a pictu
 | `The volume of this speaker cannot be set from here. If it is in a display, use the buttons of the display.` | Mac |
 | `The sound of this speaker cannot be switched off from here. Try “quieter”.` | Mac |
 | `This macOS does not let openctrl change how it looks.` | Mac |
+| `openctrl does not save a picture of the whole screen for a coding agent, because it could show what is closed to the agent.` | Only for a coding agent, in both modes |
 | `This computer plays no sound that could be changed.` | Windows |
 | `This display does not let apps change its brightness.` | Windows |
 | `Windows did not take the change of its colors.` | Windows |
 | `I have not taken a screenshot since I was started.` | |
-| `macOS did not give me a picture of the screen.` / `Windows did not give me a picture of the screen.` | On a Mac, look at the permission Screen Recording |
+| `macOS did not give me a picture of this. Say it again.` / `Windows did not give me a picture of this. Say it again.` | |
+| `Windows opened while I took the picture. Say it again.` | Each time, something opened that must not be in it |
 
 ### screenshot_app
 
@@ -824,9 +836,14 @@ Saves a picture of the front window of one app as a file for the person, without
 - "Taking a screenshot of Notes": done. The file is in the folder Desktop.
 ```
 
-- **For a coding agent it always asks:** `Save a picture of “Notes”?`, with `The program that asks for it could look at the
-  file.`
+- **It is saved at once,** in both modes.
+- **Nothing in the picture is covered.** An app that is out of reach for you gets none.
+- It is not among the person's own pictures in openctrl, and not the one that they open with "open the screenshot".
 - Fails with `This app has no open window that I could take a picture of. Open it first.`
+- **This is all that there is about pictures.** The editor for pictures, the library, recordings and cutting videos, which come with
+  0.4.0, have no step: neither for a coding agent nor for the AI in openctrl. Only that AI may put the newest picture on a slide, see
+  [make_slides](#make_slides). Tell the person what they can say instead, see [Pictures](../guide/pictures.md) and
+  [Videos](../guide/videos.md).
 
 ### wait_for
 
@@ -845,7 +862,8 @@ Waits until a control or a text appears.
 ```
 
 - It looks in the front window, also if that is a dialog of the same app that came up meanwhile. On a Mac it also looks in the
-  window that was in front when the wait began. If another app comes to the front, the wait ends.
+  window that was in front when the wait began. If another app comes to the front, the wait ends. If the person went there, the
+  window comes back and the wait begins anew.
 - **Wait for something that only the new state has.** What is there already ends the wait at once.
 - Through MCP, one call has 52 seconds. A longer wait is cut, and the answer is `not done yet, because this call has taken too
   long. Go on with this step in a new call.` Send it again.
@@ -889,6 +907,134 @@ These are all the places with these words: 1.
 | `Reading on: these words are nowhere in the text. Try other words, also in the language of the text.` | |
 | `Reading on: you have all parts of it.` | |
 | `Reading on: there is no text to go on with. Only a long text that read_text has begun can be read on.` | |
+
+### make_slides
+
+Makes a presentation as a real file of the kind `.pptx` in Documents, and opens it in the presentation app of the person. You write
+only the content. openctrl chooses the layout, so there is no clicking through the app, and the person can change everything. What
+people can say for it stands in [Presentations](../guide/presentations.md).
+
+| Part | Type | |
+|---|---|---|
+| `name` | string | What it is called, and the name of the file. At most 100 letters. Its ending `.pptx` is left out |
+| `slides` | list | 1 to 10 slides, see below |
+| `look` | string | `day`: white with blue. `night`: black with yellow. `garden`: cream with green. Left out, it is `day` |
+| `app` | string | Only if the person named one |
+| `more` | `true` or `false` | `true` if the next slides come in another step |
+| `stays_closed` | `true` or `false` | `true` only if the person does not want it opened, such as while they write something else |
+
+Every part of a slide can be left out, but one without anything on it is refused:
+
+| Part of a slide | Type | At most |
+|---|---|---|
+| `title`, `under` | string | 200 letters. `under` is the line below the title |
+| `points` | list of strings | 8, each with 200 letters |
+| `columns` | list of `title` and `points` | 2 or 3 |
+| `number` | `value` and `about` | One big number with 20 letters, and 200 letters beside it |
+| `table` | list of rows, each a list of strings | 8 rows, 6 cells, 100 letters in a cell. The first row is the head |
+| `picture` | string | `newest`: the one last made or opened in openctrl. Only beside a title and points. Not for a coding agent, because the pictures of the person are for them alone. It can only take one away, with `none` |
+| `notes` | string | 3,000 letters, for the speaker |
+| `title_size`, `text_size` | string | `smaller`, `normal` or `larger` |
+
+```json
+{"do": "make_slides", "name": "Water", "slides": [
+  {"title": "Water", "under": "Where it comes from and where it goes"},
+  {"title": "Three facts", "points": ["Water runs downhill", "Most of it is salty", "Plants drink it, too"], "notes": "Begin with the river."},
+  {"title": "How much is fresh?", "number": {"value": "3 %", "about": "of all water on Earth"}}
+]}
+```
+
+```
+- "Writing 3 slides": done. It is saved in Documents as "Water", with 3 slides.
+- "Opening Water": done. It is open in "Slides". Change it with change_slides. For a PDF, use the save or export window of the app. If a window about signing in, privacy or design ideas lies on it, close that and sign in nowhere.
+```
+
+- **Use it** for every presentation that is new. Nobody is asked anything for it, in no mode, and you should not ask either: how many
+  slides, the look and what stands on them is up to you.
+- **More than 10 slides** come in portions, up to 200. Give each portion the same `name`, and every one except the last
+  `"more": true`. They can stand in one call or in several. It opens once, after the last one. **Without that last portion it is saved,
+  and nothing opens.** If you send nothing for 2 minutes, the bar tells the person where it is. You can still go on after that.
+- **At most one** of `points`, `columns`, `number` and `table` fits on a slide.
+- **A slide with too much on it** becomes two: `Slide 2 was too long and became slides 2 and 3.` All numbers behind it are higher then.
+- **No file is written over** that somebody else made: `There was a file with this name already, and it stays as it is.` The answer
+  has the new name.
+- **"Undo that"** from the person takes back everything that you sent of it, also in several calls and if you did something else in
+  between. If you had announced more slides, your next portion is refused once: `Nothing was written. The slides that you sent before are
+  not there any more …`. Then begin with slide 1, if the person still wants it.
+- Every answer stands under [Presentations](messages.md#presentations).
+
+| Fails with | |
+|---|---|
+| `Some of them are too long for one slide, so there would be {n}, and at most 200 fit into one presentation.` | What came before stays. Write less on each, or end there |
+| `You have already made one with this name in this task. Change it with change_slides. For another one, take another name.` | |
+| `There is an unfinished one with this name, with {n} slides.` | It is from before. Go on with `change_slides`, or take another name |
+| `Nothing was made: openctrl cannot write presentations here. Make it in the presentation app itself.` | |
+
+If no app shows presentations, or openctrl stays out of it, the file is there, and the answer says where. Tell the person that. If the
+system keeps openctrl out of Documents, it is in Downloads or in the home folder.
+
+### change_slides
+
+Changes slides of a presentation that openctrl made, also an hour or a day later. All others stay as they are.
+
+| Part | Type | |
+|---|---|---|
+| `name` | string | Can be left out. Then it is the one in front, if openctrl made it, and otherwise the last one |
+| `changes` | list | 1 to 200 changes, and at most 10 of them `add_after` |
+| `save_as` | string | Only if the old file is to stay as it is: the name of the new one. Without it, the old one is written over |
+| `stays_closed` | `true` or `false` | As in `make_slides`. One that was open comes back all the same |
+
+| Part of a change | Type | |
+|---|---|---|
+| `slide` | whole number | Which slide it is about, counted from 1 |
+| `what` | string | `change`, `add_after`, `remove` or `move_after` |
+| `to` | whole number | Only for `move_after`: the slide that it goes behind. 0 is the very beginning, also for `slide` in `add_after` |
+| `with` | a slide | For `change`, only what becomes different. For `add_after`, the whole new slide |
+
+```json
+{"do": "change_slides", "name": "Water", "changes": [
+  {"slide": 1, "what": "change", "with": {"title": "Rain"}},
+  {"slide": 2, "what": "add_after", "with": {"title": "Wells", "points": ["A well is a hole with a purpose"]}},
+  {"slide": 3, "what": "remove"}
+]}
+```
+
+```
+- "Changing Water": done. It is saved in Documents as "Water", with 3 slides.
+```
+
+- **All numbers are those from before the step,** whatever stands before them in the list.
+- **All changes are made, or none.** The reason says which one did not fit.
+- An empty text or an empty list takes away what is there, and `"picture": "none"` the picture.
+- openctrl closes the window that shows the presentation, writes the file and opens it again.
+- If somebody has worked on the file in the meantime, it stays as it is and the new one comes beside it. The answer says so.
+- If the slides were changed through openctrl since you last saw them, nothing happens, and the answer shows you how they are now.
+  Send what is still to be changed once more.
+- A presentation that openctrl did not make is changed in its app, with the other steps.
+
+### read_slides
+
+Gives what stands on the slides, in the words of [`make_slides`](#make_slides). Use it before you change something that you do not
+know.
+
+| Part | Type | |
+|---|---|---|
+| `name` | string | Can be left out. Then it is the one in front, if openctrl made it, and otherwise the last one |
+
+```json
+{"do": "read_slides"}
+```
+
+```
+- "Reading the presentation": done. This is "Water", with 2 slides and the look "day":
+| 1 {"title":"Rain","points":["Water runs downhill"]}
+| 2 {"title":"Wells","points":["A well is a hole with a purpose"]}
+```
+
+- Nothing on the screen moves. Private values are covered, and openctrl puts them back if you send the same word again.
+- A long one comes in parts. [`read_on`](#read_on) gives the next.
+- openctrl knows the last 20 that it made and that are still there. If somebody has worked on the file since, the answer says that this
+  is missing here.
 
 ---
 

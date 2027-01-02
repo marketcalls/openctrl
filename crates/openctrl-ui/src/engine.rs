@@ -1,7 +1,11 @@
 //! What stands behind the bar. The bar itself only shows and asks.
 
+use crate::studio::Finished;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
-use openctrl_core::{Action, Scene, Wish};
+use openctrl_core::album::Id;
+use openctrl_core::film::{self, Record};
+use openctrl_core::taking::Take;
+use openctrl_core::{Action, Scene, Wish, editor};
 
 pub trait Engine {
     /// What the person may be about to ask for, best in English. Called with every letter, so it has to be quick.
@@ -12,6 +16,16 @@ pub trait Engine {
 
     /// The person pressed a button of the scene that is shown.
     fn press(&self, action: Action);
+
+    /// Whether the window in which the last order ended can be brought to the front with [`Action::Show`]. Asked for with every
+    /// picture of the bar, so it has to be quick.
+    fn can_show(&self) -> bool {
+        false
+    }
+
+    /// The person said aloud which answer of the question they take. Any program can press a button, so a question can count this
+    /// where a press would need a hand.
+    fn choose_aloud(&self, choice: usize);
 
     /// Whether a task runs or waits for the person, whoever asked for it.
     fn is_working(&self) -> bool;
@@ -58,13 +72,79 @@ pub trait Engine {
     /// app that opens takes in no words.
     fn wait(&self) -> bool;
 
+    /// Whether openctrl answers these words itself, because they are about how it works and not about the task that runs. That one does
+    /// not hear them, and if it waits, it waits on until Resume. A question for a yes or a no stays as well, and still needs one.
+    fn answers_between(&self, _: &Wish) -> bool {
+        false
+    }
+
     /// The task goes on with what they said. Returns whether there was one that could still hear it.
     fn add(&self, wish: &Wish) -> bool;
+
+    /// What openctrl does itself while the task goes on, such as "record the screen". The same scenes come as after `submit`. Returns
+    /// whether it is that. Otherwise the words are for the task.
+    fn beside(&self, _wish: &Wish, _show: Show) -> bool {
+        false
+    }
 
     /// What others ask for, such as a coding agent. Each entry holds the scenes of one of them. Asked for once, at the start.
     fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {
         None
     }
+
+    // The next four are for the windows with pictures. Each is a command like those of `submit`: it returns at once, ends the one
+    // before, waits for its turn, can be stopped, and says in `show` what came of it.
+
+    /// Takes a picture as a button says it, or of the area that the person has drawn. `more` is what they have said for the editor
+    /// already, and often empty. If it is for the editor, or if they have to choose something first, it ends with
+    /// [`Scene::Studio`].
+    fn take(&self, take: &Take, more: &str, show: Show);
+
+    /// Puts it where the caret is in the app that was used before, and sends nothing.
+    fn insert(&self, picture: &Finished, show: Show);
+
+    /// "Send it to Mara". An ordinary task of the AI, which finds the picture on the clipboard and never sees it.
+    fn send(&self, wish: &Wish, picture: &Finished, show: Show);
+
+    /// Asks the AI what the editor should do, if `editor::understand` does not know. Ends with [`Scene::Studio`] and its answer.
+    fn orders(&self, asked: &AskedOfEditor, show: Show);
+
+    /// The same for the windows with videos. One function for everything, because each of them is a command like the four above.
+    fn video(&self, about: AboutVideo, show: Show);
+}
+
+/// What the windows with videos want from the engine.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AboutVideo {
+    /// Records as a button says it, or the area that the person has drawn. Only for a click or a word of the person. Ends with
+    /// [`Scene::Studio`], also if they have to choose something first.
+    Record(Record),
+    /// Puts the finished video of the library where the caret is in the app that was used before, and sends nothing.
+    Insert(Id),
+    /// "Send it to Mara". An ordinary task of the AI, which finds the video on the clipboard and never sees it.
+    Send(Wish, Id),
+    /// Asks the AI what to do with the video in the window, if `film::understand` does not know. Ends with [`Scene::Studio`] and its
+    /// answer.
+    Orders(AskedOfFilm),
+}
+
+/// All that an AI hears of the video in the window. The engine masks the words before it makes `film::request` of them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AskedOfFilm {
+    pub words: String,
+    pub seen: film::Seen,
+}
+
+/// All that an AI hears of the picture in the editor. The engine masks each part before it makes `editor::request` of them, so this
+/// is as it was said and as it stands in the picture, but without anything that a mark hides.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AskedOfEditor {
+    pub words: String,
+    pub seen: editor::Seen,
+    /// The names of what can be seen, from `PhotoWindow::readable`.
+    pub things: Vec<String>,
+    /// From `PhotoWindow::marks_in_words`, in the order of their numbers.
+    pub marks: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

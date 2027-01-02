@@ -8,39 +8,48 @@ mod act;
 mod arrange;
 mod ax;
 mod clipboard;
+pub(crate) mod closed;
 mod dates;
 mod dials;
 #[cfg(test)]
-mod fake;
+pub(crate) mod fake;
 mod files;
 mod find;
 mod folders;
 mod input;
+pub(crate) mod keep;
 mod keys;
 mod kind;
 mod layout;
+pub(crate) mod listener;
 mod menu;
 mod more;
 #[cfg(test)]
 pub(crate) mod on_screen;
+pub(crate) mod person;
 mod picture;
 mod pixels;
 mod pointer;
+mod print;
 mod read;
 mod selected;
 mod settings;
 pub(crate) mod system;
-mod text;
+pub(crate) mod taking;
+pub(crate) mod text;
+mod trash;
 mod wake;
-mod watch;
-mod window;
+pub(crate) mod watch;
+pub(crate) mod window;
 #[cfg(test)]
 mod without_screen;
 
 use crate::apps;
 use crate::permissions::{Permission, granted};
+use crate::screenshot::Whose;
 use crate::seen::{
-    aim, around, drawing, matching, menus, near, page, quiet, reading, terminal, tree, typed, words,
+    aim, around, drawing, look, matching, menus, near, page, quiet, reading, terminal, tree, typed,
+    words,
 };
 use crate::session::Session;
 use act::give_way;
@@ -49,10 +58,11 @@ use find::{Aim, Found};
 use matching::Note;
 use openctrl_core::App;
 use openctrl_core::action::Action;
-use openctrl_core::safety::Approved;
+use openctrl_core::hands::PersonDid;
+use openctrl_core::safety::{Approved, Rules};
 use openctrl_core::screen::{
-    Control, ControlId, Desktop, InFront, Look, MenuItem, Picture, Place, Role, Running, Settled,
-    Signal, Target, Trouble, Unreadable, Window, WindowId, Word,
+    Control, ControlId, Desktop, InFront, Left, Look, MenuItem, Picture, Place, Role, Running,
+    Settled, Signal, Target, Trouble, Unreadable, Window, WindowId, Word,
 };
 use picture::Shot;
 use pixels::Pixels;
@@ -96,9 +106,24 @@ pub struct Mac {
     english: Vec<(u32, Option<u64>)>,
     typed: History<Element>,
     session: Session,
+    /// What they hide is in no picture of the whole screen.
+    rules: Rules,
     /// Tests see and touch no other app than this one.
     only: Option<u32>,
 }
+
+/// What the next desktop needs to find again what this one has shown. Everything else belongs to this thread or is found anew.
+struct Past {
+    number: u64,
+    windows: Windows,
+    kept: VecDeque<Kept>,
+    typed: History<Element>,
+}
+
+// SAFETY: nothing in it but the elements is not `Send` by itself, because `leaves` takes the pixels out. An element is a name for
+// something in another process. It never changes, belongs to no thread, and the system counts its owners in a way that holds on every
+// thread. And only one desktop at a time has this.
+unsafe impl Send for Past {}
 
 /// What belongs to a look but is of no use to anybody else.
 struct Kept {
@@ -137,8 +162,14 @@ impl Mac {
             english: Vec::new(),
             typed: History::default(),
             session: Session::default(),
+            rules: Rules::default(),
             only: None,
         }
+    }
+
+    /// Every step is judged before it comes here. Only what may be in a picture of the whole screen shows after it was taken.
+    pub fn with_rules(self, rules: Rules) -> Mac {
+        Mac { rules, ..self }
     }
 
     fn front_pid(&self) -> Result<u32, Trouble> {
@@ -229,7 +260,7 @@ impl Mac {
             let (pids, place) = ([front.app.pid, window.app.pid], window.place);
             thread::spawn(move || picture::capture(&pids, place))
         });
-        self.number += 1;
+        self.number = look::next();
         let mut look = Look {
             number: self.number,
             front: front.app.clone(),
@@ -264,7 +295,9 @@ impl Mac {
         look.before_caret = focus.and_then(before_caret);
         if others {
             let front_window = front.window.as_ref().map(|it| &it.0);
-            look.others = self.windows.others(front_window, self.only);
+            let app = front.app.pid;
+            let others = self.windows.others(app, front_window, self.only);
+            (look.others, look.silent_browsers) = (others.windows, others.silent_browsers);
             if let (Some(window), false) = (&look.window, look.others.is_empty()) {
                 arrange::say_where(window, &mut look.others, &arrange::whole_displays());
             }
@@ -324,7 +357,8 @@ impl Desktop for Mac {
         self.watch(now.target.app.pid);
         let before = self.watch.as_ref().map(|it| it.listen(Duration::ZERO));
         self.deed.begin(Instant::now(), before.unwrap_or_default());
-        let done = give_way(&now, signal).and_then(|()| self.carry_out(&now, signal));
+        let whose = Whose::from(&approved);
+        let done = give_way(&now, signal).and_then(|()| self.carry_out(&now, whose, signal));
         let role = now.target.control.as_ref().map(|it| it.role);
         let field = now.element.as_ref().map(|it| (it, now.content.clone()));
         self.typed.add(&now.action, role, field, self.number);
@@ -362,6 +396,19 @@ impl Desktop for Mac {
             pid,
             window: window.unwrap_or_default().into(),
         })
+    }
+
+    fn person_did(&mut self) -> PersonDid {
+        let did = crate::person::did();
+        PersonDid {
+            holds: did.holds || person::holds_anything(),
+            ..did
+        }
+    }
+
+    fn person_clicked_here(&mut self) -> Option<Instant> {
+        let front = self.in_front()?.window;
+        crate::person::last_click_into(|window| window == front)
     }
 
     fn out_of_sight(&mut self, look: &Look, controls: &[ControlId]) -> Vec<ControlId> {
@@ -421,6 +468,35 @@ impl Desktop for Mac {
 
     fn person_left(&mut self) {
         self.session.person_left();
+    }
+
+    fn leaves(&mut self) -> Option<Left> {
+        let mut kept = std::mem::take(&mut self.kept);
+        for look in &mut kept {
+            look.pixels = None; // nobody points at a picture of an earlier call
+        }
+        Some(Box::new(Past {
+            number: self.number,
+            windows: std::mem::take(&mut self.windows).only_numbers(),
+            kept,
+            typed: std::mem::take(&mut self.typed),
+        }))
+    }
+
+    fn goes_on_with(&mut self, left: Left) {
+        let Ok(past) = left.downcast::<Past>() else {
+            return; // from another kind of desktop, so its numbers lead nowhere
+        };
+        let Past {
+            number,
+            windows,
+            kept,
+            typed,
+        } = *past;
+        self.number = number;
+        self.windows = windows;
+        self.kept = kept;
+        self.typed = typed;
     }
 }
 

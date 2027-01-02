@@ -345,7 +345,7 @@ fn two_different_ways_are_not_the_same_task() {
 }
 
 #[test]
-fn stop_a_second_no_and_a_correction_forget_the_task() {
+fn stop_a_no_and_a_correction_forget_the_task() {
     let taught = || after(2, LIGHT, page, light_and_name);
     let mut memory = taught();
     let mut stopped = stage(page(), light_and_name());
@@ -355,10 +355,10 @@ fn stop_a_second_no_and_a_correction_forget_the_task() {
 
     let mut memory = taught();
     let delete = || press_in("Trip", "Delete");
-    let mut refused = stage(page(), [says([delete()]), says([delete()])]);
-    let report = refused.play(LIGHT);
-    assert_eq!(report.outcome, Outcome::Refused);
-    memory.learn(&report, at(3));
+    let ends = says([done("It stays.")]);
+    let mut refused = stage(page(), [says([delete()]), says([delete()]), ends]);
+    memory.learn(&refused.play(LIGHT), at(3));
+    assert_eq!(refused.person.questions.len(), 1);
     assert!(memory.find(LIGHT).is_none());
 
     let mut memory = taught();
@@ -1214,7 +1214,11 @@ fn at_the_end_everything_else_has_to_be_as_it_was_too() {
             vec![pane(2, "Notes", "First", vec![open])]
         }
     };
-    let open = || [says([press("Details"), done("It is on.")])];
+    // The AI looks at what it opened before that counts.
+    let open = || {
+        let is_on = || done("It is on.");
+        [says([press("Details"), is_on()]), says([is_on()])]
+    };
     let task = saved(&after(2, words, world("on"), open), words);
     ended(play(&task, world("on")()).1);
     let (mut stage, played) = play(&task, world("off")());
@@ -1521,6 +1525,67 @@ fn a_window_that_takes_its_time_is_waited_for() {
     assert_eq!(stage.inputs().len(), 2, "pressed only once");
 }
 
+/// Without the AI, and without a key in the window that they went to.
+#[test]
+fn a_click_into_another_window_does_not_end_a_saved_task() {
+    let letter = || pane(4, "Letters", "To Kim", vec![field("Name", "Kim")]);
+    let task = light_task();
+    for moment in [Moment::Look, Moment::Find, Moment::Act, Moment::Settle] {
+        // At the very first look, nobody knows yet where openctrl works.
+        for before in u32::from(moment == Moment::Look)..2 {
+            let mut panes = page();
+            panes.insert(0, letter());
+            let mut stage = stage(panes, []);
+            stage.after(before, moment, move |w| w.person_goes_to(letter()));
+            let what = format!("{moment:?} {before}");
+            ended(stage.again(&task));
+            let did = ["Press Light in First", "Fill Name in First"];
+            let inputs = stage.inputs().into_iter();
+            let inputs: Vec<_> = inputs.filter(|it| !it.starts_with("Focus")).collect();
+            assert_eq!(inputs, did, "{what}");
+            assert_eq!(stage.inputs().len(), did.len() + 1, "{what}");
+        }
+    }
+}
+
+/// The page goes on only in front, as some do. Without its window back there, the saved task would wait in vain.
+#[test]
+fn a_click_into_another_window_does_not_end_the_wait_of_a_saved_task() {
+    let words = "Open Details and set the title to plan";
+    let replies = || {
+        [
+            says([press("Details")]),
+            says([fill("Title", "plan"), done("Named.")]),
+        ]
+    };
+    let task = saved(&after(2, words, page, replies), words);
+    let letter = || pane(4, "Letters", "To Kim", vec![field("Title", "Kim")]);
+    let mut slow = page();
+    slow.insert(0, letter());
+    let details = std::mem::replace(&mut slow[1].things[2].effect, Effect::Nothing);
+    let Effect::Open(details) = details else {
+        unreachable!()
+    };
+    let mut stage = stage(slow, []);
+    let (mut rests, mut details) = (0, Some(details));
+    stage.world.borrow_mut().chaos = Some(Box::new(move |moment, world| {
+        if moment != Moment::Settle || world.front().window.title != "First" {
+            return;
+        }
+        rests += 1;
+        match rests {
+            3 => world.person_goes_to(letter()),
+            6 => world.show(*details.take().unwrap()),
+            _ => {}
+        }
+    }));
+    ended(stage.again(&task));
+    let inputs = stage.inputs();
+    let all = ["Press Details in First", "Fill Title in Details"];
+    assert_eq!([&inputs[0], &inputs[inputs.len() - 1]], all);
+    assert_eq!(inputs.len(), 3, "and the window once: {inputs:?}");
+}
+
 #[test]
 fn a_text_that_the_person_selected_stays_as_it_is() {
     let (stage, played) = {
@@ -1558,8 +1623,10 @@ fn after_a_no_the_ai_hears_that_and_the_task_is_forgotten() {
     stage.person.yes = [false].into();
     let played = stage.again(&delete_task());
     assert_eq!(stage.inputs(), [""; 0]);
-    let report = goes_on(&mut stage, played, [says([press_in("Trip", "Delete")])]);
-    assert_eq!(report.outcome, Outcome::Refused, "that was the second no");
+    let insists = says([press_in("Trip", "Delete")]);
+    let report = goes_on(&mut stage, played, [insists, says([done("It stays.")])]);
+    assert_eq!(stage.inputs(), [""; 0]);
+    assert_eq!(stage.person.questions.len(), 1, "the second no");
     assert!(stage.told_ai(0).contains("The person said no"));
     let mut memory = Memory::default();
     let delete = || [says([press_in("Trip", "Delete"), done("Gone.")])];
@@ -1629,7 +1696,7 @@ fn a_message_that_may_have_been_sent_is_not_sent_again() {
     let (stage_, played) = play(&task, world());
     ended(played);
     assert_eq!(stage_.sent(), ["hi"]);
-    assert!(stage_.person.questions.is_empty(), "the request names it");
+    assert_eq!(stage_.person.questions, ["Send Message: hi?"]);
 
     for trouble in [Trouble::Unclear, Trouble::NoAnswer] {
         let mut stage = stage(world(), []);
@@ -1697,9 +1764,8 @@ fn after_a_pause_or_a_question_the_message_still_goes_to_the_same_person() {
         let mut stage = stage(world(), []);
         stage.person.yes = [true; 9].into();
         stage.at(Moment::Question, somebody_else);
-        let asks = matches!(stage.again(&task), Played::NeedsAi(_));
-        assert_eq!(asks, words != "send hi to Sam");
-        assert_eq!(stage.sent().is_empty(), asks);
+        assert!(matches!(stage.again(&task), Played::NeedsAi(_)));
+        assert_eq!(stage.sent(), [""; 0]);
     }
 }
 
@@ -1855,7 +1921,7 @@ fn a_permission_that_was_withdrawn_ends_a_saved_task() {
 // With the real safety rules
 
 #[test]
-fn the_real_rules_let_a_saved_message_through_and_still_ask_before_they_delete() {
+fn the_real_rules_ask_before_a_saved_task_sends_or_deletes() {
     let real = |mut stage: Stage| {
         stage.world.borrow_mut().rules = Some(Rules::default());
         stage.person.yes = [true; 9].into();
@@ -1872,7 +1938,7 @@ fn the_real_rules_let_a_saved_message_through_and_still_ask_before_they_delete()
     let mut sends = real(stage(vec![chat()], []));
     ended(sends.again(&saved(&memory, words)));
     assert_eq!(sends.sent(), ["hi"]);
-    assert_eq!(sends.person.questions, [""; 0]);
+    assert_eq!(sends.person.questions, ["Send this message?"]);
     let mut deletes = real(stage(page(), []));
     ended(deletes.again(&saved(&memory, DELETE)));
     assert_eq!(deletes.person.questions.len(), 1);

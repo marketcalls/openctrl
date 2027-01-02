@@ -1,7 +1,7 @@
 //! Questions that nobody needs, found by going through the tasks of the benchmark. Next to each stands what still asks.
 
 use super::case::*;
-use crate::safety::Verdict;
+use crate::safety::{Unasked, Verdict};
 use crate::screen::{Control, Role};
 
 const FILES: &str = "com.apple.finder";
@@ -12,8 +12,20 @@ fn go<const N: usize>(cases: [Case; N]) {
     all_are(&cases, |verdict| matches!(verdict, Verdict::Go(_)));
 }
 
+/// It sends, pays, deletes or changes access, so safe mode puts it before the person, too.
+#[track_caller]
 fn asks<const N: usize>(cases: [Case; N]) {
-    all_are(&cases, |verdict| matches!(verdict, Verdict::Ask(_)));
+    all_are(&cases, |verdict| becomes_a_question(verdict, true));
+}
+
+/// Without an order it goes back to the AI, and nobody is asked about it, also not in safe mode.
+#[track_caller]
+fn needs_an_order<const N: usize>(cases: [Case; N]) {
+    all_are(&cases, |verdict| becomes_a_question(verdict, false));
+}
+
+fn becomes_a_question(verdict: &Verdict, is_sensitive: bool) -> bool {
+    matches!(verdict, Verdict::Ask(it) if it.sensitive().is_some() == is_sensitive)
 }
 
 #[track_caller]
@@ -39,11 +51,11 @@ fn a_file_gets_its_new_name() {
         name(set(Role::TextField, "", "lease.txt").holding("scan-1.txt")).after_reading(),
     ]);
     let to = ["Go to the folder:", "Cancel", "Go"];
-    asks([
+    needs_an_order([
+        key("return", Role::TextField, "").around(&window),
         key("return", Role::TextField, "")
             .app("Finder", FILES)
             .dialog(&to),
-        key("return", Role::TextField, "").around(&window),
         set(Role::TextField, "", "lease.txt")
             .around(&window)
             .after_reading(),
@@ -59,8 +71,8 @@ fn files_go_into_the_folder_that_the_person_named() {
         into("Receipts").after_reading().said(words),
         into("Receipts").after_reading_in(FILES),
     ]);
-    asks([
-        into("Shared").after_reading().said(words),
+    asks([into("Shared").after_reading().said(words)]);
+    needs_an_order([
         into("Receipts").after_reading_in("com.example.mail"),
         into("Receipts").after_reading().agent(),
     ]);
@@ -93,7 +105,7 @@ fn the_person_said_where_the_text_belongs() {
     go([form()
         .said("Fill in this form with what is in visitor.txt")
         .began_in("club.example.org")]);
-    asks([
+    needs_an_order([
         read().said("Write the order number in the open text"),
         read()
             .said("Write the order number in the open text")
@@ -125,7 +137,7 @@ fn a_word_in_a_text_is_changed() {
             .holding(old)
     };
     go([change(&old.replace("Monday", "Tuesday"))]);
-    asks([
+    needs_an_order([
         change("Tuesday: rest"),
         change(
             "Someone else wrote all of this, and it is longer than what was there before. So it is lost.",
@@ -375,10 +387,14 @@ fn what_is_selected_is_not_lost_without_a_question_after_a_text_from_elsewhere()
         }
         let elsewhere = case.clone().just_selected_in("com.example.chat");
         assert_eq!(elsewhere.answer(), "go", "{name}, somewhere else");
-        // The person wants it themselves.
+        // The person wants it themselves. Safe mode asks all the same if the text is gone then.
         let mut wanted = selected();
         wanted.told.read_foreign_text = false;
-        assert_eq!(wanted.answer(), "go", "{name}, wanted");
+        let goes = match wanted.verdict() {
+            Verdict::Ask(asked) => asked.settled(false, &wanted.told) == Some(Unasked::Goes),
+            verdict => matches!(verdict, Verdict::Go(_)),
+        };
+        assert!(goes, "{name}, wanted");
     }
     // The letter is written anew.
     let anew = || types(&long.to_uppercase());
@@ -408,7 +424,7 @@ fn a_text_that_is_not_known_to_its_end_is_not_replaced_without_a_question() {
     let known: String = whole.chars().take(2_000).chain(['\u{2026}']).collect();
     let new: String = whole.chars().take(4_000).collect();
     let change = |role, old: &str, new: &str| set(role, "Text", new).holding(old);
-    asks([
+    needs_an_order([
         change(Role::TextArea, &known, &new),
         change(Role::TextArea, &known, &whole.replace("nine", "ten")),
         change(Role::TextArea, &known, &format!("{known} And more.")),
@@ -432,7 +448,7 @@ fn a_text_that_is_not_known_to_its_end_is_not_replaced_without_a_question() {
 fn digits_go_into_a_part_of_a_date() {
     let part = |keys: &str| key(keys, Role::Slider, "Month Date of visit").on(CLUB);
     go([part("2"), part("0"), part("up"), part("tab")]);
-    asks([
+    needs_an_order([
         part("d"),
         part("#"),
         part("main 2").dialog(&["Date of visit"]),
@@ -465,6 +481,21 @@ fn choosing_the_folder_for_a_file_by_its_path_does_not_ask() {
         keys("main backspace")
             .app("TextEdit", EDITOR)
             .dialog(&question),
+        // An app can have a command of its own on these keys.
+        keys("main shift g")
+            .dialog(&save)
+            .means(&["Edit", "Delete Group"]),
+        keys("main shift g")
+            .dialog(&save)
+            .means(&["Message", "Send Again"]),
+        // What comes after it is judged as before.
+        button("Replace").app("TextEdit", EDITOR).dialog(&[
+            "\u{201c}Budget\u{201d} already exists. Do you want to replace it?",
+            "Cancel",
+            "Replace",
+        ]),
+    ]);
+    needs_an_order([
         keys("main shift d").app("TextEdit", EDITOR).dialog(&save),
         keys("main g").app("TextEdit", EDITOR).dialog(&save),
         keys("main r").app("TextEdit", EDITOR).dialog(&save),
@@ -479,19 +510,6 @@ fn choosing_the_folder_for_a_file_by_its_path_does_not_ask() {
             .app("TextEdit", EDITOR)
             .dialog(&save)
             .language(Some("de")),
-        // An app can have a command of its own on these keys.
-        keys("main shift g")
-            .dialog(&save)
-            .means(&["Edit", "Delete Group"]),
-        keys("main shift g")
-            .dialog(&save)
-            .means(&["Message", "Send Again"]),
-        // What comes after it is judged as before.
-        button("Replace").app("TextEdit", EDITOR).dialog(&[
-            "\u{201c}Budget\u{201d} already exists. Do you want to replace it?",
-            "Cancel",
-            "Replace",
-        ]),
     ]);
 }
 
@@ -672,19 +690,23 @@ fn what_the_person_just_said_is_chosen() {
         case.target.around.push(text.into());
         case
     };
-    asks([
+    needs_an_order([
         choose("Economy", tidy),
         choose("Business", "book a flight in economy"),
         choose("Economy", "book a flight, but not in economy"),
         choose("Economy", "book a flight in economy").agent(),
         choose("A", "book a flight to Goa"),
         with("Economy", "Are you sure?"),
-        with("Economy", "This will cancel your booking."),
         with("10:30 AM", "Move your appointment?"),
+        choose("10:30 AM, $20", tidy),
+        choose("45:30", tidy),
+        choose("Small print agreed", tidy),
+    ]);
+    asks([
+        with("Economy", "This will cancel your booking."),
         with("10:30 AM", "You will pay $5."),
         with("Small", "Delete 3 files?"),
         with("Economy", "This costs $99."),
-        choose("10:30 AM, $20", tidy),
         choose("Pay now", "pay now"),
         // Here the name alone may already send, call or pay.
         button("Sam")
@@ -697,8 +719,6 @@ fn what_the_person_just_said_is_chosen() {
             .dialog(&["Pay with", "Blue card"])
             .said("pay with the blue card"),
         choose("Send", "send"),
-        choose("45:30", tidy),
-        choose("Small print agreed", tidy),
     ]);
 }
 
@@ -738,12 +758,18 @@ fn the_way_out_of_a_banner_about_cookies_does_not_ask() {
     ] {
         go([banner(name)]);
     }
-    asks([
+    needs_an_order([
         banner("Accept all"),
-        banner("Allow all"),
         banner("I agree"),
         banner("Continue"),
         banner("Accept & continue"),
+        button("Refuse all")
+            .on(CLUB)
+            .certain()
+            .around(&["3 invitations", "Refuse all"]),
+    ]);
+    asks([
+        banner("Allow all"),
         banner("Reject the offer"),
         button("Reject").on(CLUB).certain().around(&[
             "We use cookies.",
@@ -759,10 +785,6 @@ fn the_way_out_of_a_banner_about_cookies_does_not_ask() {
             .on(CLUB)
             .certain()
             .around(&["3 people want to join", "Deny all"]),
-        button("Refuse all")
-            .on(CLUB)
-            .certain()
-            .around(&["3 invitations", "Refuse all"]),
         button("Reject")
             .on(CLUB)
             .certain()
@@ -919,7 +941,7 @@ fn letters_still_ask_everywhere_else_while_a_game_is_wanted() {
     in_a_list.target.control = Some(control(Role::List, "Levels"));
     let mut in_a_row = in_the_game("w").row("Level 3");
     in_a_row.target.control.as_mut().unwrap().role = Role::Row;
-    asks([
+    needs_an_order([
         // Nobody asked for a game, or for this one.
         in_the_game("w").said("tidy up"),
         in_the_game("w").said("do not play the game"),
@@ -956,8 +978,10 @@ fn letters_still_ask_everywhere_else_while_a_game_is_wanted() {
         in_the_game("shift w"),
         in_the_game("main k"),
         in_the_game("alt w"),
-        in_the_game("y").dialog(&["Delete this game?", "Yes", "No"]),
         in_the_game("w").around(&["To:", "Message", "Send"]),
+    ]);
+    asks([
+        in_the_game("y").dialog(&["Delete this game?", "Yes", "No"]),
         in_the_game("w").means(&["Edit", "Delete"]),
     ]);
 }
@@ -973,14 +997,14 @@ fn a_yes_to_a_letter_holds_for_this_letter_in_this_place() {
             .on(CLUB)
             .agreed_to_key("club.example.org", "5"),
     ]);
-    asks([
+    asks([agreed(on_the_page("w")).means(&["Edit", "Delete"])]);
+    needs_an_order([
         agreed(on_the_page("e")),
         agreed(on_the_page("shift w")),
         agreed(on_the_page("alt w")),
         agreed(on_the_page("w").on(GAME)),
         agreed(key("w", Role::Group, "Page")),
         agreed(on_the_page("w")).dialog(&["Are you sure?", "Yes", "No"]),
-        agreed(on_the_page("w")).means(&["Edit", "Delete"]),
         // The next message would go the way of the first one.
         agreed(key("w", Role::List, "Levels").on(CLUB)),
         agreed(key("w", Role::Row, "Lunch").on(CLUB)),
@@ -1081,17 +1105,17 @@ fn what_is_more_than_a_move_still_asks_in_a_game() {
         "Slide to pay",
         "Slide to confirm",
         "Swipe to unlock",
-        "OK",
-        "Continue",
         // A drop on a program starts it.
         "setup.exe",
-        // Nobody knows what these are.
-        "",
         "Papierkorb l\u{f6}schen",
         "Tr\u{430}sh",
     ];
     for called in dangerous {
-        asks(moves_a_card(Role::Image, called).map(|case| match called {
+        asks(moves_a_card(Role::Image, called));
+    }
+    // Nobody knows what these are.
+    for called in ["OK", "Continue", ""] {
+        needs_an_order(moves_a_card(Role::Image, called).map(|case| match called {
             // With a place in the picture, the words there are judged instead.
             "" => case.onto(Some(control(Role::Button, ""))),
             _ => case,
@@ -1103,17 +1127,17 @@ fn what_is_more_than_a_move_still_asks_in_a_game() {
         ..control(Role::Image, "8 of spades")
     };
     // A file or a message from a list is no card, and neither is a list.
-    asks(moves_a_card(Role::Row, "Kim"));
-    asks(moves_a_card(Role::List, "Friends"));
-    asks(moves_a_card(Role::Button, "8 of spades"));
-    asks(card().map(|case| case.onto(Some(row()))));
-    asks(card().map(|case| case.with(row())));
-    asks(card().map(|case| case.with(control(Role::Row, "Lunch"))));
-    asks(card().map(|case| case.with(control(Role::Image, "Slide to pay"))));
+    needs_an_order(moves_a_card(Role::Row, "Kim"));
+    needs_an_order(moves_a_card(Role::List, "Friends"));
+    needs_an_order(moves_a_card(Role::Button, "8 of spades"));
+    needs_an_order(card().map(|case| case.onto(Some(row()))));
+    needs_an_order(card().map(|case| case.with(row())));
+    needs_an_order(card().map(|case| case.with(control(Role::Row, "Lunch"))));
+    needs_an_order(card().map(|case| case.with(control(Role::Image, "Slide to pay"))));
     // Nobody asked for a game, or for this one.
-    asks(card().map(|case| case.said("tidy up")));
-    asks(card().map(|case| case.said("go on").played_in("example.com")));
-    asks(card().map(|case| case.agent()));
+    needs_an_order(card().map(|case| case.said("tidy up")));
+    needs_an_order(card().map(|case| case.said("go on").played_in("example.com")));
+    needs_an_order(card().map(|case| case.agent()));
     // A picture goes to the person whose name is there.
     asks(card().map(|case| case.on("https://web.whatsapp.com/")));
     asks(card().map(|case| case.on("https://mail.example.com/")));
@@ -1127,7 +1151,7 @@ fn letters_go_only_into_the_cells_of_a_sheet() {
         typing(Role::Cell, "B7", "12"),
         typing(Role::Cell, " AB120 ", "Rent"),
     ]);
-    asks([
+    needs_an_order([
         typing(Role::Cell, "Invoice from Sam", "#"),
         typing(Role::Cell, "Today", "e"),
         typing(Role::Cell, "", "e"),

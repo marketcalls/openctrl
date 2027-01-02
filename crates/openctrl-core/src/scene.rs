@@ -1,15 +1,19 @@
 //! What a task can show, and what the person can answer. How it looks is up to the UI.
 
+use crate::album::{Find, Id};
 use crate::answer::ByVoice;
+use crate::film::Record;
 use crate::screen::Place;
 use crate::sketch::OnScreen;
+use crate::taking::{Take, Taken};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// One picture of a running or finished task. Before the first and after the last one, the person types.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Scene {
     Working(Progress),
-    /// The person took the mouse, so openctrl waits.
+    /// The person is speaking or said "wait", so openctrl waits.
     Paused(Progress),
     Question {
         progress: Progress,
@@ -33,17 +37,58 @@ pub enum Scene {
     Numbers(Vec<Place>),
     /// It stands on the screen besides everything else, and the bar goes on showing what it shows.
     Sketch(OnScreen),
+    /// It goes on in a window of openctrl. Nothing more comes of the command, so the bar is free for the next one.
+    Studio(ForStudio),
     Done {
         progress: Progress,
         text: String,
         /// What the undo button says. Only for steps that can be reversed exactly.
         undo: Option<String>,
     },
+    /// Something is there now, such as a video, and this can be done with it. Nothing waits for an answer. The person says or presses
+    /// one of the buttons, and [`Action::Choose`] has its place from 0.
+    Offer {
+        text: String,
+        /// At most two or three short ones.
+        buttons: Vec<String>,
+    },
     Problem {
         title: String,
         text: String,
         fix: Option<Fix>,
     },
+}
+
+/// What the windows for pictures and videos do with a command that was about them.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ForStudio {
+    /// The editor opens with it. Shared, because it is large. Nobody has kept it yet.
+    Picture {
+        taken: Arc<Taken>,
+        /// What else was said in the same breath, for the editor: "put a red arrow on Save". Often empty.
+        more: String,
+    },
+    /// The person shows the area first. Then the same is wanted once more, with that area in it.
+    ChooseArea {
+        take: Take,
+        /// As with the picture.
+        more: String,
+    },
+    /// Something with the pictures that there are.
+    Find(Find),
+    /// The picture that found no place in another app a moment ago goes there after all, as it looks now.
+    InsertAgain,
+    /// What the AI answered to the last words for the editor, for `editor::answer`. It may be anything, and is only data.
+    Orders(String),
+    /// A recording of the screen has begun, and its sign has to be seen. The windows ask the app for it, because nothing that is at work
+    /// belongs into a scene.
+    Records,
+    /// The person shows the area first. Then the same recording is wanted once more, with that area in it.
+    ChooseAreaOfVideo(Record),
+    /// The window for cutting opens with this video of the library.
+    Cut(Id),
+    /// As [`ForStudio::Orders`], but for the window for cutting and [`film::answer`](crate::film::answer).
+    OrdersForVideo(String),
 }
 
 /// What "copy that" and "close it" mean while an answer is shown.
@@ -85,8 +130,10 @@ pub enum Action {
     Stop,
     Resume,
     Undo,
+    /// The window in which the order ended comes to the front. Nothing is done in it.
+    Show,
     Fix,
-    /// The choice with this number.
+    /// The choice with this number, or the button of an [`Offer`](Scene::Offer).
     Choose(usize),
 }
 
@@ -103,7 +150,7 @@ pub enum Weight {
     Quiet,
     /// Says no, or leaves everything as it is. Escape presses it.
     No,
-    /// It cannot be taken back. Never pressed by a key.
+    /// It cannot be taken back. In red.
     Danger,
 }
 
@@ -114,6 +161,8 @@ pub struct Progress {
     pub steps: Vec<Step>,
     /// The answer to something that the person asked in between.
     pub said: Option<String>,
+    /// Why it waits, if that was not the idea of the person. In a few words.
+    pub waits_for: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -168,7 +217,7 @@ mod tests {
                     state: *state,
                 })
                 .collect(),
-            said: None,
+            ..Progress::default()
         }
     }
 

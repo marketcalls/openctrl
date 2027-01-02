@@ -10,13 +10,15 @@ The places that it cannot show are marked, and some of them are safety rules.
 | A setting | [A setting](#a-setting) | Small |
 | An AI service with a known format | [An AI service](#an-ai-service) | Small |
 | A language | [A language](#a-language) | Small to large |
+| Something that one can say in the editor or while cutting a video | [An order for a picture or a video](#an-order-for-a-picture-or-a-video) | Small to middle |
+| A color, a size or a layout of slides | [The look of slides](#the-look-of-slides) | Small to middle |
 | A step for the AI | [A step](#a-step) | Middle |
 | An agent of the person, such as Codex | [An agent](#an-agent) | Middle |
 | A safety rule, a forbidden app or site | [safety-rules.md](safety-rules.md#how-to-add-a-rule) | Small to middle |
 | An operating system | [An operating system](#an-operating-system) | Large |
 
 Read [how-it-works.md](how-it-works.md) first if you do not know the parts. All paths below begin in the folder of the repository,
-and the core is `crates/openctrl-core/src`. Everything here describes version 0.3.0.
+and the core is `crates/openctrl-core/src`. Everything here describes version 0.3.0, and what comes with 0.4.0 is marked.
 
 The examples are made up in the style of the code. None of them was compiled.
 
@@ -47,6 +49,8 @@ fit. An Indian word for "do" may stand behind them, such as "scroll down कर�
 | Opening an app or a site | `command.rs` | `Meaning::Open`, `Meaning::Visit` |
 | Short words while something runs: stop, wait, again | `short.rs` | `Short` |
 | Questions about openctrl: which AI, think longer | `itself.rs` | `Itself` |
+| How it decides, from where, and with which key. `can_only_be_about_deciding` is for where something else can be meant | `itself/deciding/`, `indian/deciding.rs` | `AboutDeciding` |
+| YOLO mode and safe mode. Only whole sentences, because it decides whether anything is asked | `itself/mode.rs`, `indian/mode.rs` | `AboutMode` |
 
 ### Other words for a command that exists
 
@@ -90,6 +94,74 @@ If one system cannot do it, return `Trouble::Failed` with a sentence for the per
 - [ ] The pages [commands.md](../reference/commands.md) and [everything-you-can-say.md](../guide/everything-you-can-say.md) are up
   to date.
 
+## An order for a picture or a video
+
+From 0.4.0. Something that a person says in the editor or in the window for cutting, such as "turn it a little" or "without the
+camera". Read [Pictures and videos](how-it-works.md#pictures-and-videos) first: it says what each part does.
+
+Both windows work in the same way. The words become an `Order`, the order changes data, and one function draws that data for the
+screen and for the file. So nothing is done in the window alone, and a button sends the same order as the words.
+
+| # | What | For a picture | For a video |
+|---|---|---|---|
+| 1 | The order itself | `editor/order.rs`, or `editor/setting.rs` and `editor/effect.rs` for a look | `film/order.rs` |
+| 2 | The words for it | `editor/said/` | `film/said/` |
+| 3 | What is kept | `openctrl-picture/src/mark.rs` and `sheet.rs`, written by `sheet/text.rs` | `film/changes.rs`, written by `film/folder.rs` |
+| 4 | What the order changes | `Editor::one` in `openctrl-picture/src/editor.rs` | `Cutter::one` in `openctrl-picture/src/film/cutter.rs` |
+| 5 | How it looks | `openctrl-picture/src/draw/` | `openctrl-picture/src/film/overlay/`. For sound: `openctrl-desktop/src/video/mix.rs` |
+| 6 | The button | `openctrl-ui/src/photo/rows/` | `openctrl-ui/src/film/rows.rs` |
+| 7 | An example for the AI | `editor/said/ask.rs` | `film/said/ask.rs` |
+| 8 | Hindi and Tamil | `editor/said/indian.rs` | `indian/film.rs` |
+
+Example: the camera in a video is always shown as in a mirror, and somebody wants it the other way round.
+
+```rust
+// film/order.rs
+    /// As others see the person, and not as in a mirror.
+    CameraMirrored(bool),
+
+// film/said/look.rs, in the function that reads the looks
+    if p.eat("the right way round|not mirrored|without the mirror") {
+        return Some(Order::CameraMirrored(false));
+    }
+
+// openctrl-picture/src/film/cutter.rs, in change_camera
+    Order::CameraMirrored(is_on) => (camera.is_mirrored, camera.is_on) = (*is_on, true),
+```
+
+The compiler finds `Cutter::one`, `Order::in_words` and most other places, because they name every order. It does not find these:
+
+- **Words that mean something else already.** Words that look the same count in this window before everything else, so "smaller" or
+  "the other one" may be taken. Add a sentence that must not become your order to the tests, too.
+- **Who may do it.** If an order saves, sends, closes, takes back or shows something that was hidden, name it in `is_for_the_person`
+  in `said/ask.rs`. Otherwise an AI could give it.
+- **The finished file.** An order that works only in the window is a fault. The drawing is one function for both, so change it there
+  and never in `openctrl-ui`.
+- **Older versions.** A video can be opened by an older openctrl that does not know your field. It keeps the field, and makes no
+  file of that video, because the field could hide something. If yours hides nothing, name it under `may_be_ignored`. The rules
+  stand at the top of `film/unknown.rs`. For a picture, `VERSION` in `sheet/text.rs` goes up if an older one would show it wrongly.
+- **What is hidden stays hidden.** Every new way to move, size or copy something needs a test that nothing hidden can be seen after
+  it. For pictures `openctrl-picture/src/editor/stays_hidden.rs` takes care of that, and the tests are in
+  `editor/tests/covering.rs`.
+
+### Checklist
+
+- [ ] The sentence is in a test of `said/tests`, with two other ways to say it and one that must not fit.
+- [ ] "Undo" takes it back in one step, and "redo" does it again.
+- [ ] The saved file shows it. For a picture `openctrl-picture/src/editor/tests`, for a video a test in `openctrl-desktop/src/film`.
+- [ ] The example for the AI is in `EXAMPLES`. The tests `every_example_for_the_ai_is_understood` and
+  `every_example_for_the_ai_is_understood_and_allowed` read them.
+- [ ] The window still looks right: `cargo test -p openctrl-ui --lib pictures -- --ignored` draws it into a file.
+- [ ] The sentence is in [pictures.md](../guide/pictures.md) or [videos.md](../guide/videos.md), and in
+  [commands.md](../reference/commands.md). A test takes the sentences from their tables and lets openctrl read them, so a sentence
+  that nobody understands cannot stay there.
+
+An order for the library is read in `album/said.rs`, one while a recording runs in `film/said/during.rs`, and one for the darker
+screen in `taking/choose.rs`. A new way to take a picture is a `taking::What`, read in `taking/read.rs`.
+
+**Recordings belong to the person.** Do not add a step, a tool or a saved task that begins one. `film::Asker` is there so that
+nobody can forget it.
+
 ## A step
 
 A step is one line of what the AI sends: `{"do":"hover","control":7,"n":1}`. There are 40 in version 0.3.0, all in `OFFERS` in
@@ -113,8 +185,8 @@ Say you add a click with the middle button, `middle_click`.
 | `safety/reach.rs` | `only_looks`, only if it never changes anything | no |
 | `safety/typing.rs` | `selects_much`: whether it can select a lot of text | no |
 | `early.rs` | `Moved::touches`: which control it names | yes |
-| `task/step.rs`, `can_commit` | Whether a second time could be too much | yes |
-| `task/step.rs`, the others | `commits_late`, `finishes`, `only_looks`, `as_shown` | **no** |
+| `task/step/kinds.rs`, `can_commit` | Whether a second time could be too much | yes |
+| `task/step/kinds.rs`, the others | `commits_late`, `finishes`, `only_looks`, and `as_shown` in `task/step.rs` | **no** |
 | `task/conversation.rs` | `has_done`: whether it can open another chat | no |
 | `task/words.rs` | `doing`: what the bar shows, such as `Pointing at …` | yes |
 | `task/memory.rs` | `controls_of`: which controls it names | yes |
@@ -162,7 +234,7 @@ rg "Action::(DoubleClick|RightClick)" crates
 |---|---|
 | `ai.rs` | The new variant of `Step` |
 | `steps.rs` | `OFFERS` and `read_step` |
-| `steps.rs`, the lists | `TALK` or `FILES` if a coding agent must not get it, `WITH_PICTURE` or `WITH_SOUND` if it needs that |
+| `steps.rs`, the lists | `TALK` or `FILES` if a coding agent must not get it, `WITH_PICTURE` or `WITH_SOUND` if it needs that. `STEPS` in `steps/slides.rs` are offered only where there is a `Presenter` |
 | `task/run.rs` | `take`: what happens |
 | `early.rs` | `Moved::touches` |
 | `task/rules.rs` | One sentence for the AI, if it would not use it rightly without |
@@ -332,6 +404,32 @@ are needed.
 
 Then update [../guide/choosing-your-ai.md](../guide/choosing-your-ai.md).
 
+## A decision model
+
+It picks one entry of a list and says how sure it is, and it writes nothing. The trait is `DecisionModel` in
+`openctrl-core/src/ai/decision.rs`, and `DecisionService` in `openctrl-drivers` is the one for OpenRouter, OpenAI and Google. To add
+a source:
+
+| File | What |
+|---|---|
+| `openctrl-core/src/decisions.rs` | The variant of `DecisionsFrom`, its name, its key, how sure it has to be, and its place in the order |
+| `openctrl-drivers/src/decisions/service.rs` | The name of the model, its price, and the form of a request and an answer |
+| `openctrl-drivers/src/decisions/question.rs` | The questions. They are the same for all, and the limits of certainty were measured with these words |
+| `openctrl-drivers/src/decisions/tests.rs` | The new source in the tests. They go through `DecisionsFrom::ALL` |
+
+- A new model needs a limit of its own. Take it from a test with made-up windows, never from another model.
+- A request is sent once. After a second it is too late, and after a stop it ends at once. `used` also counts answers that came too late.
+- What the service writes is never passed on. It could repeat what was sent.
+
+Try it once with a real key. The window in it is made up, and it prints what was picked, how sure that is, the time and the cost:
+
+```bash
+GEMINI_API_KEY=... cargo run -p openctrl-drivers --example decides -- gemini
+```
+
+*State: OpenRouter was tried with a real key in an earlier test, but without the wish for hosts that keep nothing. OpenAI and Google
+themselves were never tried with one.*
+
 ## An agent
 
 Two directions are easy to mix up:
@@ -416,29 +514,187 @@ Tests: `every_language_has_a_model_and_every_model_only_languages_that_we_know`,
 
 ### Commands without an AI
 
-For Indian languages, all words are in `indian.rs`, in their own letters and in Latin ones, so that people who speak them can
-correct them:
+For Indian languages, all words are in `indian.rs` and the files in `indian/`, in their own letters and in Latin ones, so that
+people who speak them can correct them:
 
 | List | Meaning |
 |---|---|
-| `STOP`, `ENOUGH`, `CLOSED`, `DO`, `AROUND_STOP` | Ending what runs |
-| `WAIT`, `ONE`, `MOMENT`, `AGAIN` | "One moment", "again" |
-| `SHORT` | Whole short answers |
-| `POLITE`, `LEADS`, `NO` | Words that change nothing, and a no |
-| `indian/orders.rs` | What a request orders, for the safety rules when questions are off |
+| `STOP`, `ENOUGH`, `CLOSED`, `AROUND_STOP`, `WHAT_STOPS` in `indian/ending.rs`, `DO` | Ending what runs |
+| `WAIT` in `indian/ending.rs`, `ONE`, `MOMENT`, `AGAIN` in `indian/answers.rs` | "One moment", "again" |
+| `SHORT` in `indian/answers.rs` | Whole short answers |
+| `POLITE` in `indian/answers.rs`, `LEADS`, `NO` | Words that change nothing, and a no |
+| `indian/everyday/words.rs` | Sound, light, music, pages, tabs and windows. One row for each meaning, one line for each script |
+| `indian/sums.rs` | Asking for a sum. Hindi and Tamil so far |
+| `indian/itself.rs` | "From now on", and the question which AI it is |
+| `indian/deciding/words.rs` | How openctrl decides, from where, and "use the key I copied". One row for each meaning |
+| `indian/orders.rs` | What a request orders, for the safety rules where nobody is asked |
 | `indian/asks.rs`, `indian/hearing.rs` | Not to ask, and listening to what plays |
+| `indian/slides.rs` | Ordering a presentation or a change of its slides |
+| `indian/own.rs`, `indian/spots.rs` | What is said about openctrl itself, such as "बार को ऊपर ले जाओ", and places on a picture |
+| `indian/film/steering.rs` | Steering a recording: what is named, and what is done with it |
+| `indian/mode.rs` | YOLO mode and safe mode: one table of words, and patterns of its rows |
+| `indian/replies.rs` | Answers to a question: "leave it", and the verbs that can stand behind a yes or a no |
+| `indian/unfinished.rs` | The speaker goes on after this word: "and", "to", "after that" |
+| `indian/sounds.rs` | No words, but how the letters sound: so the name of an installed app is known in every script |
 
 **A stop word is a promise.** Add one only if you speak the language. It has to stop also when it is said twice, politely or with
 a word in front, and it must not stop anything when it is only a part of another sentence. In `indian/orders.rs` the opposite
 counts: if in doubt, a word is no order.
+
+In `indian/everyday/words.rs` a word may stand in one row only, and a sentence counts only if every word of it is in a row. So a
+new word makes more sentences known, and the tests show whether it changes one that was known before. Write a sentence that must not count into
+`indian/everyday/tests.rs`, too.
 
 For any other language there is no such file yet. Make one like `indian.rs`, and use it in the same places: `rg "indian::"` shows
 them.
 
 ### Words on buttons
 
-`safety/foreign.rs` has a list for each `Kind`, such as `Kind::Delete`. A `=` in front counts only as the whole name. Two more
-places know other languages: `ONLY_ABOUT_IT_ELSEWHERE` in `safety/opening.rs`, and `TOTALS` in `safety/money.rs`.
+`safety/foreign.rs` has a list for each `Kind`, such as `Kind::Delete`. A `=` in front counts only as the whole name. The files
+below it hold the rest:
+
+| Where | What |
+|---|---|
+| `WORDS` and `NAMED` in `foreign.rs` | Whole names. `NAMED` is for those whose kind says too little, such as "block" |
+| `foreign/pairs.rs` | A thing and a verb with anything between, such as "बुकिंग की पुष्टि करें", and English words in Indian letters |
+| `foreign/everyday.rs` | The no to a question, and what only opens, looks for or arranges something. Without them safe mode asks too much |
+| `foreign/told.rs` | How a sentence says what will happen, and how it says that it has happened |
+| `bins.rs` | What the bin is called, for dragging, menus and lists |
+
+Three more places know other languages: `ONLY_ABOUT_IT_ELSEWHERE` in `safety/opening.rs`, and `TOTALS` and `TO_PAY` in
+`safety/money.rs`. A mark below an Indian letter makes no difference. The tests in `safety/sensitive/clicks/languages.rs` hold both
+sides: what is asked about, and what is not. A new word becomes a line there.
+
+## The look of slides
+
+`openctrl-slides` turns a `slides::Presentation` of the core into the bytes of a `.pptx` file. It writes nothing to the disk and
+knows no system. `openctrl/src/slides.rs` calls it, see [below](#writing-keeping-and-taking-back).
+
+```rust
+pub fn make(
+    presentation: &Presentation,
+    letters: &Letters,                                 // of openctrl-picture, which measures the text
+    picture: &dyn Fn(&str) -> Option<PictureFile>,     // the picture that was put aside under this name
+    signal: &Signal,                                   // asked before each slide
+) -> Result<Made, NotMade>;                            // the bytes, the slides as they stand in the file, what was divided
+```
+
+| In `crates/openctrl-slides/src` | What |
+|---|---|
+| `clean.rs` | Takes out the signs that the format forbids, and what nobody would see |
+| `script.rs`, `writing.rs` | Which script, which language, which font, and from which side it is read |
+| `fonts.rs` | Of the fonts for a script, the first one that this computer has |
+| `role.rs` | What a text on a slide is, and how it looks because of that |
+| `layout.rs` | The eight layouts and their places |
+| `measure.rs`, `divide.rs` | How much room a text needs, and on how many slides it goes |
+| `place.rs`, `place/` | Puts one slide together: points, columns, number, table, picture |
+| `picture.rs` | Which kind a picture is, how large, and what is cut off |
+| `file.rs`, `file/` | Writes the parts of the file and packs them |
+| `seen.rs` | `what_shows`: the same text for two files with the same slides, whoever has saved them last. Only what certainly says nothing about the slides is left out, so an unknown part counts as a change |
+
+**A color, a size or a font** stands in `slides/look.rs` of the core and nowhere else. `place/tests.rs` fails if something no longer
+has room.
+
+**A new layout:**
+
+1. A variant at the end of `Layout` in `layout.rs`, with its name and its places. Its number is the number of its part in the file.
+2. What goes onto it: `Board::pages` in `place.rs`, with a module of its own in `place/` if it needs to compute something.
+3. A slide for it in `tests/samples.rs`, in every language there. The tests then check it in every set of colors.
+
+**A text that does not fit** becomes one size smaller, then two. Points first take the whole width, and at the end stand closer. Only
+then it goes onto a second slide with the same title. Two exceptions: if nothing but a word is too long for its line, two more sizes
+are tried before the word is torn, and a table becomes up to five sizes smaller. `divide.rs` decides that for everything. Only so much
+of a width is used that another font may be 5 % wider, and 10 % for Indian scripts, Arabic and others, because each system has its own
+fonts for them. A line counts as 1.21 times as high as its letters, because the app makes it about that high in every font. Measuring is
+what takes the time, so `measure.rs` asks the fonts once for each text and only counts the lines again.
+
+**The file names fonts that this computer has.** For a script that Georgia and Arial do not have, `script.rs` lists one that comes with
+Windows and one that comes with a Mac, each with the height of its lines. The first one that is here goes into the file. With one that
+is missing, the app of a Mac shows a message on every slide, and its lines were up to a tenth higher than drawn. Whoever adds a font
+measures it in the app: the distance between two lines, divided by the size and by the share in `a:lnSpc`. That app first rounds the
+size to whole points.
+
+**Every change writes the whole file again,** from the slides as they stand in it, and the others have to look the same then. So a part
+of a longer slide notes in `Slide::taken` how large its texts became together with the others, and how wide the columns of its table
+are. `parts_of` in `divide.rs` takes that again as long as it has room. Whoever computes something new from more than one slide notes
+it there, too. `a_file_that_is_written_again_is_the_same` compares the bytes.
+
+**The apps are stricter than the published description of the format,** and never say what disturbs them. What is known about it is
+in `tests/check.rs`, and every file of the tests goes through it:
+
+- Every part has its kind and is linked from somewhere, and every link leads to a part.
+- The theme has all names, twelve colors, three fonts twice and three of each style, and the page for notes has one of its own.
+- No number comes twice. Slides count from 256, the master and its layouts from 2,147,483,648.
+- Whatever fills a place on a slide finds it in the layout, and the parts of a tag stand in their order.
+
+**What a finished file looks like** is in `tests/looks.rs`. `tests/shown.rs` reads a file as the app does: what a text does not say
+itself comes from its place in the layout, then from the master and the theme. The tests compare that with the page that was computed,
+and with the numbers of the drawing. So whoever changes `slides/look.rs` changes the numbers there as well.
+
+To look at the slides, write some into a folder. Each language has one file for every set of colors:
+
+```sh
+cargo run -p openctrl-slides --example samples -- FOLDER
+```
+
+On a Mac, `qlmanage -t -s 1280 -o FOLDER FILE` draws the first slide as a picture and opens no window. That preview is no proof for
+the app. In Arabic it puts the dash at the wrong end. A word that is longer than its line runs out of the box, unless the text stands
+at the top. It also ignores a map of colors that exchanges dark and light, which is why the theme for the look "night" calls a light
+color dark.
+
+**The app of a Mac reads three things in its own way,** seen on 2 January 2027 in the real one. Who changes a table or a font looks at
+it there:
+
+- It leaves out the room above and below the text of a cell. So the text stands in the middle of its row and not at the top.
+- It puts a table that is marked as read from the right outside the slide. So the columns of an Arabic table are written in the order in
+  which they are seen, without that mark.
+- It names a font that this Mac does not have in a message on every slide.
+
+### The app that shows them
+
+`openctrl-desktop/src/slides.rs` asks the system and opens the file. It decides nothing about the slides.
+
+| Function | What |
+|---|---|
+| `app(wished)` | The app with this name if the system knows it for such files, and otherwise the one that the person uses. `NOT_FOR_SLIDES` has the ids of those that do not count, because nobody can change a slide in them |
+| `open(file, app, signal)` | Gives the file to exactly this app. Without an app it shows the file in its folder. Judge the app by the safety rules before |
+| `folders()` | Where a new file goes: Documents first, and then two more, for a computer that keeps openctrl out of it |
+| `write_new`, `write_over` | Never half of a file, and after a crash no empty one with a real name either: `keep/free.rs` gives the finished file its name in one step. A file is written over only if nobody has worked on it and no app shows it, and that is asked before every try. In a deep folder on Windows a long name is cut off, so that the whole path stays below the 260 signs that many programs open |
+| `to_trash(file)` | For "undo that" |
+
+A Mac is asked by the kind of file, in `mac/system.rs`. Windows is asked in `windows/opens.rs`, which also gives the file to the app in
+the way that the app has told Windows. Only that reaches an app from the store. Windows says that a file is open as soon as the program
+runs. So `windows/show.rs` waits until a window has the name of the file in its title.
+
+Windows locks a file that is open, and a Mac does not. On both, most apps put a small file beside it as long as they show it, and
+`write_over` looks for that one. The app that comes from the maker of the Mac does not: it works on a copy of its own and never writes
+into the file. So only its window tells that somebody works there. `slides::close` of the core closes that first, and if the app asks
+whether to save, it stays open.
+
+### Writing, keeping and taking back
+
+`crates/openctrl/src/slides.rs` is the `Presenter` of the core. `Tools::slides` gives one `Slides` for the whole app, and every command
+or call of a coding agent begins a `OneCommand` with it. An AI hears of presentations only where it gives one. The list of tools for
+coding agents is made in another program, so it has a switch of its own, `PRESENTS` in `openctrl-agent/src/helper.rs`.
+
+| Part | What |
+|---|---|
+| `slides.rs` | `write` makes the file, asks the signal once more and puts it into its place. `open` takes only a file that openctrl wrote, and judges the app a second time. The newest picture is made anew from its pixels, so it is upright and says nothing about the place where it was taken |
+| `slides/version.rs` | What openctrl has written into one file. Somebody has worked on it since if its SHA-256 sum and the sum of `what_shows` are both others |
+| `slides/kept.rs` | The content of the last 20 in `slides` in the folder of openctrl, a file for each. It follows a file with another name in the same folder. The content goes when the file has been missing for an hour, and after 30 days if its folder is away, too. `Slides::keeps_tidy` looks at every start and every half an hour |
+| `slides/deed.rs` | What "undo that" takes back. A new file goes into the trash, and a changed one gets what stood in it before |
+| `slides/desk.rs` | The computer around it: folders, app, trash, fonts, library. `slides/fake.rs` is the one for tests |
+| `engine/taking/lately.rs` | Which deed "undo that" and "do it again" are about, of the person and of coding agents. A picture that was saved without the editor counts, too. With the editor or the window for cutting in front, `studio/engine_did.rs` of the UI crate decides first whether they are about that window or about the engine. The words are in `slides/back.rs` and `indian/slides/back.rs` of the core |
+| `engine/taking/presented.rs` | Carries that out. It closes the window first, with `slides::close` of the core |
+| `engine/agents/rest.rs` | Tells the person where a presentation is whose last portion never came |
+
+**One command is one deed,** however many slides and files it wrote. `Lately` holds the last 12. Portions that an agent sends in several
+calls are one deed, too, as long as more slides were announced, whatever it does in between. Each "undo that" goes back one deed and ends
+where something else was done before. "Do it again" brings back the one that went last, as long as nothing else was done since. Questions,
+and calls that only look or read (`Step::only_looks`), are nothing that was done.
+
+**Nothing is taken back that is not openctrl's any more.** If somebody has worked on the file, if its window does not close, or if the
+app saved something while it closed, the file stays as it is, and the person hears that.
 
 ## An operating system
 
@@ -472,9 +728,15 @@ window into a list of `seen::tree::Node`, and use what is there.
 | `words(picture)` | for an AI that sees | No picture ever leaves the computer |
 | `copies()` | to know that something was copied | Nobody can tell |
 | `in_front()` | for dictation into a field | Nobody can tell what has the keyboard |
+| `person_did()` | to go on after the person went to another window, and to look again after they typed | Nobody can tell what their hands do, and the AI has to bring the window back |
+| `person_clicked_here()` | the same | The same. It is about the window that the click reached at that moment, and not about what lies there later |
 | `out_of_sight(look, controls)` | for "show numbers" | Numbers also stand on what is covered |
 | `texts_in(window)` | for `watch` on a window behind | `This window cannot be read.` |
 | `person_left()` | to let the display go dark | It stays on |
+| `leaves()`, `goes_on_with(left)` | for coding agents from outside | Every step with a number from the call before is refused, because each call has a desktop of its own |
+
+Whoever wraps a desktop, as the benchmark does, passes on every one of these. What is left out compiles all the same, and then
+nothing says that it is missing.
 
 What the four main ones have to guarantee:
 
@@ -523,7 +785,7 @@ not always the safe one:
 | `selected_text` | **are milder:** a long text that is selected can be replaced without a question |
 | `names_there` | **are milder:** a name that the app gives to a point, such as the line of an order on a chart, is not judged |
 | `fields`, with `complete` set to `true` | **are milder:** nobody sees that a text is written which a button would send |
-| `ticked`, `chosen` | **are milder** when questions are off: something that a shop has chosen in advance is not noticed |
+| `ticked`, `chosen` | **are milder** where nobody is asked: something that a shop has chosen in advance is not noticed |
 | `selected` | cannot say in the question which files it is about |
 
 So if the system cannot tell one of the milder ones, `find` has to fail, say `Some(Err(Unreadable))` for an address, or leave
@@ -542,7 +804,7 @@ as `stop::who_hides_keys` on a Mac.
 
 | Module | Functions |
 |---|---|
-| `stop` | `StopWatch::start`, `StopWatch::for_task(signal)`, `StopWatch::prove(limit) -> StopProof` |
+| `stop` | `StopWatch::start`, `StopWatch::for_task(signal)`, `StopWatch::for_recording(signal)`, `StopWatch::prove(limit) -> StopProof` |
 | `press` | `last_press() -> Press` |
 | `session` | `is_locked`, `StayAwake::new` |
 | `keys` | `keep`, `read`, `is_there`, `forget` |
@@ -561,7 +823,9 @@ What they have to guarantee:
 
 | Module | Guarantee |
 |---|---|
-| `stop` | Esc twice stops, the mouse pauses. `prove` sends a marked, harmless event and sees it again |
+| `stop` | Esc twice stops, and nothing else does. For a task it tells `person` what the hands do, and for a recording nobody. `prove` sends a marked, harmless event and sees it again |
+| `hands` | Nothing is done with the real pointer while the person holds a button. It waits for a hand that moves the mouse, but never longer than 2 seconds for one step. No app is put in front of a window of openctrl in the middle of a word |
+| `person` | What the hands of the person did last, and which window they clicked into. Never which key it was |
 | `press` | Whether a person or a program pressed last. If both did within a second, it was the program |
 | `session` | Nothing happens behind a lock. The display stays on while a task runs |
 | `keys` | The key store of the system and nothing else. `is_there` never asks the person |

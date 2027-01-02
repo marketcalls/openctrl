@@ -1,13 +1,19 @@
 //! What a task remembers from its first turn to its last one.
 
 use super::ForGood;
+use super::answers::Answers;
 use super::conversation::Partner;
-use super::earlier::{Earlier, remembered};
+use super::done::Deeds;
+use super::drafts::Drafts;
+use super::earlier::{self, Earlier, remembered};
+use super::ended_in::EndedIn;
 use super::files::Files;
 use super::page::Seen;
 use super::read_on::LongText;
 use super::rounds::Rounds;
 use super::same::is_same_title;
+use super::slides::Shelf;
+use super::step::{Page, Pressed};
 use super::thought::thought;
 use super::words::{self, title};
 use crate::action::Action;
@@ -15,7 +21,7 @@ use crate::ai::{Thought, Turn, Usage};
 use crate::learned::Record;
 use crate::privacy::{Mark, Masked, MaskedPicture, Masker};
 use crate::safety::typing::is_a_cell;
-use crate::safety::{Deed, Painted, Told, place_of};
+use crate::safety::{Painted, Told, Wanted, place_of};
 use crate::scene::{Progress, State};
 use crate::screen::{Control, ControlId, InFront, Look, Place, Role, Target, Window, WindowId};
 use std::collections::HashSet;
@@ -34,27 +40,35 @@ pub struct Rest {
     pub(super) briefs: Vec<(usize, Masked)>,
     /// What came of the last steps, for the next request.
     pub(super) notes: Vec<String>,
+    /// Those of the last answer to a coding agent, in case it was not there any more to hear them.
+    pub(super) report: Vec<String>,
     /// Answers for the person that were not shown yet.
     pub(super) said: Vec<String>,
+    /// Ordered texts that stand only in an answer so far.
+    pub(super) drafts: Drafts,
     pub(super) progress: Progress,
     pub(super) usage: Usage,
     pub(super) turns: u32,
     /// Risky steps that were tried, as the person saw them. If the same is about to happen again, the question says so.
     pub(super) risky: Vec<String>,
-    /// Those of them that ran, or may have.
+    /// Those of them that ran, or may have, if safe mode asks about them. A "Share" that only opens a dialog is no first time for
+    /// the "Share" in it.
     pub(super) ran: Vec<String>,
     /// Those that sent, deleted or paid something, and for whom.
     pub(super) for_good: Vec<ForGood>,
     /// What stood in the fields that this task changed.
     pub(super) was: Vec<Was>,
-    /// What was done without a question since something last changed on the screen. What pays something stays, because a page that
-    /// comes back does not say that nothing was paid.
-    pub(super) unasked: Vec<Deed>,
+    /// What was done since something last changed on the screen. What pays something stays, because a page that comes back does not
+    /// say that nothing was paid.
+    pub(super) deeds: Deeds,
     /// Those of them that were done before the screen changed.
-    pub(super) paid: Vec<Deed>,
-    pub(super) refused_once: bool,
-    /// Steps that failed and have not worked since.
+    pub(super) paid: Deeds,
+    /// To the questions of openctrl itself
+    pub(super) answers: Answers,
+    /// Steps that failed and have not worked since. One that failed twice stands there twice.
     pub(super) failed: Vec<Key>,
+    /// What was done since the task last came to something new, in the words of the bar.
+    pub(super) tried: Vec<String>,
     /// Steps that may have happened, and nobody could say.
     pub(super) unsure: Vec<(Key, Whose)>,
     /// The steps of replies that broke off, in all the ways in which the next reply may begin with them again.
@@ -64,6 +78,10 @@ pub struct Rest {
     pub(super) doubted: bool,
     /// The last step should have finished something, but there is a sign that it did not. The AI has not seen the screen since.
     pub(super) unfinished: Option<&'static str>,
+    /// What the AI was shown in this task, so that a page that it knows is not new.
+    pub(super) pages: Vec<Page>,
+    /// What the last step pressed. Nothing if it pressed nothing.
+    pub(super) pressed: Option<Pressed>,
     /// The fields that this task wrote into.
     pub(super) filled: Vec<Filled>,
     /// Those that did not take all of a private value, and whether they were empty before. The AI only knows a word for it and
@@ -83,13 +101,15 @@ pub struct Rest {
     pub(super) rounds: Rounds,
     /// Requests that had to go out because something did not work.
     pub(super) troubles: u32,
+    /// The person knows that the day got expensive.
+    pub(super) told_the_cost: bool,
     /// Who gets the messages.
     pub(super) partner: Partner,
     /// Waits that ran out since anything was done.
     pub(super) waited: u32,
     /// The AI has heard that it only announced a step.
     pub(super) announced: bool,
-    /// The AI has heard that its answer ended with a wish for a yes, and that nobody saw it.
+    /// The AI has heard that its answer ended with a wish for a yes, and that nobody saw it. Nothing has changed since.
     pub(super) wished: bool,
     /// The question that the person did not answer, and whether the AI has asked something since.
     pub(super) unanswered: String,
@@ -107,6 +127,8 @@ pub struct Rest {
     pub(super) opened: Vec<Action>,
     /// Something new for the AI that does not show on the screen.
     pub(super) learned: bool,
+    /// Something goes along with the words, such as a picture on the clipboard, and only the AI has heard of it.
+    pub(super) goes_along: bool,
     /// The AI wants a picture, or has just clicked in one.
     pub(super) look_closer: bool,
     /// It wanted one, and none could be taken.
@@ -115,10 +137,14 @@ pub struct Rest {
     pub(super) kept: Option<MaskedPicture>,
     /// Where it drew, played or clicked on what an app paints itself, and the person let it.
     pub(super) painted: Vec<Painted>,
+    /// As `Report` has it.
+    pub(super) ended_in: Option<EndedIn>,
     /// The text that was read last, if it was too long for one reply.
     pub(super) long_text: Option<LongText>,
     /// What it knows of the software that it writes.
     pub(super) files: Files,
+    /// What it knows of the presentations that it has written.
+    pub(super) shelf: Shelf,
     /// Texts that were read before, as hashes.
     pub(super) read: HashSet<u64>,
     /// The screen when the last turn began.
@@ -160,6 +186,8 @@ pub(super) struct Was {
 
 /// Letters of what came of one step, once the talk has become too long.
 const NOTE: usize = 300;
+/// Whoever reads at the end what was tried does not want more than this.
+const TRIED: usize = 4;
 const CUT_NOTE: &str = " (the rest is left out, read it again if you need it)";
 const OLD_SCREEN: &str =
     "What happened. The controls of that time are left out, because this talk became too long.";
@@ -219,7 +247,7 @@ impl Rest {
     pub fn after(mut self, earlier: Vec<Earlier>) -> Rest {
         let earlier = remembered(earlier);
         for place in earlier.iter().flat_map(|earlier| earlier.end.read_in()) {
-            self.told.has_read(Some(place.clone()));
+            self.told.has_read_none_of_others(Some(place.clone()));
         }
         // The newest one knows best what they do there, and the first one counts.
         let painted = earlier.iter().rev().flat_map(Earlier::painted);
@@ -243,6 +271,15 @@ impl Rest {
         self.opened = opened;
     }
 
+    /// The AI hears this from openctrl before its first step, and not as the words of the person. What was done then belongs to this
+    /// one time, so nobody can do it again without the AI.
+    pub fn with_note(mut self, note: &'static str) -> Rest {
+        self.notes.push(note.into());
+        self.goes_along = true;
+        self.record.spoil();
+        self
+    }
+
     pub fn mark(&self) -> Mark {
         self.masker.mark()
     }
@@ -264,31 +301,36 @@ impl Rest {
             masker: Masker::new(told.words.as_deref()),
             progress: Progress {
                 title: told.words.as_deref().map(title).unwrap_or_default(),
-                steps: Vec::new(),
-                said: None,
+                ..Progress::default()
             },
             told,
             earlier: Vec::new(),
             talk: Vec::new(),
             briefs: Vec::new(),
             notes: Vec::new(),
+            report: Vec::new(),
             said: Vec::new(),
+            drafts: Drafts::default(),
             usage: Usage::default(),
             turns: 0,
             risky: Vec::new(),
             ran: Vec::new(),
             for_good: Vec::new(),
             was: Vec::new(),
-            unasked: Vec::new(),
-            paid: Vec::new(),
-            refused_once: false,
+            deeds: Deeds::default(),
+            paid: Deeds::default(),
+            answers: Answers::default(),
             failed: Vec::new(),
+            tried: Vec::new(),
             unsure: Vec::new(),
             painted: Vec::new(),
+            ended_in: None,
             broken: Vec::new(),
             last: Last::Nothing,
             doubted: false,
             unfinished: None,
+            pages: Vec::new(),
+            pressed: None,
             filled: Vec::new(),
             cut: Vec::new(),
             one_line: Vec::new(),
@@ -299,6 +341,7 @@ impl Rest {
             useless: 0,
             rounds: Rounds::default(),
             troubles: 0,
+            told_the_cost: false,
             partner: Partner::default(),
             waited: 0,
             announced: false,
@@ -312,11 +355,13 @@ impl Rest {
             next: Vec::new(),
             opened: Vec::new(),
             learned: false,
+            goes_along: false,
             look_closer: false,
             sees_none: false,
             kept: None,
             long_text: None,
             files: Files::default(),
+            shelf: Shelf::default(),
             read: HashSet::new(),
             before: None,
             touched: Vec::new(),
@@ -382,6 +427,15 @@ impl Rest {
         texts.collect()
     }
 
+    /// Each way once, and only the last ones.
+    pub(super) fn tries(&mut self, doing: &str) {
+        self.tried.retain(|tried| tried != doing);
+        self.tried.push(doing.into());
+        if self.tried.len() > TRIED {
+            self.tried.remove(0);
+        }
+    }
+
     /// The steps that worked, in the words of the bar.
     pub(super) fn did(&self) -> Vec<String> {
         let steps = self.progress.steps.iter();
@@ -398,6 +452,47 @@ impl Rest {
         }
     }
 
+    /// Whether the end of the task has to say so.
+    pub(super) fn has_left_out(&self) -> bool {
+        self.left_out.is_some() || self.answers.have_left_out()
+    }
+
+    /// All they have asked for, in English if somebody translated it.
+    pub(super) fn request(&self) -> &str {
+        let words = self.told.english.as_ref().or(self.told.words.as_ref());
+        words.map_or("", String::as_str)
+    }
+
+    /// The text that they ordered in an app. "Make it longer" is no such order if the text before stood only in an answer.
+    pub(super) fn wanted(&self) -> Wanted {
+        if self.shelf.is_what_they_want() {
+            return Wanted::Slides;
+        }
+        match self.told.is_about_an_earlier_text() && earlier::was_only_told(&self.earlier) {
+            true => Wanted::Nothing,
+            false => self.told.wanted(),
+        }
+    }
+
+    pub(super) fn wants_a_text(&self) -> bool {
+        self.wanted() != Wanted::Nothing
+    }
+
+    /// The same, before the end. A text that is to go into an app is no answer, unless it gets nowhere.
+    pub(super) fn set_aside(&mut self, said: Vec<String>) {
+        let wants_a_text = self.wants_a_text();
+        let said = said.into_iter();
+        let said = said.filter(|it| !wants_a_text || !self.drafts.keeps(it));
+        let said = said.collect();
+        self.remember(said);
+    }
+
+    /// The task has ended without it, and nobody should have to order it once more.
+    pub(super) fn bring_back_the_draft(&mut self) {
+        let text = self.drafts.take("");
+        self.remember(text.into_iter().collect());
+    }
+
     /// What came of the last steps, without the screen and the long texts.
     pub(super) fn brief(&mut self) -> Masked {
         let mut lines = vec![OLD_SCREEN.to_owned()];
@@ -412,10 +507,11 @@ impl Rest {
         self.masker.mask(&lines.join("\n"))
     }
 
-    /// The next time, the same step is another one. Only a payment stays what it was.
+    /// The next time, the same step is another one. Only a payment stays what it was. An AI that asks after every part of a story
+    /// whether it may go on hears each time that it has to.
     pub(super) fn is_another_screen(&mut self) {
-        let done = std::mem::take(&mut self.unasked);
-        self.paid.extend(done.into_iter().filter(|it| it.pays));
+        self.wished = false;
+        self.paid.add_payments(std::mem::take(&mut self.deeds));
     }
 
     /// Leaves out the old screens and the long texts, for a model that cannot read so much. What the person said, what the AI did

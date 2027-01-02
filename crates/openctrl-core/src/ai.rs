@@ -1,13 +1,20 @@
 //! The AI, as the task loop sees it. The providers are in `openctrl-drivers`.
 
+mod decision;
+
 use crate::action::Action;
 use crate::privacy::{Masked, MaskedPicture};
 use crate::projects::Work;
 use crate::screen::ControlId;
 use crate::screen::Signal;
 use crate::sketch::{Aim, Sketch};
-use std::ops::ControlFlow;
+use crate::slides::Order;
+use std::ops::{Add, ControlFlow};
 use std::time::Duration;
+
+pub use decision::{
+    DecisionModel, DecisionRequest, Entry, Goal, LONGEST_DECISION, Pick, Picked, Sorted, Sure, Who,
+};
 
 /// Between two tries to reach somebody. A gap in the connection is often over after a few seconds.
 const BETWEEN_TRIES: Duration = Duration::from_secs(1);
@@ -26,6 +33,8 @@ pub struct Request {
     pub thought: Thought,
     /// openctrl can listen to what an app plays here. Only then the AI is told of that step.
     pub hears: bool,
+    /// The same for writing presentations and the three steps for them.
+    pub presents: bool,
 }
 
 /// How long the AI may think before it answers. A better answer comes later.
@@ -101,6 +110,8 @@ pub enum Step {
     Show(Sketch<Aim>),
     /// Works on the software that the AI writes for the person.
     Project(Work),
+    /// Makes, changes or reads a presentation.
+    Slides(Order),
     /// Something only the person knows. With answers to choose from, or none for free text.
     Ask(String, Vec<String>),
     /// An answer that changes nothing on the screen.
@@ -109,6 +120,27 @@ pub enum Step {
     Point(ControlId, String),
     /// Everything is done, in a few words.
     Done(String),
+}
+
+impl Step {
+    /// Whether nothing on the computer is different after it.
+    pub fn only_looks(&self) -> bool {
+        match self {
+            Step::Do(action) => action.only_looks(),
+            Step::Slides(order) => matches!(order, Order::Read { .. }),
+            Step::Project(_) => false,
+            Step::Look
+            | Step::Keep
+            | Step::ReadOn(_)
+            | Step::Watch(..)
+            | Step::Listen(_)
+            | Step::Show(_)
+            | Step::Ask(..)
+            | Step::Say(_)
+            | Step::Point(..)
+            | Step::Done(_) => true,
+        }
+    }
 }
 
 /// What ends a long wait. With neither of the two, that nothing in the window changes any more.
@@ -130,6 +162,37 @@ pub struct Usage {
     pub received_tokens: u64,
     /// Nothing if the provider publishes no price.
     pub dollars: Option<f64>,
+}
+
+impl Usage {
+    /// What came since then. Never less than nothing, also if an estimate was too high.
+    pub fn since(self, before: Usage) -> Usage {
+        let dollars = self.dollars.map(|now| {
+            let new = now - before.dollars.unwrap_or_default();
+            new.max(0.0)
+        });
+        Usage {
+            sent_tokens: self.sent_tokens.saturating_sub(before.sent_tokens),
+            known_tokens: self.known_tokens.saturating_sub(before.known_tokens),
+            received_tokens: self.received_tokens.saturating_sub(before.received_tokens),
+            dollars,
+        }
+    }
+}
+
+/// A price that one of both does not publish stays out of the sum.
+impl Add for Usage {
+    type Output = Usage;
+
+    fn add(self, more: Usage) -> Usage {
+        let dollars = [self.dollars, more.dollars].into_iter().flatten();
+        Usage {
+            sent_tokens: self.sent_tokens + more.sent_tokens,
+            known_tokens: self.known_tokens + more.known_tokens,
+            received_tokens: self.received_tokens + more.received_tokens,
+            dollars: dollars.reduce(Add::add),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -181,7 +244,7 @@ impl AiTrouble {
             | AiTrouble::UselessReply(_)
             | AiTrouble::Endless
             | AiTrouble::Other(_) => true,
-            // It also comes when the person only took the mouse. The signal knows whether that was the end.
+            // It also comes when the person only said "wait". The signal knows whether that was the end.
             AiTrouble::Stopped => false,
             AiTrouble::NoInternet
             | AiTrouble::Unreachable(_)
@@ -193,7 +256,9 @@ impl AiTrouble {
     /// How long to wait before the next try. Nothing if waiting is not what helps.
     pub fn waits(&self) -> Option<Duration> {
         match self {
-            AiTrouble::NoInternet | AiTrouble::Unreachable(_) => Some(BETWEEN_TRIES),
+            AiTrouble::NoInternet | AiTrouble::Unreachable(_) | AiTrouble::BrokenReply => {
+                Some(BETWEEN_TRIES)
+            }
             AiTrouble::Wait(time, _) => Some(*time),
             _ => None,
         }
@@ -218,6 +283,9 @@ pub trait Ai {
     /// Whether it understands pictures. It can turn out later that it does not. Without a default, because whatever stands around an
     /// AI and forgets to pass this on makes it blind, and nobody notices.
     fn sees(&self) -> bool;
+
+    /// It was asked while somebody still spoke, and from now on a task carries out what it replied. Only whoever measures has to know.
+    fn is_taken_over(&self) {}
 }
 
 #[cfg(test)]
@@ -238,7 +306,7 @@ mod tests {
             (AiTrouble::Wait(eight, words()), false, Some(eight)),
             (AiTrouble::WrongChoice(words()), true, None),
             (AiTrouble::TooLong(words()), true, None),
-            (AiTrouble::BrokenReply, false, None),
+            (AiTrouble::BrokenReply, false, a_second),
             (AiTrouble::UselessReply(words()), true, None),
             (AiTrouble::Endless, true, None),
             (AiTrouble::Stopped, false, None),

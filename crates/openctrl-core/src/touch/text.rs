@@ -82,7 +82,7 @@ pub(super) fn without_asking(mut text: &str) -> &str {
 }
 
 /// The person only says what kind of text they want.
-fn is_to_be_written(text: &str) -> bool {
+pub(crate) fn is_to_be_written(text: &str) -> bool {
     const ONE: [&str; 8] = [
         "a",
         "an",
@@ -216,8 +216,12 @@ fn is_order(words: &[&str]) -> bool {
     }
 }
 
-/// "Hello in the search field".
+/// "Hello in the search field", and "hello into search", which has no other meaning.
 fn in_field(text: &str) -> Option<(&str, String)> {
+    let (into_search, name) = place(text, &[" into the ", " into "]).unzip();
+    if let (Some(text), Some("search")) = (into_search, name.as_deref()) {
+        return Some((text, "search field".into()));
+    }
     let (text, name) = place(text, &[" into the ", " in the ", " on the "])?;
     let kinds = ["field", "box", "bar", "area", "line"];
     let is_field = kinds.contains(&name.split(' ').next_back()?);
@@ -328,6 +332,8 @@ mod tests {
             ("Type spelled S A R A.", "Sara"),
             ("type spelled S A R A Miller", "Sara Miller"),
             ("type spelled correctly", "spelled correctly"),
+            ("type into search", "into search"),
+            ("type look into search engines", "look into search engines"),
             ("Type example.com.", "example.com"),
             ("type 1.50.", "1.50"),
             (
@@ -444,6 +450,12 @@ mod tests {
                 "subject line",
             ),
             ("type shoes on the search bar", "shoes", "search bar"),
+            ("type cats into search", "cats", "search field"),
+            (
+                "Type black cats into the search.",
+                "black cats",
+                "search field",
+            ),
             (
                 "type tea on the table in the title field",
                 "tea on the table",

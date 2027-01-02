@@ -13,10 +13,10 @@ from outside until the result is there.
 
 - **20 tasks:** 5 local commands, 6 in one app, 5 in the browser and 4 across apps. They are all in
   [tasks.rs](../../crates/openctrl-bench/src/tasks.rs), with their exact words and results.
-- **7 whole jobs** as a second list, with `--whole-jobs`: work with many steps, some waiting, and a mind for what was meant. Two
+- **8 whole jobs** as a second list, with `--whole-jobs`: work with many steps, some waiting, and a mind for what was meant. Two
   lines at the right prices of a chart, a script repaired until its test shows no error, the right five of 36 companies, two numbers
-  from the middle of a long report, a time agreed on in a chat, an export waited for, and a small page written and opened. They are
-  in [jobs.rs](../../crates/openctrl-bench/src/jobs.rs).
+  from the middle of a long report, a time agreed on in a chat, an export waited for, a small page written and opened, and a
+  presentation with eight slides and a table. They are in [jobs.rs](../../crates/openctrl-bench/src/jobs.rs).
 - **Only what every Mac has:** the browser, text editor, picture viewer, calculator and file manager of the system, test files in a
   folder that the runner makes, and [test pages](../../crates/openctrl-bench/src/pages/) that it shows only on this computer.
 - **Nothing reaches a real person,** and no account is needed, except for the AI you choose. That may cost money.
@@ -65,6 +65,23 @@ To measure another AI than the one in the settings, name its service and its mod
 
     OPENCTRL_BENCH_AI="Claude Code/sonnet" cargo run --release -p openctrl-bench -- run target/release/openctrl
 
+Without a word about it, the AI decides alone, whatever the settings say, so that two results can be compared. To measure another way
+of deciding, name it and, after a slash, where the decision model is asked. Its key has to be in the settings already:
+
+    OPENCTRL_BENCH_DECIDES="decisions_first/gemini" cargo run --release -p openctrl-bench -- run target/release/openctrl
+
+| Way | In the settings |
+|---|---|
+| `ai_only` | AI only |
+| `ai_only_as_before` | AI only, as before |
+| `decisions_first` | Decisions first |
+| `together` | AI and decisions together |
+| `sort_first` | Sort first |
+
+The services are `gemini`, `openai`, `gemini_over_openrouter`, `openai_over_openrouter` and `jev_over_openrouter`. Without one, it is
+the first that there is a key for. openctrl does not start with a word that it does not know. The summary says under "Who decides"
+what it was, also if there was no decision model although you wanted one.
+
 ### The whole jobs
 
     cargo run --release -p openctrl-bench -- run target/release/openctrl --whole-jobs --runs 3
@@ -73,6 +90,11 @@ To measure another AI than the one in the settings, name its service and its mod
 - Turn off the questions of openctrl for them. With them, it would ask before every message in the chat.
 - `make-page` lets openctrl write into `~/openctrl-projects/clicker`. The runner deletes that folder after the run. If there is one
   already, it leaves it alone, and the job is not measured.
+- `make-presentation` lets openctrl write `Rain barrels.pptx` into Documents. The runner deletes that file after the run. If there is
+  one already, it leaves it alone, and the job is not measured. Make one presentation with openctrl before, and type `ls ~/Documents`
+  in the terminal, because macOS asks once for each of the two whether it may use that folder.
+- If a presentation app opens that file, the app stays open at the end. While it shows the file, the next one gets another name, and
+  the runner does not find it. So run this job with `--runs 1`, and quit that app afterwards.
 - They say nothing about real charts, chats and video editors, which look different. For those there is only trying it by hand.
 
 ### The benchmark build
@@ -125,10 +147,23 @@ computer, and they hold nothing that was typed or shown.
 | Half within, 95 of 100 within, slowest | So many of the correct runs were at least this fast. With 5 runs, the last two are the same |
 | Needless questions | More than a person needs: one for each thing that is deleted, or that is sent with words that are not in the request. All others are needless, also if the safety rules demand them. The runner says yes to all safety questions at once |
 | Calls, tokens, cost | As openctrl reports them. "At least" means that something was missing |
+| Waited for the AI | By the clock of openctrl, without the time in which it carried out steps of the same reply |
+| Calls that brought only "done" | The AI was asked once more only to say that the task is done |
+| Waits for words, in vain | The AI let openctrl wait until some words are there. In vain means that they never came, and then all of that time is lost |
+| Quick decisions | How often a decision model was asked, how long each question took, how often it was sure, and how often that became a press. Held back: what it chose is only for the AI. Wrong: what it chose was not in the list, or its press changed nothing. Its cost is in "Cost", and not in the number of AI calls |
+| Until the first step | One stretch after the other, by the clock of openctrl: until it looks at the screen, until the request goes out, until the first step of the AI or of the decision model is there, and until something happens on the screen. Each number is the middle one, so they do not add up exactly. Orders whose first step needed no AI stand in a column of their own, with the whole time |
 
 ## What it cannot see
 
 - Letters that appear in a window are no change for the runner until they are saved. So the summary also says when openctrl first
   acted, by its own report.
+- **Where the time goes** is what openctrl says about itself. Nobody has measured the app with these numbers yet.
+- openctrl does not know whether its first step was the right one. So the stretches count only runs with the right result.
+- The runner types. How long it takes from the last spoken word to the order, openctrl tells only if somebody speaks to the benchmark
+  build. Even then it knows the moment in which the last word was recognized, and not the one in which the sound ended.
+- **The runner works only on a Mac.** On Windows, the benchmark build tells the same events, and the tests check them there, too.
+  But nothing lays out the tasks and looks at the results there.
 - Of an exported PDF it checks that it is complete, not what it shows.
+- Of a presentation it reads the file: how many slides there are, that none is empty, and the table. It does not see whether the
+  presentation app shows it, and it cannot tell whether the slides are good.
 - It measures openctrl when you ask in openctrl itself. Asking from a coding agent will be measured separately.

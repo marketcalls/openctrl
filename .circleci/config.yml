@@ -113,7 +113,22 @@ jobs:
   # Also works a small window of its own on the real screen: reads it, presses, types, and stops.
   check-windows:
     executor: windows
+    # Here it is an error if a video cannot be written. Anywhere else the tests only say so.
+    environment:
+      OPENCTRL_TESTS_NEED_VIDEO: "1"
     steps:
+      # A server comes without the part that writes and reads MP4. The computer of a person has it.
+      - run:
+          name: Turn on the part of Windows for videos
+          shell: powershell.exe -ExecutionPolicy Bypass
+          command: |
+            $ErrorActionPreference = "Stop"
+            Get-WindowsFeature Server-Media-Foundation | Format-Table Name, InstallState
+            if (-not (Get-WindowsFeature Server-Media-Foundation).Installed) {
+              $done = Install-WindowsFeature Server-Media-Foundation
+              Write-Output "installed: $($done.Success), needs a new start: $($done.RestartNeeded)"
+            }
+            Get-Item "$env:SystemRoot\System32\mfplat.dll" | Format-Table Name, Length
       - rust-and-earlier-work:
           of: check-windows
       - run:
