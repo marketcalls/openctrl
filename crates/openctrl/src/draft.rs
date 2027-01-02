@@ -13,7 +13,8 @@ use openctrl_core::hands::PersonDid;
 use openctrl_core::privacy::Mark;
 use openctrl_core::safety::{Approved, Question};
 use openctrl_core::screen::{
-    ControlId, Desktop, InFront, Look, Picture, Settled, Signal, Target, Trouble, WindowId, Word,
+    ControlId, Desktop, InFront, Left, Look, Picture, Settled, Signal, Target, Trouble, WindowId,
+    Word,
 };
 use openctrl_core::task::{Computer, Consent, Person};
 use openctrl_core::{Scene, Wish};
@@ -364,6 +365,14 @@ impl Desktop for OnlyLooks {
 
     fn person_left(&mut self) {
         self.0.person_left();
+    }
+
+    fn leaves(&mut self) -> Option<Left> {
+        self.0.leaves()
+    }
+
+    fn goes_on_with(&mut self, left: Left) {
+        self.0.goes_on_with(left);
     }
 }
 

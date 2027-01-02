@@ -221,6 +221,10 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **Switching off the MCP server ends what an agent is doing.** Before, a call that ran was still finished.
 - **An agent that calls while openctrl starts** hears that it is too early. Before, that counted as a stop.
 - **A stopped agent stays stopped,** also if it is started again.
+- **A coding agent can work with the numbers of its list.** It had a number for every button, field and window, but each step
+  that began a call with one was refused: "The control is not there any more". Only steps without a number worked, such as opening an
+  app. And if you went to another window of the same app between two calls, a menu command of the agent could run in that one. Now
+  it does not. 0.3.0 has both faults. Tried with a made-up app only, and not on Windows yet.
 - **A coding agent can ask you again after a question that you missed.** Before, the one after it was not shown, and the next one
   ended with "openctrl could not go on."
 - **Stop stays a stop for a coding agent.** One that gave up right after your Stop, or that you stopped in the last moment of a call,

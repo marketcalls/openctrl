@@ -11,6 +11,7 @@ pub mod clock;
 pub mod drawing;
 pub mod files;
 pub mod focus;
+pub mod look;
 pub mod matching;
 pub mod menus;
 pub mod more;

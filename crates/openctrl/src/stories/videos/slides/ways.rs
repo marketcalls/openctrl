@@ -239,18 +239,30 @@ fn a_long_text_stands_in_the_document_once() {
 #[test]
 fn a_single_press_is_done_once() {
     in_every_way("press", |story| {
+        *story.tools.0.reads.lock().unwrap() = Some(presses_if_nobody_did);
         for _ in 0..2 {
             let before = story.pressed();
             story.will_decide();
-            story.says_soon([vec![press()], vec![Step::Done("It is there.".into())]]);
             story.stage.hears(NEW_NOTE);
             story.is_over();
             assert_eq!(story.pressed(), before + 1, "once, whoever does it");
-            story.tools.0.replies.lock().unwrap().clear();
         }
-        let is_asked = story.way.group() == DecidingWith::AiAndDecisions;
-        assert_eq!(story.service.questions() > 0, is_asked);
+        let is_asked = story.service.questions() > 0;
+        match story.way {
+            Deciding::AiOnly | Deciding::AiOnlyAsBefore => assert!(!is_asked),
+            // An AI that answers at once can end the question before it has gone out.
+            Deciding::Together => {}
+            Deciding::DecisionsFirst | Deciding::SortFirst => assert!(is_asked),
+        }
     });
+}
+
+/// On a slow computer a decision can press and then miss its time, so the AI goes on. It only knows from openctrl what was done.
+fn presses_if_nobody_did(told: &str) -> Step {
+    match told.contains("\"Pressing New note\": done") {
+        true => Step::Done("It is there.".into()),
+        false => press(),
+    }
 }
 
 /// Neither the task nor the recording notices it, and the next order is decided in the new way.

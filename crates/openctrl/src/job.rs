@@ -919,7 +919,7 @@ pub mod tests {
     use openctrl_core::projects::{Projects, Shown, Workshop};
     use openctrl_core::safety::{Approved, Rules};
     use openctrl_core::screen::{
-        Control, ControlId, InFront, Picture, Place, Role, Running, Settled, Target, Trouble,
+        Control, ControlId, InFront, Left, Picture, Place, Role, Running, Settled, Target, Trouble,
         Window, WindowId, Word,
     };
     use openctrl_core::settings::Settings;
@@ -937,7 +937,14 @@ pub mod tests {
 
     /// A notes app with one button, an AI that says what the test wrote down, and a purse.
     #[derive(Clone, Default)]
-    pub struct FakeTools(pub Arc<Inside>);
+    pub struct FakeTools(
+        pub Arc<Inside>,
+        /// As a desktop: whether it has looked, or goes on with the looks of another one. Before that, a number leads nowhere.
+        bool,
+    );
+
+    /// For an AI that reads: what it says to the last thing that it was told.
+    pub type Reads = fn(&str) -> Step;
 
     #[derive(Default)]
     pub struct Inside {
@@ -948,6 +955,8 @@ pub mod tests {
         /// How often it was asked for all windows.
         pub looked_around: Mutex<usize>,
         pub replies: Mutex<VecDeque<Result<Vec<Step>, AiTrouble>>>,
+        /// Instead of `replies`.
+        pub reads: Mutex<Option<Reads>>,
         /// What one reply costs.
         pub price: Mutex<f64>,
         /// What all replies have cost.
@@ -1310,7 +1319,7 @@ pub mod tests {
             if let Some(computer) = self.0.computer.lock().unwrap().clone() {
                 return Ok(Box::new(computer));
             }
-            Ok(Box::new(self.clone()))
+            Ok(Box::new(FakeTools(self.0.clone(), false)))
         }
 
         fn rules(&self) -> Result<Rules, Problem> {
@@ -1438,6 +1447,10 @@ pub mod tests {
             });
             let all: Vec<_> = all.collect();
             let first = all[..all.len().min(2)].join("\n\n");
+            let reads = *self.0.reads.lock().unwrap();
+            let read = reads
+                .zip(all.last())
+                .map(|(says, last)| Ok(vec![says(last)]));
             self.0.told.lock().unwrap().push(first);
             let mut heard = self.0.heard.lock().unwrap();
             heard.extend(request.rules.iter().map(|it| it.as_str().to_owned()));
@@ -1466,7 +1479,7 @@ pub mod tests {
                 }
                 thread::sleep(left.min(Duration::from_millis(5)));
             }
-            let reply = self.0.replies.lock().unwrap().pop_front();
+            let reply = read.or_else(|| self.0.replies.lock().unwrap().pop_front());
             for step in reply.unwrap_or(Err(AiTrouble::Other("Nothing prepared".into())))? {
                 if each(step).is_break() {
                     break;
@@ -1519,6 +1532,7 @@ pub mod tests {
             if *self.0.cannot_look.lock().unwrap() {
                 return Err(Trouble::NoAnswer);
             }
+            self.1 = true;
             thread::sleep(*self.0.looks_for.lock().unwrap());
             let place = |y, width, height| Place {
                 x: 0.0,
@@ -1599,13 +1613,21 @@ pub mod tests {
             })
         }
 
+        fn leaves(&mut self) -> Option<Left> {
+            Some(Box::new(self.1))
+        }
+
+        fn goes_on_with(&mut self, left: Left) {
+            self.1 = *left.downcast().unwrap();
+        }
+
         fn find(&mut self, action: &Action, look: &Look) -> Result<Target, Trouble> {
             let id = match action {
                 Action::Press(id) | Action::Type(id, _) | Action::Key(id, _) => *id,
                 Action::Replace { control, .. } | Action::Select(control, _) => *control,
                 Action::ClickAt { .. } => ControlId(0),
                 Action::Adjust(_) | Action::OpenUrl(_) => return Ok(Target::default()),
-                Action::FocusWindow(_) => {
+                Action::FocusWindow(_) if self.1 => {
                     return Ok(Target {
                         app: app(),
                         window: look.window.clone(),
@@ -1632,6 +1654,9 @@ pub mod tests {
                 }
                 _ => return Err(Trouble::Gone),
             };
+            if !self.1 {
+                return Err(Trouble::Gone);
+            }
             Ok(Target {
                 app: app(),
                 window: look.window.clone(),

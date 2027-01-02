@@ -733,6 +733,7 @@ window into a list of `seen::tree::Node`, and use what is there.
 | `out_of_sight(look, controls)` | for "show numbers" | Numbers also stand on what is covered |
 | `texts_in(window)` | for `watch` on a window behind | `This window cannot be read.` |
 | `person_left()` | to let the display go dark | It stays on |
+| `leaves()`, `goes_on_with(left)` | for coding agents from outside | Every step with a number from the call before is refused, because each call has a desktop of its own |
 
 Whoever wraps a desktop, as the benchmark does, passes on every one of these. What is left out compiles all the same, and then
 nothing says that it is missing.

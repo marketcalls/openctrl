@@ -40,7 +40,7 @@ use openctrl_core::preset::Presets;
 use openctrl_core::projects::Workshop;
 use openctrl_core::safety::{Approved, Rules, Told};
 use openctrl_core::screen::{
-    ControlId, Desktop, InFront, Look, Picture, Running, Settled, Signal, Target, Trouble,
+    ControlId, Desktop, InFront, Left, Look, Picture, Running, Settled, Signal, Target, Trouble,
     WindowId, Word,
 };
 use openctrl_core::settings::{AiChoice, Settings};
@@ -758,6 +758,14 @@ impl Desktop for Acting {
 
     fn person_left(&mut self) {
         self.desktop.person_left();
+    }
+
+    fn leaves(&mut self) -> Option<Left> {
+        self.desktop.leaves()
+    }
+
+    fn goes_on_with(&mut self, left: Left) {
+        self.desktop.goes_on_with(left);
     }
 
     fn settle(&mut self, limit: Duration) -> Settled {
