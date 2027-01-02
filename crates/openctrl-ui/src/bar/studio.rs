@@ -5,7 +5,7 @@ use super::meant::is_still_meant;
 use super::{Bar, BarEvent, To};
 use crate::overlay::stays;
 use crate::scene_view::Pressed;
-use crate::studio::{Beside, SAY_AGAIN, Shows, Studio};
+use crate::studio::{Beside, Did, SAY_AGAIN, Shows, Studio};
 use crate::voice::{Aside, Open};
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{App, Context, Entity, Window};
@@ -35,12 +35,15 @@ impl Bar {
         if !matches!(scene, Scene::Working(_) | Scene::Paused(_)) {
             self.told = None; // it was about the task that is over now
         }
-        let can_be_undone = matches!(scene, Scene::Done { undo: Some(_), .. });
-        if can_be_undone
-            && self.for_studio.is_none()
+        let did = match scene {
+            Scene::Done { undo: Some(_), .. } => Did::Work,
+            Scene::Answer { .. } if self.chooses_way => Did::Choice,
+            _ => return,
+        };
+        if self.for_studio.is_none()
             && let Some(studio) = self.studio.clone()
         {
-            studio.update(cx, |studio, cx| studio.engine_did(cx));
+            studio.update(cx, |studio, cx| studio.engine_did(did, cx));
         }
     }
 

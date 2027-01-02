@@ -182,9 +182,10 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   player. Not tried on Windows yet.
 - **An app is found also if its name was heard in two words or in one:** "open sketch barn" for Sketchbarn, "tuneshed" for Tune
   Shed, and "calc" for the calculator. Only if a single app fits.
-- **The same by voice.** "Use AI only", "AI only as before", "decisions first", "AI and decisions together", "sort first", "turn off the
-  decisions", "take the decisions from Jev", and "what are you using?" need no AI, in English and nine languages of India. "Undo that"
-  brings back what was on before. Said with "use" while a task runs, they leave it alone and count from the next order on. Nobody who speaks these languages has checked the words yet.
+- **The same by voice,** also with a picture or a video open and while openctrl records. "Use AI only", "AI only as before", "decisions
+  first", "AI and decisions together", "sort first", "turn off the decisions", "take the decisions from Jev", and "what are you using?"
+  need no AI, in English and nine languages of India. "Undo that" brings back what was on before. Said with "use" while a task runs, they
+  leave it alone and count from the next order on. Nobody who speaks these languages has checked the words yet.
 - **"Use the key I copied"** takes a key off the clipboard, tries it, and keeps it in the key store of your system. So nobody has to
   paste one. openctrl looks first whose key it is, and sends it to nobody else. That is so in the settings, too. Not tried with a real
   clipboard yet.

@@ -8,7 +8,7 @@ use gpui::{Context, Entity};
 use openctrl_core::preset::{self, Said};
 use openctrl_core::screen::shortened;
 use openctrl_core::taking::choose::{self, Done, Order};
-use openctrl_core::{Meaning, Wish, understand};
+use openctrl_core::{Meaning, Wish, about_deciding, understand};
 
 /// Of what they have said, in the bar.
 const LONGEST: usize = 60;
@@ -143,6 +143,10 @@ impl Studio {
         if let Some(answer) = sum.and_then(|text| self.comes_out(text)) {
             self.says(answer);
             return true;
+        }
+        // Neither does the way to decide. The engine answers in the bar, and the area waits for the next words.
+        if about_deciding(wish).is_some_and(|about| !about.is_a_guess()) {
+            return false;
         }
         let is_command = texts(wish).any(|text| {
             let suggested = self.engine.suggest(text);

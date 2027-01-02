@@ -54,6 +54,7 @@ pub mod tests;
 mod waiting;
 
 pub use cutting::{Beside, Plays, SAY_AGAIN};
+pub use engine_did::Did;
 pub use waiting::Shows;
 pub(crate) use waiting::Turn;
 

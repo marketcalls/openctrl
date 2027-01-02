@@ -396,7 +396,8 @@ they have English names, so elsewhere your AI decides alone, as quickly as witho
 
 Also: "use AI only", "turn off the decisions", "take the decisions from Jev", "forget my Google key", and "undo that" right after a choice.
 All sentences: [Commands](../reference/commands.md#who-decides). You can say them while a task runs, too, with "use" and the whole
-name. It goes on as it began, and what you chose counts from the next order on.
+name. It goes on as it began, and what you chose counts from the next order on. They also work with a picture or a video in front, while
+you choose an area, and while openctrl records.
 
 - openctrl looks first whose key it is, and sends it only there. If it cannot tell, it asks you to say the company.
 - Windows can keep a history of the clipboard, and so do some apps. The key may still be there. Delete it there.

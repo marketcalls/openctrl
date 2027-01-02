@@ -140,7 +140,10 @@ impl Studio {
             Said::Save(which, how) => self.acts(Act::Save(how), which, cx),
             Said::SaveFilm(which, how) => self.acts(Act::SaveFilm(how), which, cx),
             Said::Send(to, which) => self.acts(to.map_or(Act::Insert, Act::Send), which, cx),
-            Said::UndoThat if self.engine_was_last() => return false,
+            Said::UndoThat if self.engine_was_last() => {
+                self.engine_gets_undo();
+                return false;
+            }
             Said::Undo | Said::UndoThat => self.undoes_last(cx),
             Said::OpenFile => self.asks_for_a_file(cx),
             Said::Close => self.library_closes(cx),

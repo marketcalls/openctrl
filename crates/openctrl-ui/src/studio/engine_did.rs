@@ -17,6 +17,15 @@ pub(super) struct EngineDid {
     beside: Option<Work>,
     /// They have said "undo that" about it. The next one goes back one further, and "do it again" brings it back.
     is_taken_back: bool,
+    what: Did,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Did {
+    /// Something in an app or with a file.
+    Work,
+    /// The person chose how openctrl decides. Nothing brings that back once it is taken back.
+    Choice,
 }
 
 /// What was in the window at that moment. Whatever is changed there later is the last thing that was done.
@@ -37,11 +46,12 @@ impl Work {
 
 impl Studio {
     /// It can be taken back.
-    pub fn engine_did(&mut self, cx: &mut Context<Self>) {
+    pub fn engine_did(&mut self, what: Did, cx: &mut Context<Self>) {
         self.engine_did = Some(EngineDid {
             since: SystemTime::now(),
             beside: self.work_in_front(cx),
             is_taken_back: false,
+            what,
         });
     }
 
@@ -70,8 +80,14 @@ impl Studio {
         let is_meant = is_beside && did.is_taken_back != takes_back;
         if is_meant {
             did.is_taken_back = takes_back;
+            self.engine_gets_undo();
         }
         is_meant
+    }
+
+    /// The next "undo that" after a choice is about the window again. In the app behind it, the engine would press a key for it.
+    pub(super) fn engine_gets_undo(&mut self) {
+        self.engine_did = self.engine_did.take().filter(|did| did.what == Did::Work);
     }
 
     fn work_in_front(&self, cx: &mut App) -> Option<Work> {
