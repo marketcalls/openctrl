@@ -93,7 +93,7 @@ buttons of the sign. You can also let openctrl work on something while you recor
 | After an hour | No recording is longer. The sign warns you ten minutes before |
 | After an hour in one pause | The same warning. After ten minutes in a pause, microphone and camera go off. They come back with "go on" |
 | The disk is almost full | 1 GB always stays free. The sign warns you before |
-| The window was closed, the computer was locked or went to sleep | The bar says why |
+| The window was closed, the computer was locked or went to sleep | The bar says why. A window that is only minimized does not end it: the video shows its last picture until it is back, and the sign says so |
 | openctrl was quit, or it broke down | The next start puts the video into your library and says so |
 
 **What was recorded until then is always kept.** If a recording with your voice ends by itself, openctrl carries out nothing for 20

@@ -8,6 +8,7 @@ mod act;
 mod arrange;
 mod ax;
 mod clipboard;
+pub(crate) mod closed;
 mod dates;
 mod dials;
 #[cfg(test)]

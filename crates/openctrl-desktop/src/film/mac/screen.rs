@@ -14,6 +14,7 @@ use super::{may_see, sample};
 use crate::film::Trouble;
 use crate::film::pieces::{Frame, Piece, Pieces};
 use crate::film::source::{Screen, Subject};
+use crate::mac::closed::Itself;
 use crate::mac::system;
 use crate::playing::content;
 use crate::video::copied;
@@ -66,7 +67,7 @@ pub(super) fn open(subject: &Subject, pieces: &Pieces) -> Result<Box<dyn Screen>
         true => failed(&why),
         false => gone(),
     })?;
-    let watch = Watch::open(pieces, move || target.is_there())?;
+    let watch = Watch::open(pieces, move || still_there(target))?;
     let (wish, wished) = channel();
     let keeper = Keeper {
         drawing: drawing.clone(),
@@ -164,6 +165,23 @@ impl Target {
                 }
             }
         }
+    }
+}
+
+/// Says again and again whether it is still there. A window that was closed is not, although the system still has it.
+fn still_there(target: Target) -> impl FnMut() -> bool {
+    let mut itself = Itself::default();
+    move || {
+        autoreleasepool(|_| {
+            let Target::Window(number) = target else {
+                return target.is_there();
+            };
+            let window = system::windows_with(&[number]).into_iter().next();
+            window.is_some_and(|(window, title)| {
+                let is_seen = system::window_numbers().contains(&number);
+                !itself.was_closed(&window, &title, is_seen)
+            })
+        })
     }
 }
 
