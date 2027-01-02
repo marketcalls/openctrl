@@ -317,6 +317,10 @@ write empty files in place of a compiler.
 - The service for sound is off. The job turns it on.
 - Windows 10 lists a program that plays without its name.
 - Another window that comes to the front gets up to three letters that were on their way. On Windows 11 it is none or one.
+- A console of the service that runs the checks is open all the time. A press of the middle button there lets it scroll, and then it
+  takes the front from the next window that opens. So a test presses only in a window of its own.
+- Nobody has used the browser yet. So it first shows a window without a name for its first steps, and hides the one with the page
+  until somebody has gone through them. In a second run, a page therefore never comes to the front there.
 
 **What stopped 0.3.0,** and what to do instead:
 
