@@ -404,6 +404,19 @@ pub(crate) const PICTURE: &[&str] = &[
     "ஸ்கிரீன்ஷாட்",
     "இமேஜ்",
 ];
+/// The same for a video
+pub(crate) const VIDEO: &[&str] = &[
+    "video",
+    "recording",
+    "वीडियो",
+    "विडियो",
+    "रिकॉर्डिंग",
+    "வீடியோ",
+    "வீடியோவை",
+    "ரெக்கார்டிங்",
+    "ரெக்கார்டிங்கை",
+    "பதிவை",
+];
 /// With "give" behind it
 pub(super) const ADDS_BEGUN: &[&str] = &[
     "जोड",
@@ -695,6 +708,25 @@ pub(super) const TURNS: &[&str] = &[
     "maatru",
 ];
 pub(super) const INTO: &[&str] = &["में", "mein", "me", "ஆ", "ஆக", "ah", "aa", "aaga"];
+/// Between a presentation and the verb that puts something into it. In Tamil, this is mostly the end of the word.
+pub(super) const INTO_ONE: &[&str] = &[
+    "में",
+    "mein",
+    "me",
+    "पर",
+    "par",
+    "ல",
+    "ல்",
+    "இல்",
+    "இல",
+    "la",
+    "il",
+    "le",
+    "உள்ள",
+    "உள்ளே",
+    "ulla",
+    "ulle",
+];
 
 /// Which slide: "तीसरी स्लाइड", "ஸ்லைடு 3"
 pub(super) const WHICH: &[&str] = &[

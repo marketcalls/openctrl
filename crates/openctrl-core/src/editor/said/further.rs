@@ -49,21 +49,9 @@ const PICTURE: Named = Named {
 const VIDEO: Named = Named {
     english: "the video|this video|that video|my video|the recording|this recording|that recording|my recording|the clip|this clip|\
     that clip|my clip",
-    indian: VIDEO_IN_INDIAN,
-    begins: VIDEO_IN_INDIAN,
+    indian: in_indian::VIDEO,
+    begins: in_indian::VIDEO,
 };
-const VIDEO_IN_INDIAN: &[&str] = &[
-    "video",
-    "recording",
-    "वीडियो",
-    "विडियो",
-    "रिकॉर्डिंग",
-    "வீடியோ",
-    "வீடியோவை",
-    "ரெக்கார்டிங்",
-    "ரெக்கார்டிங்கை",
-    "பதிவை",
-];
 
 /// How people call what they want to send.
 pub(super) struct Named {

@@ -49,6 +49,7 @@ Say it as it comes: "slide 3 is too long", "more pictures, please" and "इस�
 | "Make the title on slide 3 shorter" | Only this title changes |
 | "Make the text on slide 5 larger" | There are three sizes: smaller, normal and larger |
 | "Put this picture on slide 2", "add a slide with my last picture" | The picture that you made or opened last in openctrl, with everything that you have put on it or hidden in it. It is cut to fit and never stretched |
+| "इसे प्रेजेंटेशन में डालो", "இந்த படத்தை ப்ரெசென்டேஷன்ல போடு" | The same picture or video that is in front of you, on a slide of its own. Also in Hindi and Tamil with "slide 2" |
 | "Take a picture of this window and put it on slide 2" | Both in one go |
 | "Translate the presentation into Tamil" | The AI writes every slide anew |
 | "Shorten the presentation, and don't save over the old one", "keep the old one", "save it under a new name" | You have two files then |

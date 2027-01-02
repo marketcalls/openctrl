@@ -50,6 +50,9 @@ pub fn read(text: &str) -> Option<Find> {
     if local::read(text).is_some() {
         return None;
     }
+    if indian::slides::says_to_make_some(text) {
+        return None; // "இதை ப்ரெசென்டேஷனில் சேர்" adds no word to a picture
+    }
     let english = indian::album::in_english(text);
     let words = words(english.as_deref().unwrap_or(text));
     let words = without_manners(&words);

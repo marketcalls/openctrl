@@ -4,7 +4,7 @@ use super::*;
 use crate::editor::{has_consequences, sends, sends_video};
 use crate::film;
 
-const FOR_SLIDES_WITH_THE_PICTURE: [&str; 20] = [
+const FOR_SLIDES_WITH_THE_PICTURE: [&str; 26] = [
     "put this picture on slide 2",
     "Please put this picture on slide 2.",
     "put it on slide 2",
@@ -21,12 +21,18 @@ const FOR_SLIDES_WITH_THE_PICTURE: [&str; 20] = [
     "इसे दूसरी स्लाइड पर लगाओ",
     "इस फोटो से एक प्रेजेंटेशन बनाओ",
     "ye picture slide 2 par lagao",
+    "इसे प्रेजेंटेशन में डालो",
+    "इस तस्वीर को मेरी प्रेजेंटेशन में जोड़ दो",
+    "ise presentation mein daalo",
     "இந்த படத்தை இரண்டாவது ஸ்லைடில் போடு",
     "இந்த படத்த வச்சு ஒரு ppt பண்ணு",
     "இதை ரெண்டாவது ஸ்லைடுல போடு",
+    "இதை ப்ரெசென்டேஷன்ல போடு",
+    "இந்த படத்தை ப்ரெசென்டேஷனில் சேர்",
+    "idha presentation-la podu",
     "put this picture on slide 2 and make the title shorter",
 ];
-const FOR_SLIDES_ALONE: [&str; 11] = [
+const FOR_SLIDES_ALONE: [&str; 13] = [
     "make a presentation about tea",
     "make a ppt with eight slides about tea",
     "write a presentation about tea",
@@ -36,6 +42,8 @@ const FOR_SLIDES_ALONE: [&str; 11] = [
     "add a slide with a picture of a river",
     "पानी पर एक प्रेजेंटेशन बनाओ",
     "पानी की तस्वीर के साथ एक स्लाइड जोड़ो",
+    "मेरी आखिरी तस्वीर को प्रेजेंटेशन में डालो",
+    "என் கடைசி படத்தோடு ஒரு ஸ்லைடு சேர்",
     "தண்ணீர் பத்தி ஒரு ppt பண்ணு",
     "make a presentation with eight slides and make it funny",
 ];
@@ -104,7 +112,9 @@ fn a_video_goes_onto_a_slide_with_the_same_words() {
         "इस वीडियो को दूसरी स्लाइड पर लगाओ",
         "इसे दूसरी स्लाइड पर लगाओ",
         "ye video slide 2 par lagao",
+        "इस वीडियो को प्रेजेंटेशन में डालो",
         "இந்த வீடியோவை இரண்டாவது ஸ்லைடில் போடு",
+        "இந்த வீடியோவை ப்ரெசென்டேஷன்ல போடு",
         "இதை ரெண்டாவது ஸ்லைடுல போடு",
     ] {
         let sent = sends_video(text).unwrap_or_else(|| panic!("{text}"));

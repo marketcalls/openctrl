@@ -822,6 +822,7 @@ mod tests {
                 "क्या तुम एक प्रेजेंटेशन बना सकते हो",
                 "बनाओ एक प्रेजेंटेशन पानी के बारे में",
                 "इसे प्रेजेंटेशन में बदल दो",
+                "मेरी आखिरी तस्वीर को प्रेजेंटेशन में डालो",
                 "paani par ek presentation banao",
                 "mere liye ek ppt bana do",
                 "chand ke baare mein das slides banaiye",

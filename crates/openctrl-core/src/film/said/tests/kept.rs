@@ -220,6 +220,8 @@ fn it_goes_onto_a_slide() {
             "cut off the first second and put it on slide 2",
             "इसे दूसरी स्लाइड पर लगाओ",
             "இதை ரெண்டாவது ஸ்லைடுல போடு",
+            "इसे प्रेजेंटेशन में जोड़ो",
+            "இதை ப்ரெசென்டேஷனில் சேர்",
         ],
         &Wanted::Send,
     );
@@ -230,6 +232,7 @@ fn it_goes_onto_a_slide() {
         "make the title on slide 1 shorter",
         "पानी पर एक प्रेजेंटेशन बनाओ",
         "தண்ணீர் பத்தி ஒரு ppt பண்ணு",
+        "என் கடைசி படத்தோடு ஒரு ஸ்லைடு சேர்",
     ] {
         assert_eq!(wanted(text), None, "{text}");
     }
