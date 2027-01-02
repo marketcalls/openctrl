@@ -231,6 +231,7 @@ fn the_program_that_the_runner_starts() {
         Quick,
         stage,
         &settings,
+        None,
         move |event: &Event| events.send_more(event.name(), &event.more()),
         BufReader::new(stdin()),
     );

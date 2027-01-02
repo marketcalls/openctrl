@@ -18,11 +18,14 @@ const MARK: &str = "This openctrl is only for the benchmark: a program answers i
 /// Coding agents cannot reach this one, because the program would let them in.
 pub fn run(options: Options, forget: bool) -> ExitCode {
     eprintln!("{MARK}");
-    if let Err(why) = way::wanted() {
-        // Or it would measure another way than the one that was asked for.
-        eprintln!("{why}");
-        return ExitCode::FAILURE;
-    }
+    let wanted = match way::wanted() {
+        Ok(wanted) => wanted,
+        Err(why) => {
+            // Or it would measure another way than the one that was asked for.
+            eprintln!("{why}");
+            return ExitCode::FAILURE;
+        }
+    };
     let folder = settings_folder();
     if forget && let Err(error) = forget_tasks(&folder) {
         // Or a run would count as the first one although it was done from memory.
@@ -38,6 +41,7 @@ pub fn run(options: Options, forget: bool) -> ExitCode {
         computer.clone(),
         tools,
         &folder,
+        wanted,
         move |event| events.send_more(event.name(), &event.more()),
         BufReader::new(stdin()),
     );

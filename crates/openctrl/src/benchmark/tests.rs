@@ -93,13 +93,19 @@ struct Desk {
 
 impl Desk {
     fn new(tools: &FakeTools, folder: &Folder) -> Desk {
+        Desk::deciding(tools, folder, None)
+    }
+
+    fn deciding(tools: &FakeTools, folder: &Folder, way: Option<Deciding>) -> Desk {
         let (send, lines) = channel();
         let tell = move |event: &Event| {
             let line = format!(r#"{{"event":"{}",{}}}"#, event.name(), event.more());
             let _ = send.send(line.replace(",}", "}"));
         };
         let (input, program) = pipe().unwrap();
-        let engine = engine(Quick, tools.clone(), &folder.0, tell, BufReader::new(input));
+        let input = BufReader::new(input);
+        let wanted = way.map(|way| Wanted { way, from: None });
+        let engine = engine(Quick, tools.clone(), &folder.0, wanted, tell, input);
         Desk {
             engine,
             tools: tools.clone(),
@@ -566,23 +572,24 @@ fn every_request_to_the_ai_is_told_before_the_end() {
     );
 }
 
-/// What it does is told in numbers, and what it costs as well. Every way can be measured, also those that need no key.
+/// What it does is told in numbers, and what it costs as well. Without a wish, the AI decides alone, whatever the person chose.
 #[test]
 fn what_a_decision_model_did_is_told_before_the_end() {
     use Deciding::{AiOnly, DecisionsFirst, SortFirst, Together};
     for (way, name, questions) in [
-        (AiOnly, "ai_only", 0),
-        (DecisionsFirst, "decisions_first", 2),
-        (Together, "together", 1),
-        (SortFirst, "sort_first", 1),
+        (None, "ai_only", 0),
+        (Some(AiOnly), "ai_only", 0),
+        (Some(DecisionsFirst), "decisions_first", 2),
+        (Some(Together), "together", 1),
+        (Some(SortFirst), "sort_first", 1),
     ] {
         let tools = FakeTools::saying([vec![press(), done()]]);
-        *tools.0.decides.lock().unwrap() = way;
+        *tools.0.decides.lock().unwrap() = Together;
         let says = [Says::Press("New note"), Says::Done];
         *tools.0.decisions.lock().unwrap() = Some(Decisions::saying(says));
         // In "together", the decision model is the first one.
         *tools.0.thinks_for.lock().unwrap() = Duration::from_millis(300);
-        let mut desk = Desk::new(&tools, &Folder::new());
+        let mut desk = Desk::deciding(&tools, &Folder::new(), way);
         desk.submit("make a new note");
         let told = desk.until_the_end();
         let decided = told.iter().find_map(|said| match said {
@@ -618,11 +625,10 @@ fn what_a_decision_model_did_is_told_before_the_end() {
 fn the_time_of_a_decision_model_stands_in_the_stretch_of_thinking() {
     const THINK: u64 = 250;
     let tools = FakeTools::default();
-    *tools.0.decides.lock().unwrap() = Deciding::DecisionsFirst;
     let decisions = Decisions::saying([Says::Press("New note"), Says::Done]);
     *decisions.takes.lock().unwrap() = Duration::from_millis(THINK);
     *tools.0.decisions.lock().unwrap() = Some(decisions);
-    let mut desk = Desk::new(&tools, &Folder::new());
+    let mut desk = Desk::deciding(&tools, &Folder::new(), Some(Deciding::DecisionsFirst));
     desk.submit("make a new note");
     let told = desk.until_the_end();
     let Some(Said::Finished {

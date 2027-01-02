@@ -55,14 +55,16 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 use stopwatch::{Mark, Stopwatch};
-use way::{Timed, with_wanted_way};
+use way::{Timed, Wanted, with_wanted_way};
 
 /// The engine as always, with the benchmark in the place of the person. `tell` gets the events, and `input` is what the program
-/// says. The settings are in the folder.
+/// says. The settings are in the folder. The AI decides alone if nobody wanted another way, whatever the person chose: whoever
+/// compares two results wants them to have been made in the same way.
 pub fn engine<S: System, T: Tools>(
     system: S,
     tools: T,
     folder: &Path,
+    wanted: Option<Wanted>,
     tell: impl Fn(&Event) + Send + Sync + 'static,
     input: impl BufRead + Send + 'static,
 ) -> Watched<LocalEngine<Opens<S>>> {
@@ -75,6 +77,7 @@ pub fn engine<S: System, T: Tools>(
         tools,
         folder: folder.into(),
         learned: own_tasks(folder),
+        decides: wanted.unwrap_or_default().way,
         observer: observer.clone(),
     };
     let system = Opens {
@@ -102,7 +105,7 @@ pub fn wanted_ai() -> Option<String> {
 
 /// For this run, and nothing of it is saved. `run` has looked at the words before anything began.
 pub fn as_wanted(settings: Settings) -> Settings {
-    let way = way::wanted().unwrap_or_default();
+    let way = way::wanted().ok().flatten();
     with_wanted_way(with_wanted_ai(settings, wanted_ai()), way)
 }
 
@@ -459,6 +462,7 @@ struct Measured<T> {
     /// With the person's settings.
     folder: PathBuf,
     learned: Learned,
+    decides: Deciding,
     observer: Arc<Observer>,
 }
 
@@ -547,9 +551,8 @@ impl<T: Tools> Tools for Measured<T> {
         None
     }
 
-    /// The way of this run, and not the one that the person chose: see `as_wanted`.
     fn decides(&self) -> Deciding {
-        self.tools.decides()
+        self.decides
     }
 
     fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
@@ -559,7 +562,7 @@ impl<T: Tools> Tools for Measured<T> {
 
     fn decided(&self, from: Option<DecisionsFrom>, decided: &Decided) {
         (self.observer.tell)(&Event::Decided {
-            way: self.decides(),
+            way: self.decides,
             from,
             decided: decided.clone(),
         });

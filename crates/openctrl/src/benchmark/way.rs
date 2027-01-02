@@ -20,17 +20,17 @@ pub struct Wanted {
     pub from: Option<DecisionsFrom>,
 }
 
-/// As "decisions_first/gemini", in the words of the settings. Without it, the AI decides alone, whatever the person chose: whoever
-/// compares two results wants them to have been made in the same way.
-pub fn wanted() -> Result<Wanted, String> {
+/// As "decisions_first/gemini", in the words of the settings. Nothing if nobody asked for a certain way.
+pub fn wanted() -> Result<Option<Wanted>, String> {
     let wanted = std::env::var(NAME).ok();
-    wanted.map_or(Ok(Wanted::default()), |words| {
+    let read = |words: String| {
         read(&words).ok_or_else(|| {
             format!(
                 "{NAME} is not understood: {words}. It has to be like \"decisions_first/gemini\"."
             )
         })
-    })
+    };
+    wanted.map(read).transpose()
 }
 
 fn read(words: &str) -> Option<Wanted> {
@@ -42,7 +42,11 @@ fn read(words: &str) -> Option<Wanted> {
     Some(Wanted { way, from })
 }
 
-pub fn with_wanted_way(settings: Settings, Wanted { way, from }: Wanted) -> Settings {
+/// So that the service with this key is asked. Without a wish nothing changes, because this build also starts without `--benchmark`.
+pub fn with_wanted_way(settings: Settings, wanted: Option<Wanted>) -> Settings {
+    let Some(Wanted { way, from }) = wanted else {
+        return settings;
+    };
     Settings {
         decides: way,
         decisions_from: from,
@@ -118,16 +122,14 @@ mod tests {
     }
 
     #[test]
-    fn what_the_person_chose_does_not_change_what_is_measured() {
+    fn only_a_wish_changes_what_the_person_chose() {
         let chosen = Settings {
             decides: Deciding::SortFirst,
             decisions_from: Some(DecisionsFrom::OpenAi),
             ..Settings::default()
         };
-        let measured = with_wanted_way(chosen.clone(), Wanted::default());
-        assert_eq!(measured.decides, Deciding::AiOnly);
-        assert_eq!(measured.decisions_from, None);
-        let wanted = read("together/gemini").unwrap();
+        assert_eq!(with_wanted_way(chosen.clone(), None), chosen);
+        let wanted = read("together/gemini");
         let measured = with_wanted_way(chosen, wanted);
         assert_eq!(measured.decides, Deciding::Together);
         assert_eq!(measured.decisions_from, Some(DecisionsFrom::Gemini));
