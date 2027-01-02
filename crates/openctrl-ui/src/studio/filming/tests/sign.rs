@@ -8,7 +8,7 @@ use openctrl_core::film::{Note, Phase, Source};
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
-fn signs(cx: &TestAppContext) -> Vec<WindowHandle<Sign>> {
+pub fn signs(cx: &TestAppContext) -> Vec<WindowHandle<Sign>> {
     let windows = cx.windows().into_iter();
     windows.filter_map(|it| it.downcast()).collect()
 }
@@ -147,7 +147,6 @@ fn says_why_it_ended(desk: &Desk, film: &FakeFilm, cx: &mut TestAppContext) {
     for _ in 0..20 {
         looks_again(cx);
     }
-    assert!(signs(cx).is_empty(), "long enough to read it");
 }
 
 /// The bar belongs to the task, and that can take hours.
@@ -157,6 +156,12 @@ fn beside_a_long_task_the_sign_says_why_it_ended(cx: &mut TestAppContext) {
     let film = records(&desk, usual(), cx);
     desk.works(cx);
     says_why_it_ended(&desk, &film, cx);
+    assert_eq!(signs(cx).len(), 1, "nothing else says it");
+    desk.engine.works.set(false);
+    for _ in 0..15 {
+        looks_again(cx);
+    }
+    assert!(signs(cx).is_empty(), "now the bar does");
 }
 
 /// Each of its calls takes the bar again.
@@ -166,6 +171,7 @@ fn beside_an_agent_the_sign_says_why_it_ended(cx: &mut TestAppContext) {
     let film = records(&desk, usual(), cx);
     desk.engine.has_agent.set(true);
     says_why_it_ended(&desk, &film, cx);
+    assert!(signs(cx).is_empty(), "long enough to read it");
 }
 
 #[gpui::test]

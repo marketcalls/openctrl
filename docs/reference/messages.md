@@ -473,7 +473,8 @@ If a long page is not complete, you get what there is, with one of these:
 
 | Message | When, and what to do |
 |---|---|
-| `Video kept, {length}` | With `Copy` and `Open it`. Also by voice |
+| `Video kept, {length}` | With `Copy` and `Open it`. Also by voice. After a task it waits until what the task said could be read |
+| `It is over already, and the video was kept` | You said "stop recording", and it had ended by itself. While a task runs, this stands below it |
 | `It ended after an hour, because no recording is longer.`, `It ended because it was paused for an hour.`, `It ended because the disk is almost full.`, `It ended because what it recorded was closed.`, `It ended because the system did not go on.` | Everything until then is kept |
 | `The computer was locked, so the recording ended. Everything up to then is kept.`, `The computer went to sleep, so the recording ended. Everything up to then is kept.` | |
 | `You stopped it in the menu bar of the system` | On a Mac |

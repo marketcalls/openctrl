@@ -63,6 +63,9 @@ impl Bar {
 
     /// The same for the person, who may not know which keys these are.
     pub(crate) fn trouble_in_words(&self) -> Option<String> {
+        if let Some(told) = &self.told {
+            return Some(told.clone());
+        }
         let why = self.not_done.map(NotDone::in_words);
         Some(why.or_else(|| self.trouble())?.replace(THE_KEYS, self.keys))
     }

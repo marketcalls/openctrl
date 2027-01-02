@@ -41,7 +41,6 @@ use super::{Became, Part, RunningFilm, Studio, Unfinished};
 use futures::StreamExt;
 use gpui::Context;
 use openctrl_core::Wish;
-use openctrl_core::album::Id;
 use openctrl_core::film::{During, End, Then, during};
 use openctrl_core::short::Short;
 use std::sync::Arc;
@@ -55,10 +54,8 @@ const NO_SIGN: &str = "openctrl could not show that it records, and it never rec
 pub(super) struct Filming {
     /// The one that runs, until it is known what came of it.
     film: Option<Arc<dyn RunningFilm>>,
-    /// What the buttons of the last offer are about.
-    kept: Option<Id>,
-    /// The number of the deletion of the last one that was thrown away.
-    thrown_away: Option<u64>,
+    /// What came of the last one, for the buttons and for whoever says "save it".
+    pub(super) last: kept::Last,
     system: standing::System,
 }
 
@@ -103,7 +100,7 @@ impl Studio {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
-                this.filming.kept = Some(match last {
+                this.filming.last.kept = Some(match last {
                     Unfinished::Recording(id) => id,
                     Unfinished::File { of, .. } => of,
                 });
@@ -155,7 +152,13 @@ impl Studio {
                 // They ended it themselves, or they do not know why it is over. Nobody may send half of what they wanted to show without
                 // a word.
                 let why = why.or((end != End::Stopped).then(|| end.in_words()));
-                let reason = why.map(|why| format!("{kept}. {why}"));
+                let mut reason = why.map(|why| format!("{kept}. {why}"));
+                if then != Then::Keep
+                    && self.engine.is_working()
+                    && let Some(why) = reason.take()
+                {
+                    self.filming_says_why(&id, why, cx); // what they wanted can take minutes
+                }
                 match then {
                     Then::Keep => self.filming_offers(id, reason.unwrap_or(kept), cx),
                     Then::Edit => {
@@ -180,13 +183,16 @@ impl Studio {
 
     /// Whether it was one of the few words for the recording that runs.
     pub(super) fn filming_hears(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
-        is_for_recording(wish).is_some_and(|what| self.recording_hears(what, cx))
+        // "Stop" alone is not about one that is over.
+        let can_be_meant = self.is_recording() || wish.short().is_none();
+        let what = is_for_recording(wish).filter(|_| can_be_meant);
+        what.is_some_and(|what| self.recording_hears(what, cx))
     }
 
     /// Whether one runs.
     pub fn recording_hears(&mut self, what: During, cx: &mut Context<Self>) -> bool {
         let Some(film) = &self.filming.film else {
-            return what == During::ThrowAway && self.throws_kept_away(cx);
+            return self.hears_about_the_last(what, cx);
         };
         match what {
             During::Pause => film.pause(),
@@ -203,7 +209,10 @@ impl Studio {
     /// was recorded is kept, and a pause ends with a word. "Never mind", "enough" and "stop the task" are only about the task, and "stop
     /// recording" only about this.
     pub fn recording_hears_short(&mut self, wish: &Wish, cx: &mut Context<Self>) {
-        if let Some(what @ (During::Stop | During::Pause | During::GoOn)) = names_what_to_do(wish) {
+        if self.is_recording()
+            && let Some(what @ (During::Stop | During::Pause | During::GoOn)) =
+                names_what_to_do(wish)
+        {
             self.recording_hears(what, cx);
         }
     }

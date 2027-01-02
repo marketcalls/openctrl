@@ -185,7 +185,7 @@ impl Bar {
             Some(_) => self.trouble_in_words().map_or(says, Into::into),
             // With the key that they hold.
             None if matches!(scene, Scene::Question { .. }) && self.is_listening() => says,
-            None => self.about_words.clone()?.into(),
+            None => self.told.as_ref().or(self.about_words.as_ref())?.into(),
         };
         let name = match self.open {
             None if self.about_words.is_some() => "why it does not listen".into(),

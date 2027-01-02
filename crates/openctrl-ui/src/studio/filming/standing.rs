@@ -167,7 +167,7 @@ fn goes_if_it_comes(opening: Opening, cx: &mut AsyncApp) {
 
 impl Standing {
     /// The bar says why it is over. But a task or an agent can have that for hours, and the person goes on showing something. So if they
-    /// did not end it themselves, the sign says it then, for as long as one needs to read it.
+    /// did not end it themselves, the sign says it then, for as long as one needs to read it, and until the bar has said it.
     fn goes(mut self, studio: &WeakEntity<Studio>, became: &Became, cx: &mut AsyncApp) {
         let has_bar = studio.read_with(cx, |studio, _| {
             studio.engine.is_working() || studio.engine.has_agent()
@@ -187,9 +187,14 @@ impl Standing {
                 let other = studio.read_with(cx, |studio, _| studio.is_recording());
                 !other.unwrap_or(true)
             };
+            let is_told = |cx: &AsyncApp| {
+                let untold = studio.read_with(cx, |studio, _| studio.end_is_untold());
+                !untold.unwrap_or_default()
+            };
             while self.looks(&studio, seen.clone(), cx) {
                 cx.background_executor().timer(LOOK_AGAIN).await;
-                if cx.background_executor().now() >= until || !is_alone(cx) {
+                let is_read = cx.background_executor().now() >= until && is_told(cx);
+                if is_read || !is_alone(cx) {
                     break;
                 }
             }

@@ -682,7 +682,8 @@ made-up pictures and sound.
 1. **While one of the windows is in use,** the bar gives each sentence to `Studio::hear` first (`openctrl-ui/src/studio.rs`). "Stop"
    counts first, for everything that goes on. Then it asks the recording, the window in front (the darker screen, the editor, the
    library or the one for cutting), and the files that are being made. While a task runs, `Studio::hear_beside_task` takes only what
-   the window can do alone.
+   the window can do alone, and what is about a recording that has just ended (`studio/filming/kept.rs`). What the studio has to say
+   itself waits until what the task said is read (`studio/waiting.rs`).
 2. **Everything else** goes to the engine, and `command::understand` asks one reader after another: `taking::read` for a new
    picture, then all that had a meaning before, then `album::read` for the library, and `film::read` for a recording at the very
    end. So a new sentence about videos never takes one away that meant something else.

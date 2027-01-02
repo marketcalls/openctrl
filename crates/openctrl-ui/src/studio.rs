@@ -49,6 +49,8 @@ pub mod tests;
 mod waiting;
 
 pub use cutting::{Beside, Plays, SAY_AGAIN};
+pub use waiting::Shows;
+pub(crate) use waiting::Turn;
 
 pub use area::AreaWindow;
 #[cfg(feature = "test-support")]
@@ -108,6 +110,8 @@ pub struct Studio {
     leaving: Leaving,
     /// The picture or the video that went to another app last, if the library has it.
     inserted: Option<(Id, Kind)>,
+    /// What it has to say as soon as the bar is free.
+    waiting: waiting::Waiting,
     /// Which part has offered to take back what it did last, and when.
     offered: Option<(Part, SystemTime)>,
     /// Which part gets the button that the person presses below [`Scene::Offer`].
@@ -117,6 +121,11 @@ pub struct Studio {
     /// openctrl is on its way out.
     has_ended: bool,
 }
+
+/// For the line below what a task shows.
+pub struct SaysBeside(pub String);
+
+impl EventEmitter<SaysBeside> for Studio {}
 
 /// One of its windows is in front now, so the bar makes room for it.
 pub struct InFront;
@@ -160,6 +169,7 @@ impl Studio {
             shown: Some(shown),
             leaving: Leaving::default(),
             inserted: None,
+            waiting: waiting::Waiting::default(),
             offered: None,
             chooses: None,
             engine_did: None,
@@ -200,8 +210,11 @@ impl Studio {
     pub fn hear(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
         // "Stop" is for all that goes on, so one does not keep it from the other.
         let is_stopped = self.is_stopped(wish, cx);
-        if self.filming_hears(wish, cx) || is_stopped {
+        if self.filming_hears(wish, cx) || is_stopped || self.last_video_hears(wish, cx) {
             return true;
+        }
+        if !self.engine.is_working() {
+            self.filming.last.is_alone();
         }
         let is_heard = match self.in_use(cx) {
             Some(Part::Editor) => self.editor_hears(wish, cx),
@@ -243,6 +256,9 @@ impl Studio {
         }
         if self.recording_hears_beside_task(wish, cx) || wish.short().is_some() {
             return wish.short().is_none();
+        }
+        if self.last_video_hears(wish, cx) {
+            return true;
         }
         let needs_engine = match self.in_use(cx) {
             Some(Part::Editor) => self.editor_needs_engine(wish, cx),
@@ -496,13 +512,18 @@ impl Studio {
     }
 
     /// Something that the person waits for, such as a file that is there now. It waits until no task needs the bar.
-    pub(crate) fn says_surely(&mut self, text: String, cx: &mut Context<Self>) {
+    pub(crate) fn says_surely(&mut self, text: String, cx: &mut Context<Self>) -> Option<Turn> {
         let done = Scene::Done {
             progress: Progress::default(),
             text,
             undo: None,
         };
-        self.as_soon_as_free(done, cx);
+        self.as_soon_as_free(done, cx)
+    }
+
+    /// Below what the task shows, because it is about what they have just said.
+    pub(crate) fn says_beside_task(&self, text: &str, cx: &mut Context<Self>) {
+        cx.emit(SaysBeside(text.into()));
     }
 
     /// Something did not work, and the person has to know that, too. `why` says what they can do.

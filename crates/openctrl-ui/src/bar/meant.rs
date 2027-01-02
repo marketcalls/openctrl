@@ -39,7 +39,7 @@ fn says_button(wish: &Wish, label: &str) -> bool {
 
 /// "Undo" below "Closed" means that, whatever stands on the button. Otherwise it would be the key for the app behind it, and take back
 /// something there.
-fn says_undo(wish: &Wish) -> bool {
+pub fn says_undo(wish: &Wish) -> bool {
     let is_it = |words: &[String]| {
         let words: Vec<_> = words.iter().map(String::as_str).collect();
         matches!(words[..], ["undo"] | ["bring", "it" | "that", "back"])

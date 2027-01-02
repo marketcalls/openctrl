@@ -27,8 +27,8 @@ use gpui::{
     App, AppContext, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, KeyDownEvent,
     Pixels, ScrollHandle, Size, Task, Window,
 };
-pub(crate) use meant::is_still_meant;
 use meant::leaves;
+pub(crate) use meant::{is_still_meant, says_undo};
 use openctrl_core::sketch::OnScreen;
 use openctrl_core::{Action, Fix, ForStudio, Part, Progress, Scene, Way, Weight, Wish};
 use std::rc::Rc;
@@ -133,6 +133,8 @@ pub struct Bar {
     needs_settings: bool,
     /// What they said last did nothing, and this is why.
     not_done: Option<NotDone>,
+    /// Or what came of it beside the task that runs.
+    told: Option<String>,
     /// The person clicked on the microphone, and it is not on yet.
     asked_to_listen: bool,
     /// Whom the person speaks to. It is certain from the moment when they begin.
@@ -260,6 +262,7 @@ impl Bar {
             about_words: None,
             needs_settings: false,
             not_done: None,
+            told: None,
             asked_to_listen: false,
             speaks_to: None,
             begins_to_speak: None,
@@ -325,7 +328,7 @@ impl Bar {
         }
         self.about_words = None;
         self.needs_settings = false;
-        self.not_done = None;
+        (self.not_done, self.told) = (None, None);
         let began = self.begins_to_speak.take();
         let to = match self.speaks_to.or(began) {
             Some(to) if !matches!(moment, Moment::Starting) => to,
@@ -646,7 +649,7 @@ impl Bar {
         self.pauses = None;
         self.about_words = None;
         self.needs_settings = false;
-        self.not_done = None;
+        (self.not_done, self.told) = (None, None);
         self.asked_to_listen = false;
         self.speaks_to = None;
         self.begins_to_speak = None;

@@ -332,8 +332,10 @@ fn the_bar_belongs_to_a_task_that_runs(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(desk.shown(cx), Some(working), "with its Stop button");
     desk.engine.works.set(false);
-    cx.executor().advance_clock(waiting::LOOK_AGAIN);
-    cx.run_until_parked();
+    for _ in 0..2 {
+        cx.executor().advance_clock(waiting::LOOK_AGAIN);
+        cx.run_until_parked();
+    }
     assert_eq!(desk.line(cx), "The disk is full.");
 }
 

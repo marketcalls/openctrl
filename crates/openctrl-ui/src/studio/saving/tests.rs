@@ -96,9 +96,11 @@ fn it_does_not_take_the_bar_from_something_else(cx: &mut TestAppContext) {
     is_over(&desk, Made::Done(Ok("Saved".into())), cx);
     assert_eq!(desk.shown(cx), Some(working));
     desk.engine.works.set(false);
-    cx.executor()
-        .advance_clock(crate::studio::waiting::LOOK_AGAIN);
-    cx.run_until_parked();
+    for _ in 0..2 {
+        cx.executor()
+            .advance_clock(crate::studio::waiting::LOOK_AGAIN);
+        cx.run_until_parked();
+    }
     assert_eq!(desk.line(cx), "Saved");
 }
 

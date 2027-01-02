@@ -1,19 +1,123 @@
 //! The video that was kept or thrown away a moment ago: the line that says so, its buttons, and everything that can be said about it.
+//!
+//! While a task runs, the line waits until the bar is free. What can be said about the video counts at once, because nobody waits for a
+//! line that they do not know of.
 
-use super::{COPY, OPEN};
+use super::{COPY, OPEN, names_what_to_do};
+use crate::bar::{is_still_meant, says_undo};
+use crate::studio::waiting::Turn;
 use crate::studio::{Deletion, Part, SaveFilm, Studio};
 use gpui::Context;
 use openctrl_core::Wish;
-use openctrl_core::album::Id;
-use openctrl_core::film::{During, during};
+use openctrl_core::album::{self, Does, Id, Which};
+use openctrl_core::editor::Use;
+use openctrl_core::film::During;
+use openctrl_core::touch::takes_back;
+use std::time::{Instant, SystemTime};
+
+const IS_OVER: &str = "It is over already, and the video was kept";
+
+/// What came of the last recording.
+#[derive(Default)]
+pub(in crate::studio) struct Last {
+    pub kept: Option<Id>,
+    /// The number of the deletion, if it was thrown away.
+    thrown_away: Option<u64>,
+    /// The line about it, while it waits.
+    line: Option<Turn>,
+    /// When it ended, if the bar could not say so at once. Until it does, or they say something else, "it" is this video.
+    beside_task: Option<SystemTime>,
+}
+
+impl Last {
+    /// From now on "it" is something else, or only what the bar offers.
+    pub fn is_alone(&mut self) {
+        self.beside_task = None;
+    }
+}
 
 impl Studio {
     /// The bar belongs to a task while that runs, and nobody may miss that their video is there. So it waits.
     pub(super) fn filming_offers(&mut self, id: Id, text: String, cx: &mut Context<Self>) {
-        self.when_no_task_runs(cx, move |this, _| {
-            this.filming.kept = Some(id);
+        self.filming.last.kept = Some(id.clone());
+        let line = self.when_no_task_runs(cx, move |this, _| {
+            this.filming.last.kept = Some(id);
+            this.filming.last.is_alone();
             this.offers_one_of(text, &[COPY, OPEN], Part::Filming);
         });
+        self.last_one_ended(line);
+    }
+
+    /// Why it is over, if something goes on with the video at once.
+    pub(super) fn filming_says_why(&mut self, id: &Id, why: String, cx: &mut Context<Self>) {
+        self.filming.last.kept = Some(id.clone());
+        let line = self.says_surely(why, cx);
+        self.last_one_ended(line);
+    }
+
+    fn last_one_ended(&mut self, line: Option<Turn>) {
+        self.filming.last.line = line;
+        self.filming.last.beside_task = line.map(|_| SystemTime::now());
+    }
+
+    /// Whether nobody was told yet that it is over, apart from what its sign says.
+    pub(super) fn end_is_untold(&self) -> bool {
+        self.waiting.has(self.filming.last.line)
+    }
+
+    /// As long as nobody could read that it is over, whoever explains something for it still does. So their time begins only after that.
+    pub(in crate::studio) fn filming_still_waits(&self) {
+        if self.end_is_untold()
+            && let Some(film) = self.films.running()
+            && film.unnoticed().is_some()
+        {
+            film.set_unnoticed(Some(Instant::now()));
+        }
+    }
+
+    /// It ended while a task had the bar, a while ago at most. So the same words are about it as below the line that still waits.
+    fn is_just_over(&self) -> bool {
+        let since = self.filming.last.beside_task.as_ref();
+        since.is_some_and(is_still_meant)
+    }
+
+    /// What was recorded while a task had the bar, if the words are about that.
+    pub(in crate::studio) fn last_video_hears(
+        &mut self,
+        wish: &Wish,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.is_just_over() || self.in_use(cx).is_some() {
+            return false;
+        }
+        let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+        let is_undo = says_undo(wish) || texts.any(|text| takes_back(text));
+        if is_undo && self.filming.last.thrown_away.is_some() {
+            self.filming_takes_back(cx);
+            return true;
+        }
+        self.offer_hears(wish, cx)
+    }
+
+    /// "Stop recording" and "throw it away", when nothing records any more.
+    pub(super) fn hears_about_the_last(&mut self, what: During, cx: &mut Context<Self>) -> bool {
+        match what {
+            During::ThrowAway => self.throws_kept_away(cx),
+            During::Stop if self.is_offered() => {
+                self.knows_that_it_is_over();
+                match self.engine.is_working() {
+                    true => self.says_beside_task(IS_OVER, cx),
+                    false => self.offers_one_of(IS_OVER, &[COPY, OPEN], Part::Filming),
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn is_offered(&self) -> bool {
+        let is_shown = self.chooses == Some(Part::Filming) || self.is_just_over();
+        is_shown && self.filming.last.kept.is_some()
     }
 
     /// The same: nobody can undo what they were not told.
@@ -23,20 +127,32 @@ impl Studio {
         cx: &mut Context<Self>,
     ) {
         self.pictures_have_changed(None, cx);
-        self.when_no_task_runs(cx, move |this, _| {
-            this.filming.thrown_away = Some(deletion.number);
-            this.offers(deletion.told, "Undo", Part::Filming);
+        let Deletion { number, told } = deletion;
+        (self.filming.last.kept, self.filming.last.thrown_away) = (None, Some(number));
+        let line = self.when_no_task_runs(cx, move |this, _| {
+            this.filming.last.thrown_away = Some(number);
+            this.filming.last.is_alone();
+            this.offers(told, "Undo", Part::Filming);
         });
+        self.last_one_ended(line);
     }
 
     /// What can be done with the video that the bar offers at this moment, although no button says so: "save it", "throw it away".
     pub fn offer_hears(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
+        let what = names_what_to_do(wish).filter(|_| wish.short().is_none());
+        if what.is_some_and(|what| self.hears_about_the_last(what, cx)) {
+            return true;
+        }
         let mut texts = std::iter::once(&wish.words).chain(&wish.english);
-        if texts
-            .clone()
-            .any(|text| during(text) == Some(During::ThrowAway))
-        {
-            return self.throws_kept_away(cx);
+        if let Some(does) = texts.clone().find_map(|text| does_to_it(text)) {
+            let Some(id) = self.takes_offered(cx) else {
+                return false;
+            };
+            match does {
+                Does::Open(_) => self.cuts(id, cx),
+                _ => self.copies_video(id, cx),
+            }
+            return true;
         }
         let how = texts.find_map(|text| SaveFilm::read(text));
         let Some((id, how)) = how.and_then(|how| Some((self.takes_offered(cx)?, how))) else {
@@ -48,10 +164,15 @@ impl Studio {
 
     /// Nothing if it is not offered any more, or if they work in a window of openctrl, because then they mean what is open there.
     fn takes_offered(&mut self, cx: &mut Context<Self>) -> Option<Id> {
-        let is_offered = self.chooses == Some(Part::Filming) && self.in_use(cx).is_none();
-        let kept = self.filming.kept.take_if(|_| is_offered)?;
+        if !self.is_offered() || self.in_use(cx).is_some() {
+            return None;
+        }
         self.knows_that_it_is_over();
-        Some(kept)
+        if self.is_just_over() {
+            // There is no line that could be gone, so the next words can be about it as well.
+            return self.filming.last.kept.clone();
+        }
+        self.filming.last.kept.take()
     }
 
     pub(super) fn throws_kept_away(&mut self, cx: &mut Context<Self>) -> bool {
@@ -71,16 +192,19 @@ impl Studio {
     }
 
     /// They pressed something about the video that was kept, so what they say now is not for it any more.
-    fn knows_that_it_is_over(&self) {
+    fn knows_that_it_is_over(&mut self) {
         if let Some(film) = self.films.running() {
             film.set_unnoticed(None);
+        }
+        if let Some(line) = self.filming.last.line.take() {
+            self.waiting.forgets(line);
         }
     }
 
     /// The button with this place in the last offer.
     pub(in crate::studio) fn filming_presses(&mut self, button: usize, cx: &mut Context<Self>) {
         self.knows_that_it_is_over();
-        match (button, self.filming.kept.take()) {
+        match (button, self.filming.last.kept.take()) {
             (0, Some(id)) => self.copies_video(id, cx),
             (1, Some(id)) => self.cuts(id, cx),
             _ => {}
@@ -89,9 +213,10 @@ impl Studio {
 
     /// What was thrown away comes back into the library.
     pub(in crate::studio) fn filming_takes_back(&mut self, cx: &mut Context<Self>) {
-        let Some(number) = self.filming.thrown_away.take() else {
+        let Some(number) = self.filming.last.thrown_away.take() else {
             return;
         };
+        self.knows_that_it_is_over();
         let back = self.ask(move |pictures| pictures.bring_back(number).told, cx);
         cx.spawn(async move |this, cx| {
             let back = back.await;
@@ -105,4 +230,14 @@ impl Studio {
         })
         .detach();
     }
+}
+
+/// "Open it" and "copy it", in all the words for that.
+fn does_to_it(text: &str) -> Option<Does> {
+    let does = album::read(text)?.does;
+    matches!(
+        does,
+        Does::Open(Which::It) | Does::Use(Use::Copy, Which::It)
+    )
+    .then_some(does)
 }

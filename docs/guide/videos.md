@@ -90,12 +90,17 @@ buttons of the sign. You can also let openctrl work on something while you recor
 | openctrl was quit, or it broke down | The next start puts the video into your library and says so |
 
 **What was recorded until then is always kept.** If a recording with your voice ends by itself, openctrl carries out nothing for 20
-seconds unless you say its name, because you may still be explaining something.
+seconds unless you say its name, because you may still be explaining something. If openctrl works on a task meanwhile, the sign stays
+and says why it is over, until the bar can say it. The 20 seconds begin only then.
 
 ## When it is over
 
 The bar says "Video kept, 0:48", with "Copy" and "Open it". Say "copy it", "save it" or "open it", or press a button. Nothing opens
-by itself. If openctrl still works on a task, this line comes after it.
+by itself.
+
+If openctrl still works on a task, this line comes after it, and not before you could read what the task found. A question or a fault
+stays until you have done something about it. You need not wait for the line: as soon as the recording is over, "copy it", "save it",
+"open it" and "throw it away" count beside the task, too, and "undo that" brings back what you threw away.
 
 Later you find it like your pictures: "show my videos", "open my last video", "find the video called Summer Holiday", "cut my last
 video". All sentences of the [library](pictures.md#find-it-again) work with videos, too. Only the words that can be read in a video

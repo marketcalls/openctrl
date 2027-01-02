@@ -1,7 +1,11 @@
 //! Shows and hides the one window, and decides who has the keyboard.
 
+mod reading;
 mod studio;
 mod visits;
+
+use reading::DONE_STAYS;
+pub use reading::stays;
 
 use crate::bar::{Bar, BarEvent};
 use crate::engine::Engine;
@@ -26,13 +30,6 @@ use openctrl_core::{Part, Scene};
 use std::rc::Rc;
 use std::time::Duration;
 
-/// How long a person can read what was done, and undo it.
-const DONE_STAYS: Duration = Duration::from_secs(6);
-/// So many characters are read by then, and so many more in every second after that.
-const READ_AT_ONCE: usize = 40;
-const READ_IN_A_SECOND: usize = 15;
-/// Nobody waits longer than that, also for a whole page.
-const LONGEST_STAY: Duration = Duration::from_secs(60);
 /// Nobody had to say anything before, so the time without a word begins here.
 const STILL_READS: Duration = Duration::from_secs(60);
 /// The same after somebody has said its name. They can say it again, and it may have been a television.
@@ -667,21 +664,11 @@ impl Overlay {
         self.want(State::Typing, cx);
     }
 
-    /// For how long the person needs what is shown, if it only wants to be read.
     fn stays(&self, cx: &App) -> Option<Duration> {
         let Slot::Open { window, .. } = self.slot else {
             return None;
         };
-        let length = match window.read(cx).ok()?.scene()? {
-            Scene::Done { text, .. } => text.chars().count(),
-            Scene::Answer { title, text, .. } => title.chars().count() + text.chars().count(),
-            Scene::Offer { text, buttons } => {
-                text.chars().count() + buttons.iter().map(|it| it.chars().count()).sum::<usize>()
-            }
-            _ => return None,
-        };
-        let more = length.saturating_sub(READ_AT_ONCE) / READ_IN_A_SECOND;
-        Some(LONGEST_STAY.min(DONE_STAYS + Duration::from_secs(more as u64)))
+        stays(window.read(cx).ok()?.scene()?)
     }
 
     fn leave_after(&self, time: Duration, cx: &mut Context<Self>) -> Task<()> {

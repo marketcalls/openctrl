@@ -157,7 +157,9 @@ impl Studio {
                 this.savings.line = None;
                 match came {
                     None => this.says(STOPPED),
-                    Some(Ok(told)) => this.says_surely(going.with_first(told), cx),
+                    Some(Ok(told)) => {
+                        this.says_surely(going.with_first(told), cx);
+                    }
                     Some(Err(why)) => this.regrets(failed, going.with_first(why), cx),
                 }
                 this.pictures_have_changed(None, cx);

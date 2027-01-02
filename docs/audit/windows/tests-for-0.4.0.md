@@ -210,8 +210,9 @@ Both stopped the owner's own work, so they matter as much as part 2.
 - [ ] Say "stop" directly after a part of the long story was pasted into a page that openctrl cannot read. It stops at once.
 - [ ] Move the mouse over the dark screen after "take a picture of an area" and "window one": what you chose stays chosen.
 - [ ] Record a window and move, click and turn the wheel all the time. The recording neither pauses nor ends.
-- [ ] Record the screen and let openctrl work on something meanwhile. Esc twice ends both. Once more with "stop recording": only the
-      recording ends. Once more, and close the recorded window while the task runs: the sign says for 15 seconds why it is over.
+- [ ] Record the screen and let openctrl work on something meanwhile. Esc twice ends both. Once more with "stop recording": only
+      the recording ends. Once more, and close the recorded window while the task runs: the sign says why it is over until the bar
+      does. "Save it" works before that, and the answer of the task stays long enough to read it.
 - [ ] Say "insert it" for a video of some minutes in a chat with yourself, and go on in another window while the file is made. The
       chat comes back once your hands rest, and the video stands there once. Once more, and open another chat there meanwhile: no
       video goes into it, and openctrl says so.

@@ -3,8 +3,9 @@
 
 use super::meant::is_still_meant;
 use super::{Bar, BarEvent, To};
+use crate::overlay::stays;
 use crate::scene_view::Pressed;
-use crate::studio::{Beside, SAY_AGAIN, Studio};
+use crate::studio::{Beside, SAY_AGAIN, Shows, Studio};
 use crate::voice::{Aside, Open};
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{App, Context, Entity, Window};
@@ -30,13 +31,34 @@ impl Bar {
     }
 
     /// Whoever says "undo that" with the library in front means what openctrl did last, and that may be this.
-    pub(super) fn tells_studio(&self, scene: &Scene, cx: &mut Context<Self>) {
+    pub(super) fn tells_studio(&mut self, scene: &Scene, cx: &mut Context<Self>) {
+        if !matches!(scene, Scene::Working(_) | Scene::Paused(_)) {
+            self.told = None; // it was about the task that is over now
+        }
         let can_be_undone = matches!(scene, Scene::Done { undo: Some(_), .. });
         if can_be_undone
             && self.for_studio.is_none()
             && let Some(studio) = self.studio.clone()
         {
             studio.update(cx, |studio, _| studio.engine_did());
+        }
+    }
+
+    /// Something about what they have just said, below what the task shows.
+    pub fn is_told(&mut self, text: String, cx: &mut Context<Self>) {
+        self.told = Some(text);
+        cx.notify();
+    }
+
+    /// For how long nothing may take the place of what a task shows.
+    pub fn shows_of_task(&self) -> Option<Shows> {
+        if self.for_studio.is_some() {
+            return None;
+        }
+        match self.scene.as_ref()? {
+            Scene::Working(_) | Scene::Paused(_) => Some(Shows::Work),
+            Scene::Question { .. } | Scene::Problem { .. } => Some(Shows::UntilAnswered),
+            scene => stays(scene).map(|time| Shows::Until(self.shown_since + time)),
         }
     }
 
@@ -48,6 +70,7 @@ impl Bar {
         let mut texts = std::iter::once(&wish.words).chain(&wish.english);
         let takes_back = self.undoes_for_studio() && texts.any(|text| takes_back(text));
         let is_for_it = studio.clone().update(cx, |it, cx| {
+            it.is_read();
             // Also if its window is not in front any more: the button is still there.
             it.hear(wish, cx) || takes_back && it.press(Action::Undo, cx)
         });
@@ -60,7 +83,12 @@ impl Bar {
     /// Whether they want something with what is offered that no button says.
     pub(super) fn studio_offer_hears(&self, wish: &Wish, cx: &mut Context<Self>) -> bool {
         let studio = self.studio.clone();
-        studio.is_some_and(|it| it.update(cx, |it, cx| it.offer_hears(wish, cx)))
+        studio.is_some_and(|it| {
+            it.update(cx, |it, cx| {
+                it.is_read();
+                it.offer_hears(wish, cx)
+            })
+        })
     }
 
     /// Whether the task that runs has nothing to do with these words, and goes on: a window did that, or it is about openctrl.
@@ -222,7 +250,12 @@ impl Bar {
     /// Whether the button belongs to something that the studio said.
     pub(super) fn studio_presses(&self, action: Action, cx: &mut Context<Self>) -> bool {
         let studio = self.studio.clone().filter(|_| self.for_studio.is_some());
-        studio.is_some_and(|studio| studio.update(cx, |it, cx| it.press(action, cx)))
+        studio.is_some_and(|studio| {
+            studio.update(cx, |it, cx| {
+                it.is_read();
+                it.press(action, cx)
+            })
+        })
     }
 }
 

@@ -1,5 +1,6 @@
 //! The words for a recording, and what comes at its end.
 
+mod beside_task;
 mod over;
 mod sign;
 
@@ -11,6 +12,7 @@ use crate::studio::tests::films::{FakeFilm, usual};
 use crate::studio::{Deletion, Made};
 use crate::voice::{Aside, Moment, Open};
 use gpui::{Bounds, Point, TestAppContext, px, size};
+use openctrl_core::album::Id;
 use openctrl_core::answer::ByVoice;
 use openctrl_core::film::{End, Millis, Record};
 use openctrl_core::{Action, Choice, Progress, Scene, Weight};

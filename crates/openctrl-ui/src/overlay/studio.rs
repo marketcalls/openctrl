@@ -3,7 +3,7 @@
 use super::{Overlay, Slot};
 use crate::bar::Bar;
 use crate::place::{self, Display};
-use crate::studio::{InFront, Studio};
+use crate::studio::{InFront, SaysBeside, Studio};
 use crate::voice::{Asks, AtWork};
 use futures::StreamExt;
 use gpui::{App, Context, Entity, Pixels, Point};
@@ -24,6 +24,12 @@ impl Overlay {
             }
         })
         .detach();
+        cx.subscribe(&studio, |this, _, told: &SaysBeside, cx| {
+            if let Slot::Open { window, .. } = this.slot {
+                let _ = window.update(cx, |bar, _, cx| bar.is_told(told.0.clone(), cx));
+            }
+        })
+        .detach();
         self.studio = Some(studio);
         self.tell_bar_about_studio(cx);
     }
@@ -34,7 +40,10 @@ impl Overlay {
             if let Some(lines) = studio.update(cx, |studio, _| studio.lines()) {
                 self.show_lines(lines, cx);
             }
-            let _ = window.update(cx, |bar, _, _| bar.works_with(studio));
+            let _ = window.update(cx, |bar, _, _| bar.works_with(studio.clone()));
+            if let Ok(bar) = window.entity(cx) {
+                lets_studio_wait_for(&bar, &studio, cx);
+            }
         }
     }
 
@@ -148,6 +157,21 @@ impl Overlay {
         })
         .detach();
     }
+}
+
+/// What a task shows stays there until it is read, whatever the studio has to say meanwhile.
+fn lets_studio_wait_for(bar: &Entity<Bar>, studio: &Entity<Studio>, cx: &mut Context<Overlay>) {
+    let tells = studio.clone();
+    cx.observe(bar, move |_, bar, cx| {
+        let shows = bar.read(cx).shows_of_task();
+        tells.update(cx, |studio, _| studio.task_shows(shows));
+    })
+    .detach();
+    let tells = studio.clone();
+    cx.observe_release(bar, move |_, _, cx| {
+        tells.update(cx, |studio, _| studio.task_shows(None));
+    })
+    .detach();
 }
 
 #[cfg(test)]

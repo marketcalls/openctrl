@@ -30,7 +30,8 @@ pub fn ends(film: &dyn RunningFilm, said: Said, spoken: Spoken, at_work: &AtWork
     };
     let left = match whose(said, now) {
         For::Recording { what, also } => match what {
-            During::Stop => also.map_or(Left::Nothing, Left::Tell),
+            // "Stop recording" gets an answer, or they would not know whether anything was kept.
+            During::Stop => Left::Tell(also.unwrap_or(Aside::Recording(what))),
             During::ThrowAway => Left::Tell(Aside::Recording(what)),
             // The recording is no more, but a task can still wait or go on.
             During::Pause | During::GoOn | During::Mark => also.map_or_else(is_over, Left::Tell),
@@ -117,7 +118,8 @@ mod tests {
             (wanted, false)
         );
         assert_eq!(said("stop", false), (Left::Tell(Aside::Stop), false));
-        assert_eq!(said("stop recording", false), (Left::Nothing, false));
+        let stops = Left::Tell(Aside::Recording(During::Stop));
+        assert_eq!(said("stop recording", false), (stops, false));
         let throws = Left::Tell(Aside::Recording(During::ThrowAway));
         assert_eq!(said("throw it away", false), (throws, false));
         assert_eq!(
