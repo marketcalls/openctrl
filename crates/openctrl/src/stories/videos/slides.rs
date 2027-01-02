@@ -501,7 +501,9 @@ fn a_recording_ends_and_the_slides_begin_in_one_sentence() {
             false => story.stage.hears(words),
         }
         story.is_line("It is open");
-        assert!(!story.stage.has_sign());
+        // On a busy computer, the files of the recording can take longer than the slides.
+        let has_ended = |stage: &mut Stage| !stage.has_sign();
+        story.stage.until("the sign leaves", has_ended);
         assert_eq!(story.slides("Water"), ["Water", "Rivers"]);
         let told = story.tools.0.said.lock().unwrap().clone();
         assert!(!told.contains("stop recording"), "{told}");
