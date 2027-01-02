@@ -5,20 +5,21 @@ use super::points::{Area, on_square};
 use super::system::{self, exists};
 use openctrl_core::screen::Trouble;
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::HWND;
-use windows::Win32::Foundation::{LPARAM, POINT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DLGC_HASSETSEL, DLGC_WANTCHARS, GUI_INMENUMODE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE,
-    GUITHREADINFO, GetCursorPos, GetGUIThreadInfo, GetSystemMetrics, SM_CXVIRTUALSCREEN,
-    SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SMTO_ABORTIFHUNG,
-    SendMessageTimeoutW, SendNotifyMessageW, WM_CHAR, WM_GETDLGCODE, WM_NULL,
+    ClipCursor, DLGC_HASSETSEL, DLGC_WANTCHARS, GUI_INMENUMODE, GUI_POPUPMENUMODE,
+    GUI_SYSTEMMENUMODE, GUITHREADINFO, GetClipCursor, GetCursorPos, GetGUIThreadInfo,
+    GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN, SMTO_ABORTIFHUNG, SendMessageTimeoutW, SendNotifyMessageW, WM_CHAR,
+    WM_GETDLGCODE, WM_NULL,
 };
 
 /// All events of one input at once.
 pub fn post(input: &Input) -> Result<(), Trouble> {
     let displays = displays();
     let events: Vec<INPUT> = input.iter().map(|it| event(*it, displays)).collect();
+    let _pinned = pressed_at(input).and_then(Pinned::at);
     // SAFETY: the list is valid, and the size is that of one of its entries.
     let sent = unsafe { SendInput(&events, size_of::<INPUT>() as i32) } as usize;
     match sent {
@@ -34,6 +35,47 @@ pub fn post(input: &Input) -> Result<(), Trouble> {
             }
             Err(Trouble::Unclear)
         }
+    }
+}
+
+/// Where a button or the wheel does something. All events of one input go to the same place.
+fn pressed_at(input: &[Event]) -> Option<(i32, i32)> {
+    input.iter().find_map(|it| match it {
+        Event::Mouse { at, .. } | Event::Wheel { at, .. } => Some(*at),
+        _ => None,
+    })
+}
+
+/// Until this is dropped, no movement of the mouse takes the pointer away from one pixel.
+///
+/// Microsoft says that nothing comes in between the events of one `SendInput`. But on Windows 10 a movement of the person does, about
+/// once in 500 presses while the mouse moves. Then the press lands where their mouse is, although it carries its own place, and that
+/// can be another window. See number 21 in docs/audit/windows/faults.md.
+pub struct Pinned {
+    /// An app can have set limits of its own, such as a game.
+    before: RECT,
+}
+
+impl Pinned {
+    /// Nothing if Windows does not allow it. Then a press still carries its place, which is nearly always enough.
+    pub fn at((x, y): (i32, i32)) -> Option<Pinned> {
+        let only = RECT {
+            left: x,
+            top: y,
+            right: x + 1,
+            bottom: y + 1,
+        };
+        let mut before = RECT::default();
+        // SAFETY: both areas are valid places.
+        unsafe { GetClipCursor(&mut before).and_then(|()| ClipCursor(Some(&only))) }.ok()?;
+        Some(Pinned { before })
+    }
+}
+
+impl Drop for Pinned {
+    fn drop(&mut self) {
+        // SAFETY: the area is a valid place.
+        let _ = unsafe { ClipCursor(Some(&self.before)) };
     }
 }
 

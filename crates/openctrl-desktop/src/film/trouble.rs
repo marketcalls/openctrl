@@ -63,9 +63,10 @@ impl fmt::Display for Trouble {
     }
 }
 
-/// The names of the switches in Windows 11. In Windows 10 they stand on a page with the same name.
+/// For all three switches of that page, in their order, because each one can be moved only when those before it are on. Windows 10 and
+/// 11 call them differently, so this does not quote them.
 const CAMERA_OF_WINDOWS: &str = "Windows does not let openctrl use the camera. In the settings of Windows, under Privacy and Camera, \
-                                 switch on \u{201c}Camera access\u{201d} and \u{201c}Let desktop apps access your camera\u{201d}";
+                                 switch on the camera for this device, then for apps, and then for desktop apps";
 
 fn not_allowed(source: Source, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     if cfg!(target_os = "windows") && source == Source::Camera {

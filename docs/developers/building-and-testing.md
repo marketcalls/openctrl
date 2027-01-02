@@ -317,6 +317,10 @@ write empty files in place of a compiler.
 - The service for sound is off. The job turns it on.
 - Windows 10 lists a program that plays without its name.
 - Another window that comes to the front gets up to three letters that were on their way. On Windows 11 it is none or one.
+- A console of the service that runs the checks is open all the time. A press of the middle button there lets it scroll, and then it
+  takes the front from the next window that opens. So a test presses only in a window of its own.
+- Nobody has used the browser yet. So it first shows a window without a name for its first steps, and hides the one with the page
+  until somebody has gone through them. In a second run, a page therefore never comes to the front there.
 
 **What stopped 0.3.0,** and what to do instead:
 
@@ -429,7 +433,8 @@ cargo run --release -p openctrl-bench -- run target/release/openctrl
 - **`run` takes over the computer** and closes apps without saving. It wants an account of its own with the name `openctrl-bench`.
   How to set it up, and what every number means: [the benchmark](../benchmarks/README.md).
 - **Never give a benchmark build to anybody.** In it, a program can say yes for a person. The scripts for packages refuse it.
-- Whoever changes that feature runs the two lines that CI runs:
+- `scripts/check.sh` compiles the code of this build together with the tests, so it notices if something that it uses has changed.
+  Whoever changes the feature itself also runs the two lines that CI runs:
 
 ```sh
 cargo clippy --locked -p openctrl --features benchmark --all-targets -- -D warnings

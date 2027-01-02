@@ -85,9 +85,8 @@ Only where a part is there already. The other open rows have no test yet, or nob
   can come through.
 - **Nothing lands in the wrong place because of the mouse:** on Windows a hand that begins to move in the middle of a drag or a line
   can still bend it, and a click of the person there can end the drag. A short command without an AI and dictation stop if the person
-  clicks into another window. They say so, and nothing lands there. How far a press on Windows is off while the mouse moves was never
-  measured. If the person clicks into the middle of a document while a long text goes in, the AI is told to put the caret at the end
-  first. Whether it does was never tried.
+  clicks into another window. They say so, and nothing lands there. If the person clicks into the middle of a document while a long
+  text goes in, the AI is told to put the caret at the end first. Whether it does was never tried.
 - **A fourth click into another window:** the picture of a long page is cut short then, "insert it" stops, and in a task the AI
   decides how to go on. All of them say so. Whether three is enough for a long page is up to the owner. For a video it is three
   times until its place is found again, and three more until it is pasted.

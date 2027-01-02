@@ -30,7 +30,7 @@ pub enum Event {
     /// To this pixel.
     Move { x: i32, y: i32 },
     /// At this pixel. The place belongs to the button itself, and not only to a movement before it. Otherwise a movement of the
-    /// person in between would take the button along.
+    /// person in between would take the button along. Even so it happens on Windows 10, see `post::Pinned`.
     Mouse {
         button: Button,
         down: bool,

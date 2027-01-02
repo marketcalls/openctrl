@@ -327,6 +327,7 @@ fn secure_input() -> bool {
 #[cfg(test)]
 pub mod tests {
     use super::super::input::key;
+    use super::super::on_screen::Bench;
     use super::super::post::post;
     use super::*;
     use crate::{Press, last_press};
@@ -452,7 +453,6 @@ pub mod tests {
                 becomes(Press::Program)
             })
         };
-        // The middle button does nothing on an empty place, and little anywhere else.
         let click = || {
             for flags in [MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP] {
                 let event = INPUT {
@@ -471,15 +471,20 @@ pub mod tests {
         let watch = StopWatch::for_task(Signal::default()).unwrap();
         assert_eq!(watch.prove(Duration::from_secs(1)), StopProof::Works);
         assert_eq!(last_press(), Press::Unknown, "the proof is no press");
-        let ways: [&dyn Fn(); 3] = [
-            &press_escape_as_a_person,
-            &|| post(&key(VK_ESCAPE.0)).unwrap(),
-            &click,
-        ];
+        let ways: [&dyn Fn(); 2] = [&press_escape_as_a_person, &|| {
+            post(&key(VK_ESCAPE.0)).unwrap()
+        }];
         for way in ways {
             assert!(is_noticed(way));
             assert!(becomes(Press::Unknown), "it is forgotten soon");
         }
+        let mut bench = Bench::new();
+        bench.point_at_nothing();
+        assert!(becomes(Press::Unknown), "only the click counts");
+        assert!(is_noticed(&click));
+        bench.expect("up middle");
+        assert!(becomes(Press::Unknown), "it is forgotten soon");
+        drop(bench);
         assert!(is_noticed(&press_escape_as_a_person));
         drop(watch);
         assert_eq!(last_press(), Press::Unknown);
