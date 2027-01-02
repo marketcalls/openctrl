@@ -34,7 +34,7 @@ use openctrl_core::taking::Take;
 use openctrl_core::task::{End, EndedIn};
 use openctrl_core::touch::{self, Touch, Typed, says_no_thanks};
 use openctrl_core::{
-    Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Weight, Wish,
+    Action, Address, App, Choice, Chosen, Meaning, Progress, Refused, Scene, State, Weight, Wish,
     about_mode, asks_for_the_browser, meant, suggest, understand,
 };
 use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Finished, Show, Suggestion};
@@ -102,8 +102,8 @@ struct Task {
     next: VecDeque<Next>,
     /// They only said that the last command was wrong. What they say next is what they want instead.
     instead: Option<(SystemTime, Wish)>,
-    /// When they chose how openctrl shall decide while a task ran. Nothing if they have said something else since.
-    chose_beside: Option<SystemTime>,
+    /// What they chose about openctrl itself while a task ran, and when. Nothing if they have said something else since.
+    chose_beside: Option<(SystemTime, Chosen)>,
     /// What they asked for before that.
     before: Vec<Before>,
     /// Where the last one ended, until something else begins.
@@ -1019,11 +1019,12 @@ fn start<S: System>(
     if let Some(job) = taking::comes_first(wish, &meaning, worker, task) {
         return worker.work(task, number, job);
     }
-    if lock(task).takes_choice_back(wish) {
+    let taken_back = lock(task).takes_choice_back(wish);
+    if let Some(chosen) = taken_back {
         lock(task).chose_beside = None; // once
-        return worker.work(task, number, Job::chooses_as_before(wish.clone()));
+        return worker.work(task, number, Job::takes_choice_back(wish.clone(), chosen));
     }
-    if let Some(job) = modes::comes_first(wish, &meaning, no.is_some(), task) {
+    if let Some(job) = modes::comes_first(wish, &meaning, no.is_some()) {
         return worker.work(task, number, job);
     }
     let scene = match meaning {
@@ -1084,7 +1085,7 @@ fn start<S: System>(
         }
         Meaning::Unknown => {
             // What was wrong before is not about openctrl itself, unless they chose something right before.
-            let is_for_itself = no.is_none() || lock(task).chose_a_way_last();
+            let is_for_itself = no.is_none() || lock(task).chosen_last().is_some();
             if let Some(about) = about_ai(wish, &system.used_ais()).filter(|_| is_for_itself) {
                 return worker.work(task, number, Job::about_ai(wish.clone(), about));
             }

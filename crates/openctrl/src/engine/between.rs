@@ -7,7 +7,7 @@ use openctrl_core::short::Short;
 use openctrl_core::slides::surely_goes_back;
 use openctrl_core::task::{End, Outcome};
 use openctrl_core::{
-    AboutDeciding, Action, Wish, about_deciding, can_only_be_about_deciding, touch,
+    AboutDeciding, Action, Chosen, Wish, about_deciding, can_only_be_about_deciding, touch,
 };
 use openctrl_ui::Engine;
 use std::thread;
@@ -53,9 +53,8 @@ impl<S: System> LocalEngine<S> {
     pub(super) fn decides_otherwise(&self, wish: &Wish) -> bool {
         let about = about_deciding(wish).filter(|_| can_only_be_about_deciding(wish));
         let mut now = lock(&self.task);
-        // "Put it back" can be for the task.
-        let undoes = || touch::takes_back(wish.in_english()) || surely_goes_back(wish);
-        let takes_back = || undoes() && now.chose_a_way_beside();
+        let undoes = || undoes_beside(wish);
+        let takes_back = || undoes() && now.chosen_beside() == Some(Chosen::Way);
         let about = about.or_else(|| takes_back().then_some(AboutDeciding::AsBefore));
         let Some(about) = about else {
             return false;
@@ -64,7 +63,7 @@ impl<S: System> LocalEngine<S> {
             return false;
         }
         let is_new = about.is_a_choice() && about != AboutDeciding::AsBefore;
-        now.chose_beside = is_new.then(SystemTime::now);
+        now.chose_beside = is_new.then(|| (SystemTime::now(), Chosen::Way));
         drop(now);
         let (tools, task) = (self.worker.tools.clone(), self.task.clone());
         // A key has to be tried first, and that can take a moment.
@@ -84,12 +83,17 @@ impl<S: System> LocalEngine<S> {
     }
 }
 
+/// "Undo that" beside a task, if they have just chosen something. "Put it back" can be for the task.
+pub(super) fn undoes_beside(wish: &Wish) -> bool {
+    touch::takes_back(wish.in_english()) || surely_goes_back(wish)
+}
+
 impl Task {
-    /// Whether they chose how openctrl shall decide while the last task ran, and said nothing else since. What a coding agent has done
-    /// since is newer.
-    pub(super) fn chose_a_way_beside(&self) -> bool {
-        self.chose_beside.is_some_and(|since| {
-            since.elapsed().is_ok_and(|ago| ago < JUST_DONE) && !self.agent_did_after(since)
-        })
+    /// What they chose about openctrl itself while the last task ran, if they said nothing else since. What a coding agent has done since
+    /// is newer.
+    pub(super) fn chosen_beside(&self) -> Option<Chosen> {
+        let (since, chosen) = self.chose_beside?;
+        let is_recent = since.elapsed().is_ok_and(|ago| ago < JUST_DONE);
+        (is_recent && !self.agent_did_after(since)).then_some(chosen)
     }
 }

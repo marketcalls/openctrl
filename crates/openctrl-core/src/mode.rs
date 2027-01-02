@@ -45,6 +45,12 @@ impl Mode {
         format!("{} is on. {}", self.name(), self.how_to_change())
     }
 
+    /// For somebody who takes back that they have chosen this one. Such a word alone changes nothing: it can be about something else, and
+    /// it may not take the questions away.
+    pub fn way_back(self) -> String {
+        format!("Say “{}” to have that back", self.other().name())
+    }
+
     fn how_to_change(self) -> &'static str {
         match self {
             Mode::Yolo => {

@@ -61,8 +61,9 @@ pub use command::{
     App, Meaning, asks_for_the_browser, bare, is_the_browser, meant, suggest, understand,
 };
 pub use itself::{
-    AboutDeciding, AboutMode, Itself, Source, about_deciding, about_itself, about_mode,
-    can_only_be_about_deciding, can_only_be_about_mode, speaks_of_a_mode,
+    AboutDeciding, AboutMode, Chosen, Itself, Source, about_deciding, about_itself, about_mode,
+    can_only_be_about_deciding, can_only_be_about_mode, chosen, is_about_how_it_works,
+    speaks_of_a_mode,
 };
 pub use mode::Mode;
 pub use scene::{

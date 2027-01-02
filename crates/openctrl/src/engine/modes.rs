@@ -1,53 +1,55 @@
 //! YOLO mode and safe mode, as the person says it: between their commands, and while a task runs or a coding agent works.
 
-use super::{JUST_DONE, LocalEngine, Now, System, Task, lock};
+use super::between::undoes_beside;
+use super::{LocalEngine, Now, System, lock};
 use crate::ending::{answer, hint};
 use crate::job::Job;
 use openctrl_core::task::End;
-use openctrl_core::touch;
 use openctrl_core::{
-    AboutMode, Meaning, Mode, Wish, about_mode, can_only_be_about_mode, speaks_of_a_mode,
+    AboutMode, Chosen, Meaning, Mode, Wish, about_mode, can_only_be_about_mode, chosen,
+    speaks_of_a_mode,
 };
-use std::sync::Mutex;
 use std::thread;
+use std::time::SystemTime;
 
 /// What to do instead of what the words look like. `corrects` says that they were not content right before: then a name alone can be
 /// what they want instead.
-pub(super) fn comes_first(
-    wish: &Wish,
-    meaning: &Meaning,
-    corrects: bool,
-    task: &Mutex<Task>,
-) -> Option<Job> {
-    match meaning {
-        Meaning::Unknown => {
-            let about = about_mode(wish)?;
-            let is_meant = !corrects || can_only_be_about_mode(wish);
-            is_meant.then(|| Job::about_mode(wish.clone(), about))
-        }
-        // The key for it would take back something else in the app in front.
-        Meaning::Touch(_) if touch::takes_back(wish.in_english()) => {
-            let chosen = lock(task).mode_chosen_last()?;
-            Some(Job::tells_the_way_back(wish.clone(), chosen))
-        }
-        _ => None,
-    }
+pub(super) fn comes_first(wish: &Wish, meaning: &Meaning, corrects: bool) -> Option<Job> {
+    let about = about_mode(wish).filter(|_| *meaning == Meaning::Unknown)?;
+    let is_meant = !corrects || can_only_be_about_mode(wish);
+    is_meant.then(|| Job::about_mode(wish.clone(), about))
+}
+
+/// What is wanted of the mode.
+#[derive(Clone, Copy, PartialEq)]
+enum What {
+    Mode(AboutMode),
+    /// "Undo that", right after they have chosen this one.
+    WayBack(Mode),
 }
 
 /// What the words do while something runs or waits.
 struct Change {
-    about: AboutMode,
+    what: What,
     /// The AI waits for an answer, and they are one as well.
     is_an_answer: bool,
 }
 
 impl Change {
     /// Nothing if they are only for whoever works here.
-    fn of(wish: &Wish, now: &Now) -> Option<Change> {
-        let about = about_mode(wish)?;
+    fn of(wish: &Wish, chosen: Option<Chosen>, now: &Now) -> Option<Change> {
         let Now::Working(task) = now else {
             return None;
         };
+        if let Some(Chosen::Mode(mode)) = chosen.filter(|_| undoes_beside(wish)) {
+            let asks = task.says_above_the_question("").is_some();
+            let is_heard = task.asks_for_words().is_none() && (asks || task.is_at_work());
+            return is_heard.then_some(Change {
+                what: What::WayBack(mode),
+                is_an_answer: false,
+            });
+        }
+        let about = about_mode(wish)?;
         let Some(question) = task.asks_for_words() else {
             let asks = task.says_above_the_question("").is_some();
             let about = match about {
@@ -56,14 +58,14 @@ impl Change {
                 about => about,
             };
             return (asks || task.is_at_work()).then_some(Change {
-                about,
+                what: What::Mode(about),
                 is_an_answer: false,
             });
         };
         // "Safe mode" can be what the camera shall have. It is no answer to "which Sam?".
         let is_a_name = matches!(about, AboutMode::Set(_)) && !speaks_of_a_mode(&question);
         (is_a_name || can_only_be_about_mode(wish)).then_some(Change {
-            about,
+            what: What::Mode(about),
             // "Stop asking me" is also about what the AI asks right now.
             is_an_answer: about == AboutMode::Set(Mode::Yolo) && !speaks_of_a_mode(&wish.words),
         })
@@ -75,20 +77,23 @@ impl<S: System> LocalEngine<S> {
     /// goes on, and the mode counts from its next step. A question that waits stays: to have no more of them is not yet a yes to
     /// this one. Returns whether that was all that they wanted.
     pub(super) fn changes_the_mode(&self, wish: &Wish) -> bool {
-        let Some(change) = Change::of(wish, &lock(&self.task).now) else {
+        let mut now = lock(&self.task);
+        let Some(Change { what, is_an_answer }) = Change::of(wish, now.chosen_beside(), &now.now)
+        else {
             return false;
         };
+        now.chose_beside = chosen(wish).map(|chosen| (SystemTime::now(), chosen));
+        drop(now);
         let (tools, task) = (self.worker.tools.clone(), self.task.clone());
-        let Change {
-            about,
-            is_an_answer,
-        } = change;
         // The settings are in a file, and the disk can take a moment.
         let does = move || {
-            let text = match tools.mode(about) {
-                Ok(mode) if about == AboutMode::Unclear => mode.is_on_and_how_to_change(),
-                Ok(mode) => format!("{} is on", mode.name()),
-                Err(problem) => problem.words(),
+            let text = match what {
+                What::WayBack(chosen) => chosen.way_back(),
+                What::Mode(about) => match tools.mode(about) {
+                    Ok(mode) if about == AboutMode::Unclear => mode.is_on_and_how_to_change(),
+                    Ok(mode) => format!("{} is on", mode.name()),
+                    Err(problem) => problem.words(),
+                },
             };
             let task = lock(&task);
             let Now::Working(buttons) = &task.now else {
@@ -110,17 +115,5 @@ impl<S: System> LocalEngine<S> {
             task.show(asks.unwrap_or_else(|| buttons.says_between(text)));
         };
         thread::Builder::new().spawn(does).is_ok() && !is_an_answer
-    }
-}
-
-impl Task {
-    /// The mode, if they chose one right before. In the apps, nothing was done then.
-    fn mode_chosen_last(&self) -> Option<Mode> {
-        let last = self.before.last()?;
-        let is_it = last.is_within(JUST_DONE) && !last.wrote;
-        match about_mode(&last.earlier.wish).filter(|_| is_it)? {
-            AboutMode::Set(mode) => Some(mode),
-            AboutMode::Which | AboutMode::Unclear => None,
-        }
     }
 }

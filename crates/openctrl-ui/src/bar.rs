@@ -35,9 +35,7 @@ pub use meant::asks_for_settings;
 use meant::leaves;
 pub(crate) use meant::{is_still_meant, says_undo};
 use openctrl_core::sketch::OnScreen;
-use openctrl_core::{
-    AboutDeciding, Action, Fix, ForStudio, Part, Progress, Scene, Way, Weight, Wish, about_deciding,
-};
+use openctrl_core::{Action, Fix, ForStudio, Part, Progress, Scene, Way, Weight, Wish, chosen};
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime};
 use unicode_segmentation::UnicodeSegmentation;
@@ -179,7 +177,7 @@ pub struct Bar {
     /// Since when what is shown comes from there.
     for_studio: Option<SystemTime>,
     /// What is shown answers how openctrl shall decide from now on, and "undo that" can be about it.
-    chooses_way: bool,
+    chooses: bool,
 }
 
 /// Between a card that leaves because the person begins to speak, and their first word. The key has to be held for a moment.
@@ -295,7 +293,7 @@ impl Bar {
             is_used: false,
             studio: None,
             for_studio: None,
-            chooses_way: false,
+            chooses: false,
         }
     }
 
@@ -720,7 +718,7 @@ impl Bar {
         self.own = None;
         self.starting = true;
         self.for_studio = None;
-        self.chooses_way = about_deciding(&wish).is_some_and(AboutDeciding::is_a_choice);
+        self.chooses = chosen(&wish).is_some();
         let text = wish.words;
         self.follows(text.clone(), scenes, window, cx);
         if self.starting {
@@ -738,7 +736,7 @@ impl Bar {
         cx: &mut Context<Self>,
     ) {
         self.for_studio = None;
-        self.chooses_way = false;
+        self.chooses = false;
         self.follows(submitted, scenes, window, cx);
     }
 

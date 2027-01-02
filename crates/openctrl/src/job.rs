@@ -569,8 +569,7 @@ impl Job {
         }
         if let AtOnce::WayBack(chosen) = local {
             begins(false);
-            let text = format!("Say “{}” to have that back", chosen.other().name());
-            return Ok(Some(self.over(Outcome::Said(text), tools)));
+            return Ok(Some(self.over(Outcome::Said(chosen.way_back()), tools)));
         }
         if let AtOnce::Sum(answer) = local {
             let answer = answer.clone();

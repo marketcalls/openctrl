@@ -207,6 +207,20 @@ fn undo_after_a_change_of_the_mode_presses_no_key() {
     assert_eq!(asked(&tools), 0);
 }
 
+/// They were the next words of a text. So nothing was chosen, and "undo that" is about the text.
+#[test]
+fn a_choice_that_was_only_written_down_is_not_taken_back() {
+    for words in ["sort first", "safe mode"] {
+        let (mut desk, tools) = dictates("type Before the trip we", vec![]);
+        desk.writes(words);
+        desk.hears("undo that");
+        let said = desk.answer();
+        assert!(!said.contains("mode"), "{words}: {said}");
+        let about = tools.0.about_deciding.lock().unwrap();
+        assert!(about.is_empty(), "{words}: {about:?}");
+    }
+}
+
 /// The button that deletes the note.
 fn delete() -> AiStep {
     AiStep::Do(Deed::Press(ControlId(4)))

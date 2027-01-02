@@ -10,7 +10,7 @@ use openctrl_core::preset::{self, Said};
 use openctrl_core::screen::shortened;
 use openctrl_core::short::ends_the_work;
 use openctrl_core::taking::choose::{self, Done, Order};
-use openctrl_core::{Meaning, Wish, about_deciding, understand};
+use openctrl_core::{Meaning, Wish, is_about_how_it_works, understand};
 
 /// Of what they have said, in the bar.
 const LONGEST: usize = 60;
@@ -163,8 +163,8 @@ impl Studio {
             self.says(answer, cx);
             return true;
         }
-        // Neither does the way to decide. The engine answers in the bar, and the area waits for the next words.
-        if about_deciding(wish).is_some_and(|about| !about.is_a_guess()) {
+        // Neither does the way to decide or the mode. The engine answers in the bar, and the area waits for the next words.
+        if is_about_how_it_works(wish) {
             return false;
         }
         let is_command = texts(wish).any(|text| {

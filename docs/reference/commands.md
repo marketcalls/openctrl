@@ -1363,7 +1363,7 @@ it can stand: please, now, ok, hey, can you, from now on, again, instead.
 | "YOLO mode is on. This one still needs a yes or a no." | A question stands on the screen. To want no more of them is no yes to this one |
 | "Safe mode is on" above a question of your AI | You said it instead of an answer. Your AI still waits for one. "Stop asking me" is an answer as well: your AI hears it and goes on |
 | "Safe mode is on. Say “YOLO mode” if I should ask nothing." | You said "don't ask me" while a task runs, and it was not clear whom you meant |
-| "Say “YOLO mode” to have that back" | You say "undo that" right after you have chosen safe mode |
+| "Say “YOLO mode” to have that back" | You say "undo that" or "take that back" right after you have chosen safe mode, also while a task runs. What was made or chosen before it stays as it is. The next "undo that" is about that |
 
 - **Only the whole sentence counts,** and only with words that openctrl knows. These go to your AI and change nothing: "is it safe to
   open this", "write YOLO on the picture", "start Windows in safe mode", "turn on safe mode on my phone", "don't ask me why", "ask me
@@ -1372,6 +1372,8 @@ it can stand: please, now, ok, hey, can you, from now on, again, instead.
   a mode ("Which mode shall the camera have?"), it is the answer. "Turn on safe mode" always means the mode.
 - **Only your own words take questions away.** If openctrl knows only the translation that came from the service for speech, the name
   of a mode must stand in what you said. To get questions, the translation is enough.
+- **With a picture, a video or the library in front,** and while you choose an area or record, they count as well. The window and the
+  recording stay as they are. If your voice is in the recording, say "openctrl" first.
 - **While the computer plays sound,** none of it counts, or a video could take the questions away. Say "pause the music" first, or hold
   the key while you speak.
 - **Heard wrong:** "save mode" and "safe mood" count as safe mode, if they were spoken. Nothing that only sounds like YOLO mode counts,

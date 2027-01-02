@@ -7,16 +7,11 @@ use crate::face::Face;
 use openctrl_core::screen::Signal;
 use openctrl_core::task::Outcome;
 use openctrl_core::touch::Typed;
-use openctrl_core::{AboutMode, Mode, Wish, can_only_be_about_mode, speaks_of_a_mode};
+use openctrl_core::{AboutMode, Wish, can_only_be_about_mode, speaks_of_a_mode};
 
 impl Job {
     pub fn about_mode(wish: Wish, about: AboutMode) -> Job {
         Job::at_once_or(wish, AtOnce::Mode(about))
-    }
-
-    /// They want to take back that they chose this one. Nobody knows here whether it was on before already.
-    pub fn tells_the_way_back(wish: Wish, chosen: Mode) -> Job {
-        Job::at_once_or(wish, AtOnce::WayBack(chosen))
     }
 
     /// Nothing if the words are for the AI. "Safe mode" alone can also be the next words of the text that they dictate, or the answer
