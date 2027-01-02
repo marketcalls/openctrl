@@ -193,13 +193,12 @@ fn what_is_painted_there_can_still_ask() {
         assert_eq!(then("click 12", &coarse, &mut desk), refused, "{words}");
         assert_eq!(then("drag 1 to 12", &coarse, &mut desk), refused, "{words}");
     }
-    // Nobody can say what stands there.
-    desk.written = None;
-    assert_eq!(then("click 12", &coarse, &mut desk), refused);
     assert_eq!(desk.did, []);
-    // Somewhere else, it does not matter.
-    desk.written = Some(vec![word("Delete", 700.0, 500.0)]);
-    assert_eq!(then("click 12", &coarse, &mut desk), done("Clicked there"));
+    // Somewhere else, it does not matter. And nothing says that it is one of these where nobody can read what stands there.
+    for written in [Some(vec![word("Delete", 700.0, 500.0)]), None] {
+        desk.written = written;
+        assert_eq!(then("click 12", &coarse, &mut desk), done("Clicked there"));
+    }
 }
 
 /// Says yes to everything.
@@ -266,7 +265,7 @@ fn a_listed_button_beside_the_point_says_nothing_about_it() {
     let judge = move |action: &Action, target: &Target, told: &Told| {
         let near = told.written_there.clone().unwrap().near;
         heard.borrow_mut().push(near.clone());
-        fake::ask(action, target, &near.join(" "))
+        fake::ask(action, target, &format!("Buy {}", near.join(" ")))
     };
     for (listed, expected) in [(resign, vec![]), (vec![], vec!["Resign".to_owned()])] {
         desk.controls = listed;

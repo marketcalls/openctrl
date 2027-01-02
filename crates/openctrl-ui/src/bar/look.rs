@@ -387,6 +387,7 @@ impl Render for Bar {
                     .read(&self.read)
                     .foot(self.listens_below(scene, window.is_window_active(), cx))
                     .steps_open(self.steps_open)
+                    .can_show(self.can_show(scene))
                     .has_keyboard(window.is_window_active());
                 div().child(view)
             }

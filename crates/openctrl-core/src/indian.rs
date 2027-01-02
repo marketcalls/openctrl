@@ -4,6 +4,7 @@
 pub(crate) mod album;
 mod answers;
 pub mod asks;
+pub mod card;
 pub(crate) mod choosing;
 pub(crate) mod deciding;
 mod ending;
@@ -14,9 +15,11 @@ pub mod hearing;
 pub(crate) mod itself;
 pub mod language;
 pub mod library;
+pub(crate) mod mode;
 pub mod orders;
 pub mod own;
 pub(crate) mod pictures;
+pub(crate) mod replies;
 pub(crate) mod slides;
 pub(crate) mod sounds;
 pub(crate) mod spots;
@@ -25,7 +28,7 @@ pub(crate) mod taking;
 mod unfinished;
 pub(crate) mod writing;
 
-pub use answers::{AGAIN, MOMENT, ONE, POLITE, SHORT};
+pub use answers::{AGAIN, LIKE_OKAY, MOMENT, ONE, POLITE, SHORT};
 pub use ending::{
     AROUND_STOP, CLOSED, ENOUGH, NEVER_MIND, STOP, TASK, WAIT, WHAT_STOPS, ends_the_work,
     is_a_while,
@@ -614,17 +617,16 @@ fn verbs(words: &[&str]) -> Option<usize> {
     last.map(|last| last + 1)
 }
 
-/// "Write" for "यह लिखो" and "do" for "कर दो". Nothing if there is more in the words.
-pub fn write_or_do(words: &[&str]) -> Option<&'static str> {
+/// "यह लिखो", with nothing more in the words.
+fn only_says_write(words: &[&str]) -> bool {
     let words = match words {
         [this, rest @ ..] if is(THIS, this) => rest,
         words => words,
     };
     match words {
-        [write] if is(WRITE, write) => Some("write"),
-        [write, give] if is(WRITE, write) && does(give) => Some("write"),
-        [_, ..] if words.iter().all(|word| does(word)) => Some("do"),
-        _ => None,
+        [write] => is(WRITE, write),
+        [write, give] => is(WRITE, write) && does(give),
+        _ => false,
     }
 }
 

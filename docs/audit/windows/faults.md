@@ -457,7 +457,6 @@ These are not faults of Windows. Their code is shared, so a repair changes the M
 - While something plays, only short words such as "stop", "louder" and "next" count, and one from a song can count as well.
 - With loud music that has no pause, "stop the music" is not heard. For that, openctrl would have to take the sound of the
   computer out of the recording.
-- An install that began with 0.1.0 keeps the switch that asks before sending.
 - Code editors add something to what is typed. Code of several lines is therefore pasted, but one line of a comment with Return behind
   it is typed. Before other code, the editor then makes that a comment, too, and openctrl reports it as done
   (`openctrl-desktop/src/seen/typed.rs`, `is_code`).

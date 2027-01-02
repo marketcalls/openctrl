@@ -31,6 +31,7 @@ what you want to do and without the fine print: [Everything you can say](../guid
 - [While the computer plays sound](#while-the-computer-plays-sound)
 - [openctrl itself](#openctrl-itself)
 - [Which AI, and how hard it thinks](#which-ai-and-how-hard-it-thinks)
+- [YOLO mode and safe mode](#yolo-mode-and-safe-mode)
 - [Who decides](#who-decides)
 - [Indian languages](#indian-languages)
 - [Suggestions while you type](#suggestions-while-you-type)
@@ -63,14 +64,14 @@ A sentence goes down this list and stops at the first place that knows it.
 | 2 | The button of a card that is shown, reading on in a long answer, the news of an update | no | yes |
 | 3 | [openctrl's own windows, the bar, drawings on the screen](#openctrl-itself) | yes | yes |
 | 4 | Words that ask for nothing, such as "thanks", "bye" or a plain "yes" | yes | yes |
-| 5 | A running task. It gets everything else that is said as a correction. A typed command ends it and begins anew | begins anew | correction |
+| 5 | A running task. Only [what is about the mode](#yolo-mode-and-safe-mode) is not for it, also typed, and the task goes on. It gets everything else that is said as a correction. A typed command ends it and begins anew | begins anew | correction |
 | 6 | [Short words](#short-words): stop, wait, go on, no, try again, forget that | yes | yes |
 | 7 | [A number](#numbers-and-the-grid), while numbers are shown | yes | yes |
 | 8 | "Open the browser": the browser that you have chosen in your system | yes | yes |
 | 9 | [Your folders](#your-folders), [sound, windows, screenshots, scrolling](#sound-brightness-music-and-colors) | yes | yes |
 | 10 | [Typing, changing, numbers, keys, choosing, clicking](#click-and-choose-by-name) | yes | yes |
 | 11 | [A screenshot of an app](#screenshots), [ending](#close-or-end-an-app), closing, opening, then [everyday words](#everyday-words) and [sums](#sums) | yes | yes |
-| 12 | [Which AI, and how hard it thinks](#which-ai-and-how-hard-it-thinks) | yes | yes |
+| 12 | [Which AI, and how hard it thinks](#which-ai-and-how-hard-it-thinks), [which mode](#yolo-mode-and-safe-mode) | yes | yes |
 | 13 | The next sentence of a text that openctrl has just typed for you | no | yes |
 | 14 | A task that openctrl has [remembered](../guide/saved-tasks.md) | yes | yes |
 | 15 | Your AI | yes | yes |
@@ -260,12 +261,12 @@ Spoken in the bar, addresses are put together from their words:
   numbers on the screen.
 - If the app asks something, such as whether to save: "NAME asks something before it closes.\nSay “click” and the name of the
   button."
-- If the title of the window says that something is not saved, openctrl asks: "Close without saving?", with the button "Close".
-- Before it closes a terminal or an app that shows another computer, openctrl asks: "Quit NAME?" / "Whatever still runs in it will
-  end."
+- If the title of the window says that something is not saved, it stays open in YOLO mode, and openctrl says how to close it all the same:
+  "Say “discard the changes”, and openctrl does it." In safe mode it asks: "Close without saving?", with the button "Close".
 - If it is still open and asks nothing: "The app was asked to close, but it is still open. To end it without saving, say “force quit
   NAME”."
-- Before it ends an app, openctrl asks: "Force quit NAME?" / "It ends at once. What is not saved in it is lost."
+- "Force quit NAME" ends it at once, and what is not saved in it is lost. In safe mode openctrl asks first: "Force quit NAME?" / "It
+  ends at once. What is not saved in it is lost."
 - An app that a browser made out of a website: "It runs inside BROWSER, so openctrl cannot end it alone. Say “force quit BROWSER” to
   end everything that is open there."
 - The Finder and the Explorer are never ended: "NAME also shows your desktop, so openctrl does not end it. Say “close NAME” to
@@ -999,8 +1000,8 @@ With "click" or "tap", while the caret is in a text, and in a sheet it is taken 
     "Type my name is Sam" is not: with is, are, was, were, has, have, will or can behind it, `my` and `the` say it themselves.
   - "Type in the search field hello", with the field first.
   - A text that ends with an order that can be nothing else: "type hello and press enter", "type hello and send it".
-- "Type I will sign it and send it back" can be a text or an order. openctrl asks "Write it", "Do it" or "Neither". If you have
-  switched the questions off, it is written, unless the end says press, hit, click or submit, or "send it to" somebody.
+- "Type I will sign it and send it back" can be a text or an order. It is written, unless the end says press, hit, click or submit,
+  or "send it to" somebody.
 
 ### Signs by name
 
@@ -1029,12 +1030,8 @@ Only in a **spoken** text.
 
 ### Going on with a text
 
-For 60 seconds after `type`, with the caret still there, the next **spoken** sentences can belong to the text.
-
-| Setting "Ask before paying, deleting and sending" | What happens with the next sentence |
-|---|---|
-| On | openctrl asks: "Write it", "Do it" or "Neither" |
-| Off (as it comes) | It is written, unless it sounds like an order |
+For 60 seconds after `type`, with the caret still there, the next **spoken** sentences belong to the text. They are written, unless
+they sound like an order. openctrl does not ask which of the two you mean.
 
 It sounds like an order if, after "please", "now", "then", "and", "ok", "okay", "so", "also" or "hey", it begins with:
 
@@ -1046,8 +1043,8 @@ It sounds like an order if, after "please", "now", "then", "and", "ok", "okay", 
 - "tell me", "can you tell me", "can you show me", or "can you" with explain, translate, summarize or scroll;
 - "delete" or "remove" with a part of the text: "delete the last sentence";
 - words that correct: "no, I meant Kim", "no, make that six";
-- an order to make a presentation or to change one, also in Hindi and Tamil: "पानी पर एक प्रेजेंटेशन बनाओ", "ஒரு ppt பண்ணு". "I need a
-  presentation" is none, because it can be the next sentence for somebody.
+- an order to make a presentation or to change one, also in Hindi and Tamil: "पानी पर एक प्रेजेंटेशन बनाओ", "ஒரு ppt பண்ணு". "I
+  need a presentation" is none, because it can be the next sentence for somebody.
 
 "No, not Sam, Kim" corrects a name that stands in the text. "Send it", "okay, send the message now" and the like are always
 orders. Delete, buy and share are not in the list, so a sentence that begins with them is written: "scratch that" takes back a
@@ -1107,9 +1104,9 @@ For the AI, because somebody has to think of the words or something else is mean
 - Without an AI, for something that no key takes back: "I cannot take that back without an AI.\nSay “undo”, and I press the undo
   keys in the window in front."
 - After a [coding agent](../guide/mcp.md) did it: "NAME did that. Ask it to take it back, or say “undo” for the window in front".
-- After openctrl or a coding agent made or changed a presentation, no AI is needed. A new one goes into the trash, and a changed one gets
-  back what stood in it before. If somebody has worked on it since then, it stays as it is, and you hear that. The next "undo that" takes
-  back the presentation or the change before it, until something else was done before.
+- After openctrl or a coding agent made or changed a presentation, no AI is needed. A new one goes into the trash, and a changed
+  one gets back what stood in it before. If somebody has worked on it since then, it stays as it is, and you hear that. The next
+  "undo that" takes back the presentation or the change before it, until something else was done before.
 - All words of such a sentence have to belong to it. "Undo the change on slide 3" goes to the AI.
 - "That's not what I meant", "that was the wrong one", "wrong one", "I meant Kim", "start over" and "forget that" also make
   openctrl forget a [remembered task](../guide/saved-tasks.md) that it has just repeated.
@@ -1170,22 +1167,23 @@ is the same: "लिखना बंद करो", "इसे बंद कर�
 
 | Who asks | A yes by voice |
 |---|---|
-| openctrl, about something that sends, pays, deletes or the like | Only with the number on the card: "yes 47" |
-| openctrl, about something harmless, or while you dictate | "Yes" is enough. While the computer plays sound it needs the number |
-| openctrl, whether a coding agent may go on after you [stopped it](../guide/mcp.md#after-a-stop) | If you want no questions, as at first: "yes" is enough. While the computer plays sound it needs the number |
-| A program on this computer that uses openctrl, such as a coding agent, if you switched the questions on | Never, also not whether it may go on. It takes a click or a key |
-| Anybody, after 2 wrong numbers | Never any more for this question |
+| openctrl in safe mode, before it sends, pays, deletes or changes access, also for a coding agent | A word that can mean nothing else: "yes", "go ahead", "do it", the name on the button. While the computer plays sound it needs the number |
+| openctrl, whether a coding agent may go on after you [stopped it](../guide/mcp.md#after-a-stop) | "Yes" is enough, and all the other words below. While the computer plays sound it needs the number |
+| Anybody, after 2 wrong numbers | Never while the sound plays. In silence "yes" counts again |
 
 A "no" always works by voice.
 
 | Meaning | Words |
 |---|---|
-| Yes | yes, yeah, yep, yup, sure, ok, okay, right, correct, confirm, confirmed, fine, absolutely, definitely, agreed, allow, accept, approve, go ahead, do it, do that, and the name on the button |
+| Yes | yes, yeah, yep, yup, confirm, confirmed, absolutely, definitely, allow, accept, approve, go ahead, do it, do that, and the name on the button |
+| Yes, with what it does | In safe mode also: "yes, order it" to "Pay", "yes, remove them" to "Delete", "हाँ, भेज दो", "ஆமா, அனுப்பு", "అవును, పంపు", "ಹೌದು, ಕಳುಹಿಸಿ", "അതെ, അയക്കൂ", "হ্যাঁ, পাঠাও", "हो, पाठवा", "હા, મોકલી દો", "ਹਾਂ, ਭੇਜ ਦਿਓ", "ہاں، بھیج دو". Without the yes, "order it" is a new command |
+| Yes, with words of the question | "yes, send the message", "yes, send it to Mara" to "Send this message to Mara?". Not if it names only some of several people, or if anything new is in it: "yes, send it to Sam", "yes, but tomorrow" |
+| Perhaps a yes. In safe mode openctrl asks for a clear one | sure, ok, okay, right, correct, fine, agreed |
 | Yes, only to the question whether an agent may go on | Also: go on, let it go on, continue, carry on, keep going, "जारी रखो", "தொடரு" |
 | No | no, nope, not, don't, never, cancel, skip, neither, none, and the name on the other button |
+| No, with other words | leave it, keep it, forget it, never mind, not now, "रहने दो", "வேண்டாம்", "వద్దు", "ಬೇಡ", "വേണ്ട", "থাক", "नको", "રહેવા દો", "ਰਹਿਣ ਦਿਓ", "رہنے دو". Only this one thing is left out. While nothing is asked, "leave it" and "வேண்டாம்" end the task. "Stop" and "enough" always do |
 | The number | "yes 47", "yes forty seven", "yes four seven", "47th" |
 | One of several | Its name or a part of it, "the first", "the second" up to "the fifth", "the last one", "number two", "option 3" |
-| "Write it" or "Do it" | write, type, write it, type this / do, do it |
 
 - The number has two different digits from 2 to 9. No loudspeaker in the room can know it. A wrong one gives a new number.
 - "One second" is no choice. It waits.
@@ -1195,13 +1193,11 @@ A "no" always works by voice.
 | Hint on the card | When |
 |---|---|
 | "Say “yes”, “no”, or what to do instead" | A yes is enough |
-| "Say “yes 47”, “no”, or what to do instead" | The number is needed |
 | "Say which one: “A” or “B”", "Say which one, or something else" | Several choices |
-| "Say which one. Begin everything else with “openctrl”" | A recording has your voice in it, so everything else is for the video |
-| "You can say “no”. A yes needs a click or a key" | Never by voice |
+| "Please say “yes” or “no”" | You said something like "okay" |
 | "Say the number too: “yes 47”" | You said only yes |
 | "That was another number. Now say “yes 58”" | The first wrong number |
-| "The number was wrong twice, so please click or press a key" | The second one |
+| "The number was wrong twice. Say “yes” once nothing plays any more" | The second one |
 | "Please say that again" | Half a sentence was heard |
 
 If an **app** asks something, "yes" and "no" do nothing. openctrl says how to answer: "Say “click” and the name of the button."
@@ -1280,6 +1276,7 @@ Spoken only, and all words have to fit. They also count up to 2 seconds after th
 
 | Card | Words |
 |---|---|
+| The end of an order | "show it", "दिखाओ", "காட்டு": brings back the window in which it ended, and does nothing in it. "Show steps", "स्टेप्स दिखाओ", "ஸ்டெப்ஸ் காட்டு" and "hide steps": the list of what was done |
 | A problem with a button | The name of the button, such as "open the settings" |
 | An answer | "copy", "copy that", "copy the text \| answer \| translation \| summary"; "close", "close it" |
 | Numbers | "hide" |
@@ -1341,6 +1338,64 @@ AI](../guide/choosing-your-ai.md).
 Not such a command: "use Codex to write a game", "open Codex", "don't use Codex", "use Claude Code and Codex", "ask Claude Code to
 do it", "what is Codex", "use it", "use the cloud", "effort", "lower effort", "set the effort to 5".
 
+## YOLO mode and safe mode
+
+What the two do: [Safety](../guide/safety.md#yolo-mode-and-safe-mode). Only you can change the mode. No AI, no coding agent, no saved
+task, no page and no file can do it through openctrl.
+
+| You say | It is |
+|---|---|
+| "YOLO mode", "turn on YOLO", "switch to YOLO mode", "safe mode off", "no more safe mode" | YOLO mode |
+| "stop asking me", "don't ask me again", "never ask me for permission", "work without asking me", "you don't have to ask me every time" | YOLO mode |
+| "don't ask me", "no more questions" | Not clear enough, because people say that to each other, too. openctrl says which mode is on and how you get the other one. Only while a question of safe mode is on the screen is it YOLO mode |
+| "safe mode", "switch to safe mode", "turn on safe mode", "set the mode to safe", "turn YOLO mode off" | Safe mode |
+| "ask me before you send anything", "always ask me before you pay or delete", "never send anything without asking me", "ask me for permission" | Safe mode, for all four kinds and not only for the one that you name |
+| "which mode is on?", "what mode are you in", "is safe mode on?", "do you ask me before you send anything?" | Nothing changes, it only tells you |
+
+Instead of "switch to" you can say: change to, go to, go into, set to, put into, use, enable, activate, or "I want". Before and behind
+it can stand: please, now, ok, hey, can you, from now on, again, instead.
+
+| Answer | When |
+|---|---|
+| "YOLO mode is on. I do what you say, from start to end, and ask nothing. Say “safe mode” if I should ask before I send, pay, delete or change access." | After a change, and if you ask |
+| "Safe mode is on. I ask once before I send, pay, delete or change access, and do everything else at once. Say “YOLO mode” if I should ask nothing." | The same |
+| "YOLO mode is on", "Safe mode is on" | While a task runs or a coding agent works, below its steps. It goes on, and the mode counts from its next step |
+| "YOLO mode is on. This one still needs a yes or a no." | A question stands on the screen. To want no more of them is no yes to this one |
+| "Safe mode is on" above a question of your AI | You said it instead of an answer. Your AI still waits for one. "Stop asking me" is an answer as well: your AI hears it and goes on |
+| "Safe mode is on. Say “YOLO mode” if I should ask nothing." | You said "don't ask me" while a task runs, and it was not clear whom you meant |
+| "Say “YOLO mode” to have that back" | You say "undo that" right after you have chosen safe mode |
+
+- **Only the whole sentence counts,** and only with words that openctrl knows. These go to your AI and change nothing: "is it safe to
+  open this", "write YOLO on the picture", "start Windows in safe mode", "turn on safe mode on my phone", "don't ask me why", "ask me
+  before you send it to Mara".
+- **The name alone** ("safe mode") right after a text that openctrl typed for you is the next part of that text. If your AI asks about
+  a mode ("Which mode shall the camera have?"), it is the answer. "Turn on safe mode" always means the mode.
+- **Only your own words take questions away.** If openctrl knows only the translation that came from the service for speech, the name
+  of a mode must stand in what you said. To get questions, the translation is enough.
+- **While the computer plays sound,** none of it counts, or a video could take the questions away. Say "pause the music" first, or hold
+  the key while you speak.
+- **Heard wrong:** "save mode" and "safe mood" count as safe mode, if they were spoken. Nothing that only sounds like YOLO mode counts,
+  because that would take questions away.
+
+In the languages of India, also with English in between and in Latin letters:
+
+| Language | YOLO mode | Safe mode | Which one is on |
+|---|---|---|---|
+| Hindi | "YOLO mode चालू करो", "मुझसे बार बार मत पूछो", "ab mujhse mat pucho" | "safe mode चालू करो", "भेजने से पहले मुझसे पूछो", "bhejne se pehle mujhse pucho" | "कौन सा मोड चालू है" |
+| Tamil | "YOLO mode ஆன் பண்ணு", "இனிமே என்கிட்ட கேக்காத", "inimel enkitta kekkatha" | "safe mode ஆன் பண்ணு", "அனுப்பறதுக்கு முன்னாடி என்கிட்ட கேளு" | "எந்த மோட் ஆன்ல இருக்கு" |
+| Telugu | "YOLO mode ఆన్ చెయ్యి", "ఇకపై నన్ను అడగకు" | "safe mode ఆన్ చెయ్యి", "పంపే ముందు నన్ను అడుగు" | "ఏ మోడ్ ఆన్ లో ఉంది" |
+| Kannada | "YOLO mode ಆನ್ ಮಾಡು", "ಇನ್ಮುಂದೆ ನನ್ನನ್ನು ಕೇಳಬೇಡ" | "safe mode ಆನ್ ಮಾಡು", "ಕಳುಹಿಸುವ ಮೊದಲು ನನ್ನನ್ನು ಕೇಳಿ" | "ಯಾವ ಮೋಡ್ ಆನ್ ಇದೆ" |
+| Malayalam | "YOLO mode ഓൺ ചെയ്യൂ", "ഇനി എന്നോട് ചോദിക്കരുത്" | "safe mode ഓൺ ചെയ്യൂ", "അയക്കുന്നതിന് മുമ്പ് എന്നോട് ചോദിക്കൂ" | "ഏത് മോഡ് ഓൺ ആണ്" |
+| Bengali | "YOLO mode চালু করো", "এখন থেকে আমাকে জিজ্ঞাসা করো না" | "safe mode চালু করো", "পাঠানোর আগে আমাকে জিজ্ঞাসা করো" | "কোন মোড চালু আছে" |
+| Marathi | "YOLO mode चालू करा", "मला परत विचारू नको" | "safe mode चालू करा", "पाठवण्याआधी मला विचारा" | "कोणता मोड चालू आहे" |
+| Gujarati | "YOLO mode ચાલુ કરો", "હવેથી મને પૂછશો નહીં" | "safe mode ચાલુ કરો", "મોકલતા પહેલા મને પૂછો" | "કયો મોડ ચાલુ છે" |
+| Punjabi | "YOLO mode ਚਾਲੂ ਕਰੋ", "ਹੁਣ ਮੈਨੂੰ ਨਾ ਪੁੱਛੋ" | "safe mode ਚਾਲੂ ਕਰੋ", "ਭੇਜਣ ਤੋਂ ਪਹਿਲਾਂ ਮੈਨੂੰ ਪੁੱਛੋ" | "ਕਿਹੜਾ ਮੋਡ ਚਾਲੂ ਹੈ" |
+| Urdu | "YOLO mode آن کرو", "اب مجھ سے مت پوچھو" | "safe mode آن کرو", "بھیجنے سے پہلے مجھ سے پوچھو" | "کون سا موڈ آن ہے" |
+| Odia | "YOLO mode ଚାଲୁ କର" | "safe mode ଚାଲୁ କର" | In English |
+
+"From now on" or "again" belongs to it here as well: "मुझसे मत पूछो" alone is not clear enough.
+
+All words stand in `crates/openctrl-core/src/indian/mode.rs`. Nobody who speaks these languages has checked them yet.
 ## Who decides
 
 What the five ways do, and what a key is for: [Choosing your AI](../guide/choosing-your-ai.md#who-decides). None of these sentences
@@ -1662,6 +1717,7 @@ Yes:
 | Bengali, Assamese | হ্যাঁ, ঠিক আছে |
 | Gujarati | હા, હો |
 | Punjabi | ਹਾਂ, ਠੀਕ ਹੈ |
+| Odia | ହଁ |
 | Urdu | ہاں, ٹھیک ہے |
 | Latin letters | haan, ji haan, theek hai, thik hai, accha, achha, aama, aamaam, sari, seri, avunu, sare, haudu |
 
@@ -1669,16 +1725,17 @@ No:
 
 | Letters | Words |
 |---|---|
-| Devanagari (Hindi, Marathi, Nepali) | नहीं, नही, नाही, जी नहीं |
+| Devanagari (Hindi, Marathi, Nepali) | नहीं, नही, नाही, जी नहीं, नको, नका |
 | Tamil | இல்லை, இல்ல |
-| Telugu | లేదు, కాదు |
+| Telugu | లేదు, కాదు, వద్దు, వద్దండి |
 | Kannada | ಇಲ್ಲ, ಬೇಡ |
-| Malayalam | ഇല്ല, അല്ല |
+| Malayalam | ഇല്ല, അല്ല, വേണ്ട |
 | Bengali, Assamese | না |
-| Gujarati | ના |
+| Gujarati | ના, નહીં, નહિ |
 | Punjabi | ਨਹੀਂ |
+| Odia | ନା, ନାହିଁ |
 | Urdu | نہیں |
-| Latin letters | nahi, nahin, ji nahi, ji nahin, illai, illa, ledu, kaadu |
+| Latin letters | nahi, nahin, ji nahi, ji nahin, illai, illa, ledu, kaadu, vaddu, vaddhu, beda, venda, nako |
 
 Thanks:
 
@@ -1718,21 +1775,6 @@ What can play (`MUSIC`), besides music, song, video, film and movie:
 | Odia | ଗୀତ |
 | Urdu | گانا, ویڈیو |
 | Latin letters | gaana, gana, gaane, paattu, paatu, pattu |
-
-"Write", as an answer to "Write it" or "Do it":
-
-| Letters | Words |
-|---|---|
-| Devanagari (Hindi, Marathi, Nepali) | लिखो, लिखें, लिखिए, लिख, लिहा |
-| Tamil | எழுது, எழுதுங்க, எழுதுங்கள் |
-| Telugu | రాయి, రాయండి |
-| Kannada | ಬರೆ, ಬರೆಯಿರಿ |
-| Malayalam | എഴുതൂ, എഴുതുക |
-| Bengali, Assamese | লেখো, লিখো, লিখুন |
-| Gujarati | લખો |
-| Punjabi | ਲਿਖੋ |
-| Urdu | لکھو |
-| Latin letters | likho, likh, ezhuthu, eluthu |
 
 ## Suggestions while you type
 
@@ -1812,7 +1854,7 @@ A translated sentence is never typed as a text. Half a sentence is never carried
 | `crates/openctrl-core/src/sum.rs`, `sum/` | [Sums](#sums): how they are read, and reckoning |
 | `crates/openctrl-core/src/short.rs`, `short/work.rs` | Short words, and "stop the agent" |
 | `crates/openctrl-core/src/answer.rs` | Answers to a question |
-| `crates/openctrl-core/src/itself.rs`, `itself/` | Which AI, the effort, and who decides |
+| `crates/openctrl-core/src/itself.rs`, `itself/` | Which AI, the effort, the mode, and who decides |
 | `crates/openctrl-core/src/taking/read.rs`, `taking/choose/said.rs` | "Take a picture", and the words on the darker screen |
 | `crates/openctrl-core/src/editor/said.rs`, `editor/said/` | The editor for pictures |
 | `crates/openctrl-core/src/album/said.rs`, `album/deleting.rs`, `preset.rs` | The library, and ways with a name |

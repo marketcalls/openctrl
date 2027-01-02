@@ -69,6 +69,7 @@ pub fn stage<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
         choices: Vec::new(),
         waits: Vec::new(),
         wants_no_questions: false,
+        then_wants_none: false,
         leaves: false,
     };
     Stage {

@@ -317,10 +317,6 @@ impl Run<'_, '_> {
     }
 
     /// The same for a click into the window that is in front now, or a switch to another one.
-    pub(super) fn has_gone_there(&mut self) -> bool {
-        self.has_gone_since(self.memory.newest.began)
-    }
-
     fn has_gone_since(&mut self, since: Option<Instant>) -> bool {
         let clicked = self.worker.desktop.person_clicked_here();
         let switched = self.worker.desktop.person_did().switched;
@@ -357,6 +353,9 @@ impl Run<'_, '_> {
         let Verdict::Go(approved) = (worker.judge)(&action, &target, &self.memory.told) else {
             return Ok(false);
         };
+        if worker.signal.check().is_err() {
+            return Ok(false);
+        }
         let is_there = worker.desktop.act(approved, worker.signal).is_ok();
         self.away.until = Some(Instant::now());
         self.settle()?;
@@ -394,6 +393,8 @@ mod tests {
     use super::*;
     use crate::ai::{Step, Until};
     use crate::hands::{GAP, PersonDid};
+    use std::cell::Cell;
+    use std::rc::Rc;
     use std::time::Duration;
 
     /// What the person works in meanwhile. The AI never meant it, so the fake world notices every input that lands there.
@@ -532,6 +533,33 @@ mod tests {
         assert!(told.contains("Dear Kim") && told.contains(THEIRS), "{told}");
     }
 
+    /// The window that openctrl brings back is an input like any other.
+    #[test]
+    fn after_stop_no_window_comes_back() {
+        let mut stopped = 0;
+        for judged in 0..6 {
+            let mut stage = stage(panes(), [sends()]);
+            stage.at(Moment::Act, |w| w.person_goes_to(letter()));
+            let before = Rc::new(Cell::new(None));
+            let at_stop = before.clone();
+            stage.after(judged, Moment::Judge, move |w| {
+                at_stop.set(Some(w.inputs.len()));
+                w.signal.stop();
+            });
+            stage.play("send hi to Sam");
+            if let Some(before) = before.get() {
+                assert_eq!(
+                    stage.inputs().len(),
+                    before,
+                    "{judged}: {:?}",
+                    stage.inputs()
+                );
+                stopped += 1;
+            }
+        }
+        assert!(stopped >= 3, "only {stopped} of them came so far");
+    }
+
     /// Otherwise "Sent." could be said although a page had asked something, or had refused the message.
     #[test]
     fn nobody_hears_that_it_is_done_if_only_their_window_was_seen() {
@@ -541,7 +569,8 @@ mod tests {
         let insists = || says([done("Sent.")]);
         let replies = [sends(), insists(), insists()];
         let mut stage = stage(vec![letter(), chat], replies);
-        stage.after(1, Moment::Settle, |w| {
+        // The first one after the question, and the next one after the step.
+        stage.after(2, Moment::Settle, |w| {
             w.person_goes_to(letter());
             w.hands = Some(Box::new(writes_on));
         });

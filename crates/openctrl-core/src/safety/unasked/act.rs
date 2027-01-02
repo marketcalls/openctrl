@@ -261,6 +261,11 @@ impl Act {
     /// Whether this only sends what stands in the field, and the person did not say to leave it there. Whoever wants something from
     /// an AI wants it to be asked.
     pub(super) fn is_a_prompt(&self, request: &Request) -> bool {
+        self.only_sends() && !request.holds_back(&self.kind.asked_with())
+    }
+
+    /// It sends what stands there, and nothing says that it does more.
+    pub fn only_sends(&self) -> bool {
         const SENDS: &str = "send submit ask prompt message now";
         let is_plain = match &self.by {
             By::Itself | By::Perhaps => true,
@@ -270,7 +275,27 @@ impl Act {
             }
             _ => false,
         };
-        self.kind == Kind::Send && is_plain && !request.holds_back(&self.kind.asked_with())
+        self.kind == Kind::Send && is_plain
+    }
+
+    /// It most likely only shows ways to pass something on.
+    pub fn is_a_way_out(&self) -> bool {
+        matches!(self.by, By::WayOut(_))
+    }
+
+    /// A line in a terminal.
+    pub fn is_a_command(&self) -> bool {
+        matches!(self.by, By::Command(_))
+    }
+
+    /// Nobody knows whether it does that.
+    pub fn is_only_possible(&self) -> bool {
+        self.by == By::Perhaps
+    }
+
+    /// A program would start, or a dialog asks whether one may.
+    pub fn is_about_a_program(&self) -> bool {
+        matches!(self.by, By::Program(_) | By::Dialog(_))
     }
 
     pub fn without_a_name(self) -> Act {
@@ -289,7 +314,7 @@ impl Act {
         }
     }
 
-    pub(super) fn name(&self) -> Option<&str> {
+    pub fn name(&self) -> Option<&str> {
         match &self.by {
             By::Button(name) | By::WayOut(name) | By::Switch(name) | By::Dialog(name) => Some(name),
             By::Itself | By::Program(_) | By::Saving | By::Perhaps | By::Command(_) => None,

@@ -11,11 +11,10 @@ impl Run<'_, '_> {
         self.memory.record.spoil();
         let is_for_an_agent = self.memory.told.words.is_none();
         let wanted = self.is_asked_about(question);
-        // A presentation is made without a question in every mode, because it sends, pays and deletes nothing.
-        let wants_none = self.worker.person.wants_no_questions() || wanted == Wanted::Slides;
-        // In a task, the words of the person tell whether that is up to the AI.
+        // Also in safe mode, because that one asks by itself before something is sent, paid or deleted, and about nothing else. In
+        // a task, the words of the person tell whether that is up to the AI.
         let is_for_the_agent = is_for_an_agent && questions::asks_for_the_looks(question);
-        if wants_none && (is_for_the_agent || !self.is_for_them(question, choices, wanted)) {
+        if is_for_the_agent || !self.is_for_them(question, choices, wanted) {
             let is_to_come = is_for_an_agent || self.memory.drafts.has_typed_nothing();
             let why = match wanted == Wanted::Slides && is_to_come {
                 true => no_questions::NOT_ABOUT_SLIDES,
@@ -185,10 +184,8 @@ impl Run<'_, '_> {
     fn is_no_end(&mut self, done: Option<&str>, said: &mut Vec<String>) -> Option<String> {
         let answer = done.or(said.last().map(String::as_str))?.to_owned();
         self.hears_an_outline(&answer);
-        let wants_none = self.worker.person.wants_no_questions();
         let memory = &mut self.memory;
         let wanted = memory.wanted();
-        let wants_none = wants_none || wanted == Wanted::Slides;
         // What the AI changes in a presentation of somebody else, it does in the app.
         let is_there = wanted == Wanted::Slides
             && memory.shelf.ordered != Slides::Makes
@@ -200,12 +197,11 @@ impl Run<'_, '_> {
         let is_made_up = matches!(wanted, Wanted::Story | Wanted::Slides);
         let asks_about_it = is_missing && is_made_up && words::asks(&answer);
         let is_open = asks_about_it || questions::offers(&answer, request, wanted, is_missing);
-        // A text in an answer is not in the app, whatever they think of questions. A few words can be one.
-        let is_question = || match asks_about_it && wants_none {
+        let is_question = || match asks_about_it {
             true => questions::is_about_them(&answer, request, wanted),
-            false => !wants_none || questions::ends_with_a_question_for_them(&answer, wanted),
+            false => questions::ends_with_a_question_for_them(&answer, wanted),
         };
-        let can_end = memory.left_out.is_some() || is_question();
+        let can_end = memory.has_left_out() || is_question();
         let why = if is_missing
             && (is_text(&answer) || !can_end)
             && let Some(why) = memory.drafts.holds_back(&answer, is_open, wanted)
@@ -215,7 +211,7 @@ impl Run<'_, '_> {
             why.to_owned()
         } else {
             let gives_up = is_missing && memory.drafts.has_given_up();
-            if memory.wished || gives_up || !wants_none || !is_open {
+            if memory.wished || gives_up || !is_open {
                 return None;
             }
             memory.wished = true;
@@ -290,6 +286,7 @@ impl Run<'_, '_> {
             .end(is_done && doubt.is_none() && !memory.doubted);
         let notice = doubt.and_then(|(_, notice)| Some(notice?.to_owned()));
         let notices = notice.into_iter().chain(memory.left_out.take());
+        let notices = notices.chain(memory.answers.take_left_out());
         let notices: Vec<_> = notices.chain(not_shown).collect();
         let asks = done.as_deref().is_some_and(words::asks);
         memory.must_be_read = asks || !notices.is_empty() || !memory.said.is_empty();
@@ -325,7 +322,7 @@ impl Run<'_, '_> {
                 "The system asks something that only you can answer.",
             ),
             Last::Nothing if self.stands != Stands::Nothing => return None,
-            Last::Nothing if only_done && self.memory.left_out.is_none() => (
+            Last::Nothing if only_done && !self.memory.has_left_out() => (
                 "Nothing has been done in this task yet.",
                 "openctrl changed nothing.",
             ),
@@ -353,8 +350,8 @@ impl Run<'_, '_> {
 const NOT_ANSWERED: &str = "The person did not answer, so ask nothing more in this task. Do what is most likely meant, and say at \
     the end what you took for granted. If a wrong guess would reach somebody else or cost money, leave that step out and end with \
     your question.";
-const NOT_DONE: &str = "So this is not finished yet. Look at the screen as it is now and do what is missing. If nothing is \
-    missing, say again that it is done.";
+const NOT_DONE: &str = "So this is not finished yet. Look at the screen as it is now and do what is missing, in a way that you have \
+    not tried yet if the last one led nowhere. If nothing is missing, say again that it is done.";
 const ONLY_IN_THE_PICTURE: &str =
     "What came of the last step shows only in the picture, so look at it.";
 const SAY_AGAIN: &str =

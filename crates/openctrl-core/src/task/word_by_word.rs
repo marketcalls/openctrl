@@ -7,7 +7,8 @@ use super::stage::stage;
 use crate::ai::Step;
 use crate::decisions::Deciding;
 
-/// Written down before there was a choice. The release has the same words, but for the look at a page that nobody has seen.
+/// Written down before there was a choice. The release has the same words, but for the look at a page that nobody has seen, and for the
+/// advice to try another way: since then, no number of turns ends a task that leads nowhere.
 const TOLD: &str = include_str!("word_by_word/told.txt");
 
 fn page() -> Vec<Pane> {

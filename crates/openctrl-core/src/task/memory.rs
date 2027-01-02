@@ -1,10 +1,12 @@
 //! What a task remembers from its first turn to its last one.
 
 use super::ForGood;
+use super::answers::Answers;
 use super::conversation::Partner;
 use super::done::Deeds;
 use super::drafts::Drafts;
 use super::earlier::{self, Earlier, remembered};
+use super::ended_in::EndedIn;
 use super::files::Files;
 use super::page::Seen;
 use super::read_on::LongText;
@@ -49,7 +51,8 @@ pub struct Rest {
     pub(super) turns: u32,
     /// Risky steps that were tried, as the person saw them. If the same is about to happen again, the question says so.
     pub(super) risky: Vec<String>,
-    /// Those of them that ran, or may have.
+    /// Those of them that ran, or may have, if safe mode asks about them. A "Share" that only opens a dialog is no first time for
+    /// the "Share" in it.
     pub(super) ran: Vec<String>,
     /// Those that sent, deleted or paid something, and for whom.
     pub(super) for_good: Vec<ForGood>,
@@ -60,9 +63,12 @@ pub struct Rest {
     pub(super) deeds: Deeds,
     /// Those of them that were done before the screen changed.
     pub(super) paid: Deeds,
-    pub(super) refused_once: bool,
-    /// Steps that failed and have not worked since.
+    /// To the questions of openctrl itself
+    pub(super) answers: Answers,
+    /// Steps that failed and have not worked since. One that failed twice stands there twice.
     pub(super) failed: Vec<Key>,
+    /// What was done since the task last came to something new, in the words of the bar.
+    pub(super) tried: Vec<String>,
     /// Steps that may have happened, and nobody could say.
     pub(super) unsure: Vec<(Key, Whose)>,
     /// The steps of replies that broke off, in all the ways in which the next reply may begin with them again.
@@ -95,6 +101,8 @@ pub struct Rest {
     pub(super) rounds: Rounds,
     /// Requests that had to go out because something did not work.
     pub(super) troubles: u32,
+    /// The person knows that the day got expensive.
+    pub(super) told_the_cost: bool,
     /// Who gets the messages.
     pub(super) partner: Partner,
     /// Waits that ran out since anything was done.
@@ -129,6 +137,8 @@ pub struct Rest {
     pub(super) kept: Option<MaskedPicture>,
     /// Where it drew, played or clicked on what an app paints itself, and the person let it.
     pub(super) painted: Vec<Painted>,
+    /// As `Report` has it.
+    pub(super) ended_in: Option<EndedIn>,
     /// The text that was read last, if it was too long for one reply.
     pub(super) long_text: Option<LongText>,
     /// What it knows of the software that it writes.
@@ -176,6 +186,8 @@ pub(super) struct Was {
 
 /// Letters of what came of one step, once the talk has become too long.
 const NOTE: usize = 300;
+/// Whoever reads at the end what was tried does not want more than this.
+const TRIED: usize = 4;
 const CUT_NOTE: &str = " (the rest is left out, read it again if you need it)";
 const OLD_SCREEN: &str =
     "What happened. The controls of that time are left out, because this talk became too long.";
@@ -307,10 +319,12 @@ impl Rest {
             was: Vec::new(),
             deeds: Deeds::default(),
             paid: Deeds::default(),
-            refused_once: false,
+            answers: Answers::default(),
             failed: Vec::new(),
+            tried: Vec::new(),
             unsure: Vec::new(),
             painted: Vec::new(),
+            ended_in: None,
             broken: Vec::new(),
             last: Last::Nothing,
             doubted: false,
@@ -327,6 +341,7 @@ impl Rest {
             useless: 0,
             rounds: Rounds::default(),
             troubles: 0,
+            told_the_cost: false,
             partner: Partner::default(),
             waited: 0,
             announced: false,
@@ -412,6 +427,15 @@ impl Rest {
         texts.collect()
     }
 
+    /// Each way once, and only the last ones.
+    pub(super) fn tries(&mut self, doing: &str) {
+        self.tried.retain(|tried| tried != doing);
+        self.tried.push(doing.into());
+        if self.tried.len() > TRIED {
+            self.tried.remove(0);
+        }
+    }
+
     /// The steps that worked, in the words of the bar.
     pub(super) fn did(&self) -> Vec<String> {
         let steps = self.progress.steps.iter();
@@ -426,6 +450,11 @@ impl Rest {
                 self.said.push(text);
             }
         }
+    }
+
+    /// Whether the end of the task has to say so.
+    pub(super) fn has_left_out(&self) -> bool {
+        self.left_out.is_some() || self.answers.have_left_out()
     }
 
     /// All they have asked for, in English if somebody translated it.

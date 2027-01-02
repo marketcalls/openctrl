@@ -1,6 +1,9 @@
 //! What a button, a link, a menu item or a drop would set off.
 
-use super::decision::{Decision, ask, is_no_message, led, never, of_kind, orders_nothing};
+use super::Sensitive;
+use super::decision::{
+    Decision, ask, counts_as, is_no_message, led, never, of_kind, orders_nothing,
+};
 use super::draw::is_a_shape;
 use super::judge::{Judge, says};
 use super::known::{self, Sign};
@@ -77,6 +80,10 @@ impl Judge<'_> {
             let does = self.does(risk.kind, Some(control));
             let takes_out = risk.kind == Kind::Delete && self.takes_somebody_out(control, &name);
             return match takes_out || self.only_opens(control, &name, &risk) {
+                // From To, Cc or Bcc, where nobody has got anything yet.
+                true if takes_out && recipients(self.target).is_empty() => {
+                    counts_as(Sensitive::ChangesAccess, orders_nothing(does))
+                }
                 true => orders_nothing(does),
                 false => does,
             };

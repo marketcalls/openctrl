@@ -71,7 +71,7 @@ and the grid need "See the screen". Windows has no such permissions.
 | "close window", "close this window" | Only the window in front |
 | "close tab" | Only the tab |
 | "close this" | The tab in a browser, elsewhere the window in front |
-| "force quit mail", "kill mail" | For an app that hangs. openctrl asks first, because what is not saved is lost |
+| "force quit mail", "kill mail" | For an app that hangs. It ends at once, and what is not saved is lost. In safe mode openctrl asks first |
 
 - If the app asks something, such as whether to save, openctrl tells you: "Mail asks something before it closes. Say “click” and
   the name of the button."
@@ -231,8 +231,8 @@ openctrl:  clicks there
 - openctrl only types. It sends nothing until you say "press enter" or "click send", or tell your AI to send it.
 - Signs that you can say while you type: comma, full stop, question mark, exclamation mark, open bracket, close bracket, open
   quote, close quote, new line, new paragraph. Only when you speak.
-- For a minute, your next sentences can go on with the same text. openctrl asks "Write it", "Do it" or "Neither" if it cannot know
-  which you mean.
+- For a minute, your next sentences go on with the same text. Only a sentence that sounds like an order is done: "open …", "search
+  for …", "tell me …". Say "scratch that" if openctrl wrote a sentence that was meant as an order.
 - "Type a reply to Sam" is for the AI, because somebody has to think of the words. "Type" and just your words needs none.
 - To speak a longer text into any field, hold the key for dictation instead: [Speaking](speaking.md#dictate-into-any-field).
 
@@ -295,6 +295,10 @@ say this.
 | "use the key I copied", "I copied the key" | Tries the key on your clipboard, keeps it, and takes it off there |
 | "how do I add a key?" | Says how |
 | "forget my Google key" | Deletes it from the key store |
+| "YOLO mode", "turn on YOLO", "stop asking me" | openctrl asks nothing from now on. That is how it begins. What this means: [Safety](safety.md#yolo-mode-and-safe-mode) |
+| "safe mode", "switch to safe mode", "ask me before you send anything" | It asks once before it sends, pays, deletes or changes access |
+| "show it", "show steps" | At the end of an order: the window in which it ended, or the list of what was done |
+| "which mode is on?" | One of the two, and how to change it |
 | "stop listening" | The microphone goes off |
 | "bye", "that's all", "close the bar" | The bar closes |
 
@@ -361,9 +365,9 @@ Good to know:
 
 | Better | Because |
 |---|---|
-| "Send Kim the message: I am ten minutes late" | If you name the person and the words, openctrl need not ask. It shows you words that the AI thought of before they go out |
+| "Send Kim the message: I am ten minutes late" | If you name the person and the words, exactly that goes out. Otherwise the AI finds the words |
 | "Buy the blue one, for at most 20 dollars" | A price that you name is compared before it pays |
-| "Delete the three oldest screenshots" | Say "delete" if you mean it. With the questions switched off, openctrl leaves out what your words did not order, and says so |
+| "Delete the three oldest screenshots" | Say "delete" if you mean it. openctrl leaves out what your words did not order, and says so |
 | "Open the mail from Kim and tell me what she wants" | Say where to look if there are several |
 | "Write it, but do not send it yet" | What you forbid or put off counts |
 
@@ -407,9 +411,9 @@ open the mail from Kim, save the picture in it on the desktop, and tell her than
   [Videos](videos.md).
 - If you **type** a new command while a task runs, that ends the task, and the new one begins.
 - A step that sends, pays, submits or deletes is never repeated by itself.
-- After 30 rounds with the AI, openctrl asks whether it goes the right way: "This takes longer than usual". With the questions
-  switched off, that is after 120.
-- If it would cost more than your limit: "This would cost more than you allowed". "Go on" allows a bit more.
+- A long task goes on until it is done. If it gets nowhere, openctrl has the AI take another way, and if that does not help either, it
+  says "I got stuck" and what it tried.
+- If the day costs more than your limit: "This would cost more than you allowed". After "go on" it does not stop for that again.
 - A task that went well can be [remembered](saved-tasks.md), and runs without the AI the next time. Tasks with "this", "it" or
   "the two invoices" are never remembered, because the words mean something else the next time.
 
@@ -456,15 +460,15 @@ music](#sound-light-and-music).
 | openctrl asks | You say |
 |---|---|
 | Something harmless, such as "Which one?" | "Yes", "no", the name, "the second one", "the last one" |
-| Whether to send, pay or delete | "Yes" **with the number on the card,** such as "yes 47", so that a film in the room cannot say it for you |
+| In safe mode, whether to send, pay, delete or change access, also for a coding agent | "Yes", "go ahead", "send it" or what else stands on the button, or "no". "Okay" alone is not enough, because people say it to each other. While your computer plays sound, with the number on the card: "yes 47" |
 | Whether a coding agent may go on after you stopped it | "Yes", "go on", "let it go on", or "no". While your computer plays sound, with the number on the card: "yes 47" or "go on 47" |
-| Anything about a coding agent, if you switched the questions on | Only "no" works by voice. A yes needs a click or a key |
 
 - "No", or what to do instead, always works: "No, send it to Kim".
-- After two wrong numbers, only a click or a key can say yes.
+- After two wrong numbers, "yes" counts again once nothing plays any more.
 - If an app asks something, and not openctrl, say "click" and the name of the button.
 
-Which things are asked, and how to switch that off: [Safety](safety.md).
+openctrl asks before a step only in safe mode. Which steps: [Safety](safety.md#what-safe-mode-asks). "YOLO mode" while a question stands
+there counts for all later steps. This one still needs your yes or no.
 
 ## In an Indian language
 
@@ -479,23 +483,25 @@ Punjabi, Odia and Urdu, also in Latin letters:
 | "रुको", "நிறுத்து", "ఆపు", "ನಿಲ್ಲಿಸಿ", "থামো", "ruko" | Stop |
 | "एक मिनट", "இரு", "oru nimisham" | Wait |
 | "जारी रखो", "தொடரு" | Go on |
-| "हाँ 47", "नहीं", "ஆமா", "இல்லை" | Yes and no |
+| "हाँ 47", "हाँ, भेज दो", "नहीं", "ஆமா", "ஆமா, அனுப்பு", "இல்லை" | Yes and no |
+| "मारा को मेल लिखो कि हम शुक्रवार को मिलेंगे, और भेज दो" | Writes the mail and sends it. If the mail tells Mara to do something ("… रिपोर्ट देखो और भेज दो"), "send it" can be for her, so it is written and not sent |
 | "screenshot lo", "screenshot edu" | Takes a screenshot |
 | "आवाज़ ज़रा कम कर दो", "sound 30 percent ku podu", "brightness badhao" | Sound and light |
 | "अगला गाना चला दो", "பாட்டை நிறுத்து", "gaan bondho koro" | Music |
 | "konjam keezha scroll pannu", "नीचे स्क्रॉल करो", "page बड़ा करो", "पीछे जाओ" | Moves through a page |
 | "इसे close करो", "naya tab kholo", "window minimize karo", "video ko full screen karo" | Windows and tabs |
 | "zoom in a bit karo", "next tab pannu" | An English command with "do" behind it |
+| "safe mode चालू करो", "YOLO mode ஆன் பண்ணு", "ab mujhse mat pucho", "இனிமே என்கிட்ட கேக்காத" | Changes [the mode](../reference/commands.md#yolo-mode-and-safe-mode) |
 
 The everyday ones are for Hindi, Marathi, Tamil, Telugu, Kannada, Malayalam, Bengali, Gujarati and Punjabi. If one word is not
 known, nothing happens by guessing: the AI gets the sentence. All patterns: [Everyday
 orders](../reference/commands.md#everyday-orders).
 
-Everything else goes to your AI in your own words, and it answers in your language. The words for "send", "call", "delete" and the
-like are known in these languages, also with English in between: "Ravi ku call podu", "list se sugar nikal do". If you order a message
-with a word that openctrl does not know, it still goes out if at least half of it is what you just said, and if you did not say "not",
-"type", "write" or "show me first". The words are not checked by people who speak
-these languages yet. How well the speech is understood in your language: [Speaking](speaking.md#languages).
+Everything else goes to your AI in your own words, and it answers in your language. The words for "send", "call", "delete" and
+the like are known in these languages, also with English in between: "Ravi ku call podu", "list se sugar nikal do". If you order
+a message with a word that openctrl does not know, it still goes out if at least half of it is what you just said, and if you
+did not say "not", "type", "write" or "show me first". The words are not checked by people who speak these languages yet. How
+well the speech is understood in your language: [Speaking](speaking.md#languages).
 
 ## If it did not work
 

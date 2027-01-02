@@ -70,7 +70,7 @@ impl Record {
         self.states.clear();
     }
 
-    /// The person had something to add.
+    /// The person had something to add, or said no to a step.
     pub(crate) fn correct(&mut self) {
         self.spoil();
         self.ending = Ending::Corrected;

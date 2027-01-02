@@ -2,7 +2,9 @@
 
 use super::*;
 use gpui::{App, ClipboardItem};
+use openctrl_core::Mode;
 use openctrl_core::ai::Thought;
+use openctrl_core::task::Budget;
 
 /// In cents.
 const LIMITS: [u32; 6] = [100, 200, 500, 1000, 2000, 5000];
@@ -68,8 +70,11 @@ impl SettingsWindow {
         }
         let used = format!("${:.2} used today.", preferences.home().spent_today());
         match preferences.settings().daily_limit {
-            Some(_) => format!("{used} openctrl asks before going over."),
-            None => format!("{used} openctrl does not ask."),
+            Some(_) => format!("{used} openctrl tells you before going over."),
+            None => format!(
+                "{used} There is no limit. openctrl tells you once it is more than ${:.2}.",
+                Budget::WORTH_TELLING
+            ),
         }
     }
 
@@ -104,19 +109,20 @@ impl SettingsWindow {
     pub(super) fn mcp(&self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
         let settings = self.preferences.read(cx).settings();
-        let (agents, asks) = (settings.agents, settings.asks);
+        let (agents, mode) = (settings.agents, settings.mode());
         let click = cx.listener(move |this, _, _, cx| {
             this.change(cx, |settings| settings.agents = !agents);
         });
         const LET: &str = "MCP server for coding agents";
         let mut list = vec![row(
             LET,
-            about_agents(asks),
+            about_agents(mode),
             theme,
             switch(LET, agents, theme, click),
         )];
         if agents {
             list.extend(self.agents(cx));
+            list.push(self.chats(cx));
         }
         rows(list, theme)
     }
@@ -164,16 +170,17 @@ pub(super) fn how_to_connect(connects: &Connects, copied: bool) -> &'static str 
 }
 
 /// What it means to let agents in.
-pub(super) fn about_agents(asks: bool) -> &'static str {
-    match asks {
-        true => {
-            "Your agent can then work the apps on this computer. openctrl asks you before anything is sent, paid or deleted, but \
-             can’t limit what the agent does with its own tools. What you chose under “Your AI” works without it."
+pub(super) fn about_agents(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Yolo => {
+            "Your agent, or any other program of yours, can then work your apps and start programs. In YOLO mode it also sends, pays \
+             and deletes there without a question to you. To stop it, say “stop”, or press Esc twice while it works. What you chose \
+             under “Your AI” works without it."
         }
-        false => {
-            "Your agent, or any other program of yours, can then work the apps on this computer. It can also start programs, send, \
-             pay and delete there without a question to you. To stop it, say “stop”, or press Esc twice while it works. What you \
-             chose under “Your AI” works without it."
+        Mode::Safe => {
+            "Your agent, or any other program of yours, can then work your apps and start programs. In safe mode openctrl asks you \
+             before it sends, pays, deletes or changes access there, but can’t limit what the agent does with its own tools. To stop \
+             it, say “stop”, or press Esc twice while it works. What you chose under “Your AI” works without it."
         }
     }
 }

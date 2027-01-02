@@ -42,7 +42,7 @@ impl<S: System> LocalEngine<S> {
             AboutVideo::Insert(id) => ("insert the video".into(), Wanted::InsertVideo(id)),
             AboutVideo::Orders(asked) => {
                 let wish = asked.words.clone();
-                (wish, Wanted::Orders(Asks::Cutting(asked), 0.0))
+                (wish, Wanted::Orders(Asks::Cutting(asked), false))
             }
         };
         self.carries_out(&*wish, wanted, show);

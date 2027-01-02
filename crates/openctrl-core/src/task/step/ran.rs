@@ -44,7 +44,7 @@ impl Run<'_, '_> {
                 is_certain: result.is_ok(),
             });
         }
-        if risky.is_some() && may_have_run {
+        if risky.is_some_and(|it| it.is_sensitive) && may_have_run {
             self.memory.ran.push(doing);
         }
         if may_have_run {

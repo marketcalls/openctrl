@@ -185,7 +185,7 @@ fn done(text: &str) -> Value {
 }
 
 fn with_app(name: &str, questions: bool) -> (Desk, Computer) {
-    let (desk, computer) = (Desk::allowed(), Computer::default());
+    let (desk, computer) = (Desk::at_work(), Computer::default());
     *desk.tools.0.no_questions.lock().unwrap() = !questions;
     *desk.tools.0.slides.lock().unwrap() = Some(computer.slides());
     computer.0.app.lock().unwrap().as_mut().unwrap().name = name.into();

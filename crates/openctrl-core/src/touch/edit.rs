@@ -301,17 +301,8 @@ impl Edit {
         }
     }
 
-    /// Whether it names words and changes them.
-    pub(super) fn changes_words(&self) -> bool {
-        !matches!(self, Edit::Select(_) | Edit::DeleteTyped | Edit::DeleteThat)
-    }
-
-    pub(super) fn finds_its_words(&self, text: &str) -> bool {
-        !matches!(self.change(text, None), Err(NotOne::Nowhere))
-    }
-
     /// "Replace five with six in the subject".
-    pub(super) fn names_a_field(&self, controls: &[Control]) -> bool {
+    fn names_a_field(&self, controls: &[Control]) -> bool {
         let is_field = |text: &str| {
             perhaps_in_field(text).is_some_and(|(_, name)| {
                 is_often_a_field(&name) || !matches!(names::named(&name, controls), Ok(None))

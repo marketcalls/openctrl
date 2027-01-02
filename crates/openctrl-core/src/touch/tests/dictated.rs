@@ -176,26 +176,7 @@ fn who_types_the_command_gets_the_words() {
     assert_eq!(value(&desk), "Milk comma new line Eggs");
 }
 
-/// The person said it in other words, and only a service made this of them.
-#[test]
-fn a_mere_translation_is_not_written_without_a_question() {
-    let mut desk = writing("");
-    says("type Hi Sam", &mut desk);
-    let look = desk.look(false).unwrap();
-    let typed = desk.last.as_mut().unwrap();
-    let waits = crate::Wish::spoken("I need the new one.", None);
-    let line = read("new line").unwrap();
-    let said = crate::Wish::spoken("new line", None);
-    typed.is_unanswered(waits.clone());
-    let what = typed.what_waits(Some(&line), &said, &look);
-    assert_eq!(what, Waiting::Written(waits.clone()));
-    let translated = waits.translated_from(Some("Hindi".into()));
-    typed.is_unanswered(translated.clone());
-    let what = typed.what_waits(Some(&line), &said, &look);
-    assert_eq!(what, Waiting::Asked(translated));
-}
-
-/// For whoever wants no questions. What only the reader of the text could mean stays text.
+/// Nobody is asked about it. What only the reader of the text could mean stays text.
 #[test]
 fn an_order_is_told_from_the_next_sentence() {
     for said in [

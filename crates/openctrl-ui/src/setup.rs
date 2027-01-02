@@ -14,6 +14,7 @@ use gpui::{
     div, point, px, size,
 };
 use openctrl_core::safety::is_calculator;
+use openctrl_core::task::Budget;
 use std::time::Duration;
 
 /// Nothing tells openctrl what a person allowed in the system, so it looks.
@@ -326,10 +327,13 @@ impl SetupWindow {
         }
         match preferences.settings().daily_limit {
             Some(cents) => format!(
-                "openctrl asks before a day costs more than {}.",
+                "openctrl tells you before a day costs more than {}.",
                 dollars(cents)
             ),
-            None => "There is no limit for a day. You can set one in the settings.".into(),
+            None => format!(
+                "openctrl tells you once a day has cost ${:.2}, and goes on. You can set a limit in the settings.",
+                Budget::WORTH_TELLING
+            ),
         }
     }
 
@@ -644,7 +648,7 @@ pub mod tests {
             let about = desk.window.read_with(cx, |setup, cx| setup.about_limit(cx));
             about.unwrap()
         };
-        let promise = "openctrl asks before a day costs more than $5.00.";
+        let promise = "openctrl tells you once a day has cost $5.00, and goes on. You can set a limit in the settings.";
         desk.click("API key", cx);
         desk.click("Continue", cx);
         assert_eq!(about(cx), promise);

@@ -1219,6 +1219,15 @@ fn the_person_hears_what_was_left_out_and_how_to_order_it() {
                 .into()
         )
     );
+    // This question has a sentence behind it.
+    let line = typing(Role::TextArea, "shell", "rm -rf build\n");
+    let line = line
+        .app("Terminal", "com.apple.Terminal")
+        .said("read my mails");
+    let Unasked::LeftOut(why) = unasked(line) else {
+        panic!("nobody ordered that");
+    };
+    assert!(why.contains("It can delete something. Say"), "{why}");
 }
 
 /// The person can take these back, and most of them are only about something that openctrl does not know.

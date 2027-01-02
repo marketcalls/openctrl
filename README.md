@@ -86,7 +86,8 @@ Your AI can decide everything alone, and that is the standard. With a key from G
 can help it to pick buttons, so that clicks begin sooner. [Who decides](docs/guide/choosing-your-ai.md#who-decides)
 
 It also works the other way round. Your coding agent can use openctrl to work the apps on your screen, through
-[MCP](docs/guide/mcp.md). openctrl then does what the agent sends, without asking you, unless you switch the questions on.
+[MCP](docs/guide/mcp.md). openctrl then does what the agent sends, without asking you, unless you choose
+[safe mode](docs/guide/safety.md#yolo-mode-and-safe-mode).
 [Help with choosing](docs/guide/choosing-your-ai.md)
 
 ## Your privacy

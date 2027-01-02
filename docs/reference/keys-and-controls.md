@@ -63,9 +63,13 @@ wrong key could delete or send something, so openctrl does not guess.
 
 ## Which keys openctrl asks about
 
-openctrl judges a key by what it sets off, not by its name. These are the rules for a coding agent, if the person wants questions.
-If they want none, as at first, such a key is pressed at once, see [MCP](../guide/mcp.md#does-openctrl-ask-you). For the person's
-own requests fewer questions come, see [Safety](../guide/safety.md).
+openctrl judges a key by what it sets off, not by its name. The tables below say which keys do nothing that counts, and with
+which words openctrl calls the others. Whether it asks depends on the [mode](../guide/safety.md#yolo-mode-and-safe-mode):
+
+- **In YOLO mode** it asks about none. A coding agent's key is pressed at once. For the person's own requests, a key that does
+  something they did not ask for is left out.
+- **In safe mode** it asks only if the key sends, pays, deletes or changes access, such as `main+shift+backspace`. A single letter, a
+  shortcut that openctrl does not know, and locking the screen go without a question.
 
 ### Pressed without a question
 
@@ -98,18 +102,18 @@ like “Send”, and a harmless item passes also if its shortcut is not in this 
 | `return` | The button that it presses, or sending in the field for a message |
 | `main+return`, `other+return` | Sending, in a field for a message or a longer text |
 | `space` | Pressing the control. In a field, typing |
-| `main+v`, `main+shift+v`, `main+alt+shift+v` | Pasting: `Paste into …?` can come |
+| `main+v`, `main+shift+v`, `main+alt+shift+v` | Pasting |
 | `main+w`, `main+shift+w`, `main+q`, `alt+f4` | Closing: `Close without saving?` can come |
-| `main+o`, `main+down` | Opening what is selected. A program is asked about |
+| `main+o`, `main+down` | Opening what is selected. In safe mode a program is asked about |
 | `backspace`, `delete` outside of a field | `Delete “X”?` or `Delete what is selected here?` |
 | `main+shift+backspace`, `main+shift+delete` | Emptying the Trash |
 | `main+d` in the File Explorer | Deleting |
 | `main+alt+v` in the Finder | `Move what you copied to “X”?` |
 | `main+-` in an app for spreadsheets | `Delete what is selected here?`, because it deletes cells there |
 
-### Always asked
+### Never taken for harmless
 
-| Keys | Title of the question |
+| Keys | What openctrl calls it |
 |---|---|
 | `main+shift+q` | `Log out?` |
 | `main+alt+shift+q` | `Log out now?` |
@@ -185,7 +189,7 @@ systems.
 | `slider` | Also a small field with arrows up and down for a number | `set_value` with a number | The number, at most three places after the point |
 | `text field` | One line. Also search fields, dates, and lists that one can write in | `set_value`, `type`, `key` | What is in it |
 | `text area` | Several lines | `type`, `set_value`, `replace_text`, `select_text`, `read_text` | What is in it, up to 500 letters, in one line |
-| `password field` | Also a field that is only called password, passcode or passphrase | `set_value` or `type`, and it always asks. It is never read | Never anything |
+| `password field` | Also a field that is only called password, passcode or passphrase | `set_value` or `type`. It is never read | Never anything |
 | `list` | Also a tree | `scroll`, `read_text`. Press its rows | |
 | `table` | | The same | |
 | `row` | An entry of a list or a table | `press` selects, `double_click` opens, `right_click` | `"selected"` |

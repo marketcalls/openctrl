@@ -92,6 +92,7 @@ impl Stage {
         self.clicks_in::<Sign>(name);
     }
 
+    /// The bar never comes in front of the app behind it by itself.
     pub fn clicks_in_bar(&mut self, name: &'static str) {
         let bar = self.bar().expect("the bar is there");
         self.clicks_button(bar.into(), name);

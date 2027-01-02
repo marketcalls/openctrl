@@ -1,7 +1,7 @@
 //! "Write a story" in the languages of India, for requests that nobody translated.
 
 use super::orders::{DO_NOT, NOT, NOT_NEEDED};
-use super::{asks, does, is, write_or_do};
+use super::{asks, does, is, only_says_write};
 use crate::spoken::plain_words;
 
 /// Only the beginning of a verb: "लिख दो" orders it, and "लिख रहा हूँ" does not.
@@ -117,10 +117,11 @@ pub fn changes_a_text(text: &str) -> bool {
 }
 
 fn writes(words: &[&str]) -> bool {
-    let writes = |words: &[&str]| write_or_do(words) == Some("write");
-    let writes_here =
-        |it: &[&str]| writes(it) && is(BEGUN, it[0]) || writes(&it[..1]) && !is(BEGUN, it[0]);
-    words.windows(2).any(writes_here) || words.last().is_some_and(|it| writes(&[it]))
+    let writes_here = |it: &[&str]| {
+        only_says_write(it) && is(BEGUN, it[0]) || only_says_write(&it[..1]) && !is(BEGUN, it[0])
+    };
+    let is_last = |it: &&str| only_says_write(&[it]);
+    words.windows(2).any(writes_here) || words.last().is_some_and(is_last)
 }
 
 /// "कहानी लंबी कर दो" and "एक लंबी कहानी बना दो". Whoever says "लंबी कहानी सुनाओ" wants to hear one.

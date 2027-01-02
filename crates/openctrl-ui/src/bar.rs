@@ -363,7 +363,6 @@ impl Bar {
             To::Nobody => {
                 if let Moment::Over(wish) = &moment
                     && !wish.is_empty()
-                    && !self.goes_on_dictating(wish, window, cx)
                 {
                     self.asked.say_again();
                 }
@@ -376,10 +375,11 @@ impl Bar {
             To::Question if !matches!(self.scene, Some(Scene::Question { write: true, .. })) => {
                 return self.question_hears(moment, window, cx);
             }
-            // What was done before is over, also if it did not work and the reason still stands there.
+            // What was done before is over, also if it did not work and the reason still stands there, but not if something still works.
             To::Bar if is_first => self.put_away(cx),
-            To::Bar if self.open.is_some() => self.scene = None,
-            To::Bar | To::Question => {}
+            // It ended while they speak. Their words would be lost behind it.
+            To::Bar => self.scene = None,
+            To::Question => {}
         }
         if to == To::Bar {
             self.tells_so_far(is_first, &moment, cx);
@@ -462,9 +462,9 @@ impl Bar {
         cx.notify();
     }
 
-    /// What is shown belongs to words of the person, and not to work for somebody else.
-    pub fn follows_the_person(&self) -> bool {
-        !self.submitted.is_empty()
+    /// The words of the person that led to what is shown. Empty for work for somebody else.
+    pub fn words(&self) -> &str {
+        &self.submitted
     }
 
     /// The person speaks right now.
@@ -613,16 +613,6 @@ impl Bar {
             .update(cx, |input, _| input.set_placeholder(what));
     }
 
-    /// To the question that is shown.
-    fn answer(&mut self, wish: &Wish, window: &mut Window, cx: &mut Context<Self>) {
-        let asked = matches!(self.scene, Some(Scene::Question { write: true, .. }));
-        if asked && !wish.is_empty() {
-            self.engine.answer(wish);
-            self.input.update(cx, |input, cx| input.clear(cx));
-            window.focus(&self.focus, cx);
-        }
-    }
-
     /// The answer stands somewhere else, so there is room for the next words.
     pub fn answered_elsewhere(&mut self, cx: &mut Context<Self>) {
         let scene = self.scene.take();
@@ -702,6 +692,7 @@ impl Bar {
             || self.arranges_openctrl(&wish, cx)
             || self.is_for_studio(&wish, cx)
             || self.is_about_openctrl(&wish, cx)
+            || self.engine.answers_between(&wish)
         {
             self.input.update(cx, |input, cx| input.clear(cx));
             self.ask_for(self.invites(cx), cx);
@@ -967,7 +958,9 @@ impl Bar {
 
     fn main_button(&self) -> Option<Pressed> {
         match self.scene.as_ref()? {
-            Scene::Question { .. } => self.choice(Weight::Main),
+            Scene::Question { .. } => {
+                (self.choice(Weight::Main)).or_else(|| self.choice(Weight::Danger))
+            }
             Scene::Problem { fix: Some(_), .. } => Some(Pressed::Action(Action::Fix)),
             Scene::Problem { fix: None, .. } => Some(Pressed::Close),
             _ => None,
@@ -1035,6 +1028,7 @@ pub mod tests {
         pub app_asks: std::cell::Cell<bool>,
         pub has_typed: std::cell::Cell<bool>,
         pub unfinished: std::cell::Cell<bool>,
+        pub can_show: std::cell::Cell<bool>,
         pub has_agent: std::cell::Cell<bool>,
         /// It answers these words itself while a task runs, and what it has answered.
         pub is_about_itself: std::cell::Cell<bool>,
@@ -1096,6 +1090,10 @@ pub mod tests {
 
         fn press(&self, action: Action) {
             self.pressed.borrow_mut().push(action);
+        }
+
+        fn can_show(&self) -> bool {
+            self.can_show.get()
         }
 
         fn choose_aloud(&self, choice: usize) {
@@ -1255,7 +1253,7 @@ pub mod tests {
             cx.run_until_parked();
         }
 
-        fn text(&self, cx: &mut TestAppContext) -> String {
+        pub fn text(&self, cx: &mut TestAppContext) -> String {
             let read = |bar: &mut Bar, _: &mut Window, cx: &mut Context<Bar>| {
                 bar.input.read(cx).text().to_string()
             };
@@ -2876,57 +2874,6 @@ pub mod tests {
         assert_eq!(*desk.engine.answered.borrow(), ["Shopping"]);
     }
 
-    /// The question about the second sentence comes while they say the third one.
-    #[gpui::test]
-    fn who_goes_on_dictating_loses_no_sentence(cx: &mut TestAppContext) {
-        let asked = || Scene::Question {
-            progress: Progress::default(),
-            title: "Write this, or do it?".into(),
-            about: "I need the new one.".into(),
-            choices: ["Write it", "Do it"]
-                .map(|label| Choice {
-                    label: label.into(),
-                    weight: Weight::Quiet,
-                })
-                .into(),
-            write: false,
-            by_voice: ByVoice::WhileDictating,
-        };
-        for (words, is_kept) in [
-            ("Please send it to Kim.", true),
-            ("Thank you.", true),
-            ("Write it", true),
-            // They answer nothing that the person has seen.
-            ("Yes.", false),
-            ("Good night.", false),
-        ] {
-            let desk = Desk::new(cx);
-            hear(&desk, [open(), over("I need the new one.")], cx);
-            hear(&desk, [Moment::Starting], cx);
-            desk.show(asked(), cx);
-            hear(&desk, [says(words), over(words)], cx);
-            assert_eq!(
-                submitted(&desk).len(),
-                if is_kept { 2 } else { 1 },
-                "{words}"
-            );
-            assert!(desk.engine.pressed.borrow().is_empty(), "{words}");
-            assert!(!desk.has_said(BarEvent::Dismissed), "{words}");
-            // From now on they have seen it.
-            desk.show(asked(), cx);
-            hear(&desk, [over("Thank you very much.")], cx);
-            assert_eq!(submitted(&desk).last().unwrap(), "Thank you very much.");
-            hear(&desk, [], cx);
-            desk.show(asked(), cx);
-            hear(&desk, [over("Write it.")], cx);
-            assert_eq!(
-                *desk.engine.pressed.borrow(),
-                [Action::Choose(0)],
-                "{words}"
-            );
-        }
-    }
-
     #[gpui::test]
     fn words_for_a_task_that_has_just_ended_are_the_next_command(cx: &mut TestAppContext) {
         let desk = at_work(cx);
@@ -3135,28 +3082,31 @@ pub mod tests {
     }
 
     #[gpui::test]
-    fn return_never_answers_a_question_without_a_main_button(cx: &mut TestAppContext) {
-        let desk = Desk::new(cx);
-        desk.write("empty it", cx);
-        desk.keys("enter", cx);
-        let mut scene = question();
-        if let Scene::Question { choices, .. } = &mut scene {
-            choices[0].weight = Weight::Danger;
+    fn return_says_yes_to_a_red_button_too_but_picks_none_of_several(cx: &mut TestAppContext) {
+        for (weight, pressed) in [
+            (Weight::Danger, &[Action::Choose(0)][..]),
+            (Weight::Quiet, &[]),
+        ] {
+            let desk = Desk::new(cx);
+            desk.write("empty it", cx);
+            desk.keys("enter", cx);
+            let mut scene = question();
+            if let Scene::Question { choices, .. } = &mut scene {
+                choices[0].weight = weight;
+            }
+            desk.show(scene, cx);
+            desk.keys("enter", cx);
+            assert!(desk.engine.pressed.borrow().is_empty(), "too soon");
+            cx.executor().advance_clock(TOO_SOON);
+            desk.keys("enter", cx);
+            assert_eq!(*desk.engine.pressed.borrow(), pressed, "{weight:?}");
         }
-        desk.show(scene, cx);
-        cx.executor().advance_clock(TOO_SOON);
-        desk.keys("enter", cx);
-        assert!(desk.engine.pressed.borrow().is_empty());
     }
 
-    #[gpui::test]
-    fn a_question_can_be_answered_in_ones_own_words(cx: &mut TestAppContext) {
-        let desk = Desk::new(cx);
-        desk.write("rename it", cx);
-        desk.keys("enter", cx);
-        let scene = Scene::Question {
+    fn question_with_a_line(title: &str) -> Scene {
+        Scene::Question {
             progress: Progress::default(),
-            title: "What should it be called?".into(),
+            title: title.into(),
             about: String::new(),
             choices: vec![Choice {
                 label: "Skip".into(),
@@ -3164,7 +3114,15 @@ pub mod tests {
             }],
             write: true,
             by_voice: ByVoice::Plainly,
-        };
+        }
+    }
+
+    #[gpui::test]
+    fn a_question_can_be_answered_in_ones_own_words(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.write("rename it", cx);
+        desk.keys("enter", cx);
+        let scene = question_with_a_line("What should it be called?");
         desk.show(scene.clone(), cx);
         desk.keys("enter", cx);
         assert!(
@@ -3182,6 +3140,25 @@ pub mod tests {
         cx.executor().advance_clock(TOO_SOON);
         desk.keys("escape", cx);
         assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(0)]);
+    }
+
+    /// The AI waits on, and the line stays open for the answer.
+    #[gpui::test]
+    fn what_is_for_openctrl_itself_is_no_answer_to_the_ai(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.write("write to sam", cx);
+        desk.keys("enter", cx);
+        desk.show(question_with_a_line("Which Sam?"), cx);
+        desk.engine.is_about_itself.set(true);
+        desk.write("turn on safe mode", cx);
+        desk.keys("enter", cx);
+        assert_eq!(*desk.engine.between.borrow(), ["turn on safe mode"]);
+        assert!(desk.engine.answered.borrow().is_empty());
+        assert_eq!(desk.text(cx), "");
+        desk.engine.is_about_itself.set(false);
+        desk.write("the first one", cx);
+        desk.keys("enter", cx);
+        assert_eq!(*desk.engine.answered.borrow(), ["the first one"]);
     }
 
     #[gpui::test]

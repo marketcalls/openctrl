@@ -1,8 +1,6 @@
 //! What the AI hears about a step, and the few words of a question to the person.
 
 pub(super) const WHY: usize = 500;
-pub(super) const WORKED: &str = "Yes, it worked";
-pub(super) const DID_NOT: &str = "No, it did not";
 
 pub(super) const ONLY_THE_PICTURE: &str = "done. The list of controls shows no change, but the picture does. Look at it before you do this \
     again.";
@@ -20,16 +18,16 @@ pub(in crate::task) const NOTHING_COPIED: &str = "done, but nothing new came ont
 pub(in crate::task) const NOTHING_AFTER: &str = "Nothing after that step was carried out.";
 pub(in crate::task) const RAN_BEFORE: &str =
     "not done again, because it already ran before this reply.";
-pub(super) const REFUSED: &str = "not done. The person said no. Do not try it again, also not in another way. After a second no the \
-    task ends.";
+pub(super) const REFUSED: &str = "not done. The person said no. Do not try it again, also not in another way. Go on with the rest, if there \
+    is any that does not need it.";
+pub(super) const REFUSED_BEFORE: &str = "not done. The person has already said no to this, or did not answer, so they were not asked again. Leave it \
+    out, and go on with the rest or end the task.";
 pub(super) const NOT_ANSWERED: &str = "not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. \
-    Do not try to reach it in another way. If a second question gets no yes, the task ends.";
+    Do not try to reach it in another way. Go on with the rest, if there is any that does not need it.";
 pub(super) const IN_PART: &str = "Part of it may have run, so look at what is there now.";
 pub(super) const INTERRUPTED: &str = "openctrl was told to wait, or the computer was locked, while it ran, so it may have run in part. Look at \
     what is there now.";
 pub(super) const UNCLEAR: &str = "nobody can tell whether it worked.";
-pub(super) const ALL_OF_IT: &str = "Yes, all of it";
-pub(super) const A_PART: &str = "No, only a part";
 pub(super) const UNCLEAR_PART: &str = "it ended after the first part, because nobody can see whether it arrives. Look at what is there, and \
     if you cannot see it either, do not write the beginning again.";
 pub(super) const AGAIN_IF_IT_FAILED: &str =

@@ -104,8 +104,8 @@ pub struct Overlay {
     listened: bool,
     /// It listens only because of its name.
     was_called: bool,
-    /// It listens only for the question whether an agent may go on.
-    listens_for_answer: bool,
+    /// It listens only for a yes or a no of the person, with the words that the bar followed when openctrl asked.
+    listens_for_answer: Option<String>,
     /// Another openctrl is about to run in place of this one.
     has_let_go: bool,
     /// With whether it listens again.
@@ -218,14 +218,14 @@ impl Overlay {
             news: None,
             listened: false,
             was_called: false,
-            listens_for_answer: false,
+            listens_for_answer: None,
             has_let_go: false,
             comes_back: None,
         };
         overlay.follow(cx);
         cx.subscribe_self(|this, wish: &Listens, _| {
             this.listened &= *wish != Listens::Not;
-            this.listens_for_answer &= *wish != Listens::Not;
+            this.listens_for_answer.take_if(|_| *wish == Listens::Not);
             this.was_called = *wish == Listens::Called;
         })
         .detach();
@@ -257,7 +257,7 @@ impl Overlay {
 
     pub fn open(&mut self, cx: &mut Context<Self>) {
         self.come(cx);
-        self.listens_for_answer = false; // from now on it is for them
+        self.listens_for_answer = None; // from now on it is for them
         if self.preferences.read(cx).settings().speech.hands_free {
             cx.emit(Listens::WithTheBar);
         }
@@ -498,7 +498,7 @@ impl Overlay {
                 if !needs_answer || self.wanted == State::Hidden {
                     self.want(State::Watching, cx);
                 }
-                self.listens_for_going_on(cx);
+                self.listens_for_a_yes(cx);
                 let stays = self.stays(cx);
                 let stays = stays.filter(|_| !self.preferences.read(cx).settings().keep_visible);
                 self.leaving = stays.map(|time| self.leave_after(time, cx));
@@ -2744,14 +2744,59 @@ mod tests {
             shows(other, cx);
             assert!(wanted.borrow().is_empty());
         }
-        shows(may_it_go_on(ByVoice::Plainly), cx);
+        // The second one is asked in safe mode, before the agent deletes something.
+        for (times, asks) in [ByVoice::Plainly, ByVoice::Clearly].into_iter().enumerate() {
+            shows(may_it_go_on(asks), cx);
+            assert_eq!(wanted.borrow().len(), 2 * times + 1);
+            assert_eq!(wanted.borrow().last(), Some(&Listens::WithTheBar));
+            assert!(hear(&desk, open(), cx));
+            // What they say from now on may be for somebody else.
+            shows(working(), cx);
+            assert_eq!(wanted.borrow().last(), Some(&Listens::Not));
+            hear(
+                &desk,
+                Moment::Closed {
+                    why: String::new(),
+                    pauses: false,
+                },
+                cx,
+            );
+            shows(working(), cx);
+            assert_eq!(wanted.borrow().len(), 2 * times + 2);
+        }
+    }
+
+    /// Whoever typed the order has no open microphone either.
+    #[gpui::test]
+    fn what_safe_mode_asks_about_ones_own_task_is_answered_without_a_hand(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        let wanted = wishes(&desk, cx);
+        desk.show(may_it_go_on(ByVoice::Clearly), cx);
         assert_eq!(*wanted.borrow(), [Listens::WithTheBar]);
-        assert!(hear(&desk, open(), cx));
-        // What they say from now on may be for somebody else.
-        shows(working(), cx);
+        hear(&desk, open(), cx);
+        desk.show(working(), cx);
         assert_eq!(*wanted.borrow(), [Listens::WithTheBar, Listens::Not]);
-        shows(working(), cx);
-        assert_eq!(wanted.borrow().len(), 2);
+    }
+
+    /// In safe mode it is asked before the last step, whoever works. "Delete" is a yes, too.
+    #[gpui::test]
+    fn the_question_before_the_last_step_can_be_answered_without_a_hand(cx: &mut TestAppContext) {
+        for (yes, by_voice) in [
+            (Weight::Main, ByVoice::Plainly),
+            (Weight::Danger, ByVoice::Plainly),
+            (Weight::Danger, ByVoice::WithNumber),
+        ] {
+            let (desk, show) = around_an_agent(Settings::default(), cx);
+            let wanted = wishes(&desk, cx);
+            let mut scene = may_it_go_on(by_voice);
+            if let Scene::Question { choices, .. } = &mut scene {
+                choices[0].weight = yes;
+            }
+            assert!(show.scene(scene));
+            cx.run_until_parked();
+            assert_eq!(*wanted.borrow(), [Listens::WithTheBar], "{yes:?}");
+        }
     }
 
     #[gpui::test]

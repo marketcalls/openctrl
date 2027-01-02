@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 pub struct FakePerson {
     pub world: Shared,
-    /// What the person says to safety questions. No, when none is left.
+    /// What the person says to safety questions. When none is left, yes to what their own words name, and only the first time.
     pub yes: VecDeque<bool>,
     /// They are away, so no safety question gets an answer.
     pub is_away: bool,
@@ -32,6 +32,8 @@ pub struct FakePerson {
     pub choices: Vec<String>,
     pub waits: Vec<Duration>,
     pub wants_no_questions: bool,
+    /// Right after they answered a safety question, they say "YOLO mode".
+    pub then_wants_none: bool,
     /// They stay away for long after each pause.
     pub leaves: bool,
 }
@@ -45,16 +47,18 @@ impl Person for FakePerson {
         self.again.push(again);
         let mut world = self.world.borrow_mut();
         world.not_after_the_end("A question");
+        let is_ordered = !self.questions.contains(&question.title) && world.is_ordered(question);
         self.questions.push(question.title.clone());
+        self.wants_no_questions |= self.then_wants_none;
         world.old = true;
         world.now(Moment::Question);
         if let Some(Some(words)) = self.in_question.pop_front() {
             self.adds.push_front(vec![words.into()]);
             return Consent::Instead;
         }
-        let yes = self.yes.pop_front().unwrap_or(false) && !stopped(signal);
+        let yes = self.yes.pop_front().unwrap_or(is_ordered) && !stopped(signal);
         world.allowed = yes.then(|| question.title.clone());
-        world.noes += u32::from(!yes && !stopped(signal));
+        world.no_questions = self.wants_no_questions;
         match yes {
             true => Consent::Yes,
             false if self.is_away => Consent::NoAnswer,

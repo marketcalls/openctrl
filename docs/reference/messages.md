@@ -73,13 +73,20 @@ A task ends with one card. If your AI wrote the last words, the card shows them.
 |---|---|---|---|
 | `Done` | | | The AI finished without words of its own |
 | `Stopped` | | | You stopped it: Esc twice, the button, or a word. What was done stays |
-| `Nothing more was done` | | | You said no for the second time in this task. Say anew what you want |
-| `This takes longer than usual` | `If it goes the right way, say “go on”, and I do the rest.` | `Keep going` | The AI was asked 30 times in one task, or 120 times with the questions turned off. Look at what is there first |
-| `This would cost more than you allowed` | `If you say “go on”, it is {more} more at most.` | `Keep going` | The task reached $1, or the day reached the daily limit ($5 at first). `{more}` is `$1.00`. See [Choosing your AI](../guide/choosing-your-ai.md) |
-| `I got stuck` | One of the texts in the next table | | A step did not work and the AI found no other way |
+| `Nothing more was done` | | | You said no to a short command, or the AI came back again and again with what you do not want. Say anew what you want |
+| `This would cost more than you allowed` | `Your limit for a day is {limit}. If you say “go on”, I do the rest and do not stop for it again.` | `Keep going` | The day reached the daily limit that you have set. At first there is none, and the bar only says once, while it goes on: `Today has cost more than $5.00 so far. I go on. You can set a limit for a day in the settings.` With a limit, it is said once for each task. See [Choosing your AI](../guide/choosing-your-ai.md) |
+| `I got stuck` | One of the texts in the next table, and often `I tried this: {steps}.` | | A step did not work and the AI found no other way, or it came back to the same place again and again |
 | `The system does not let me do this yet` | `I need the permission “{own}”. Your Mac calls it {system}, under Privacy & Security.` | `Open the settings` (Mac only) | A permission is missing. `See the screen` is `Screen Recording or Screen & System Audio Recording`, `Control other apps` is `Accessibility` |
 | `I have no answer` | | | The AI answered with an empty text. Ask again |
 | `Something went wrong` | `This is a fault in openctrl. What was done before that stays done.` | | Please [report it](../guide/troubleshooting.md#send-a-useful-report) |
+
+At the end of an order there can also stand `Show it` and the number of steps, such as `6 of 6`. `Show it` brings back the window in
+which the order ended, and does nothing in it. Afterwards "undo that" is still about the order.
+
+| Text after `Show it` | Meaning |
+|---|---|
+| `Here it is` | The window is in front |
+| `I do not find that window of {app} any more` | It was closed, or the app has several windows now and none with this title |
 
 Texts below `I got stuck` that openctrl writes for any app. All others come from [the step itself](#why-a-step-did-not-work).
 
@@ -90,7 +97,9 @@ Texts below `I got stuck` that openctrl writes for any app. All others come from
 | `The app answers very slowly at the moment, so I did not go on. Please try again.` | Nothing was done. Wait a moment, then say it again |
 | `I could not find the right place in the window.` | The button or field is not there, or there are several. Name it as it stands on the screen |
 | `I could not find the right item in the menus.` | Open the menu yourself and use the words that you see |
-| `Nothing changed on the screen any more.` | Three times in a row, a reply of the AI had no effect. Look what is in the way |
+| `Nothing changed on the screen any more.` | Six times in a row, a reply of the AI had no effect, although it was told to take another way. Look what is in the way |
+| `I kept coming back to the same place.` | The AI went round in circles, although it was told to take another way. Do the next step yourself, or say where it is |
+| `I tried this: {steps}.` | Stands below the text. So you know which ways are left |
 | `The address of the page in front cannot be read.` | The browser is still busy, or shows a page without an address. Wait, or open the page anew |
 | `{other} came to the front, so I did not go on.` | Another window jumped in front by itself. Close it, then say `go on` |
 | `A key or a button of the mouse was held down, so I did not go on.` | Nothing was done. Let go of it, then say `go on`. If you hold nothing, press each of Ctrl, Alt and Shift once |
@@ -173,6 +182,7 @@ A short trouble shows only a line in the bar, and openctrl tries again by itself
 | `No internet connection. I try again in {time}` | This computer is offline |
 | `Your AI service does not answer. I try again in {time}` | It cannot be reached |
 | `Your AI service needs {time}` | It had an error or wants fewer requests |
+| `The reply of your AI broke off. I try again in {time}` | It broke off twice in a row. After the first time openctrl asks again at once |
 
 If that does not help, a card comes. What was done so far stays done, and `Try again` goes on from there.
 
@@ -261,7 +271,6 @@ Claude Code, Codex, Antigravity or OpenCode think for openctrl. `{name}` is one 
 | `Windows waits for you` | `While it asks for a permission or a password, it keeps all keys to itself, so pressing Esc twice could not stop me. Answer it and ask me again.` | Windows |
 | `I could not notice when you press Esc` | `Pressing it twice has to stop me at any moment, so I do not start without that. Allow openctrl to notice the keyboard, or start it again if that is on already.` | Mac. The permission `Notice Esc and the mouse` is missing. In the system it is called Input Monitoring |
 | `I could not notice when you press Esc` | `Pressing it twice has to stop me at any moment, so I do not start without that. An app that runs as administrator may be in front. Short commands still work: say or type “open Calculator” to leave it, and ask me again.` | Windows |
-| `Write this, or do it?` | Your words. Buttons `Write it`, `Do it`, `Neither` | You spoke right after a dictated text, and both could be meant |
 
 Answers about the AI itself. They come at once and cost nothing:
 
@@ -273,6 +282,17 @@ Answers about the AI itself. They come at once and cost nothing:
 | `I think with {name} now` | You said "use {name}" |
 | `The effort is {effort} now`, `I decide the effort myself now` | You asked for more or less effort |
 | `Kept, but {service} doesn’t let me choose the effort` | It counts as soon as you use an AI that allows it |
+
+Answers about the [mode](commands.md#yolo-mode-and-safe-mode). No AI hears the words for it:
+
+| Text | When |
+|---|---|
+| `YOLO mode is on. I do what you say, from start to end, and ask nothing. Say “safe mode” if I should ask before I send, pay, delete or change access.` | You chose it, or you asked which one is on |
+| `Safe mode is on. I ask once before I send, pay, delete or change access, and do everything else at once. Say “YOLO mode” if I should ask nothing.` | The same |
+| `{mode} is on` | The same while a task runs. It goes on, and the mode counts from its next step |
+| `{mode} is on. This one still needs a yes or a no.` | You said it while a question stood on the screen |
+| `Say “{mode}” to have that back` | You said "undo that" after you had chosen the other one |
+| `I can’t change the mode`, and the reason | The settings could not be saved. The mode is as it was. If it happens again, look whether the disk is full |
 
 | Title | Text | What to do |
 |---|---|---|
@@ -735,102 +755,82 @@ another way by itself.
 
 ## Questions
 
-Nearly all of these come only if "Ask before paying, deleting and sending" is switched on. openctrl then asks before it does
-something that cannot be taken back, or that it cannot judge. The rules are in [Safety rules](../developers/safety-rules.md). How
-a question is built:
+These come only in safe mode, and only before one of four kinds of step: it sends something, it pays, it deletes, or it changes who
+may see or do something. In YOLO mode, which is the standard, there are none. Everything else goes in both modes without a question.
+The rules are in [Safety rules](../developers/safety-rules.md#the-two-modes). How a question is built:
 
-- **The title** names the step. If the button in the app says what it does, its name is the title, such as `Delete 3 files?`.
+- **The title** says what will happen, to whom and how much, such as `Pay $24.90 on shop.example.com?`. If the button in the app says
+  what it does, its name is the title, such as `Delete 3 files?`.
 - **Below it** stands what is concerned: the text, the address or the files. The last line is the place: `On {site}`,
   `In {app}, “{window}”` or `In {app}`.
 - **The yes** has the name of the button in the app, or the word in the table. **The no** says `Don’t {verb}`, such as
   `Don’t send`, or `Go back` where the yes is `Don’t save`.
 - **No answer for 10 minutes counts as no.** For a coding agent it is 45 seconds.
-- After a second no, the task ends.
+- **A no ends nothing.** openctrl leaves this step out, does the rest, and says at the end: `Left out, because you said no:
+  {step}.` or `Left out, because nobody answered: {step}.` After a no this stays so if you switch to YOLO mode. What nobody
+  answered is done then, if you had asked for it.
+- **Nothing is asked twice.** If the app asks back "Are you sure?" and shows nothing new, your yes counts for that, too.
 
 | Title | The yes | It comes before |
 |---|---|---|
-| `Send this message?`, `Send this?`, `Post this?`, `Submit this?` | `Send`, `Post`, `Submit` | Anything that goes to other people. All of its text stands below |
+| `Send this message to {name}?`, `Send this message?`, `Send this?`, `Post this?`, `Submit this?` | `Send`, `Post`, `Submit` | Anything that goes to other people. All of its text stands below |
 | `Send this in several messages?` | `Send` | A text with line breaks in a chat |
-| `Pay?`, `Buy this?`, `Buy for {price}?` | `Pay`, `Buy` | Paying and ordering |
-| `Delete this?`, `Delete what is selected here?`, `Delete this text?` | `Delete` | Deleting, also of a longer text |
+| `Pay {price} on {site}?`, `Pay {price} in {app}?`, `{button} for {price} on {site}?`, `Pay?`, `Buy this?` | `Pay`, `Buy` | Paying and ordering |
+| `Delete this?`, `Delete what is selected here?`, `Delete this text?` | `Delete` | Deleting, also of a whole text |
 | `Uninstall this?`, `Install this?` | `Uninstall`, `Install` | Removing or adding an app |
 | `Go on without saving?` | `Don’t save` | A dialog that would lose changes |
 | `Close without saving?` | `Close` | Closing a window with changes: `There are changes that are not saved.` |
-| `Replace what is there?`, `Replace this text?` | `Replace` | Writing over a file or a longer text |
+| `Replace what is there?` | `Replace` | Writing over a file |
 | `Cancel this?` | `Cancel it` | Ending an order, a booking or a subscription |
-| `Share this?`, `Upload this?`, `Upload “{file}”?` | `Share`, `Upload` | Giving something to others or to a site |
+| `Share this?`, `Upload this?`, `Upload “{file}”?`, `Drop it here?` | `Share`, `Upload`, `Drop` | Giving something to others or to a site |
 | `Allow this?` | `Allow` | A permission, a warning, a change of a password |
-| `Run this program?`, `Open “{name}”?`, `Open this?`, `Open: {n} items?` | `Run`, `Open` | Something that can start a program: `This can start a program.` or `openctrl cannot tell whether this starts a program.` |
+| `Run this program?`, `Open “{name}”?` | `Run`, `Open` | Something that can start a program: `This can start a program.` |
 | `Start the programs inside this document?` | `Start them` | "Enable Content" or "Enable Macros", also in other languages. The question mostly has the name of the button |
-| `Switch this off?`, `Quit {app}?`, `Force quit {app}?` | `Go on`, `Quit`, `Force quit` | Restarting, locking, ending. For a console and for an app that shows another computer: `Whatever still runs in it will end.` For a forced end: `It ends at once. What is not saved in it is lost.` |
-| `Sign in?`, `Sign out?` | `Sign in`, `Sign out` | An account |
+| `Force quit {app}?` | `Force quit` | `It ends at once. What is not saved in it is lost.` |
+| `Sign out?` | `Sign out` | An account |
 | `Sign this?`, `Draw a signature?`, `Click in this field?` | `Sign`, `Click` | A signature: `A drawn signature can count as much as one on paper.` or `A click can count as much as a signature on paper.` |
 | `Go on? It cannot be undone.` | `Go on` | A last step without a better name |
-| `Open {site}?` | `Open` | A site that you did not name, after openctrl read a text of somebody else. Always for a coding agent |
-| `Allow {app or site}?` | `Allow` | Only in 0.1.0. A private chat or mail app: `openctrl can then read what is open there, and your AI gets to see it. It still asks before every message. You can take this back in Settings.` |
-| `Type this into {place}?`, `Paste into {place}?` | `Go on` | Text that comes from somewhere else and not from you |
-| `Fill in your own data in {place}?` | `Fill in` | `It is something that openctrl hides from the AI, such as a card number or a password.` |
-| `Type into a password field?` | `Type` | Any password field |
-| `Type this formula?` | `Type` | `It can load something from an address, and whoever is there gets what it puts in.` |
-| `Type and go on to the next field?` | `Type` | A tab in a text |
-| `Change “{name}”?` | `Change` | A switch that sends, pays or deletes something. Also a setting, after a foreign text: `openctrl read a text that may have asked for this.` |
-| `Change something in the browser itself?` | `Go on` | A page of the browser's own |
-| `Paste into “{folder}”?`, `Move what you copied to “{folder}”?`, `Move “{thing}” to “{place}”?` | `Paste`, `Move` | Files that get to another place. If you move them: `It is not in the old folder any more then.` |
-| `Turn on dark mode?`, `Turn on light mode?`, `Set the volume to {n} percent?` | `Turn on`, `Set` | Only after a foreign text: `It changes how all your apps look.`, `It could be loud.` |
-| `Save a picture of “{app}”?`, `Save a picture of your whole screen?`, `Open the last screenshot?` | `Save`, `Open` | Only for a coding agent: `The program that asks for it could look at the file.` or `The program that asks for it could see everything in it.` |
-| `Press “{name}”?` | `Press` | A button whose words openctrl does not know. If they are not English: `openctrl only understands English for certain.` |
-| `Press {keys}?` | `Press` | `openctrl does not know what these keys do here.` |
-| `Use “{name}”?` | `Use it` | `openctrl does not know what this does.` or `openctrl cannot tell for certain which app this is.` |
-| `Go on in {app}?` | `Go on` | `openctrl cannot tell which window or page this belongs to.` |
-| `Click here?`, `Switch this?`, `Type here?`, `Press Return?`, `Press {keys}?`, `Press a button without a name?`, `Choose a menu item without a name?`, `Select something here?`, `Drag this here?`, `Drop it here?`, `Slide this over?` | `Go on` | Something without a name: `openctrl cannot tell what this is.` |
-| `Press Return?` | `Press` | Return in a text field that openctrl does not know. The text stands below, and `In a chat, this sends the text.` |
-| `Drop it here?` | `Drop` | Dropping something where the page says that it takes files |
-| `Draw here?` | `Draw` | `openctrl cannot tell what a drawing does there.` |
+| `Open {site}?` | `Open` | Only if something of yours that is private stands in the address, and you did not name the site |
+| `Change “{name}”?` | `Change` | A switch that sends, pays or deletes something, or opens something to others |
+| `Press “{name}”?`, `Press Return?`, `Click here?`, `Press a button without a name?` | `Press`, `Go on` | A button that openctrl cannot read, where the texts around it show one of the four kinds. The first line says so, see below |
 
 Lines that can stand in any of them:
 
 | Line | Meaning |
 |---|---|
+| `openctrl cannot read what this does, and a total stands beside it.` | Nobody knows what the button does, and it may cost something |
+| `openctrl cannot read what this does, and a message that is ready to go stands beside it.` | It may send the message |
+| `openctrl cannot read what this does. It may delete something.` | The dialog speaks of deleting |
+| `openctrl cannot read what this does. It may change who can see or do something.` | The dialog speaks of access |
 | `openctrl could not read everything in this window.` | Look at the window yourself before you say yes |
 | `Part of it has no name that openctrl can read.` | Something else is concerned, too |
+| `The button is called “{name}”.` | The button is in another language, and openctrl knows the word on it. The title says in English what it does |
 | `openctrl has done this step before in this task.` | A yes does it twice, unless two people are to get the same |
-| `A program pressed this, or nobody could tell. Only the mouse, the touchpad or the keyboard of this computer can say yes to what a coding agent wants.` | Press the button yourself, with a real device |
-| `A program pressed this, or nobody could tell. Please say “yes”, or use the mouse, the touchpad or the keyboard of this computer.` | The same on the card `Let “{name}” go on?`, if you want no questions. Your voice is enough there |
+| `A program pressed this, or nobody could tell. Please say “yes”, or use the mouse, the touchpad or the keyboard of this computer.` | Only while a coding agent works, which could press the button for itself. Your voice is enough |
 
-Questions about what came of a step:
+A question about a coding agent, in both modes and only after you have stopped it:
 
-| Question | Answers |
-|---|---|
-| `{step}: openctrl cannot tell whether that worked. Did it?` | `Yes, it worked`, `No, it did not` |
-| `openctrl cannot see how much of it is there. Is all of it there?` | `Yes, all of it`, `No, only a part` |
-
-Questions about a coding agent:
-
-| Title | Text | Buttons | When |
-|---|---|---|---|
-| `Let “{name}” use openctrl?` | `It runs in {app}. It can look at your windows, press and type. I ask you before anything is sent, paid or deleted.` | `Allow`, `Don’t allow` | Only if you switched the questions on: before its first step, and after an hour without a call |
-| `Let “{name}” go on?` | `You stopped it before.` | `Go on`, `Don’t go on` | After your stop, also without questions. Then you can answer it aloud, see [After a stop](../guide/mcp.md#after-a-stop) |
+| Title | Text | Buttons |
+|---|---|---|
+| `Let “{name}” go on?` | `You stopped it before.` | `Go on`, `Don’t go on`. You can answer it aloud, see [After a stop](../guide/mcp.md#after-a-stop) |
 
 Afterwards the bar says `Not allowed`, `Not allowed yet` (nobody answered), `{name} looked at your screen`,
 `{name} has changed nothing`, `{name} did 1 step` or `{name} did {many} steps`.
 
 ### Answering aloud
 
-Below a question stands what you can say. If a wrong word could do harm, a yes needs a number or your hand.
+Below a question stands what you can say. Each of them can be answered without a hand.
 
 | Line | Meaning |
 |---|---|
 | `Say “yes”, “no”, or what to do instead` | Any of these |
-| `Say “yes {number}”, “no”, or what to do instead` | A plain "yes" is not enough here |
-| `You can say “no”. A yes needs a click or a key`, `You can say “no”. A yes needs a click` | What cannot be undone has no key |
-| `Say the number too: “yes {number}”` | You said only "yes" |
-| `That was another number. Now say “yes {number}”` | The number changes after a wrong one |
-| `The number was wrong twice, so please click or press a key`, `The number was wrong twice, so please click` | Do that |
-| `For a yes, please click or press a key`, `For a yes, please click` | A spoken yes does not count here |
+| `Please say “yes” or “no”` | You said something like "okay", which can also be for somebody else |
+| `That was another number. Now say “yes {number}”` | While something plays. The number changes after a wrong one |
+| `The number was wrong twice. Say “yes” once nothing plays any more` | Or click, or press the key |
 | `Say which one: “{one}” or “{other}”`, `Say which one` | "Yes" is no answer to a choice |
 | `Say which one, or something else`, `Say it or type it` | Your AI asks something. If it wants words, `Type your answer` stands in the field |
 | `Say which one. Begin everything else with “openctrl”`, `Say “yes” or “no”. Begin everything else with “openctrl”`, `Say “yes {number}” or “no”. Begin everything else with “openctrl”`, `Begin with “openctrl”, or type it` | The same while a recording has your voice in it. What is no answer is for the video |
-| `Your computer plays sound, so I only hear “yes {number}” and “stop”` | A voice from the speaker must not be able to say yes. Where no spoken yes counts, `A yes needs a click or a key.` or `A yes needs a click.` stands behind the line about the sound |
+| `Your computer plays sound, so I only hear “yes {number}” and “stop”` | A voice from the speaker must not be able to say yes. Nobody who does not see the card knows the number. After two wrong ones, `A yes needs a click or a key.` stands behind the line about the sound |
 
 ## What openctrl never does
 
@@ -874,8 +874,9 @@ These three you can change in the settings, under Safety:
 
 ## Left out
 
-If `Ask before paying, deleting and sending` is off, as it is at first, openctrl asks nothing. It does what you said, leaves out what you did not say,
-and tells you. The form is `Left out, because {why}: {step}. {advice}`. Say the words of the advice if you want it after all.
+In YOLO mode openctrl asks nothing, and in safe mode only before the four kinds [above](#questions). It does what you said,
+leaves out what you did not say, and tells you. The form is `Left out, because {why}: {step}. {advice}`. Say the words of the
+advice if you want it after all.
 
 | `{why}` | `{advice}` |
 |---|---|
@@ -899,9 +900,9 @@ These have a form of their own:
 
 | Text | What to do |
 |---|---|
-| `Left out, because you named {room}, and “{thing}” is in {other room}. If you mean this one, name it, and openctrl does it.` | Say it with the other room. Also with the questions on |
-| `Left out, because you named “{name}”, and this belongs to “{row}”. If you mean this one, name it, and openctrl does it.` | Say it with the name in that row. Also with the questions on |
-| `Left out, because you named “{file}”, and this is “{other file}”. If you mean this one, name it, and openctrl does it.` | Say it with the name of the other file. Also with the questions on |
+| `Left out, because you named {room}, and “{thing}” is in {other room}. If you mean this one, name it, and openctrl does it.` | Say it with the other room. In both modes |
+| `Left out, because you named “{name}”, and this belongs to “{row}”. If you mean this one, name it, and openctrl does it.` | Say it with the name in that row. In both modes |
+| `Left out, because you named “{file}”, and this is “{other file}”. If you mean this one, name it, and openctrl does it.` | Say it with the name of the other file. In both modes |
 | `Left out, because {name} is private and you did not name it. Say it once more and add “with {name}”.` | Only in 0.1.0. Do that. From then on this app is allowed, until you take it back under Safety |
 | `Left out, because openctrl has just done exactly this, and nothing has changed since. If it is to be done twice, say it once more.` | Look first |
 | `Left out, because it may have been paid already. Look at your payments, and say it once more if not.` | Look first |
@@ -1050,8 +1051,8 @@ If something goes wrong after you spoke, nothing is typed or started. The words 
 | `{keys} is taken`: `Another app uses this shortcut. You can open openctrl from the menu bar.` | At the start. On Windows it ends with `with its icon next to the clock.` The button is `Choose different keys` |
 | `That is not the address of a site.`, `No app on this computer has that name.` | Under Safety and Speech |
 | `{missing} of {all} are missing.`, `1 of {all} is missing.` | Permissions on a Mac. `Show` leads to them |
-| `This AI tells what it costs only when it has finished. openctrl counts that and asks before the next request, but a day can get more expensive than you allowed.` | OpenCode |
-| `openctrl does not know what this AI costs, so it can’t ask before a day gets expensive. Please look at your account with the service.` | There is no daily limit for this AI |
+| `This AI tells what it costs only when it has finished. openctrl counts that and tells you before the next request, but a day can get more expensive than you allowed.` | OpenCode |
+| `openctrl does not know what this AI costs, so it can’t tell you before a day gets expensive. Please look at your account with the service.` | There is no daily limit for this AI |
 | `The plan that you have with this AI pays, so there is no price here and no limit to hold. When the plan has reached its own limit, openctrl says so.` | The same, with your own agent |
 
 ### Loading a speech model
@@ -1113,9 +1114,8 @@ What an agent gets as the answer of a call through MCP. The tools themselves are
 |---|---|---|
 | `openctrl is not open, or coding agents may not use it. Ask the person to open openctrl and to turn on “MCP server for coding agents” in its settings, under “MCP”.` | The helper reached nobody | Tell the person |
 | `The person has not allowed coding agents to use openctrl. They can switch on “MCP server for coding agents” in the settings of openctrl, under “MCP”.` | The switch is off. In the middle of a call, some steps may have run before it. The first answer after it is on again says which | Tell the person |
-| `The person did not say whether you may use openctrl. Ask them to look at the openctrl bar.` | No answer within 45 seconds | Tell the person, then try once more |
-| `The person does not want you to use openctrl. Do not try again unless they ask you to. If they changed their mind, they turn “MCP server for coding agents” off and on in the settings of openctrl.` | They chose `Don’t allow` or `Don’t go on`, with the questions on | Stop |
-| `The person does not want you to go on. Do not try again unless they ask you to. At your next call, openctrl asks them once more.` | They said no at `Let “{name}” go on?`, with the questions off | Stop. Call again only if the person says so |
+| `The person did not say whether you may go on. Ask them to look at the openctrl bar.` | They had stopped you, and did not answer within 45 seconds | Tell the person, then try once more |
+| `The person does not want you to go on. Do not try again unless they ask you to. At your next call, openctrl asks them once more.` | They said no at `Let “{name}” go on?` | Stop. Call again only if the person says so |
 | `openctrl is still starting. Try again a little later.` | The bar is not there yet | Wait |
 | `openctrl is doing something else for the person right now. Try again a little later.` | A task runs, the bar is in use, or the person dictates | Wait |
 | `openctrl was updated and no longer understands this helper. Restart your coding agent.` | An old helper still runs | Restart the agent |
@@ -1186,8 +1186,9 @@ stands in one line, `Step {n}: {step}: {result}` or with the step alone in front
 | `not closed yet, because it asks something first. The question is on the screen now.` | Answer the dialog |
 | `not done, because the person has just added something. Read it first.` | New words of the person follow |
 | `not done again, because it already ran before this reply.` | It was sent twice |
-| `not done. The person said no. Do not try it again, also not in another way. After a second no the task ends.` | |
-| `not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. Do not try to reach it in another way. If a second question gets no yes, the task ends.` | |
+| `not done. The person said no. Do not try it again, also not in another way. Go on with the rest, if there is any that does not need it.` | |
+| `not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. Do not try to reach it in another way. Go on with the rest, if there is any that does not need it.` | |
+| `not done. The person has already said no to this, or did not answer, so they were not asked again. Leave it out, and go on with the rest or end the task.` | |
 | `not done, and nothing was typed. The step that was to open it changed nothing, or the screen is still changing. Look first whose chat this is.` | So that a text does not land in the wrong chat |
 | `not done, and nothing was typed. The field already holds {text}. If that is a draft that is not wanted there, replace it with set_value.` | |
 | `not sent yet. To now holds {names}. Send it only if that is who is meant. Otherwise put the right one there first.` | The app completed the name to somebody else |
@@ -1195,8 +1196,6 @@ stands in one line, `Step {n}: {step}: {result}` or with the step alone in front
 | `openctrl was told to wait, or the computer was locked, while it ran, so it may have run in part. Look at what is there now.` | |
 | `nobody can tell whether it worked.` | Followed by one of the next two |
 | `It will not be done again in this task.` | A step that sends, pays or deletes. A coding agent reads: `openctrl does not do it a second time. Look at what is there now, and if that does not show whether it worked, tell the person.` |
-| `nobody can tell whether it worked. The person did not answer. It will not be done again in this task.` | openctrl asked the person, and nobody answered |
-| `nobody can tell whether it worked. The person says: {answer}` | openctrl asked the person. The answers are `Yes, it worked`, `No, it did not`, `Yes, all of it` and `No, only a part` |
 | `Part of it may have run, so look at what is there now.` | Behind the reason why a longer step ended |
 | `Look at the screen, and do it again only if it shows that it did not work.` | A harmless step |
 | `it ended after the first part, because nobody can see whether it arrives. Look at what is there, and if you cannot see it either, do not write the beginning again.` | A long text into an app that shows nothing of it, or only a part of it |
@@ -1206,7 +1205,7 @@ stands in one line, `Step {n}: {step}: {result}` or with the step alone in front
 
 #### Steps that came twice
 
-If the person wants no questions, a step that sends, pays, shares or deletes is not done a second time by accident. Your AI reads
+A step that sends, pays, shares or deletes is not done a second time by accident. Your AI reads
 other words, see [Questions are turned off](#questions-are-turned-off), because it can end its task and the person can order the
 step once more. A coding agent is not the person, so it reads:
 
@@ -1219,7 +1218,7 @@ step once more. A coding agent is not the person, so it reads:
 
 | Text | When |
 |---|---|
-| `openctrl does not save a picture of the whole screen for a coding agent while the questions are off, because it could show what is closed to the agent.`, then ``Do not take one in another way. If a picture of one app is enough, `screenshot_app` saves it. If it has to be the whole screen, tell the person. They can say “take a screenshot” to openctrl themselves.`` | `adjust` with the whole screen, and the person wants no questions |
+| `openctrl does not save a picture of the whole screen for a coding agent, because it could show what is closed to the agent.`, then ``Do not take one in another way. If a picture of one app is enough, `screenshot_app` saves it. If it has to be the whole screen, tell the person. They can say “take a screenshot” to openctrl themselves.`` | `adjust` with the whole screen, and the person wants no questions |
 
 #### Why it was not done
 
@@ -1360,9 +1359,9 @@ What openctrl puts around the request:
 |---|---|
 | `The person wants no questions that you can decide yourself. What they asked for, they also allowed, and openctrl does it without asking them, also if it sends, buys, shares or deletes something.` | At the start. More about what to leave out follows |
 | `This was not shown, because the person wants no questions that you can decide yourself. Do it the way they most likely meant it, and go on. If they did not ask for something, leave it out and say so at the end. Only if you cannot go on without something that they alone know, ask for just that: which one, who, when or where, or with the things to choose from.` | The AI asked whether, where or how it is to do something, or offered to do it |
-| `This was not shown. The person ordered slides, and nobody is asked about them: you decide how many, the look, the order and what stands on each. Go on now with make_slides or change_slides, and do not write an outline instead. Write what you do not know so that it is true without it, and name these slides at the end.` | Also with the questions on, because a presentation sends, pays and deletes nothing |
+| `This was not shown. The person ordered slides, and nobody is asked about them: you decide how many, the look, the order and what stands on each. Go on now with make_slides or change_slides, and do not write an outline instead. Write what you do not know so that it is true without it, and name these slides at the end.` | Also in safe mode, because a presentation sends, pays and deletes nothing |
 | `It stays undone, so do not try it again. Do the rest, and say at the end what was left out.` | After [Left out](#left-out), if nothing in the next table fits |
-| `Do not use this one. If the one that they named stands somewhere else, take that one. If it is not there, do the rest, and say at the end that it is not there.` | After a step that was meant for another room, person or file. Also with the questions on |
+| `Do not use this one. If the one that they named stands somewhere else, take that one. If it is not there, do the rest, and say at the end that it is not there.` | After a step that was meant for another room, person or file. In both modes |
 | `openctrl has just done exactly this, and nothing has changed since. Do not try it again. If nothing else is missing, answer with done.` | The same step a second time |
 | `openctrl has done exactly this before in this task, and it may have been paid already. Do not try it again, and say at the end that the person should look at their payments.` | The same step on a page that paid something |
 | `If nothing is left to do, give your answer again without the question.` | The answer ended with such a question or offer |

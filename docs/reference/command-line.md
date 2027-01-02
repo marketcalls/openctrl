@@ -165,8 +165,8 @@ A stretch that there was not is `null`, and its time belongs to the next one.
 
 `with_ai` in `first` says whether that first thing came from the AI, also if it had begun to think while the person still spoke.
 
-`outcome` is one of `done`, `said`, `stopped`, `refused`, `stuck`, `too_long`, `too_expensive` and `ai_failed`. An answer is one
-line:
+`outcome` is one of `done`, `said`, `stopped`, `refused`, `stuck`, `too_expensive` and `ai_failed`. Older results also have
+`too_long`. An answer is one line:
 
 ```text
 {"answer":3,"yes":true}

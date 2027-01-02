@@ -6,8 +6,9 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 "Mac only" or "Windows only" depend on something the others do not have. On Linux, a few rows are limited on Wayland, see
 [the core design](core.md). The list is checked again before each release.
 
-**Stages:** 1 Core on the Mac · 2 Core on Windows, and with it release 0.1.0 · 3 Core on Linux · 4 Voice · 5 Full desktop features · 6 More connections ·
-7 Launch. A row in stage 1 reaches Windows in stage 2 and Linux in stage 3. From stage 4 on, all three are built together.
+**Stages:** 1 Core on the Mac · 2 Core on Windows, and with it release 0.1.0 · 3 Core on Linux · 4 Voice · 5 Full desktop
+features · 6 More connections · 7 Launch. A row in stage 1 reaches Windows in stage 2 and Linux in stage 3. From stage 4 on, all
+three are built together.
 
 ## Asking and answering
 
@@ -143,10 +144,11 @@ what is missing in [the plan](../plans/pictures-and-videos.md#still-open).
 | Changes the AI by voice: "use Claude Code", "use Codex" or any other service in the list, and "which AI are you using?" gets an answer (built; not tried with a real voice) | 1 |
 | Decides in one of five ways that the person chooses, in the settings or by voice, with any AI: "AI only" (the standard), "AI only, as before", and with a key for a decision model "Decisions first", "AI and decisions together" and "Sort first". A change counts from the next order on, also in the middle of a task (built, played as whole stories with a pretend AI and a pretend service; not tried in the real app or on Windows yet) | 1 |
 | Takes the decisions from Gemini, OpenAI, or Gemini, OpenAI and Jev over OpenRouter, whichever there is a key for: "take the decisions from Jev", "use the key I copied", "what are you using?"; goes on to the next source or to the AI alone if one fails or nobody can reach it, and says so once (built with pretend services; the sources themselves were tried over OpenRouter only; a Mac asks before openctrl reads the clipboard, and whether "click Allow Paste" answers that without a hand is not tried) | 1 |
+| Changes between YOLO mode and safe mode by voice, in English and the languages of India, also while a task runs or a coding agent works: "stop asking me", "ask me before you send anything", "which mode is on?" (built; not tried with a real voice, and nobody who speaks the languages of India has checked the words) | 1 |
 | Any model at any provider with the user's own key: 12 services in the menu, about 80 more by typing a part of the name, with some 3,000 models and their prices, the newest first; any other service or local model server by its address; quick pick that keeps no data, where the provider offers it | 1 |
 | Checks whether the chosen model can see pictures and use tools, and says so if not | 1 |
 | Searchable model list with prices | 1 |
-| Daily spending limit and cost display; pauses and asks at the limit and when one command gets expensive; says so if a model's price is unknown | 1 |
+| Daily spending limit and cost display; stops once for a task when the day is over the limit; says so if a model's price is unknown | 1 |
 | Retries when a provider is overloaded, then offers another one the user has set up | 1 |
 | Connect by pasting a key, checked at once, or by signing in where the company offers that to open-source apps | 1 |
 | Page of downloaded models: size on disk, download, delete | 4 |
@@ -161,9 +163,9 @@ what is missing in [the plan](../plans/pictures-and-videos.md#still-open).
 
 | Feature | Stage |
 |---|---|
-| If the person wants to be asked: a question before sending, paying, deleting or submitting, also behind a plain "OK"; hard blocks; "always allow" only for lookups | 1 |
+| In safe mode: one question before sending, paying, deleting or submitting, also behind a plain "OK"; hard blocks; "always allow" only for lookups | 1 |
 | Knows the common buttons for this, one-time codes and passwords also in about 25 other languages (built, not checked by native speakers) | 1 |
-| Works without any yes or no, from the first start; what nobody asked for is left out; whoever wants the questions switches them on (built) | 1 |
+| YOLO mode, from the first start: works without any yes or no, and what nobody asked for is left out. Whoever wants to be asked says "safe mode" (built, not tried on Windows yet) | 1 |
 | The AI asks only for what the person alone knows; it decides itself whether, where and how (built, not tried on Windows yet) | 1 |
 | A long text that was ordered goes into the document part by part (built, tried with made-up apps only) | 1 |
 | Writes the prompt for another AI that the person named, and sends it (built, not tried on a real site) | 1 |
@@ -176,20 +178,20 @@ what is missing in [the plan](../plans/pictures-and-videos.md#still-open).
 | Left out of its own screenshots; hidden from other people's screen sharing (Windows only), with a switch (built) | 1 |
 | Software that openctrl writes stays in one folder, no file in it starts by itself, and nothing that somebody else changed is written over unseen (built) | 1 |
 | Keys only in the system's own key store | 1 |
-| Ignores orders hidden in pages, messages and files; after reading them, asks before opening a site, sending, sharing, changing settings or typing elsewhere, unless the user named it | 1 |
+| Ignores orders hidden in pages, messages and files; after reading them, opening a site, sending, sharing, changing settings or typing elsewhere needs the user's own words for it | 1 |
 | A question highlights the button it is about and can be answered with fixed keys while it has the focus, never by a program | 1 |
 | Ask about a permission question before answering; the answer appears below it while it waits | 1 |
-| A no skips only that step; a second no or "stop" ends the task | 1 |
+| A no skips only that step, and the same is not asked again; "stop" ends the task | 1 |
 | Extra warning when a message holds private details or will be public | 1 |
 | Never answers the system's own permission and password questions; leaves them to the user | 1 |
 | Commands and scripts explained in plain words before approval, with the command itself one click away; a switch turns them off | 5 |
-| Switch for fewer confirmations; the strictest checks stay on | 5 |
+| Two modes: YOLO mode asks nothing and is the standard, safe mode asks only before it sends, pays, deletes or changes access; what is never done is the same in both | 1 |
 
 ## Connections
 
 | Feature | Stage |
 |---|---|
-| Local tool server (MCP), so the user's coding agent can control the computer: many steps per call, a page of its own in the settings with copy-ready setup, also for any other app with MCP, questions of the agent shown in openctrl; asks about the agent and its steps only if the user wants questions, and after a stop, which can be answered aloud (built, not tried with a real agent) | 1 |
+| Local tool server (MCP), so the user's coding agent can control the computer: many steps per call, a page of its own in the settings with copy-ready setup, also for any other app with MCP, questions of the agent shown in openctrl; asks before a step of it only in safe mode, and whether it may go on only after a stop, and both can be answered aloud (built, not tried with a real agent) | 1 |
 | Hand over one command from a terminal: machine-readable output, turn and time limits, exit codes; steps that need a yes are asked in the app or refused (not built yet) | 1 |
 | Browser extension: uses pages through their real controls; shows its status; stays out of private windows unless allowed | 6 |
 | Optional: reads pages and opens links in background tabs through the browser's debugging port, with a small preview | 6 |
@@ -208,6 +210,7 @@ what is missing in [the plan](../plans/pictures-and-videos.md#still-open).
 | After a fault of its own, openctrl starts again and brings the bar back to whoever spoke to it (built) | 1 |
 | Checks for a new version, by hand or once a day, and updates with one click; signed, never while busy; a broken update goes back to the old version; the bar comes back and listens to whoever spoke to it before | 1 |
 | Open the app's own settings, close its windows and move the bar by voice (built) | 1 |
+| At the end of an order, by voice or click: bring back the window in which it ended, and the list of what was done (built, not tried on a real screen yet) | 1 |
 | Change the app's own settings by command: the AI and its effort (built), spoken replies, background mode | 5 |
 | Search inside settings | 5 |
 | Updates can also install by themselves, if the user turns that on | 7 |

@@ -184,6 +184,7 @@ impl Task {
     }
 
     pub(super) fn ended(&mut self, end: End, worked: Worked) {
+        self.ended_in = None;
         let Some(wish) = self.wish.take() else { return };
         self.over_since = Some(Instant::now());
         let ago = Duration::ZERO;

@@ -378,14 +378,14 @@ fn a_task_that_ends_early_shows_what_was_written() {
         ]),
     ]);
     stage.budget = Budget {
-        per_command: 1.0,
+        per_day: 1.0,
         ..Budget::default()
     };
     let report = stage.play(SIXTY);
     assert_eq!(report.outcome, Outcome::TooExpensive);
     assert_eq!(presents.calls().len(), 2);
     // The person lets it go on, and it is still the same presentation.
-    stage.budget.per_command = 9.0;
+    stage.budget.per_day = 9.0;
     let rest = report.rest.unwrap();
     let report = stage.with(|worker| worker.go_on(rest));
     assert_eq!(says_done(&report), "They are open.");

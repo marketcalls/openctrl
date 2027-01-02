@@ -256,7 +256,9 @@ impl AiTrouble {
     /// How long to wait before the next try. Nothing if waiting is not what helps.
     pub fn waits(&self) -> Option<Duration> {
         match self {
-            AiTrouble::NoInternet | AiTrouble::Unreachable(_) => Some(BETWEEN_TRIES),
+            AiTrouble::NoInternet | AiTrouble::Unreachable(_) | AiTrouble::BrokenReply => {
+                Some(BETWEEN_TRIES)
+            }
             AiTrouble::Wait(time, _) => Some(*time),
             _ => None,
         }
@@ -304,7 +306,7 @@ mod tests {
             (AiTrouble::Wait(eight, words()), false, Some(eight)),
             (AiTrouble::WrongChoice(words()), true, None),
             (AiTrouble::TooLong(words()), true, None),
-            (AiTrouble::BrokenReply, false, None),
+            (AiTrouble::BrokenReply, false, a_second),
             (AiTrouble::UselessReply(words()), true, None),
             (AiTrouble::Endless, true, None),
             (AiTrouble::Stopped, false, None),

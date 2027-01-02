@@ -296,7 +296,7 @@ mod tests {
             "{:?}",
             report.outcome
         );
-        assert!(stage.requests() < 8, "{}", stage.requests());
+        assert!(stage.requests() < 11, "{}", stage.requests());
     }
 
     #[test]

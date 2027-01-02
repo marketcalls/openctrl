@@ -25,7 +25,7 @@ pub use keys::Stroke;
 pub use one_of::read_one_of;
 pub use text::is_for_the_ai;
 pub(crate) use text::is_to_be_written;
-pub use typed::{Typed, Waiting, may_go_on, says_no_thanks, says_thanks, sounds_like_an_order};
+pub use typed::{Typed, may_go_on, says_no_thanks, says_thanks, sounds_like_an_order};
 
 use crate::action::Action;
 use crate::answer;

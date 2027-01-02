@@ -8,7 +8,7 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **openctrl makes presentations.** Say "make a PPT with eight slides about water pollution", in English, Hindi, Tamil or another
   language, and a finished file opens in your presentation app. Before, the AI clicked its way through the app, asked how you would
   like to proceed, and often had nothing to show at the end. Now it only thinks of what stands on the slides, and openctrl writes the
-  file. Nobody is asked how many slides, which style or whether it looks good, also if the questions are on. The name of your app
+  file. Nobody is asked how many slides, which style or whether it looks good, in both modes. The name of your app
   works instead of the word "presentation". "Add a slide about wells", "make the title on slide 3 shorter" and "put this picture on
   slide 2" change it, also days later. "Put this video on slide 2" has your AI paste it there in the app. "Undo that" takes it back,
   one command each time, and "do it again" brings it back. Pictures that openctrl saved count among these commands, and what you did
@@ -35,7 +35,7 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **If you press something yourself in the window that openctrl works in,** it looks again before it writes or sends anything there.
   So nothing goes out twice, or to somebody else whose chat you have just opened. "Insert it" looks as well, and does not paste the
   picture if something else is open there.
-- **No question any more about what you have ordered already.** With the questions off, the AI could still ask "Paste it into the
+- **No question any more about what you have ordered already.** The AI could still ask "Paste it into the
   document?", "How would you like to proceed?" or "Which style?". Now only a question for something that you alone know gets to you,
   such as which of two people called Sam you mean, a code that was sent to your phone, or since when the heating in your letter has
   been broken. For everything else the AI hears that it has to decide itself and go on. Before a story is begun, it may not even ask
@@ -53,8 +53,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   press "Don't Save", and the new work was gone. Now it keeps both.
 - **openctrl starts no program inside a document on its own.** A button such as "Enable Content" or "Enable Macros" counted as
   harmless, although it lets programs run that somebody else may have put there. Now openctrl presses it only if you say so, such as
-  "enable the macros". It knows such buttons in 16 more languages. With the questions on, it asks. "Enable Editing" starts nothing
-  and stays free. A coding agent decides that itself while the questions are off, like everything else.
+  "enable the macros". It knows such buttons in 16 more languages. In safe mode, it asks. "Enable Editing" starts nothing
+  and stays free. A coding agent decides that itself in YOLO mode, like everything else.
 - **A long document no longer stops the work.** The AI gets only the beginning of a text of more than 2,000 letters. So every further
   part of a long story looked as if nothing had changed, and after three of them the task ended. Now a part that the app has taken
   counts as done, and the AI hears that only the beginning is shown. An AI that pressed Return between two paragraphs was told that
@@ -122,8 +122,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   an app, it waits for half a second without a key or a click before it brings that app to the front. If you go on without such a
   pause, it waits longer and tries again, three times at most. A presentation or a page that is finished does not open in the
   middle of a word either. Without a pause it stays closed, and you hear where it is.
-- **A gap in the internet does not end a long job.** openctrl tries again for 10 minutes instead of one and goes on by itself when the
-  connection is back. The bar says what it waits for.
+- **A gap in the internet or a short trouble of the AI service does not end a long job.** openctrl tries again for 10 minutes instead of
+  one, also after replies that break off, and goes on by itself when the trouble is over. The bar says what it waits for.
 - **Keys arrive in the window to open or save a file on a Mac.** That window belongs to a process of the system, and macOS 26 does not
   say so. openctrl sent Return, Escape and every other key to the app instead, and nothing happened.
 - **openctrl finds a minimized window on a Mac.** If the app in front had nothing but minimized windows, openctrl often missed them,
@@ -140,27 +140,65 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **A Codex that is too old says so.** openctrl now asks you to update it. Before, the card only said "failed to load configuration".
 - **"Open" finds an app without the year or the version in its name.** Before, a number in the middle of the name had to be said,
   too. If two years of the same app are there, openctrl asks which one.
-- **No more questions about coding agents.** If "Ask before paying, deleting and sending" is off, as it is at first, openctrl does not
-  ask about an agent that uses it over MCP either: not whether it may begin, not before it sends, pays or deletes, and not after an
-  hour's pause. Before, agents were asked about in any case. **Know what it means:** openctrl cannot know what you asked your agent
-  for, so what the agent sends is done. Banks, password managers, terminals and everything else that openctrl never touches stay
-  closed. The same button is not pressed twice while nothing has changed on the screen, and the same payment is not made again for a
-  day. Without questions, openctrl saves no picture of the whole screen for an agent, because it shows what is closed to it.
-  Whoever wants to be asked switches the questions on. [More](guide/mcp.md#does-openctrl-ask-you)
+- **Two modes: YOLO and safe.** YOLO mode is the standard, and it is what openctrl did without questions: it does what you say
+  from start to end. Safe mode takes the place of "Ask before paying, deleting and sending". Whoever had switched that on has
+  safe mode now. **If you come from 0.1.0,** which asked everybody from the start, you have YOLO mode after this update: say "safe
+  mode" if you want to be asked. If the questions were still on in 0.2.0 or 0.3.0, you have safe mode: say "YOLO mode" if you want none.
+  Safe mode asks once, before openctrl sends something, pays, deletes, or changes who may see or do something, and about nothing
+  else. Before, it also asked about a loud volume, a button without a name, an unknown word or what it did not understand. The
+  question says what will happen, to whom and how much, and its button has the verb, also if the button on the screen is in Hindi,
+  Tamil or another language that openctrl knows. "Go to checkout" and a "Share" that only opens a dialog are not the last step, so
+  nobody is asked there. [More](guide/safety.md#yolo-mode-and-safe-mode)
+- **"Show it" at the end of an order.** Nothing waits for you in YOLO mode, so you can work elsewhere meanwhile. At the end, the bar
+  says what was done and in how many steps. "Show it", said or clicked, brings back the window in which the order ended, also after
+  a coding agent. "Show steps" opens the list. Both are understood in Hindi and Tamil, too.
+- **Words are not lost any more when something ends while you speak.** If you held the key to speak and the end of something before
+  came in the middle of your sentence, the bar showed that end and forgot what you had said.
+- **You change the mode by voice:** "YOLO mode", "safe mode", "stop asking me", "ask me before you send anything", and "which mode is
+  on?". Also in the languages of India, and while a task runs or a coding agent works. Only you can do that, never an AI, an agent,
+  a page or a file. [All sentences](reference/commands.md#yolo-mode-and-safe-mode)
+- **You answer these questions without a hand.** The microphone goes on with the question, and "yes" or "no" is enough, also
+  while a coding agent works. Before, a yes needed a number, and for an agent a click. "Okay" and "right" are not taken for a
+  yes, because people say them to each other. While your computer plays sound, the number on the card is still needed. Return
+  now answers the red buttons, too. You can repeat what shall happen: "yes, order it", "हाँ, भेज दो", "ஆமா, அனுப்பு".
+- **"… and send it" at the end of a letter in Hindi is heard.** "मारा को मेल लिखो कि हम शुक्रवार को मिलेंगे, और भेज दो" wrote the mail and
+  left out the sending, because everything after "कि" counted as the letter. If the letter itself tells its reader to do something
+  ("रिपोर्ट देखो और भेज दो"), nobody can say who is to send it: then openctrl writes it, and sends it when you say "send it".
+- **Answers in whole sentences count:** "yes, send it to Mara", "no, leave it", and a yes with its verb in all the languages of India that
+  openctrl knows: "అవును, పంపు", "হ্যাঁ, পাঠাও", "हो, पाठवा". Before, the same question came a second time.
+- **A no ends nothing.** openctrl leaves out that one step, goes on with the rest and says at the end what it left out. Before,
+  the second no ended the whole task, and stopped a coding agent.
+- **No question any more whether a coding agent may begin,** in both modes: not before its first step, and not after an hour's
+  pause. The switch "MCP server for coding agents" is your yes. In YOLO mode, which is how openctrl begins, it is not asked
+  about what it sends, pays or deletes either. Before, agents were asked about in any case. **Know what it means:** openctrl
+  cannot know what you asked your agent for, so what the agent sends is done. Banks, password managers, terminals and everything
+  else that openctrl never touches stay closed. The same button is not pressed twice while nothing has changed on the screen,
+  and the same payment is not made again for a day. openctrl saves no picture of the whole screen for an agent, because it shows
+  what is closed to it. [More](guide/mcp.md#does-openctrl-ask-you)
+- **A long job goes on until it is done.** Before, openctrl stopped after 30 questions to the AI, or 120, and wanted to hear "go on".
+  Now it ends by itself only if it gets nowhere. Then the AI first has to take a way that it has not tried yet. If that leads
+  nowhere either, openctrl says so, and says what it tried. Before, a step that failed twice was the end at once. Numbers on a
+  page that count by themselves, such as visitors, do not hide that it gets nowhere.
+- **No stop any more because a single order costs more than $1.** Only the limit for a day is left, and only if you set one. Before, it was $5
+  from the start. Now nothing stops for the costs, and the bar says once that a day has cost more than $5. **If you want the $5 as a limit,**
+  choose it once in the settings, because the old file does not say whether that was your choice. Any other limit stays.
+  openctrl says once that it is reached, and after "go on" it does the rest. Before, it stopped again after each further dollar.
+- **"Write it" or "Do it" is not asked any more** after a dictated text. A sentence that sounds like an order is done,
+  everything else is written, and "scratch that" takes it back.
 - **A clock on the page is no reason to do something twice.** Beside "Your tickets are held for 09:58", openctrl took the same button
   for another one each second. Now it counts as the same, for you and for agents.
 - **A coding agent that gave up hears what ran,** also if it left while openctrl was reading the screen for the answer.
 - **The guide tells the two kinds of questions apart:** those of openctrl, and those with which your agent asks whether it may use a
   tool. openctrl cannot switch off the second kind. [How to do that](guide/mcp.md#questions-that-come-from-your-agent)
-- **Let an agent go on by voice.** After you stopped an agent, openctrl asks whether it may go on, also without questions. You can now
+- **Let an agent go on by voice.** After you stopped an agent, openctrl asks whether it may go on, in both modes. You can now
   say "yes" or "let it go on" instead of clicking. While your computer plays sound, it takes the number on the card. The bar listens
   for your answer by itself, as long as the question is there. And if you said no and change your mind, just tell your agent to try
   again.
-- **"Stop" reaches every coding agent.** With two of them, a stop or a no to one of them hid the other, so "stop" found nothing. And a
-  stop during the work of one no longer stops a second one of the same name.
+- **"Stop" reaches every coding agent.** With two of them, a stop or a no to one of them hid the other, so "stop" found nothing.
+  And a stop during the work of one no longer stops a second one of the same name.
 - **Switching off the MCP server ends what an agent is doing.** Before, a call that ran was still finished.
 - **An agent that calls while openctrl starts** hears that it is too early. Before, that counted as a stop.
-- **A stopped agent stays stopped** if you want no questions, also if it is started again.
+- **A stopped agent stays stopped,** also if it is started again.
 - **A coding agent can ask you again after a question that you missed.** Before, the one after it was not shown, and the next one
   ended with "openctrl could not go on."
 - **Stop stays a stop for a coding agent.** One that gave up right after your Stop, or that you stopped in the last moment of a call,
@@ -245,14 +283,14 @@ Repairs for Windows. On a Mac, hardly anything changes.
   cells and could not type there.
 - **"Open a new terminal" in a code editor finds the command on Windows, too,** also if the editor writes the shortcut behind the
   name.
-- **On Windows, nothing is left out any more because openctrl looked at the settings or the calculator.** What stands there comes from
-  the computer and not from somebody else.
+- **On Windows, nothing is left out any more because openctrl looked at the settings or the calculator.** What stands there
+  comes from the computer and not from somebody else.
 - **Messages go out in chat apps on Windows that are made of web pages.** openctrl took the hint in the empty field, such as "Type a
   message", for text that was missing afterwards. It then said that nobody knows whether the letters arrived, and stopped.
 - **On Windows, an entry of a list is opened and not only selected,** such as a chat or a song. Files are still only selected.
 - **Menus and lists to choose from on web pages inside of apps can be seen and pressed on Windows.**
-- **Dates and times on web pages can be read and set on Windows,** such as the day of a flight: "2027-01-15 14:00", or only the day or
-  only the time.
+- **Dates and times on web pages can be read and set on Windows,** such as the day of a flight: "2027-01-15 14:00", or only the
+  day or only the time.
 - **Old fields for searching on web pages,** which lie in a list to choose from, can be filled on Windows.
 - **On Windows, openctrl types and sends messages in a chat app that paints its page itself.** Before, it stopped before the first
   letter, and an invisible window could stay in front and take the clicks of the person. Such apps do not say where the keyboard is.

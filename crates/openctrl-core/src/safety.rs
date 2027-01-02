@@ -38,6 +38,7 @@ mod random;
 mod reach;
 mod refused;
 mod said;
+mod sensitive;
 mod shell;
 mod slides;
 mod strangers;
@@ -64,6 +65,8 @@ pub(crate) use money::currency;
 pub(crate) use picked::{can_read_the_names, is_another_thing_in_a_form, may_be_picked};
 pub(crate) use places::asks_for_the_system;
 pub use places::{is_calculator, is_messenger, is_terminal, messenger_site, messenger_sites};
+pub(crate) use sensitive::{Agreed, asked_anyway};
+pub use sensitive::{Sensitive, Wording};
 pub use shell::is_at_the_same;
 pub(crate) use shell::pastes;
 pub use slides::wants_slides;
@@ -294,10 +297,8 @@ pub struct Question {
     pub yes: String,
     /// What the button for no says, such as "Don’t delete".
     pub no: String,
-    /// Destroys or costs something. So no key presses yes by accident.
+    /// Destroys or costs something.
     pub danger: bool,
-    /// A yes only opens something that the person could as well have asked for. So they can say it aloud.
-    pub harmless: bool,
     /// The name of the one thing that a yes deletes.
     pub(crate) deletes: Option<String>,
     needs: unasked::Needs,
@@ -360,7 +361,6 @@ impl Rules {
                 yes: asked.yes,
                 no: asked.no,
                 danger: asked.danger,
-                harmless: asked.harmless,
                 deletes: asked.deletes,
                 needs: asked.needs,
                 pending: approved(),
@@ -379,6 +379,21 @@ pub(crate) mod fake {
         Verdict::Go(approved(action, target))
     }
 
+    /// What would run after a yes.
+    pub fn asked_about(question: &Question) -> (&Action, &Target) {
+        (&question.pending.action, &question.pending.target)
+    }
+
+    /// The stand-ins for the rules only know these three.
+    fn sensitive(title: &str) -> Option<Sensitive> {
+        match title.split_whitespace().next()? {
+            "Send" => Some(Sensitive::Sends),
+            "Delete" => Some(Sensitive::Deletes),
+            _ if title.contains("Buy") => Some(Sensitive::Pays),
+            _ => None,
+        }
+    }
+
     pub fn ask(action: &Action, target: &Target, title: &str) -> Verdict {
         Verdict::Ask(Question {
             title: title.into(),
@@ -386,9 +401,11 @@ pub(crate) mod fake {
             yes: "Yes".into(),
             no: "No".into(),
             danger: false,
-            harmless: false,
             deletes: None,
-            needs: unasked::Needs::default(),
+            needs: unasked::Needs {
+                counts_as: sensitive(title),
+                ..Default::default()
+            },
             pending: approved(action, target),
         })
     }

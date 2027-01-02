@@ -12,7 +12,7 @@ use openctrl_core::{AboutDeciding, Wish, about_deciding, can_only_be_about_decid
 use std::time::Duration;
 
 /// Later, nobody answers a question that the AI asked.
-const STILL_ASKED: Duration = Duration::from_secs(5 * 60);
+pub(super) const STILL_ASKED: Duration = Duration::from_secs(5 * 60);
 
 impl Job {
     /// `answer` is what comes out.

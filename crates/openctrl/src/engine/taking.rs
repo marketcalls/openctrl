@@ -81,8 +81,8 @@ pub(super) enum Wanted {
     Record(Record),
     /// The same as with a picture, see [`handing`].
     InsertVideo(Id),
-    /// What the editor or the window for cutting does not understand, and how many dollars more than the limit that may cost.
-    Orders(Asks, f64),
+    /// What the editor or the window for cutting does not understand, and whether that may cost more than the limit of the day.
+    Orders(Asks, bool),
 }
 
 /// A picture that somebody wants.
@@ -328,11 +328,12 @@ impl Command {
                 .inserts(|| handing::insert(id, told, tools, face, signal, begins)),
             Wanted::Record(record) => filming::begins(record, tools, &self.last),
             Wanted::InsertAgain => Ok(goes_on(ForStudio::InsertAgain)),
-            Wanted::Orders(asked, more) => {
-                let last = &self.last;
-                let more = *more;
-                Orders { asked, more, last }.ask(told, tools, face, signal, begins)
+            Wanted::Orders(asked, over_the_day) => Orders {
+                asked,
+                over_the_day: *over_the_day,
+                last: &self.last,
             }
+            .ask(told, tools, face, signal, begins),
         }
     }
 
@@ -573,7 +574,7 @@ impl<S: System> LocalEngine<S> {
 
 impl Task {
     /// As `begin` does it, for something that was not said and so has only one meaning.
-    fn makes_room(&mut self, wish: &Wish, show: Show) -> u64 {
+    pub(super) fn makes_room(&mut self, wish: &Wish, show: Show) -> u64 {
         self.over(End::nothing()); // what was done of it follows when it has really ended
         match std::mem::take(&mut self.now) {
             Now::Working(buttons) => buttons.press(Action::Stop),
