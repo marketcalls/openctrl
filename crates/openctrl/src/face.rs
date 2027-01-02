@@ -133,7 +133,7 @@ impl Buttons {
             Action::Stop => self.signal.stop(),
             Action::Resume => self.signal.resume(),
             Action::Choose(number) => self.shared.answered_with(Answer::Choice(number)),
-            Action::Undo | Action::Fix => return, // only after the task
+            Action::Undo | Action::Show | Action::Fix => return, // only after the task
         }
         self.shared.answered.notify_all();
     }

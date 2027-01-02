@@ -17,6 +17,12 @@ pub trait Engine {
     /// The person pressed a button of the scene that is shown.
     fn press(&self, action: Action);
 
+    /// Whether the window in which the last order ended can be brought to the front with [`Action::Show`]. Asked for with every
+    /// picture of the bar, so it has to be quick.
+    fn can_show(&self) -> bool {
+        false
+    }
+
     /// The person said aloud which answer of the question they take. Any program can press a button, so a question can count this
     /// where a press would need a hand.
     fn choose_aloud(&self, choice: usize);

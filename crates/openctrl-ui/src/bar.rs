@@ -1283,6 +1283,7 @@ pub mod tests {
         pub app_asks: std::cell::Cell<bool>,
         pub has_typed: std::cell::Cell<bool>,
         pub unfinished: std::cell::Cell<bool>,
+        pub can_show: std::cell::Cell<bool>,
         pub has_agent: std::cell::Cell<bool>,
         /// How often numbers have left.
         pub forgotten: std::cell::Cell<u32>,
@@ -1323,6 +1324,10 @@ pub mod tests {
 
         fn press(&self, action: Action) {
             self.pressed.borrow_mut().push(action);
+        }
+
+        fn can_show(&self) -> bool {
+            self.can_show.get()
         }
 
         fn choose_aloud(&self, choice: usize) {

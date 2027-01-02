@@ -2,7 +2,7 @@
 
 use super::{Bar, BarEvent, STILL_MEANT};
 use crate::own::{self, Own};
-use crate::scene_view::Pressed;
+use crate::scene_view::{Pressed, SHOW_IT, has_steps};
 use crate::updates::News;
 use gpui::{Context, Pixels, Window, point, px};
 use openctrl_core::local::without_amount;
@@ -108,7 +108,8 @@ impl Bar {
         }
         let mut buttons = buttons(&scene)
             .into_iter()
-            .chain(self.studio_button(&scene));
+            .chain(self.studio_button(&scene))
+            .chain(self.buttons_at_the_end(&scene));
         let said = buttons.find(|(label, _)| says_button(wish, label));
         drop(buttons);
         let said = said.map(|(_, pressed)| pressed);
@@ -125,6 +126,23 @@ impl Bar {
         self.scene = Some(scene);
         self.press(pressed, cx);
         true
+    }
+
+    /// Whether the end of an order leads to the window in which it ended. What a window of openctrl itself has done is there already.
+    pub(super) fn can_show(&self, scene: &Scene) -> bool {
+        let is_end = matches!(scene, Scene::Done { .. });
+        is_end && self.for_studio.is_none() && self.engine.can_show()
+    }
+
+    fn buttons_at_the_end(&self, scene: &Scene) -> Vec<(&'static str, Pressed)> {
+        let steps = match self.steps_open {
+            true => "Hide steps",
+            false => "Show steps",
+        };
+        let can_show = self.can_show(scene);
+        let show = can_show.then_some((SHOW_IT, Pressed::Action(Action::Show)));
+        let steps = has_steps(scene).then_some((steps, Pressed::Steps));
+        show.into_iter().chain(steps).collect()
     }
 
     /// The same for an answer that stands beside what it is about.
@@ -276,5 +294,96 @@ impl Bar {
             cx.emit(BarEvent::Update(*now));
         }
         answer.is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::*;
+    use super::*;
+    use crate::voice::{Moment, Open};
+    use gpui::{TestAppContext, VisualTestContext, size};
+    use openctrl_core::{Progress, State, Step};
+    use std::time::Duration;
+
+    /// An order of so many steps, as it ends.
+    fn ends(steps: usize) -> Scene {
+        let step = |number| Step {
+            text: format!("Step {number}"),
+            state: State::Done(Duration::from_millis(400)),
+        };
+        Scene::Done {
+            progress: Progress {
+                steps: (0..steps).map(step).collect(),
+                ..Progress::default()
+            },
+            text: "Ordered for $24.90".into(),
+            undo: None,
+        }
+    }
+
+    fn shows(desk: &Desk, name: &'static str, cx: &mut TestAppContext) -> bool {
+        let mut view = VisualTestContext::from_window(desk.window.into(), cx);
+        view.simulate_resize(size(px(500.0), px(400.0)));
+        view.run_until_parked();
+        view.debug_bounds(name).is_some()
+    }
+
+    fn hear_over(desk: &Desk, words: &str, cx: &mut TestAppContext) {
+        hear(desk, [Moment::Open(Open::default()), over(words)], cx);
+    }
+
+    /// Nobody was asked on the way, so the end is where they see what was done.
+    #[gpui::test]
+    fn the_end_of_an_order_leads_to_its_steps_and_its_window(cx: &mut TestAppContext) {
+        let desk = at_work(cx);
+        desk.engine.works.set(false);
+        desk.engine.can_show.set(true);
+        desk.show(ends(6), cx);
+        assert!(shows(&desk, SHOW_IT, cx) && shows(&desk, "steps", cx));
+        hear_over(&desk, "Show steps.", cx);
+        let is_open = |cx: &mut TestAppContext| {
+            let read = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.steps_open;
+            desk.window.update(cx, read).unwrap()
+        };
+        assert!(is_open(cx) && shows(&desk, "steps", cx));
+        hear_over(&desk, "Hide the steps.", cx);
+        assert!(!is_open(cx));
+        hear_over(&desk, "Please show it.", cx);
+        assert_eq!(*desk.engine.pressed.borrow(), [Action::Show]);
+        assert_eq!(*desk.engine.submitted.borrow(), ["plan it"], "no new order");
+    }
+
+    /// A long order would reach beyond the screen otherwise, and nobody could read its first steps.
+    #[gpui::test]
+    fn many_steps_are_read_on_by_voice(cx: &mut TestAppContext) {
+        let desk = at_work(cx);
+        desk.engine.works.set(false);
+        desk.show(ends(40), cx);
+        hear_over(&desk, "Show steps.", cx);
+        assert!(shows(&desk, "steps", cx));
+        let place = |cx: &mut TestAppContext| {
+            let read = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| {
+                (bar.read.offset().y, bar.read.bounds().size.height)
+            };
+            desk.window.update(cx, read).unwrap()
+        };
+        let (before, height) = place(cx);
+        assert!(before == px(0.0) && height <= px(338.0), "{height}");
+        hear_over(&desk, "Scroll down.", cx);
+        assert!(place(cx).0 < before);
+        assert_eq!(*desk.engine.submitted.borrow(), ["plan it"]);
+    }
+
+    /// A button that does nothing is worse than none. Then the words are an order like any other.
+    #[gpui::test]
+    fn nothing_is_offered_that_cannot_be_shown(cx: &mut TestAppContext) {
+        let desk = at_work(cx);
+        desk.engine.works.set(false);
+        desk.show(ends(1), cx);
+        assert!(!shows(&desk, SHOW_IT, cx) && !shows(&desk, "steps", cx));
+        hear_over(&desk, "Show it.", cx);
+        assert!(desk.engine.pressed.borrow().is_empty());
+        assert_eq!(desk.engine.submitted.borrow().last().unwrap(), "Show it.");
     }
 }
